@@ -152,7 +152,11 @@ export async function listVisibleAgents(user: {
       ),
     warnings,
     registries,
-    shareableScopes: audienceScopes,
+    // The scope to keep agents at a registry says who may use the registry, not a group of
+    // colleagues: it is not offered as an audience.
+    shareableScopes: audienceScopes.filter(
+      ({ key }) => !registries.some((registry) => registry.scope === key),
+    ),
   };
 }
 
