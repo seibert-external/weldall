@@ -7,7 +7,7 @@ import {
   agentApiSchema,
   publishedAgentSchema,
 } from "@weldall/sdk";
-import type { z } from "zod";
+import { z } from "zod";
 import type { CatalogSide } from "../discovery/catalog-sides";
 import { pagedCatalog, storableText } from "../discovery/paged-catalog";
 
@@ -89,6 +89,12 @@ export function parseAgentCatalogPage(
 }
 
 /**
+ * The agents API as Weldall reads it: the shared contract's fields, with keys Weldall does not know
+ * ignored (and not passed on), so a registry can add some.
+ */
+const agentApiReadSchema = z.object(agentApiSchema.shape);
+
+/**
  * The agent side of a refresh. Besides the agents it takes the agents API from the metadata, when
  * the resource names one; metadata with a malformed one fails the agent side.
  */
@@ -97,7 +103,7 @@ export const agentSide: CatalogSide<"agents", DiscoveredAgentInput> = {
   catalog: agentCatalog,
   metadata(metadata, endpoint) {
     const value = metadata[AGENT_API_METADATA_KEY];
-    const api = value === undefined ? null : agentApiSchema.parse(value);
+    const api = value === undefined ? null : agentApiReadSchema.parse(value);
     return {
       agentApiEndpoint: api ? endpoint(api.endpoint) : null,
       agentApiScope: api?.scope ?? null,
