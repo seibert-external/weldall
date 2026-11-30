@@ -41,12 +41,10 @@ const catalogStatuses = {
 
 export function SkillDetail({
   skillId,
-  iconOptions,
   iconTags,
   brandOptions,
 }: {
   skillId: string | null;
-  iconOptions: string[];
   iconTags: Record<string, string>;
   brandOptions: BrandIconOption[];
 }) {
@@ -381,7 +379,6 @@ export function SkillDetail({
                 {(values) => (
                   <SkillAppearancePicker
                     brandOptions={brandOptions}
-                    iconOptions={iconOptions}
                     iconTags={iconTags}
                     isReadOnly={isReadOnly}
                     onChange={(next) => {

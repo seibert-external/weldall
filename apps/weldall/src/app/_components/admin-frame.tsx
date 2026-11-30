@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties, type ReactNode, type SVGProps } from "react";
+import { useState, type ReactNode, type SVGProps } from "react";
 import { usePathname } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import {
@@ -11,7 +11,6 @@ import {
 } from "@astryxdesign/core/SideNav";
 import { authClient } from "@/lib/auth-client";
 import { useThemeMode } from "../providers";
-import { adminSectionDesigns } from "./herocrumbs";
 import { queueOperationSuccess, useOperationToast } from "./use-operation-toast";
 
 export function AdminFrame({ children }: { children: ReactNode }) {
@@ -85,91 +84,78 @@ export function AdminFrame({ children }: { children: ReactNode }) {
               className={isCollapsed ? undefined : "admin-section-nav"}
             >
               <SectionNavItem
-                route="resources"
                 label="Resources"
                 href="/admin/resources"
                 icon={ResourceIcon}
                 isSelected={selected("/admin/resources")}
               />
               <SectionNavItem
-                route="scopes"
                 label="Scopes"
                 href="/admin/scopes"
                 icon={ScopeIcon}
                 isSelected={selected("/admin/scopes")}
               />
               <SectionNavItem
-                route="assignments"
                 label="Email assignments"
                 href="/admin/assignments"
                 icon={AssignmentIcon}
                 isSelected={selected("/admin/assignments")}
               />
               <SectionNavItem
-                route="group-providers"
                 label="Group providers"
                 href="/admin/group-providers"
                 icon={GroupIcon}
                 isSelected={selected("/admin/group-providers")}
               />
               <SectionNavItem
-                route="group-assignments"
                 label="Group assignments"
                 href="/admin/group-assignments"
                 icon={AssignmentIcon}
                 isSelected={selected("/admin/group-assignments")}
               />
               <SectionNavItem
-                route="users"
                 label="Users"
                 href="/admin/users"
                 icon={UserIcon}
                 isSelected={selected("/admin/users")}
               />
               <SectionNavItem
-                route="machines"
                 label="Machine clients"
                 href="/admin/machines"
                 icon={MachineIcon}
                 isSelected={selected("/admin/machines")}
               />
               <SectionNavItem
-                route="skills"
                 label="Skill registry"
                 href="/admin/skills"
                 icon={SkillIcon}
                 isSelected={selected("/admin/skills")}
               />
               <SectionNavItem
-                route="audit"
                 label="Audit logs"
                 href="/admin/audit"
                 icon={AuditIcon}
                 isSelected={selected("/admin/audit")}
               />
               <SectionNavItem
-                route="cli"
                 label="CLI"
                 href="/admin/cli"
                 icon={CliIcon}
                 isSelected={selected("/admin/cli")}
               />
               <SectionNavItem
-                route="connectors"
                 label="Connectors"
                 href="/admin/connectors"
                 icon={ResourceIcon}
                 isSelected={selected("/admin/connectors")}
               />
               <SectionNavItem
-                route="connections"
                 label="Managed connections"
                 href="/admin/connections"
                 icon={UserIcon}
                 isSelected={selected("/admin/connections")}
               />
               <SectionNavItem
-                route="login-providers"
                 label="Login providers"
                 href="/admin/login-providers"
                 icon={GroupIcon}
@@ -198,32 +184,18 @@ function CollapseNavItem() {
 }
 
 function SectionNavItem({
-  route,
   label,
   href,
   icon,
   isSelected,
 }: {
-  route: keyof typeof adminSectionDesigns;
   label: string;
   href: string;
   icon: (props: IconProps) => ReactNode;
   isSelected: boolean;
 }) {
-  const { mode } = useThemeMode();
-  const gradient = adminSectionDesigns[route][mode];
-
   return (
-    <div
-      className="admin-section-nav-item"
-      data-selected={isSelected || undefined}
-      style={
-        {
-          "--admin-nav-from": gradient.from,
-          "--admin-nav-to": gradient.to,
-        } as CSSProperties
-      }
-    >
+    <div className="admin-section-nav-item" data-selected={isSelected || undefined}>
       <SideNavItem label={label} href={href} icon={icon} isSelected={isSelected} />
     </div>
   );

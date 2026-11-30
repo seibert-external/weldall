@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Text } from "@astryxdesign/core/Text";
@@ -8,9 +8,8 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import type { BrandIconOption } from "@/server/skills/brand-icons";
 import { SkillIconTile } from "../../_components/skill-icon-tile";
 import {
-  brandGradient,
   gradientFromColor,
-  isHexColor,
+  hexPair,
   relativeLuminance,
   SKILL_COLOR_SWATCHES,
   type SkillGradient,
@@ -43,7 +42,6 @@ export function SkillAppearancePicker({
   values,
   onChange,
   isReadOnly,
-  iconOptions,
   iconTags,
   brandOptions,
 }: {
@@ -51,15 +49,13 @@ export function SkillAppearancePicker({
   values: AppearanceValues;
   onChange: (next: Partial<AppearanceValues>) => void;
   isReadOnly: boolean;
-  iconOptions: string[];
   iconTags: Record<string, string>;
   brandOptions: BrandIconOption[];
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<IconFilter>("all");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  // Colours in place before a brand was chosen, restored when the admin goes back to an icon.
-  const gradientBeforeBrand = useRef<Partial<AppearanceValues> | null>(null);
+  const iconNames = useMemo(() => Object.keys(iconTags), [iconTags]);
 
   const brandsBySlug = useMemo(
     () => new Map(brandOptions.map((brand) => [brand.slug, brand])),
@@ -67,7 +63,7 @@ export function SkillAppearancePicker({
   );
   const allItems = useMemo<PickerItem[]>(
     () => [
-      ...iconOptions.map((name) => ({
+      ...iconNames.map((name) => ({
         kind: "icon" as const,
         key: name,
         label: name,
@@ -81,7 +77,7 @@ export function SkillAppearancePicker({
         hex: brand.hex,
       })),
     ],
-    [brandOptions, iconOptions, iconTags],
+    [brandOptions, iconNames, iconTags],
   );
   const items = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -103,8 +99,12 @@ export function SkillAppearancePicker({
     return [...matches].sort((a, b) => rank(b) - rank(a));
   }, [allItems, filter, query]);
 
+  // Unknown stored names (from IaC or an older catalog) are treated like missing ones, as on
+  // the directory pages: an unknown brand falls back to the icon, an unknown icon to the
+  // automatic one.
   const brand = values.brandIcon ? brandsBySlug.get(values.brandIcon) : undefined;
-  const isBrand = values.brandIcon !== "";
+  const isBrand = brand !== undefined;
+  const isKnownIcon = Object.hasOwn(iconTags, values.icon);
   const currentGradient = gradientOf(values);
   const selectedSwatch = currentGradient
     ? SKILL_COLOR_SWATCHES.find((swatch) =>
@@ -114,16 +114,16 @@ export function SkillAppearancePicker({
   const hasCustomGradient = !isBrand && currentGradient !== undefined && !selectedSwatch;
   const isColorLocked = isReadOnly || isBrand;
   const appearance = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
-  const previewIconUrl = values.brandIcon
-    ? brandIconUrl(values.brandIcon)
-    : values.icon
+  const previewIconUrl = brand
+    ? brandIconUrl(brand.slug)
+    : isKnownIcon
       ? lucideIconUrl(values.icon)
       : undefined;
   const previewBrand = brand ? { hex: brand.hex } : undefined;
   // Without a skill ID the slug-based fallback is not known yet, so the preview shows a
   // neutral placeholder instead of a fallback for an arbitrary seed.
   const hasSeed = seed.trim() !== "";
-  const automaticIcon = !values.icon && !isBrand;
+  const automaticIcon = !isKnownIcon && !isBrand;
   const automaticGradient = !isBrand && currentGradient === undefined;
   const previewAppearance =
     !hasSeed && automaticGradient ? { ...appearance, ...PLACEHOLDER_GRADIENT } : appearance;
@@ -131,19 +131,10 @@ export function SkillAppearancePicker({
     previewIconUrl ?? (!hasSeed && automaticIcon ? lucideIconUrl("sparkles") : undefined);
 
   const resetPaging = () => setVisibleCount(PAGE_SIZE);
-  const chooseIcon = (name: string) => {
-    if (isBrand) {
-      onChange({ icon: name, brandIcon: "", ...(gradientBeforeBrand.current ?? emptyGradient()) });
-      gradientBeforeBrand.current = null;
-      return;
-    }
-    onChange({ icon: name });
-  };
-  const chooseBrand = (option: BrandIconOption) => {
-    if (!isBrand) gradientBeforeBrand.current = pickGradient(values);
-    // `icon` stays untouched so clients without brand support keep their current icon.
-    onChange({ brandIcon: option.slug, ...gradientValues(brandGradient(option.hex)) });
-  };
+  const chooseIcon = (name: string) => onChange({ icon: name, brandIcon: "" });
+  // A brand only sets `brandIcon`: `icon` and the stored gradients stay untouched, so clients
+  // without brand support keep their icon and the colours return when the brand is removed.
+  const chooseBrand = (option: BrandIconOption) => onChange({ brandIcon: option.slug });
 
   return (
     <div className="skill-appearance-picker">
@@ -176,7 +167,7 @@ export function SkillAppearancePicker({
           <Text color="secondary" size="sm">
             {query || filter !== "all"
               ? `${items.length} ${items.length === 1 ? "match" : "matches"}`
-              : `${iconOptions.length} icons and ${brandOptions.length} brands`}
+              : `${iconNames.length} icons and ${brandOptions.length} brands`}
           </Text>
         </div>
         <div className="skill-appearance-browser">
@@ -282,7 +273,6 @@ export function SkillAppearancePicker({
               />
             ))}
             <label
-              aria-pressed={hasCustomGradient}
               className="skill-appearance-swatch skill-appearance-swatch-custom"
               data-set={hasCustomGradient || undefined}
               style={
@@ -331,10 +321,7 @@ export function SkillAppearancePicker({
           <div>
             <Button
               label="Reset icons and colors"
-              onClick={() => {
-                gradientBeforeBrand.current = null;
-                onChange({ icon: "", brandIcon: "", ...emptyGradient() });
-              }}
+              onClick={() => onChange({ icon: "", brandIcon: "", ...emptyGradient() })}
               type="button"
               variant="secondary"
             />
@@ -392,13 +379,9 @@ function glyphStyle(item: PickerItem): CSSProperties {
 }
 
 function gradientOf(values: AppearanceValues): SkillGradient | undefined {
-  if (!isHexColor(values.gradientFrom) || !isHexColor(values.gradientTo)) return undefined;
-  const light = [values.gradientFrom, values.gradientTo] as const;
-  const dark =
-    isHexColor(values.darkGradientFrom) && isHexColor(values.darkGradientTo)
-      ? ([values.darkGradientFrom, values.darkGradientTo] as const)
-      : light;
-  return { light, dark };
+  const light = hexPair(values.gradientFrom, values.gradientTo);
+  if (!light) return undefined;
+  return { light, dark: hexPair(values.darkGradientFrom, values.darkGradientTo) ?? light };
 }
 
 function sameGradient(a: SkillGradient, b: SkillGradient): boolean {
@@ -414,10 +397,6 @@ function gradientValues(gradient: SkillGradient): Partial<AppearanceValues> {
     darkGradientFrom: gradient.dark[0],
     darkGradientTo: gradient.dark[1],
   };
-}
-
-function pickGradient(values: AppearanceValues): Partial<AppearanceValues> {
-  return Object.fromEntries(GRADIENT_FIELDS.map((field) => [field, values[field]]));
 }
 
 function emptyGradient(): Partial<AppearanceValues> {

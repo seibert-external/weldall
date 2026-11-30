@@ -7,7 +7,7 @@ export const APPEARANCE_FIELDS = [
   "darkGradientTo",
 ] as const;
 
-export type AppearanceField = (typeof APPEARANCE_FIELDS)[number];
+type AppearanceField = (typeof APPEARANCE_FIELDS)[number];
 export type AppearanceValues = Record<AppearanceField, string>;
 
 const recognizedAppearanceKeys = new Set<string>(APPEARANCE_FIELDS);

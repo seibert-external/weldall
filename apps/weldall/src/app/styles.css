@@ -328,17 +328,6 @@
     width: 100%;
   }
 
-  .skill-icon-picker {
-    display: grid;
-    gap: 0.5rem;
-  }
-
-  .skill-icon-suggestions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.375rem;
-  }
-
   .login-shell {
     display: grid;
     min-height: 100dvh;
@@ -1245,13 +1234,22 @@
   }
 
   .skill-appearance-swatch-custom {
-    background: conic-gradient(#e8622c, #e8c12c, #28ac9b, #4285f4, #5730cc, #d7263d, #e8622c);
+    --custom-swatch-rainbow: conic-gradient(
+      #e8622c,
+      #e8c12c,
+      #28ac9b,
+      #4285f4,
+      #5730cc,
+      #d7263d,
+      #e8622c
+    );
+    background: var(--custom-swatch-rainbow);
   }
 
   .skill-appearance-swatch-custom[data-set]::after {
     position: absolute;
     border-radius: 50%;
-    background: conic-gradient(#e8622c, #e8c12c, #28ac9b, #4285f4, #5730cc, #d7263d, #e8622c);
+    background: var(--custom-swatch-rainbow);
     box-shadow: 0 0 0 2px var(--color-background-surface);
     content: "";
     inset: 9px;
@@ -1368,7 +1366,7 @@
   }
 
   .skill-card-tags :is(span:not([class]), .skill-card-resource-tag),
-  .skill-noise-surface:is([data-tone="tag"], [data-tone="resource"]) {
+  .skill-badge:is([data-tone="tag"], [data-tone="resource"]) {
     border-radius: var(--radius-full);
     background: light-dark(#eeebfa, #9ca3ec);
     color: light-dark(#5730cc, #2c1866);
@@ -1379,24 +1377,26 @@
   }
 
   .skill-card-tags span.skill-card-resource-tag,
-  .skill-noise-surface[data-tone="resource"] {
+  .skill-badge[data-tone="resource"] {
     background: light-dark(#fbefd9, #e0b878);
     color: light-dark(#8c5f1e, #3d2a0d);
     font-weight: var(--font-weight-semibold);
   }
 
-  .skill-noise-surface {
-    position: relative;
+  .skill-badge {
     border-radius: var(--radius-full);
-    background: var(--skill-noise-from);
     color: #fff;
   }
 
-  .skill-noise-surface > span {
-    position: relative;
+  .skill-badge[data-tone="granted"] {
+    background: #098577;
   }
 
-  .skill-scope-list .skill-noise-surface {
+  .skill-badge[data-tone="missing"] {
+    background: #b34841;
+  }
+
+  .skill-scope-list .skill-badge {
     padding: 0.25rem 0.625rem;
     font-size: 0.75rem;
     line-height: 1.25;
@@ -1878,7 +1878,7 @@
     list-style: none;
   }
 
-  .skill-scope-list .skill-noise-surface:is([data-tone="granted"], [data-tone="missing"]) {
+  .skill-scope-list .skill-badge:is([data-tone="granted"], [data-tone="missing"]) {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
 

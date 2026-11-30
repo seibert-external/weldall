@@ -13,12 +13,6 @@ import {
 import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
 import { Heading } from "@astryxdesign/core/Heading";
-import { corporateGradients } from "./corporate-palette";
-
-// corporate-palette stores gradients as ordered tuples; nav designs need {from,to}.
-function toPair(tuple: readonly [string, string]) {
-  return { from: tuple[0], to: tuple[1] };
-}
 
 type AdminRoute =
   | "audit"
@@ -34,73 +28,22 @@ type AdminRoute =
   | "login-providers"
   | "users"
   | "skills";
-export const adminSectionDesigns = {
-  connectors: {
-    title: "Connectors",
-    light: toPair(corporateGradients.teal.light),
-    dark: toPair(corporateGradients.teal.dark),
-  },
-  connections: {
-    title: "Managed connections",
-    light: toPair(corporateGradients.teal.light),
-    dark: toPair(corporateGradients.teal.dark),
-  },
-  audit: {
-    title: "Audit logs",
-    light: toPair(corporateGradients.pineTeal.light),
-    dark: toPair(corporateGradients.pineTeal.dark),
-  },
-  cli: {
-    title: "CLI",
-    light: toPair(corporateGradients.pineApple.light),
-    dark: toPair(corporateGradients.pineApple.dark),
-  },
-  machines: {
-    title: "Machine clients",
-    light: toPair(corporateGradients.teal.light),
-    dark: toPair(corporateGradients.teal.dark),
-  },
-  resources: {
-    title: "Resources",
-    light: toPair(corporateGradients.darkLilac.light),
-    dark: toPair(corporateGradients.darkLilac.dark),
-  },
-  scopes: {
-    title: "Scopes",
-    light: toPair(corporateGradients.lavender.light),
-    dark: toPair(corporateGradients.lavender.dark),
-  },
-  assignments: {
-    title: "Email assignments",
-    light: toPair(corporateGradients.pine.light),
-    dark: toPair(corporateGradients.pine.dark),
-  },
-  "group-assignments": {
-    title: "Group assignments",
-    light: toPair(corporateGradients.lake.light),
-    dark: toPair(corporateGradients.lake.dark),
-  },
-  "login-providers": {
-    title: "Login providers",
-    light: toPair(corporateGradients.lavenderLight.light),
-    dark: toPair(corporateGradients.lavenderLight.dark),
-  },
-  "group-providers": {
-    title: "Group providers",
-    light: toPair(corporateGradients.lavenderLight.light),
-    dark: toPair(corporateGradients.lavenderLight.dark),
-  },
-  users: {
-    title: "Users",
-    light: toPair(corporateGradients.teal.light),
-    dark: toPair(corporateGradients.teal.dark),
-  },
-  skills: {
-    title: "Skill registry",
-    light: toPair(corporateGradients.pineApple.light),
-    dark: toPair(corporateGradients.pineApple.dark),
-  },
-} as const;
+
+const adminSectionTitles: Record<AdminRoute, string> = {
+  connectors: "Connectors",
+  connections: "Managed connections",
+  audit: "Audit logs",
+  cli: "CLI",
+  machines: "Machine clients",
+  resources: "Resources",
+  scopes: "Scopes",
+  assignments: "Email assignments",
+  "group-assignments": "Group assignments",
+  "login-providers": "Login providers",
+  "group-providers": "Group providers",
+  users: "Users",
+  skills: "Skill registry",
+};
 
 const ActionsContext = createContext<HTMLDivElement | null>(null);
 const TitleContext = createContext<Dispatch<SetStateAction<string | null>>>(() => undefined);
@@ -162,7 +105,7 @@ function Herocrumbs({
   setActionsTarget: (target: HTMLDivElement | null) => void;
   title: string | null;
 }) {
-  const title = titleOverride ?? adminSectionDesigns[route].title;
+  const title = titleOverride ?? adminSectionTitles[route];
 
   return (
     <section className="relative h-20 overflow-hidden px-6">

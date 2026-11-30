@@ -1,4 +1,4 @@
-export type GradientPair = readonly [string, string];
+type GradientPair = readonly [string, string];
 
 export interface SkillGradient {
   light: GradientPair;
@@ -18,6 +18,14 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/iu;
 
 export function isHexColor(value: string | undefined): value is string {
   return value !== undefined && HEX_COLOR.test(value);
+}
+
+/** A stored gradient pair, or undefined unless both stops are hex colours. */
+export function hexPair(
+  from: string | undefined,
+  to: string | undefined,
+): GradientPair | undefined {
+  return isHexColor(from) && isHexColor(to) ? [from, to] : undefined;
 }
 
 // Vivid preset colours that all keep a white icon at 3:1 contrast or more. Amber stands in

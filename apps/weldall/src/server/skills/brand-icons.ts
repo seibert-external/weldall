@@ -7,7 +7,7 @@ export interface BrandIconOption {
   hex: string;
 }
 
-export interface BrandIcon extends BrandIconOption {
+interface BrandIcon extends BrandIconOption {
   path: string;
 }
 

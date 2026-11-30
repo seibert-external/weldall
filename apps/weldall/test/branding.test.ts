@@ -175,7 +175,7 @@ describe("CLI branding", () => {
       ),
     );
     const cardTagsIndex = html.indexOf('class="skill-card-tags"');
-    const resourceTagIndex = html.indexOf("Contract-service", cardTagsIndex);
+    const resourceTagIndex = html.indexOf(">Contract Service</span>", cardTagsIndex);
     const regularTagIndex = html.indexOf(">Contracts</span>", resourceTagIndex);
 
     expect(cardTagsIndex).toBeGreaterThan(-1);

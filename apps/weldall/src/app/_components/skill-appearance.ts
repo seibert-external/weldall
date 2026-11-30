@@ -1,3 +1,6 @@
+import { corporateGradients } from "./corporate-palette";
+import { hexPair, type SkillGradient } from "./skill-gradient";
+
 export type SkillAppearance = Record<string, string>;
 export type SkillAppearanceIconNode = Array<
   [
@@ -6,24 +9,15 @@ export type SkillAppearanceIconNode = Array<
   ]
 >;
 
-interface SkillGradient {
-  light: readonly [string, string];
-  dark: readonly [string, string];
-}
-
 export interface ResolvedSkillAppearance extends SkillGradient {
   fallbackIconNode: SkillAppearanceIconNode;
 }
-
-import { corporateGradients } from "./corporate-palette";
 
 // Auto gradients drawn from the Seibert corporate identity palette (pine-green,
 // teal-green, lake-teal, lilac, lavender, apple-green) so every skill resolves to
 // an on-brand accent even without an explicit appearance. Selections are
 // deterministic per slug/tag via stableIndex.
-const skillGradients: readonly SkillGradient[] = Object.values(corporateGradients).map(
-  (gradient) => ({ light: gradient.light, dark: gradient.dark }),
-);
+const skillGradients: readonly SkillGradient[] = Object.values(corporateGradients);
 
 // Lucide 1.25.0 nodes kept client-local so tag and fallback icons do not pull the full catalog.
 const fallbackIconNodes = [
@@ -94,35 +88,17 @@ const fallbackIconNodes = [
   ],
 ] as SkillAppearanceIconNode[];
 
-const HEX_COLOR = /^#[0-9a-f]{6}$/iu;
-
 export function resolveSkillAppearance(
   seed: string,
   appearance?: Readonly<SkillAppearance>,
 ): ResolvedSkillAppearance {
   const fallback = skillGradients[stableIndex(seed, skillGradients.length)] ?? skillGradients[0]!;
-  const light = resolveGradientPair(
-    appearance?.gradientFrom,
-    appearance?.gradientTo,
-    fallback.light,
-  );
-  const dark = resolveGradientPair(
-    appearance?.darkGradientFrom,
-    appearance?.darkGradientTo,
-    fallback.dark,
-  );
+  const light = hexPair(appearance?.gradientFrom, appearance?.gradientTo) ?? fallback.light;
+  const dark = hexPair(appearance?.darkGradientFrom, appearance?.darkGradientTo) ?? fallback.dark;
   const fallbackIconNode =
     fallbackIconNodes[stableIndex(seed, fallbackIconNodes.length)] ?? fallbackIconNodes[0]!;
 
   return { light, dark, fallbackIconNode };
-}
-
-function resolveGradientPair(
-  from: string | undefined,
-  to: string | undefined,
-  fallback: readonly [string, string],
-): readonly [string, string] {
-  return from && to && HEX_COLOR.test(from) && HEX_COLOR.test(to) ? [from, to] : fallback;
 }
 
 function stableIndex(value: string, length: number): number {

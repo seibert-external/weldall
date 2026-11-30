@@ -11,7 +11,7 @@ import { SkillRetrievalSummarySection } from "../../_components/skill-retrieval-
 import { SkillRetrievalFlame } from "../../_components/skill-retrieval-flame";
 import { SkillContent } from "../../_components/skill-content";
 import { formatTagLabel } from "../../_components/format-tag";
-import { SkillNoiseBadge } from "../../_components/skill-noise-badge";
+import { SkillBadge } from "../../_components/skill-badge";
 import { SkillIconTile } from "../../_components/skill-icon-tile";
 import { isAdminEmail } from "@/server/admin/service";
 import { auth } from "@/server/auth/auth";
@@ -88,6 +88,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
                       seed={skill.slug}
                       size={44}
                     />
+                    {/* The label keeps the retrieval flame's tooltip out of the heading's name. */}
                     <h1 aria-label={skill.title}>
                       {skill.title}
                       {retrievalSummary ? (
@@ -142,7 +143,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
                       <ul className="skill-scope-list">
                         {skill.meta.tags.map((tag, index) => (
                           <li key={`${index}:${tag}`}>
-                            <SkillNoiseBadge>{formatTagLabel(tag)}</SkillNoiseBadge>
+                            <SkillBadge>{formatTagLabel(tag)}</SkillBadge>
                           </li>
                         ))}
                       </ul>
@@ -157,7 +158,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
                     <ul className="skill-scope-list">
                       {skill.involvedResources.map((resource) => (
                         <li key={resource.key}>
-                          <SkillNoiseBadge tone="resource">{resource.name}</SkillNoiseBadge>
+                          <SkillBadge tone="resource">{resource.name}</SkillBadge>
                         </li>
                       ))}
                     </ul>
@@ -171,11 +172,11 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
                     <ul className="skill-scope-list">
                       {skill.requiredScopes.map((scope) => (
                         <li key={scope}>
-                          <SkillNoiseBadge
+                          <SkillBadge
                             tone={skill.missingScopes.includes(scope) ? "missing" : "granted"}
                           >
                             {scope}
-                          </SkillNoiseBadge>
+                          </SkillBadge>
                         </li>
                       ))}
                     </ul>

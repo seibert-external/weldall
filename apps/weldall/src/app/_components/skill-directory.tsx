@@ -214,7 +214,7 @@ function SkillCard({
   retrievalCount: number;
   skill: DirectorySkill;
 }) {
-  const resourceTag = getSkillResourceTag(skill);
+  const resourceName = skill.source.type === "resource" ? skill.source.name.trim() : "";
   const style = {
     "--skill-card-animation-order": animationOrder,
   } as CSSProperties;
@@ -256,11 +256,9 @@ function SkillCard({
           </div>
         </div>
         {skill.preview ? <p className="skill-card-preview">{skill.preview}</p> : null}
-        {resourceTag || skill.meta?.tags?.length ? (
+        {resourceName || skill.meta?.tags?.length ? (
           <div className="skill-card-tags">
-            {resourceTag ? (
-              <span className="skill-card-resource-tag">{formatTagLabel(resourceTag)}</span>
-            ) : null}
+            {resourceName ? <span className="skill-card-resource-tag">{resourceName}</span> : null}
             {skill.meta?.tags?.map((tag, index) => (
               <span key={`${index}:${tag}`}>{formatTagLabel(tag)}</span>
             ))}
@@ -279,7 +277,7 @@ function skillMatchesSearch(skill: VisibleSkill, terms: readonly string[]): bool
     skill.slug,
     skill.preview,
     getSkillSourceLabel(skill),
-    getSkillResourceTag(skill) ?? "",
+    getResourceSearchSlug(skill),
     skill.meta?.owner ?? "",
     ...(skill.meta?.tags ?? []),
     ...skill.requiredScopes,
@@ -289,17 +287,17 @@ function skillMatchesSearch(skill: VisibleSkill, terms: readonly string[]): bool
   return terms.every((term) => searchableText.includes(term));
 }
 
-function getSkillSourceLabel(skill: VisibleSkill): string {
-  return skill.source.type === "resource" ? skill.source.name : "Weldall";
-}
-
-function getSkillResourceTag(skill: VisibleSkill): string | undefined {
-  if (skill.source.type !== "resource") return undefined;
-  return skill.source.name
+/** The resource name as a slug, so a search for "contract-service" still matches. */
+function getResourceSearchSlug(skill: VisibleSkill): string {
+  return getSkillSourceLabel(skill)
     .trim()
     .toLocaleLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/gu, "");
+}
+
+function getSkillSourceLabel(skill: VisibleSkill): string {
+  return skill.source.type === "resource" ? skill.source.name : "Weldall";
 }
 
 function LockIcon(props: SVGProps<SVGSVGElement>) {

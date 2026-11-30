@@ -5,13 +5,7 @@ import {
   type SkillAppearance,
   type SkillAppearanceIconNode,
 } from "./skill-appearance";
-import {
-  brandGradient,
-  iconColorFor,
-  isHexColor,
-  needsDarkRing,
-  SKILL_ICON_LIGHT,
-} from "./skill-gradient";
+import { brandGradient, iconColorFor, needsDarkRing, SKILL_ICON_LIGHT } from "./skill-gradient";
 
 export interface SkillTileBrand {
   hex: string;
@@ -21,8 +15,9 @@ export interface SkillTileBrand {
 
 /**
  * The small icon box of a skill. Order: brand logo (`brandIcon`), then the Lucide `icon`,
- * then the existing slug-based fallback. Stored gradients always win; a brand without
- * stored gradients uses its exact brand colour. Only brand tiles adapt the icon colour.
+ * then the existing slug-based fallback. A brand always uses its exact brand colour and
+ * leaves the stored gradients alone, so they return when the brand is removed. Only brand
+ * tiles adapt the icon colour.
  */
 export function SkillIconTile({
   seed,
@@ -32,7 +27,6 @@ export function SkillIconTile({
   brand,
   size = 40,
   mode,
-  className,
 }: {
   seed: string;
   appearance?: Readonly<SkillAppearance> | undefined;
@@ -43,18 +37,10 @@ export function SkillIconTile({
   size?: number;
   /** Forces light or dark colours, for side-by-side previews. */
   mode?: "light" | "dark" | undefined;
-  className?: string | undefined;
 }) {
-  const resolved = resolveSkillAppearance(seed, appearance);
-  const brandColors = brand ? brandGradient(brand.hex) : undefined;
-  const light =
-    brandColors && !hasPair(appearance?.gradientFrom, appearance?.gradientTo)
-      ? brandColors.light
-      : resolved.light;
-  const dark =
-    brandColors && !hasPair(appearance?.darkGradientFrom, appearance?.darkGradientTo)
-      ? brandColors.dark
-      : resolved.dark;
+  const { light, dark } = brand
+    ? brandGradient(brand.hex)
+    : resolveSkillAppearance(seed, appearance);
 
   const style = {
     "--tile-size": `${size}px`,
@@ -70,7 +56,7 @@ export function SkillIconTile({
   return (
     <span
       aria-hidden="true"
-      className={["skill-icon-tile", className].filter(Boolean).join(" ")}
+      className="skill-icon-tile"
       data-brand={brand ? "" : undefined}
       data-mode={mode}
       style={style}
@@ -94,8 +80,4 @@ export function SkillIconTile({
       )}
     </span>
   );
-}
-
-function hasPair(from: string | undefined, to: string | undefined): boolean {
-  return isHexColor(from) && isHexColor(to);
 }
