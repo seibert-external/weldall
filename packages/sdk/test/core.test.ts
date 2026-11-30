@@ -18,6 +18,8 @@ import {
   verifyIdJag,
   type DpopKeyPair,
   type WeldallOptions,
+  agentListSchema,
+  parseAgentCatalogPage,
 } from "../src/index.js";
 
 const host = "https://weldall.example";
@@ -326,6 +328,161 @@ describe("configuration and metadata", () => {
     await expect(instance.handlers.skills(request())).resolves.toMatchObject({
       status: 401,
     });
+  });
+
+  it("publishes a paged agent catalog for an agents assertion only", async () => {
+    const agent = (id: string) => ({
+      id,
+      name: "Intranet helper",
+      description: "Answers questions about the intranet",
+      owner: "user-123",
+      scopes: ["expenses:read"],
+      config: { format: "weldall-agent", version: 1, definition: { instructions: "Help." } },
+      revision: 1,
+      createdAt: "2026-11-19T09:30:00.000Z",
+      updatedAt: "2026-11-20T10:00:00.000Z",
+      expiresAt: "2027-02-18T10:00:00.000Z",
+    });
+    const cursors: Array<string | undefined> = [];
+    const base = {
+      resource,
+      publicOrigin: origin,
+      clientId,
+      supportedScopes: ["expenses:read"],
+      signingKey: { kid: "local", privateJwk: localKey.privateJwk, publicJwk: localKey.publicJwk },
+      replayStore: inMemory({ suppressWarning: true }),
+    };
+    const instance = initWeldall(host, {
+      ...base,
+      agents: {
+        api: { endpoint: `${origin}/api/agents`, scope: "expenses:read" },
+        load: ({ cursor }) => {
+          cursors.push(cursor);
+          return cursor === undefined
+            ? { agents: [agent("agt_1")], nextCursor: "page-2" }
+            : { agents: [agent("agt_2")] };
+        },
+      },
+    });
+    const endpoint = `${origin}/.well-known/weldall-agents`;
+    expect(instance.agentsEndpoint).toBe(endpoint);
+    const metadata = (await (await instance.handlers.protectedResourceMetadata()).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(metadata.weldall_agents_endpoint).toBe(endpoint);
+    expect(metadata.weldall_agents_api).toEqual({
+      endpoint: `${origin}/api/agents`,
+      scope: "expenses:read",
+    });
+
+    const now = Math.floor(Date.now() / 1_000);
+    const assertion = (
+      jti: string,
+      claims: Record<string, unknown> = {},
+      typ = "weldall-agents+jwt",
+    ) =>
+      signEs256(
+        {
+          iss: host,
+          sub: host,
+          aud: endpoint,
+          resource,
+          purpose: "agents:read",
+          iat: now,
+          exp: now + 60,
+          jti,
+          ...claims,
+        },
+        { kid: "w1", privateJwk: weldallKey.privateJwk, typ },
+      );
+    const read = (token: string, query = "") =>
+      instance.handlers.agents(
+        new Request(`${endpoint}${query}`, { headers: { authorization: `Bearer ${token}` } }),
+      );
+
+    const firstToken = await assertion("agents-1");
+    const first = await read(firstToken);
+    expect(first.status).toBe(200);
+    const firstPage = parseAgentCatalogPage(await first.json(), resource);
+    expect(firstPage).toMatchObject({
+      agents: [{ id: "agt_1" }],
+      skipped: 0,
+      nextCursor: "page-2",
+    });
+    // Each assertion reads one page.
+    expect((await read(firstToken, "?cursor=page-2")).status).toBe(401);
+    const second = await read(await assertion("agents-2"), "?cursor=page-2");
+    expect(parseAgentCatalogPage(await second.json(), resource)).toMatchObject({
+      agents: [{ id: "agt_2" }],
+      nextCursor: undefined,
+    });
+    expect(cursors).toEqual([undefined, "page-2"]);
+
+    // The purpose is a claim of the assertion: a skills assertion does not read agents.
+    expect((await read(await assertion("agents-3", { purpose: "skills:read" }))).status).toBe(401);
+    expect((await read(await assertion("agents-4", {}, "weldall-skills+jwt"))).status).toBe(401);
+    expect((await read(await assertion("agents-5"), "?cursor=")).status).toBe(400);
+    expect(cursors).toHaveLength(2);
+
+    const unconfigured = initWeldall(host, base);
+    expect((await unconfigured.handlers.agents(new Request(endpoint))).status).toBe(404);
+    expect(
+      await (await unconfigured.handlers.protectedResourceMetadata()).json(),
+    ).not.toHaveProperty("weldall_agents_endpoint");
+    expect(() =>
+      initWeldall(host, {
+        ...base,
+        agents: {
+          load: () => ({ agents: [] }),
+          api: { endpoint: "https://elsewhere.example.com/api/agents", scope: "expenses:read" },
+        },
+      }),
+    ).toThrow("agents API endpoint and scope must match this resource");
+    expect(() =>
+      initWeldall(host, {
+        ...base,
+        replayStore: "disabled",
+        agents: { load: () => ({ agents: [] }) },
+      }),
+    ).toThrow("agent publication requires replay protection");
+  });
+
+  it("leaves out a published agent that breaks the contract and keeps the others", () => {
+    const valid = {
+      id: "agt_1",
+      name: "Helper",
+      description: "",
+      owner: "user-123",
+      scopes: [],
+      config: { format: "weldall-agent", version: 1, definition: {} },
+      revision: 1,
+      createdAt: "2026-11-19T09:30:00.000Z",
+      updatedAt: "2026-11-19T09:30:00.000Z",
+      expiresAt: "2027-02-18T10:00:00.000Z",
+      addedLater: true,
+    };
+    const page = (agents: unknown[]) => ({ schemaVersion: 1, resource, agents });
+    expect(
+      parseAgentCatalogPage(
+        page([
+          valid,
+          { ...valid, id: "agt_2", scopes: ["not a scope"] },
+          { ...valid, id: "agt_3", config: { ...valid.config, definition: [] } },
+          { ...valid, id: "agt_4", expiresAt: "tomorrow" },
+        ]),
+        resource,
+      ),
+    ).toMatchObject({ skipped: 3, agents: [{ id: "agt_1" }] });
+    expect(() => parseAgentCatalogPage(page([valid]), "https://other.example.com/api")).toThrow();
+    expect(() => parseAgentCatalogPage({ ...page([]), extra: true })).toThrow();
+    expect(
+      agentListSchema.safeParse({ items: [], warnings: [], registries: [], shareableScopes: [] })
+        .success,
+    ).toBe(true);
+    expect(agentListSchema.safeParse({ items: [], warnings: [], registries: [] }).success).toBe(
+      false,
+    );
   });
 
   it("maps unknown endpoint failures to server errors", async () => {

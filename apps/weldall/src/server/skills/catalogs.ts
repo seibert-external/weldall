@@ -7,7 +7,7 @@ import {
   AgentCatalogError,
   fetchAgentCatalog,
   type AgentCatalogFailureCategory,
-  type PublishedAgent,
+  type DiscoveredAgentInput,
   parseAgentApi,
 } from "../agents/discovery";
 import { WELDALL_ISSUER } from "../oauth/constants";
@@ -247,7 +247,7 @@ const fetchCatalog = async (
 type AgentRead =
   | {
       ok: true;
-      agents: PublishedAgent[];
+      agents: DiscoveredAgentInput[];
       skipped: number;
       api: { endpoint: string; scope: string } | null;
     }

@@ -158,6 +158,7 @@ describe("agent list request", () => {
     const failure = listAgents(config);
     await expect(failure).rejects.toThrow(/^Weldall agent list request failed with HTTP 500/);
     await expect(failure).rejects.not.toThrow("does not offer shared agents");
+    await expect(failure).rejects.toMatchObject({ httpStatus: 500 });
   });
 });
 

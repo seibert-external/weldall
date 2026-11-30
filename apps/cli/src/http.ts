@@ -116,7 +116,10 @@ export async function boundedJsonResponse(
   };
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    if (!response.ok) throw new CliError(`Discovery request failed with HTTP ${response.status}`);
+    if (!response.ok)
+      throw new CliError(`Discovery request failed with HTTP ${response.status}`, {
+        httpStatus: response.status,
+      });
     if (Number(response.headers.get("content-length") ?? 0) > maximum)
       throw new CliError("Discovery catalog exceeds the size limit");
     const chunks: Uint8Array[] = [];
@@ -221,6 +224,7 @@ const throwResponseError = async (
   throw new CliError(
     `${label} failed with HTTP ${response.status}${detail ? `: ${detail.slice(0, MAX_ERROR_DETAIL_CHARS)}` : ""}`,
     {
+      httpStatus: response.status,
       ...(configurationHint !== undefined && (response.status === 404 || response.status === 410)
         ? { hint: configurationHint }
         : {}),

@@ -82,6 +82,9 @@ class FastAPIWeldall(Weldall):
         def skills(request: FastAPIRequest) -> StarletteResponse:
             return _response(self.handlers.skills(_request(request)))
 
+        def agents(request: FastAPIRequest) -> StarletteResponse:
+            return _response(self.handlers.agents(_request(request)))
+
         async def mcp(request: FastAPIRequest) -> StarletteResponse:
             from ..mcp import MCP_LIMITS
 
@@ -115,6 +118,13 @@ class FastAPIWeldall(Weldall):
             app.add_api_route(
                 "/.well-known/weldall-skills",
                 skills,
+                methods=["GET"],
+                include_in_schema=False,
+            )
+        if self.agents_endpoint is not None:
+            app.add_api_route(
+                "/.well-known/weldall-agents",
+                agents,
                 methods=["GET"],
                 include_in_schema=False,
             )

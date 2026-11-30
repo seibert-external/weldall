@@ -1,36 +1,30 @@
 import { ADMIN_SCOPE_KEY, db, type Prisma } from "@weldall/db";
+import type { AgentList, AgentRegistry, AgentSummary } from "@weldall/sdk";
 import { effectiveScopesFor } from "../policy/resources";
 
 /**
  * The agents a person may use: discovered agents (`discovery.ts`) they own, or for which they hold
  * any one of the agent's scopes. That differs from a skill's `requiredScopes`, where all are
- * required: an agent's scopes say who it is shared with, not what it needs.
+ * required: an agent's scopes say who it is shared with (its audience), not what it needs.
+ *
+ * The policy:
+ * - Ownership is its own reason to see an agent. An owner who no longer holds a scope they shared
+ *   the agent with still sees and can change their agent; they did not need the scope to write it.
+ * - A share lasts until the owner (or the resource) takes it back. When the owner loses an
+ *   audience scope, the people who still hold it keep seeing the agent: the share was made for
+ *   them, and it does not depend on the owner staying part of the audience.
+ * - Weldall reports what the resource published. Checking, when an agent is saved, that the
+ *   person owns it and holds the audience scopes is the resource's job; `shareableScopes` below
+ *   only offers the choices and authorizes nothing.
+ *
+ * The answer of `GET /api/me/agents` is a contract shared with clients (`agentListSchema` in
+ * `@weldall/sdk`), where its fields are described.
  */
-export interface VisibleAgent {
-  /** `<resource key>.<id at the resource>`. */
-  id: string;
-  /** The id at the resource, for changing or deleting an own agent there. */
-  sourceId: string;
-  name: string;
-  description: string;
-  /** True when the person asking shared this agent. */
-  own: boolean;
-  /** Display name of the person who shared it; null when Weldall does not know them (any more). */
-  ownerName: string | null;
-  scopes: string[];
-  config: { format: string; version: number; definition: unknown };
-  revision: number;
-  /** When the agent was created and last changed at the resource, as it reports them. */
-  createdAt: string;
-  updatedAt: string;
-  expiresAt: string;
-  /** Past its re-verification date at the resource. Flagged only; the client decides what to do. */
-  expired: boolean;
-  source: { type: "resource"; key: string; name: string };
-}
+export type VisibleAgent = AgentSummary;
+export type VisibleAgentsEnvelope = AgentList;
 
 /** Shown to administrators only. */
-export type AgentWarning =
+type CatalogWarning =
   | {
       source: string;
       code: "catalog_pending" | "catalog_temporarily_unavailable" | "catalog_expired";
@@ -41,33 +35,6 @@ export type AgentWarning =
       code: "agents_skipped";
       count: number;
     };
-
-/**
- * A resource that keeps agents for people: where a client stores and shares them. Listed for every
- * signed-in person; `allowed` says whether this person holds the permission the resource asks for.
- */
-export interface AgentRegistry {
-  key: string;
-  name: string;
-  /** The agents API, e.g. `https://registry.example.com/api/agents`. */
-  endpoint: string;
-  /** The permission to request for it. */
-  scope: string;
-  allowed: boolean;
-}
-
-/** A permission the person holds and can therefore share an agent with. */
-export interface ShareableScope {
-  key: string;
-  description: string;
-}
-
-export interface VisibleAgentsEnvelope {
-  items: VisibleAgent[];
-  warnings: AgentWarning[];
-  registries: AgentRegistry[];
-  shareableScopes: ShareableScope[];
-}
 
 /**
  * The agent side of a resource's catalog (`DiscoveredSkillCatalog.agents*`), kept apart from the
@@ -153,7 +120,7 @@ export function agentCatalogStatus(
 const SHOWN_STATES: ReadonlySet<AgentCatalogState> = new Set(["fresh", "stale", "failed"]);
 /** The warning an administrator gets for a catalog in this state; none for the others. */
 const stateWarnings: Partial<
-  Record<AgentCatalogState, Exclude<AgentWarning["code"], "agents_skipped">>
+  Record<AgentCatalogState, Exclude<CatalogWarning["code"], "agents_skipped">>
 > = {
   pending: "catalog_pending",
   failed: "catalog_temporarily_unavailable",
@@ -180,12 +147,14 @@ export async function listVisibleAgents(user: {
   // An agent's scopes widen who sees it, and Weldall takes them from the resource as reported.
   // Weldall's own permissions (administration, login, ...) therefore never open an agent: no
   // resource can address administrators or simply everyone.
-  const shareableScopes = await db.scope.findMany({
+  // The same list is what a client offers as audiences to share with (`shareableScopes`): a choice
+  // of who sees an agent, not a permission handed on, and not the check that a save is allowed.
+  const audienceScopes = await db.scope.findMany({
     where: { key: { in: [...grants] }, isSystem: false },
     orderBy: { key: "asc" },
     select: { key: true, description: true },
   });
-  const shareable = shareableScopes.map((scope) => scope.key);
+  const heldAudiences = audienceScopes.map((scope) => scope.key);
   const now = new Date();
   const resources = await db.downstreamResource.findMany({
     where: { enabled: true, agentDiscoveryEnabled: true },
@@ -203,7 +172,7 @@ export async function listVisibleAgents(user: {
           agentApiEndpoint: true,
           agentApiScope: true,
           agents: {
-            where: { OR: [{ ownerId: user.id }, { scopes: { hasSome: shareable } }] },
+            where: { OR: [{ ownerId: user.id }, { scopes: { hasSome: heldAudiences } }] },
             orderBy: [{ name: "asc" }, { canonicalId: "asc" }],
           },
         },
@@ -211,7 +180,7 @@ export async function listVisibleAgents(user: {
     },
   });
   const canViewCatalogIssues = grants.has(ADMIN_SCOPE_KEY);
-  const warnings: AgentWarning[] = [];
+  const warnings: CatalogWarning[] = [];
   const registries: AgentRegistry[] = [];
   const visible: Array<{
     resource: (typeof resources)[number];
@@ -271,7 +240,7 @@ export async function listVisibleAgents(user: {
       ),
     warnings,
     registries,
-    shareableScopes,
+    shareableScopes: audienceScopes,
   };
 }
 

@@ -1,14 +1,27 @@
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
+import {
+  AGENT_ASSERTION_PURPOSE,
+  AGENT_ASSERTION_TYPE,
+  AGENT_CATALOG_PAGE_BYTE_LIMIT,
+  agentApiSchema,
+  agentCatalogPageSchema,
+  publishedAgentSchema,
+} from "@weldall/sdk";
+import type { z } from "zod";
 import { WELDALL_ISSUER } from "../oauth/constants";
 import { signWeldallJwt } from "../oauth/jwt";
 
 /**
  * Agent discovery: a resource an administrator switched it on for (`agentDiscoveryEnabled`)
- * publishes the agents people shared through it. Its resource metadata names the endpoint (`weldall_agents_endpoint`), Weldall reads it
- * with a short-lived signed assertion, as it reads the skill catalog, and keeps a copy. Unlike the
- * skill catalog the answer is paged (`?cursor=<nextCursor>`), because agents are made by people
- * and have no natural upper bound.
+ * publishes the agents people shared through it. Its resource metadata names the endpoint
+ * (`weldall_agents_endpoint`), Weldall reads it with a short-lived signed assertion, as it reads
+ * the skill catalog, and keeps a copy. The catalog contract (page, agent, metadata keys, assertion
+ * type and purpose) is shared with resources and lives in `@weldall/sdk` (`agents.ts`); this file
+ * adds what only the reading side needs: the bounds of a whole catalog and what PostgreSQL can
+ * store.
+ *
+ * The assertion's `purpose` (`agents:read`) is a JWT claim, not an OAuth scope: it has no
+ * `weldall:` prefix because it is never granted, requested or consented to.
  *
  * Discovery does not read an agent's `config.definition`: it checks only that it is an object and
  * passes it on with `format` and `version`, so a client can refuse what it does not know. (The
@@ -18,18 +31,8 @@ import { signWeldallJwt } from "../oauth/jwt";
  * hold back the others; a page that is broken as a whole fails the agent side of the refresh, and
  * so does a catalog in which every agent failed validation (`agents_all_invalid`).
  */
-export const AGENT_CATALOG_SCHEMA_VERSION = 1 as const;
-export const AGENT_CATALOG_METADATA_KEY = "weldall_agents_endpoint" as const;
-/**
- * Optional in the same metadata: the API people's clients use to keep and share agents at the
- * resource, `{ endpoint, scope }`. Weldall passes it on (`service.ts`), so a client is not
- * configured with a resource's address.
- */
-export const AGENT_API_METADATA_KEY = "weldall_agents_api" as const;
-export const AGENT_ASSERTION_TYPE = "weldall-agents+jwt" as const;
-export const AGENT_ASSERTION_PURPOSE = "agents:read" as const;
+export { AGENT_API_METADATA_KEY, AGENT_CATALOG_METADATA_KEY } from "@weldall/sdk";
 
-const PAGE_LIMIT_BYTES = 2_097_152;
 const MAX_PAGES = 100;
 const MAX_AGENTS = 5_000;
 /**
@@ -59,10 +62,6 @@ export class AgentCatalogError extends Error {
   }
 }
 
-const GLOBAL_SCOPE = /^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$/;
-const dateTime = z.iso.datetime().transform((value) => new Date(value));
-/** The largest value of an `INTEGER` column (`revision`, `configVersion`). */
-const INT4_MAX = 2_147_483_647;
 /** Deeper `config.definition` values are refused before they reach the JSON column. */
 const MAX_DEFINITION_DEPTH = 64;
 
@@ -73,7 +72,6 @@ const MAX_DEFINITION_DEPTH = 64;
  */
 const UNSTORABLE_TEXT = /\u0000|\p{Cs}/u;
 const storableText = (value: string): boolean => !UNSTORABLE_TEXT.test(value);
-const text = () => z.string().refine(storableText, "contains text that cannot be stored");
 
 /** Every key and string in a JSON value is storable text, and it is at most `depth` levels deep. */
 function storableJson(value: unknown, depth: number): boolean {
@@ -87,50 +85,27 @@ function storableJson(value: unknown, depth: number): boolean {
 }
 
 /**
- * Fields Weldall does not know are ignored and not stored, so a resource can add fields without
- * its agents being left out; the known fields are checked strictly.
+ * A published agent (the shared contract) that PostgreSQL can also store, with its dates read.
+ * The id, scopes and format are already limited to storable characters by the contract.
  */
-const publishedAgentSchema = z.object({
-  id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-  name: text().min(1).max(200),
-  description: text().max(1_000),
-  /** Weldall user id of the person who shared the agent. */
-  owner: text().min(1).max(200),
-  /** Holding any one of these is enough to use the agent. */
-  scopes: z
-    .array(z.string().max(200).regex(GLOBAL_SCOPE))
-    .max(100)
-    .refine((scopes) => new Set(scopes).size === scopes.length),
-  config: z.object({
-    format: z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/),
-    version: z.number().int().min(1).max(INT4_MAX),
-    /** Passed on as it is; only checked to be an object PostgreSQL can store. */
-    definition: z
-      .record(z.string(), z.unknown())
-      .refine(
-        (definition) => storableJson(definition, MAX_DEFINITION_DEPTH),
-        "contains a value that cannot be stored",
-      ),
-  }),
-  revision: z.number().int().min(1).max(INT4_MAX),
-  createdAt: dateTime,
-  updatedAt: dateTime,
-  expiresAt: dateTime,
-});
-export type PublishedAgent = z.output<typeof publishedAgentSchema>;
+const storedAgentSchema = publishedAgentSchema
+  .refine(
+    (agent) =>
+      storableText(agent.name) &&
+      storableText(agent.description) &&
+      storableText(agent.owner) &&
+      storableJson(agent.config.definition, MAX_DEFINITION_DEPTH),
+    "contains a value that cannot be stored",
+  )
+  .transform((agent) => ({
+    ...agent,
+    createdAt: new Date(agent.createdAt),
+    updatedAt: new Date(agent.updatedAt),
+    expiresAt: new Date(agent.expiresAt),
+  }));
+/** An agent as it is read from a resource and stored. */
+export type DiscoveredAgentInput = z.output<typeof storedAgentSchema>;
 
-/** The envelope is checked strictly; each agent in it on its own (`parseAgentCatalogPage`). */
-const agentCatalogPageSchema = z.strictObject({
-  schemaVersion: z.literal(AGENT_CATALOG_SCHEMA_VERSION),
-  resource: z.string(),
-  agents: z.array(z.unknown()).max(500),
-  nextCursor: z.string().min(1).max(200).optional(),
-});
-
-const agentApiSchema = z.strictObject({
-  endpoint: z.string().max(2_000),
-  scope: z.string().max(200).regex(GLOBAL_SCOPE),
-});
 /** The agents API a resource names in its metadata; throws when it is malformed. */
 export const parseAgentApi = (value: unknown) => agentApiSchema.parse(value);
 
@@ -141,13 +116,13 @@ export const parseAgentApi = (value: unknown) => agentApiSchema.parse(value);
 export function parseAgentCatalogPage(
   value: unknown,
   expectedResource: string,
-): { agents: PublishedAgent[]; skipped: number; nextCursor: string | undefined } {
+): { agents: DiscoveredAgentInput[]; skipped: number; nextCursor: string | undefined } {
   const page = agentCatalogPageSchema.parse(value);
   if (page.resource !== expectedResource) throw new TypeError("agent catalog resource mismatch");
-  const agents: PublishedAgent[] = [];
+  const agents: DiscoveredAgentInput[] = [];
   let skipped = 0;
   for (const candidate of page.agents) {
-    const parsed = publishedAgentSchema.safeParse(candidate);
+    const parsed = storedAgentSchema.safeParse(candidate);
     if (parsed.success) agents.push(parsed.data);
     else skipped += 1;
   }
@@ -165,11 +140,11 @@ export async function fetchAgentCatalog(input: {
   now: Date;
   /** Reads a JSON body of at most `limit` bytes (shared with the skill catalog refresh). */
   readJson: (response: Response, limit: number) => Promise<unknown>;
-}): Promise<{ agents: PublishedAgent[]; skipped: number }> {
+}): Promise<{ agents: DiscoveredAgentInput[]; skipped: number }> {
   const { resourceIdentifier, endpoint, fetcher, readJson } = input;
   const deadline = AbortSignal.timeout(TOTAL_TIMEOUT_MS);
   const issuedAt = Math.floor(input.now.getTime() / 1_000);
-  const agents = new Map<string, PublishedAgent>();
+  const agents = new Map<string, DiscoveredAgentInput>();
   const cursors = new Set<string>();
   let cursor: string | undefined;
   let bytes = 0;
@@ -206,7 +181,7 @@ export async function fetchAgentCatalog(input: {
     if (!response.ok) throw new AgentCatalogError("agents_unavailable");
     let page: ReturnType<typeof parseAgentCatalogPage>;
     try {
-      const body = await readJson(response, PAGE_LIMIT_BYTES);
+      const body = await readJson(response, AGENT_CATALOG_PAGE_BYTE_LIMIT);
       bytes += JSON.stringify(body).length;
       page = parseAgentCatalogPage(body, resourceIdentifier);
     } catch {
