@@ -7,6 +7,7 @@ import {
   resolveLucideIconNode,
 } from "../src/server/skills/appearance-icons";
 import { brandIconOptions, resolveBrandIcon } from "../src/server/skills/brand-icons";
+import { lucideIconAliases } from "../src/server/skills/lucide-aliases";
 
 describe("skill appearance form", () => {
   it("saves an opened skill with unchanged appearance values exactly as stored", () => {
@@ -42,6 +43,13 @@ describe("brand and icon catalogs", () => {
     expect(resolveBrandIcon("hubspot")?.path).toMatch(/^M/u);
     expect(resolveBrandIcon("not-a-brand")).toBeUndefined();
     expect(resolveBrandIcon(undefined)).toBeUndefined();
+  });
+
+  it("maps every deprecated Lucide name to its current, tagged name", () => {
+    expect(lucideIconAliases["area-chart"]).toBe("chart-area");
+    const untagged = lucideIconNames.filter((name) => !(name in lucideIconTags));
+    expect(untagged.filter((name) => !(name in lucideIconAliases))).toEqual([]);
+    expect(Object.values(lucideIconAliases).every((name) => name in lucideIconTags)).toBe(true);
   });
 
   it("has search tags for Lucide icons from the same Lucide version", () => {

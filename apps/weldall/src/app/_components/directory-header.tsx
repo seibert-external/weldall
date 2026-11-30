@@ -10,7 +10,12 @@ export function DirectoryHeader({
 }) {
   return (
     <header className="directory-header">
-      <a className="directory-brand" href="/" aria-label="Skill directory home">
+      <a
+        className="directory-brand"
+        data-fallback={logoUrls.light ? undefined : ""}
+        href="/"
+        aria-label="Skill directory home"
+      >
         {logoUrls.light ? (
           <ThemeLogo
             lightUrl={logoUrls.light}

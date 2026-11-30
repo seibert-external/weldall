@@ -48,7 +48,8 @@ export const SKILL_COLOR_SWATCHES: readonly { name: string; color: string }[] = 
 
 /**
  * A gradient for a colour the admin picked. The colour is kept as it is when a white icon
- * reaches 3:1 on it and only darkened as far as needed otherwise; very dark colours are
+ * reaches 3:1 on it and only darkened as far as needed otherwise, and the lighter second
+ * stop is held to 3:1 as well; very dark colours are
  * lifted a little. The dark variant never drops below a level that still stands out from
  * a dark page.
  */
@@ -59,8 +60,13 @@ export function gradientFromColor(hex: string): SkillGradient {
     L -= 0.01;
   }
   const start = L === color.L ? hex.toLowerCase() : oklchToHex({ L, C: color.C, H: color.H });
+  // The second stop is lighter; it is pulled back towards the first until white keeps 3:1.
+  const endAt = (endL: number) => oklchToHex({ L: endL, C: color.C * 0.8, H: color.H + 14 });
+  let endL = L + 0.12;
+  while (endL > L && contrastRatio(SKILL_ICON_LIGHT, endAt(endL)) < 3) endL -= 0.01;
+  const end = contrastRatio(SKILL_ICON_LIGHT, endAt(endL)) >= 3 ? endAt(endL) : start;
   return {
-    light: [start, oklchToHex({ L: L + 0.12, C: color.C * 0.8, H: color.H + 14 })],
+    light: [start, end],
     dark: [
       oklchToHex({ L: Math.max(0.3, L - 0.18), C: color.C * 0.85, H: color.H }),
       oklchToHex({ L: Math.max(0.38, L - 0.05), C: color.C * 0.9, H: color.H + 10 }),

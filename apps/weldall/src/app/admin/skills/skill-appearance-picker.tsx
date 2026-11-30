@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Text } from "@astryxdesign/core/Text";
@@ -43,6 +43,7 @@ export function SkillAppearancePicker({
   onChange,
   isReadOnly,
   iconTags,
+  iconAliases,
   brandOptions,
 }: {
   seed: string;
@@ -50,12 +51,15 @@ export function SkillAppearancePicker({
   onChange: (next: Partial<AppearanceValues>) => void;
   isReadOnly: boolean;
   iconTags: Record<string, string>;
+  /** Deprecated Lucide names mapped to the current name the grid lists. */
+  iconAliases: Record<string, string>;
   brandOptions: BrandIconOption[];
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<IconFilter>("all");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const iconNames = useMemo(() => Object.keys(iconTags), [iconTags]);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const brandsBySlug = useMemo(
     () => new Map(brandOptions.map((brand) => [brand.slug, brand])),
@@ -104,7 +108,8 @@ export function SkillAppearancePicker({
   // automatic one.
   const brand = values.brandIcon ? brandsBySlug.get(values.brandIcon) : undefined;
   const isBrand = brand !== undefined;
-  const isKnownIcon = Object.hasOwn(iconTags, values.icon);
+  const iconName = iconAliases[values.icon] ?? values.icon;
+  const isKnownIcon = Object.hasOwn(iconTags, iconName);
   const currentGradient = gradientOf(values);
   const selectedSwatch = currentGradient
     ? SKILL_COLOR_SWATCHES.find((swatch) =>
@@ -117,7 +122,7 @@ export function SkillAppearancePicker({
   const previewIconUrl = brand
     ? brandIconUrl(brand.slug)
     : isKnownIcon
-      ? lucideIconUrl(values.icon)
+      ? lucideIconUrl(iconName)
       : undefined;
   const previewBrand = brand ? { hex: brand.hex } : undefined;
   // Without a skill ID the slug-based fallback is not known yet, so the preview shows a
@@ -130,7 +135,11 @@ export function SkillAppearancePicker({
   const previewTileIconUrl =
     previewIconUrl ?? (!hasSeed && automaticIcon ? lucideIconUrl("sparkles") : undefined);
 
-  const resetPaging = () => setVisibleCount(PAGE_SIZE);
+  // A new search or filter starts at the top, where the best matches are.
+  const resetPaging = () => {
+    setVisibleCount(PAGE_SIZE);
+    gridRef.current?.scrollTo({ top: 0 });
+  };
   const chooseIcon = (name: string) => onChange({ icon: name, brandIcon: "" });
   // A brand only sets `brandIcon`: `icon` and the stored gradients stay untouched, so clients
   // without brand support keep their icon and the colours return when the brand is removed.
@@ -146,6 +155,10 @@ export function SkillAppearancePicker({
           onChange={(value) => {
             setQuery(value);
             resetPaging();
+          }}
+          // The picker lives inside the skill form; Enter must not submit it.
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.preventDefault();
           }}
           placeholder="Search icons and brands, for example hubspot, mail or report"
           value={query}
@@ -174,6 +187,7 @@ export function SkillAppearancePicker({
           <div
             aria-label="Icons and brands"
             className="skill-appearance-grid"
+            ref={gridRef}
             onScroll={(event) => {
               const grid = event.currentTarget;
               if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 200) {
@@ -191,7 +205,7 @@ export function SkillAppearancePicker({
                 const isSelected =
                   item.kind === "brand"
                     ? values.brandIcon === item.key
-                    : !isBrand && values.icon === item.key;
+                    : !isBrand && iconName === item.key;
                 return (
                   <button
                     aria-label={item.label}

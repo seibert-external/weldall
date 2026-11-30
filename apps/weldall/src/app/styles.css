@@ -417,6 +417,11 @@
     gap: 0.75rem;
   }
 
+  /* The actions must never be squeezed away; the brand gives way instead. */
+  .directory-header-actions > * {
+    flex-shrink: 0;
+  }
+
   .directory-nav {
     position: relative;
     display: flex;
@@ -1555,6 +1560,8 @@
   .welcome-copy-button {
     display: inline-flex;
     width: fit-content;
+    flex-shrink: 0;
+    white-space: nowrap;
     cursor: pointer;
     align-items: center;
     justify-self: start;
@@ -1702,23 +1709,19 @@
   .skill-prompt-terminal-body {
     margin: 0;
     padding: 0.75rem 1rem 1rem;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.6;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
-  .skill-prompt-terminal-body code {
-    font: inherit;
-    color: inherit;
-    background: none;
-    padding: 0;
+  .skill-prompt-terminal-status {
+    margin-inline: auto 0.5rem;
+    font-size: 0.75rem;
+    color: var(--color-text-secondary);
   }
 
-  .skill-prompt-terminal-sign {
-    color: var(--color-text-secondary);
-    user-select: none;
+  .skill-prompt-terminal-status[data-state="failed"] {
+    color: var(--color-error);
   }
 
   .skill-detail-layout {
@@ -1995,6 +1998,11 @@
   @media (max-width: 38rem) {
     .directory-header {
       padding-inline: 1rem;
+    }
+
+    /* The Weldall wordmark does not fit next to search, navigation and account on phones. */
+    .directory-brand[data-fallback] {
+      display: none;
     }
 
     .directory-nav-item {

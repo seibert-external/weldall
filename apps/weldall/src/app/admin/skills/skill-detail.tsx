@@ -42,10 +42,12 @@ const catalogStatuses = {
 export function SkillDetail({
   skillId,
   iconTags,
+  iconAliases,
   brandOptions,
 }: {
   skillId: string | null;
   iconTags: Record<string, string>;
+  iconAliases: Record<string, string>;
   brandOptions: BrandIconOption[];
 }) {
   const trpc = useTRPC();
@@ -379,6 +381,7 @@ export function SkillDetail({
                 {(values) => (
                   <SkillAppearancePicker
                     brandOptions={brandOptions}
+                    iconAliases={iconAliases}
                     iconTags={iconTags}
                     isReadOnly={isReadOnly}
                     onChange={(next) => {

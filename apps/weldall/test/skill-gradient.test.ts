@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   brandGradient,
-  contrastRatio,
   gradientFromColor,
   iconColorFor,
   isHexColor,
@@ -38,7 +37,7 @@ describe("skill gradient", () => {
     for (const color of ["#ffe033", "#5730cc", "#000000", "#ffffff", "#28ac9b"]) {
       const gradient = gradientFromColor(color);
       expect(allColors(gradient).every(isHexColor)).toBe(true);
-      expect(contrastRatio(SKILL_ICON_LIGHT, gradient.light[0])).toBeGreaterThanOrEqual(3);
+      expect(iconColorFor(gradient.light)).toBe(SKILL_ICON_LIGHT);
     }
   });
 
@@ -68,7 +67,7 @@ describe("skill gradient", () => {
       const gradient = gradientFromColor(swatch.color);
       expect(gradient.light[0]).toBe(swatch.color);
       expect(allColors(gradient).every(isHexColor)).toBe(true);
-      expect(contrastRatio(SKILL_ICON_LIGHT, gradient.light[0])).toBeGreaterThanOrEqual(3);
+      expect(iconColorFor(gradient.light)).toBe(SKILL_ICON_LIGHT);
     }
   });
 });

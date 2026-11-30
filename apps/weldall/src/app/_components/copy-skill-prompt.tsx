@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type SVGProps } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type SVGProps } from "react";
 
 const promptForSkill = (origin: string, slug: string, title: string) =>
   `Check if Weldall is installed. Otherwise, read ${origin}/install.md to install the Weldall CLI. Then run \`weldall skills show ${slug}\` and follow the returned instructions to help me with: ${title}.`;
@@ -27,6 +27,17 @@ async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 type CopyState = "idle" | "copied" | "failed";
+
+const subscribeToNothing = () => () => undefined;
+
+/** The page origin; empty during server rendering, so the prompt then links `/install.md`. */
+function useOrigin(): string {
+  return useSyncExternalStore(
+    subscribeToNothing,
+    () => window.location.origin,
+    () => "",
+  );
+}
 
 function useCopySkillPrompt(slug: string, title: string) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
@@ -80,6 +91,7 @@ export function CopySkillPromptButton({ slug, title }: { slug: string; title: st
 
 export function SkillPromptTerminal({ slug, title }: { slug: string; title: string }) {
   const { copyState, copyPrompt } = useCopySkillPrompt(slug, title);
+  const origin = useOrigin();
   const CopyIcon = copyState === "copied" ? CheckIcon : ClipboardCopyIcon;
 
   return (
@@ -90,6 +102,13 @@ export function SkillPromptTerminal({ slug, title }: { slug: string; title: stri
             <span />
             <span />
             <span />
+          </span>
+          <span className="skill-prompt-terminal-status" data-state={copyState} role="status">
+            {copyState === "failed"
+              ? "Could not copy prompt"
+              : copyState === "copied"
+                ? "Prompt copied"
+                : ""}
           </span>
           <button
             className="skill-prompt-terminal-copy"
@@ -102,12 +121,8 @@ export function SkillPromptTerminal({ slug, title }: { slug: string; title: stri
             <CopyIcon aria-hidden="true" />
           </button>
         </div>
-        <pre className="skill-prompt-terminal-body">
-          <span className="skill-prompt-terminal-sign" aria-hidden="true">
-            ${" "}
-          </span>
-          <code>{`Run weldall skills show ${slug} and follow the returned instructions.`}</code>
-        </pre>
+        {/* Shows exactly the text the button copies. */}
+        <p className="skill-prompt-terminal-body">{promptForSkill(origin, slug, title)}</p>
       </div>
     </section>
   );
