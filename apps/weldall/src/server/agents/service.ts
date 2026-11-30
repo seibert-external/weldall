@@ -9,7 +9,8 @@ import { effectiveScopesFor } from "../policy/resources";
  *
  * The policy:
  * - Ownership is its own reason to see an agent. An owner who no longer holds a scope they shared
- *   the agent with still sees and can change their agent; they did not need the scope to write it.
+ *   the agent with still sees their agent. Whether they can still save it with that scope is the
+ *   resource's decision.
  * - A share lasts until the owner (or the resource) takes it back. When the owner loses an
  *   audience scope, the people who still hold it keep seeing the agent: the share was made for
  *   them, and it does not depend on the owner staying part of the audience.
