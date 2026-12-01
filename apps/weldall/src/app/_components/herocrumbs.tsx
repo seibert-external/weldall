@@ -111,14 +111,15 @@ function Herocrumbs({
   const title = titleOverride ?? adminSectionTitles[route];
 
   return (
-    <section className="relative h-20 overflow-hidden px-6">
-      <div className="relative flex h-full w-full flex-nowrap items-center justify-between gap-4 overflow-x-auto overflow-y-hidden">
+    <section className="relative flex min-h-20 items-center px-6 py-4">
+      {/* Actions wrap below the title when they do not fit beside it. */}
+      <div className="relative flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <Heading level={1} color="inherit" className="shrink-0">
           {title}
         </Heading>
         <div
           ref={setActionsTarget}
-          className="herocrumbs-actions ml-auto flex shrink-0 flex-nowrap items-center justify-end gap-2 empty:hidden"
+          className="herocrumbs-actions ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 empty:hidden"
         />
       </div>
     </section>

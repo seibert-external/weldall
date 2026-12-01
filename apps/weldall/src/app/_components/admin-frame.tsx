@@ -182,11 +182,14 @@ function CollapseNavItem() {
   const { isCollapsed, toggle } = useSideNavCollapse();
 
   return (
-    <SideNavItem
-      label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-      icon={isCollapsed ? ExpandSidebarIcon : CollapseSidebarIcon}
-      onClick={toggle}
-    />
+    // SideNavItem drops className on buttons, so the wrapper carries the mobile-menu hook.
+    <div className="admin-collapse-nav-item">
+      <SideNavItem
+        label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+        icon={isCollapsed ? ExpandSidebarIcon : CollapseSidebarIcon}
+        onClick={toggle}
+      />
+    </div>
   );
 }
 

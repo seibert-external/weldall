@@ -78,6 +78,15 @@
     flex: 1 1 auto;
   }
 
+  .admin-collapse-nav-item {
+    display: contents;
+  }
+
+  /* Collapsing the sidebar means nothing inside the mobile menu. */
+  .astryx-mobile-nav .admin-collapse-nav-item {
+    display: none !important;
+  }
+
   .astryx-side-nav.topbar .admin-brand {
     width: auto !important;
     height: auto !important;
@@ -96,7 +105,8 @@
   }
 
   .admin-section-nav .admin-section-nav-item > div > :is(a, button),
-  .admin-footer-nav > :last-child > div > :is(a, button) {
+  .admin-footer-nav > :last-child > div > :is(a, button),
+  .admin-footer-nav > :last-child > .admin-collapse-nav-item > div > button {
     height: 2.25rem !important;
     border-radius: var(--radius-full) !important;
     background: transparent !important;
@@ -108,7 +118,8 @@
   }
 
   .admin-section-nav .admin-section-nav-item > div > :is(a, button):hover,
-  .admin-footer-nav > :last-child > div > :is(a, button):hover {
+  .admin-footer-nav > :last-child > div > :is(a, button):hover,
+  .admin-footer-nav > :last-child > .admin-collapse-nav-item > div > button:hover {
     background: var(--color-background-body) !important;
   }
 
@@ -2134,6 +2145,22 @@
     .directory-heading-actions > .astryx-field {
       width: 100%;
       flex-basis: 100%;
+    }
+
+    /* Admin page actions stack at full width under the title on phones. */
+    .herocrumbs-actions,
+    .herocrumbs-actions .admin-table-action-row {
+      width: 100%;
+    }
+
+    .herocrumbs-actions > *,
+    .herocrumbs-actions .admin-table-action-row > * {
+      flex: 1 1 100%;
+    }
+
+    .herocrumbs-actions .astryx-field,
+    .herocrumbs-actions .astryx-button {
+      width: 100% !important;
     }
 
     .skill-directory-list {
