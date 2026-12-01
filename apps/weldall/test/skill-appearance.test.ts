@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dependencies } from "../package.json";
+import { GET } from "../src/app/api/brand-icons/[slug]/route";
 import { resolveSkillAppearance } from "../src/app/_components/skill-appearance";
 import { appearanceValuesFrom, skillMetaFromForm } from "../src/app/admin/skills/skill-meta";
 import {
@@ -44,6 +45,15 @@ describe("brand and icon catalogs", () => {
     expect(resolveBrandIcon("hubspot")?.path).toMatch(/^M/u);
     expect(resolveBrandIcon("not-a-brand")).toBeUndefined();
     expect(resolveBrandIcon(undefined)).toBeUndefined();
+  });
+
+  it("serves a brand logo in the brand's color, which clients read from it", async () => {
+    const get = (slug: string) =>
+      GET(new Request(`https://weldall.example/api/brand-icons/${slug}`), {
+        params: Promise.resolve({ slug }),
+      });
+    expect(await (await get("hubspot")).text()).toMatch(/^<svg [^>]*fill="#ff7a59"><path d="M/u);
+    expect((await get("not-a-brand")).status).toBe(404);
   });
 
   it("maps every deprecated Lucide name to its current, tagged name", () => {
