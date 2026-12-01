@@ -138,6 +138,7 @@ function DirectoryNavLink({
       className="directory-nav-item"
       aria-current={isActive ? "page" : undefined}
       aria-label={label}
+      title={label}
     >
       {icon}
       <span>{label}</span>

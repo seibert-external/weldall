@@ -46,7 +46,7 @@ export function AdminFrame({ children }: { children: ReactNode }) {
       contentPadding={0}
       sideNav={
         <div
-          className="h-full shrink-0 overflow-hidden transition-[width] duration-300 ease-out"
+          className="admin-side-nav-frame h-full shrink-0 overflow-hidden transition-[width] duration-300 ease-out"
           style={{ width: isCollapsed ? 48 : 280 }}
         >
           <SideNav

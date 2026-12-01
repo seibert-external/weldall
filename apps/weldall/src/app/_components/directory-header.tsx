@@ -1,6 +1,6 @@
 import type { CliLogoUrls } from "@/server/branding";
 import { ThemeLogo } from "./theme-logo";
-import { WeldallLogo } from "./weldall-logo";
+import { WeldallLogo, WeldallMark } from "./weldall-logo";
 
 export function DirectoryHeader({
   children,
@@ -26,7 +26,14 @@ export function DirectoryHeader({
             height={245}
           />
         ) : (
-          <WeldallLogo />
+          <>
+            <span className="directory-brand-full">
+              <WeldallLogo />
+            </span>
+            <span className="directory-brand-mark">
+              <WeldallMark />
+            </span>
+          </>
         )}
       </a>
       <div className="directory-header-actions">{children}</div>
