@@ -53,7 +53,7 @@ import {
   TRANSFER_RETRY_DELAY_MS,
 } from "./git.js";
 import { defaultPrivateGitRoot, PrivateGitDirectory, readExclude } from "./private-git.js";
-import { assertSafeRepository } from "./repository-safety.js";
+import { assertOwnObjects, assertSafeRepository } from "./repository-safety.js";
 import {
   acquirePublishLock,
   clearPendingConflict,
@@ -166,6 +166,12 @@ export async function openRepository(
       "folder_missing",
       `${options.directory} does not exist or is not a folder. Name the app's folder.`,
     );
+  // Before the first git command: depending on its version, git itself opens this file early and
+  // would wait on a FIFO in its place. The check after `rev-parse --git-path` (in
+  // `assertSafeRepository`) covers a git directory that is not `<folder>/.git`.
+  const gitDirectory = join(options.directory, ".git");
+  if ((await stat(gitDirectory).catch(() => null))?.isDirectory())
+    await assertOwnObjects(join(gitDirectory, "objects", "info", "alternates"));
   const git = new GitRepository(
     options.git ?? "git",
     options.directory,
