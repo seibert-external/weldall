@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { explainedLoginError } from "@/lib/login-error-messages";
 import { AppearanceSequence } from "../_components/appearance-sequence";
 import { LoginOptions } from "./login-options";
+import { WeldallLogo } from "../_components/weldall-logo";
 
 export const dynamic = "force-dynamic";
 
@@ -25,13 +26,7 @@ export default async function Login({
         <AppearanceSequence>
           <VStack gap={5} hAlign="stretch">
             <div data-appear>
-              <img
-                src="/assets/images/weldall.png"
-                alt="Weldall"
-                width={182}
-                height={51}
-                className="login-auth-logo"
-              />
+              <WeldallLogo className="login-auth-logo" />
             </div>
             <div data-appear>
               <LoginOptions providers={loginProviders} />
