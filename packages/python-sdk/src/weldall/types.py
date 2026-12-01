@@ -115,6 +115,123 @@ SkillProvider = (
 )
 
 
+class PublishedAgentConfig(TypedDict):
+    format: str
+    version: int
+    # Weldall passes the definition on without reading it; a client checks it before use.
+    definition: dict[str, Any]
+
+
+class PublishedAgent(TypedDict):
+    id: str
+    name: str
+    description: str
+    # Weldall user ID of the person who shared the agent.
+    owner: str
+    # The audience: holding any one of these scopes is enough to use the agent.
+    scopes: list[str]
+    config: PublishedAgentConfig
+    revision: int
+    createdAt: str
+    updatedAt: str
+    expiresAt: str
+
+
+class AgentCatalogPage(TypedDict):
+    schemaVersion: int
+    resource: str
+    agents: list[PublishedAgent]
+    nextCursor: NotRequired[str]
+
+
+class ParsedAgentCatalogPage(TypedDict):
+    agents: list[PublishedAgent]
+    skipped: int
+    next_cursor: str | None
+
+
+class AgentPage(TypedDict):
+    agents: Sequence[PublishedAgent]
+    # Present while more agents follow; Weldall sends it back as ``?cursor=``.
+    next_cursor: NotRequired[str | None]
+
+
+class AgentApi(TypedDict):
+    endpoint: str
+    scope: str
+
+
+class AgentProviderMapping(TypedDict):
+    # Answers one page; the argument is None for the first page.
+    load: Callable[[str | None], AgentPage]
+    # Announced as ``weldall_agents_api``: where clients keep and share agents at this resource.
+    api: NotRequired[AgentApi]
+
+
+class AgentProviderObject(Protocol):
+    def load(self, cursor: str | None) -> AgentPage: ...
+
+
+AgentProvider = AgentProviderMapping | AgentProviderObject
+
+
+class AgentSummaryConfig(TypedDict):
+    format: str
+    version: int
+    definition: Any
+
+
+class AgentSource(TypedDict):
+    type: str
+    key: str
+    name: str
+
+
+class AgentSummary(TypedDict):
+    id: str
+    sourceId: str
+    name: str
+    description: str
+    own: bool
+    ownerName: str | None
+    scopes: list[str]
+    config: AgentSummaryConfig
+    revision: int
+    createdAt: str
+    updatedAt: str
+    expiresAt: str
+    expired: bool
+    source: AgentSource
+
+
+class AgentWarning(TypedDict):
+    source: str
+    code: str
+    count: NotRequired[int]
+
+
+class AgentRegistry(TypedDict):
+    key: str
+    name: str
+    endpoint: str
+    scope: str
+    allowed: bool
+
+
+class AgentAudienceScope(TypedDict):
+    """An audience the person can pick when sharing an agent. Nothing is delegated by it."""
+
+    key: str
+    description: str
+
+
+class AgentList(TypedDict):
+    items: list[AgentSummary]
+    warnings: list[AgentWarning]
+    registries: list[AgentRegistry]
+    shareableScopes: list[AgentAudienceScope]
+
+
 class ConfirmationClaim(TypedDict):
     jkt: str
 
@@ -226,6 +343,7 @@ class WeldallOptions(TypedDict):
     discovery_proxy_origin: NotRequired[str]
     allow_insecure_loopback: NotRequired[bool]
     skills: NotRequired[SkillProvider]
+    agents: NotRequired[AgentProvider]
     mcp: NotRequired[NativeMcpProvider]
 
 

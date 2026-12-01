@@ -67,6 +67,7 @@ The handlers are:
 | `GET /.well-known/oauth-protected-resource/*` | `handlers.protected_resource_metadata`   |
 | `GET /.well-known/jwks.json`                  | `handlers.jwks`                          |
 | `GET /.well-known/weldall-skills`             | `handlers.skills` (when configured)      |
+| `GET /.well-known/weldall-agents`             | `handlers.agents` (when configured)      |
 | `POST /oauth/token`                           | `handlers.token`                         |
 
 ## Protect FastAPI routes
@@ -271,6 +272,51 @@ Catalogs are strictly validated, limited to 100 skills and 1 MiB, and require
 replay protection because Weldall fetches them with one-use signed assertions.
 
 Skills may include exact MCP dependencies with camelCase wire keys, e.g. `[{"connectorKey": "atlassian-mcp", "tools": ["getJiraIssue"], "includeResources": False}]`, or whole-source dependencies such as `[{"kind": "resource", "resourceKey": "billing"}]` and `[{"kind": "connector", "connectorType": "atlassian-mcp"}]`. `SkillMcpDependency` is exported for typing. A skill may declare at most eight distinct dependency selectors; exact dependencies allow up to 32 tools each, and empty tool lists require `includeResources: True`. The SDK sorts dependencies, deduplicates exact tools, and omits empty dependency arrays without mutating input. References may precede connector/scope creation; Weldall checks visibility/access, and the SDK does not provision connectors or credentials.
+
+## Publish shared agents
+
+A service that keeps agents people share with colleagues (an agent registry) can
+publish them, so Weldall lists each one for its owner and its audience. Configure
+a synchronous `load` callable that answers one page at a time; its argument is
+`None` for the first page and otherwise the `next_cursor` of the page before:
+
+```python
+def load_agents(cursor: str | None) -> AgentPage:
+    agents, next_cursor = list_shared_agents(after=cursor, limit=200)
+    return {"agents": agents, "next_cursor": next_cursor}
+
+"agents": {
+    "load": load_agents,
+    # Optional: where clients keep and share agents at this resource.
+    "api": {"endpoint": "https://registry.example.com/api/agents", "scope": "registry:agents"},
+}
+```
+
+Each agent has an `id`, `name`, `description`, the Weldall user ID of its
+`owner`, the `scopes` it is shared with, a `config` (`format`, `version`, and a
+`definition` object), a `revision`, and `createdAt`, `updatedAt`, and
+`expiresAt` timestamps in UTC; `PublishedAgent` is exported for typing. A page
+holds at most 500 agents and 2 MiB of JSON.
+
+An agent's `scopes` are its audience, not a grant: holding any one of them is
+enough to see the agent, and sharing gives nobody a permission. Weldall takes
+`owner` and `scopes` as published, so check when an agent is saved that the
+caller is its owner and holds every scope they share it with. The
+`shareableScopes` in Weldall's `GET /api/me/agents` answer are only the choices
+a client offers; they authorize nothing. An owner keeps seeing their agent after
+they lose one of its audience scopes, and the remaining holders of that scope
+keep seeing it until the owner or the resource withdraws the share.
+
+Weldall does not read `config.definition`. A client must check `format`,
+`version`, and the definition itself before it uses an agent, and refuse what
+it does not know.
+
+Weldall reads the catalog with a one-use signed assertion of type
+`weldall-agents+jwt` whose `purpose` claim is `agents:read`. That value is a JWT
+claim, not an OAuth scope. Agent publication therefore requires replay
+protection. Weldall checks every agent again and leaves out those that break
+the contract; `parse_agent_catalog_page` applies the same check, and
+`parse_agent_list` checks the answer of `GET /api/me/agents`.
 
 ## Use managed signing keys
 

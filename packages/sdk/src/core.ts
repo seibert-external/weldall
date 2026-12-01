@@ -10,6 +10,15 @@ import { MACHINE_TOKEN_LIFETIME_SECONDS, MACHINE_TOKEN_TYP } from "./machine.js"
 import { parseScope } from "./scope.js";
 import { nativeMcpMetadataSchema } from "./mcp/native.js";
 import { consumeReplay } from "./replay.js";
+import {
+  AGENT_API_METADATA_KEY,
+  AGENT_ASSERTION_PURPOSE,
+  AGENT_ASSERTION_TYPE,
+  AGENT_CATALOG_METADATA_KEY,
+  AGENT_CATALOG_PATH,
+  agentApiSchema,
+  loadAgentCatalogPage,
+} from "./agents.js";
 import { loadSkillCatalog, SKILL_ASSERTION_TYPE, SKILL_CATALOG_PATH } from "./skills.js";
 import {
   assertSigningConfig,
@@ -95,6 +104,26 @@ export function initWeldall(host: string, options: WeldallOptions) {
     if (options.replayStore === "disabled")
       throw new TypeError("skill publication requires replay protection");
   }
+  if (options.agents) {
+    if (typeof options.agents.load !== "function")
+      throw new TypeError("agents must configure load");
+    if (options.replayStore === "disabled")
+      throw new TypeError("agent publication requires replay protection");
+    if (options.agents.api) {
+      // Weldall accepts the API only on the resource's origin and only with the resource's own scope.
+      const api = agentApiSchema.parse(options.agents.api);
+      const endpoint = new URL(api.endpoint);
+      if (
+        endpoint.origin !== publicOriginUrl.origin ||
+        endpoint.username ||
+        endpoint.password ||
+        endpoint.search ||
+        endpoint.hash ||
+        !supportedScopes.includes(api.scope)
+      )
+        throw new TypeError("agents API endpoint and scope must match this resource");
+    }
+  }
   const mcpMetadata = options.mcp
     ? nativeMcpMetadataSchema.parse(options.mcp.metadata(publicOriginUrl.origin))
     : undefined;
@@ -126,6 +155,7 @@ export function initWeldall(host: string, options: WeldallOptions) {
   );
   const tokenEndpoint = `${issuer}/oauth/token`;
   const skillsEndpoint = `${issuer}${SKILL_CATALOG_PATH}`;
+  const agentsEndpoint = `${issuer}${AGENT_CATALOG_PATH}`;
 
   const ready = async () => {
     await Promise.all([discovery.ready(), validatedJwks(signing)]);
@@ -185,13 +215,26 @@ export function initWeldall(host: string, options: WeldallOptions) {
     return payload as IdJagClaims;
   };
 
-  const verifySkillAssertion = async (assertion: string): Promise<JWTPayload> => {
+  /**
+   * The assertion Weldall signs to read a catalog: for exactly this endpoint and resource, with
+   * the catalog's `purpose` claim (a statement of intent, not an OAuth scope), and usable once.
+   */
+  const verifyCatalogAssertion = async (
+    assertion: string,
+    catalog: {
+      label: "skill" | "agent";
+      type: string;
+      endpoint: string;
+      purpose: string;
+      replayNamespace: "skills" | "agents";
+    },
+  ): Promise<JWTPayload> => {
     const validate = async (refresh: boolean) => {
-      const { kid, jwk } = await discovery.getSigningKey(assertion, SKILL_ASSERTION_TYPE, refresh);
+      const { kid, jwk } = await discovery.getSigningKey(assertion, catalog.type, refresh);
       const result = await jwtVerify(assertion, await importJWK(jwk, "ES256"), {
         algorithms: ["ES256"],
         issuer: hostUrl.origin,
-        audience: skillsEndpoint,
+        audience: catalog.endpoint,
         requiredClaims: ["iss", "sub", "aud", "resource", "purpose", "exp", "iat", "jti"],
         maxTokenAge: "60s",
         clockTolerance: 5,
@@ -210,15 +253,19 @@ export function initWeldall(host: string, options: WeldallOptions) {
       } catch (error) {
         if (error instanceof WeldallAuthError && error.code === "temporarily_unavailable")
           throw error;
-        throw new WeldallAuthError("invalid_token", "skill assertion validation failed", 401);
+        throw new WeldallAuthError(
+          "invalid_token",
+          `${catalog.label} assertion validation failed`,
+          401,
+        );
       }
     }
     if (
       payload.iss !== hostUrl.origin ||
       payload.sub !== hostUrl.origin ||
-      payload.aud !== skillsEndpoint ||
+      payload.aud !== catalog.endpoint ||
       payload.resource !== resource ||
-      payload.purpose !== "skills:read" ||
+      payload.purpose !== catalog.purpose ||
       typeof payload.jti !== "string" ||
       payload.jti.length < 1 ||
       payload.jti.length > 128 ||
@@ -227,20 +274,27 @@ export function initWeldall(host: string, options: WeldallOptions) {
       (payload.exp as number) <= (payload.iat as number) ||
       (payload.exp as number) - (payload.iat as number) > 60
     ) {
-      throw new WeldallAuthError("invalid_token", "invalid skill assertion claims", 401);
+      throw new WeldallAuthError("invalid_token", `invalid ${catalog.label} assertion claims`, 401);
     }
     await consumeReplay(
       replayStore,
-      "skills",
+      catalog.replayNamespace,
       payload.jti,
       new Date(((payload.exp as number) + 6) * 1000),
       {
         code: "invalid_token",
-        message: "skill assertion was already used",
+        message: `${catalog.label} assertion was already used`,
         status: 401,
       },
     );
     return payload;
+  };
+
+  const bearerAssertion = (request: Request): string => {
+    const match = request.headers.get("authorization")?.match(/^Bearer ([^\s,]+)$/);
+    if (!match)
+      throw new WeldallAuthError("invalid_token", "exactly one Bearer assertion is required", 401);
+    return match[1]!;
   };
 
   const skills = async (request: Request): Promise<Response> => {
@@ -248,15 +302,13 @@ export function initWeldall(host: string, options: WeldallOptions) {
     try {
       if (request.method !== "GET")
         return new Response(null, { status: 405, headers: { allow: "GET" } });
-      const authorization = request.headers.get("authorization");
-      const match = authorization?.match(/^Bearer ([^\s,]+)$/);
-      if (!match)
-        throw new WeldallAuthError(
-          "invalid_token",
-          "exactly one Bearer assertion is required",
-          401,
-        );
-      await verifySkillAssertion(match[1]!);
+      await verifyCatalogAssertion(bearerAssertion(request), {
+        label: "skill",
+        type: SKILL_ASSERTION_TYPE,
+        endpoint: skillsEndpoint,
+        purpose: "skills:read",
+        replayNamespace: "skills",
+      });
       const catalog = await loadSkillCatalog(options.skills, resource);
       return Response.json(catalog, {
         headers: { "cache-control": "private, no-store" },
@@ -267,6 +319,38 @@ export function initWeldall(host: string, options: WeldallOptions) {
         {
           error: "temporarily_unavailable",
           error_description: "Skill catalog unavailable",
+        },
+        { status: 503, headers: { "cache-control": "no-store" } },
+      );
+    }
+  };
+
+  /** One page of the agent catalog; Weldall asks for the next with `?cursor=<nextCursor>`. */
+  const agents = async (request: Request): Promise<Response> => {
+    if (!options.agents) return new Response(null, { status: 404 });
+    try {
+      if (request.method !== "GET")
+        return new Response(null, { status: 405, headers: { allow: "GET" } });
+      await verifyCatalogAssertion(bearerAssertion(request), {
+        label: "agent",
+        type: AGENT_ASSERTION_TYPE,
+        endpoint: agentsEndpoint,
+        purpose: AGENT_ASSERTION_PURPOSE,
+        replayNamespace: "agents",
+      });
+      const cursors = new URL(request.url).searchParams.getAll("cursor");
+      if (cursors.length > 1 || cursors[0] === "" || (cursors[0]?.length ?? 0) > 200)
+        throw new WeldallAuthError("invalid_request", "invalid cursor", 400);
+      const page = await loadAgentCatalogPage(options.agents, resource, cursors[0]);
+      return Response.json(page, {
+        headers: { "cache-control": "private, no-store" },
+      });
+    } catch (error) {
+      if (error instanceof WeldallAuthError) return oauthErrorResponse(error);
+      return Response.json(
+        {
+          error: "temporarily_unavailable",
+          error_description: "Agent catalog unavailable",
         },
         { status: 503, headers: { "cache-control": "no-store" } },
       );
@@ -560,9 +644,12 @@ export function initWeldall(host: string, options: WeldallOptions) {
         bearer_methods_supported: ["header"],
         dpop_signing_alg_values_supported: ["ES256"],
         ...(options.skills ? { weldall_skills_endpoint: skillsEndpoint } : {}),
+        ...(options.agents ? { [AGENT_CATALOG_METADATA_KEY]: agentsEndpoint } : {}),
+        ...(options.agents?.api ? { [AGENT_API_METADATA_KEY]: options.agents.api } : {}),
         ...(mcpMetadata ? { weldall_mcp: mcpMetadata } : {}),
       }),
     skills,
+    agents,
     jwks: async (_request?: Request) => Response.json({ keys: await validatedJwks(signing) }),
   };
   return {
@@ -571,6 +658,7 @@ export function initWeldall(host: string, options: WeldallOptions) {
     resource,
     tokenEndpoint,
     skillsEndpoint: options.skills ? skillsEndpoint : undefined,
+    agentsEndpoint: options.agents ? agentsEndpoint : undefined,
     mcpMetadata,
     ready,
     verify,
