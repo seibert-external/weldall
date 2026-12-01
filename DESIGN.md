@@ -9,7 +9,7 @@ colors:
   text-primary: "#171717"
   text-secondary: "#737373"
   border: "#ebebeb"
-  primary: "#262626"
+  primary: "#5730cc"
   on-primary: "#ffffff"
 typography:
   display:
@@ -111,6 +111,7 @@ Use Astryx neutral theme tokens whenever possible.
 - **Surface:** `background-surface` is the fill of cards, which hold forms, tables, and panels.
 - **Muted:** `background-muted` is only for secondary grouping or low-emphasis areas.
 - **Borders:** `border` (`#ebebeb`) is the only allowed border color for UI boundaries in every color mode.
+- **Primary:** the lilac accent (`#5730cc`, `#828be2` in dark mode) fills primary buttons.
 - **Text:** keep primary copy on `text-primary`; use `text-secondary` for metadata, descriptions, labels, and table support text.
 
 ## Typography
@@ -198,7 +199,7 @@ During async work, keep the button label stable and set the component's `isLoadi
 
 ### Navigation
 
-The sidebar follows the same border-first language: a surface-colored column with a 1px right border. Navigation items are neutral pills; the selected item gets a grey pill fill and semibold text, with no per-section colors. Weldall is rendered as text in the expanded sidebar and as a bordered rectangle containing its initial in collapsed mode.
+The sidebar follows the same border-first language: a surface-colored column with a 1px right border. Navigation items are neutral pills; the selected item gets a grey pill fill and semibold text, with no per-section colors. The expanded sidebar shows the Weldall logo, the collapsed one the W mark.
 
 ## Do's and Don'ts
 

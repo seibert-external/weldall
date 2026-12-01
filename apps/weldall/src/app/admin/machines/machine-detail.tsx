@@ -372,7 +372,7 @@ export function MachineDetail({ machineId }: { machineId: string | null }) {
                 </Card>
               </section>
 
-              <section className="grid gap-4" aria-labelledby="initial-access-title">
+              <section className="grid grid-cols-1 gap-4" aria-labelledby="initial-access-title">
                 <SectionHeading
                   description="Select resources and scopes independently. Requested scopes must be supported by the requested resource."
                   id="initial-access-title"
@@ -424,7 +424,7 @@ export function MachineDetail({ machineId }: { machineId: string | null }) {
 
         {!isNew && machine ? (
           <>
-            <section className="grid gap-4" aria-labelledby="registered-keys-title">
+            <section className="grid grid-cols-1 gap-4" aria-labelledby="registered-keys-title">
               <SectionHeading
                 description="Overlapping active keys allow zero-downtime rotation. Revoke the old key after every caller has switched."
                 id="registered-keys-title"
@@ -506,7 +506,7 @@ export function MachineDetail({ machineId }: { machineId: string | null }) {
               </Card>
             </section>
 
-            <section className="grid gap-4" aria-labelledby="machine-access-title">
+            <section className="grid grid-cols-1 gap-4" aria-labelledby="machine-access-title">
               <SectionHeading
                 description="Select resources and scopes independently. Requested scopes must be supported by the requested resource."
                 id="machine-access-title"

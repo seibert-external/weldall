@@ -332,7 +332,21 @@ export function SkillAppearancePicker({
         </details>
 
         {!isReadOnly ? (
-          <div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              isDisabled={values.icon === ""}
+              label="Remove icon"
+              onClick={() => onChange({ icon: "" })}
+              type="button"
+              variant="secondary"
+            />
+            <Button
+              isDisabled={values.brandIcon === ""}
+              label="Remove brand"
+              onClick={() => onChange({ brandIcon: "" })}
+              type="button"
+              variant="secondary"
+            />
             <Button
               label="Reset icons and colors"
               onClick={() => onChange({ icon: "", brandIcon: "", ...emptyGradient() })}
@@ -360,7 +374,7 @@ function colorHint(
   }
   return hasGradient
     ? "The light and dark gradients are automatically generated from the selected color."
-    : "Without a color, the skill gets an automatic Seibert gradient.";
+    : "Without a color, the skill gets an automatic gradient.";
 }
 
 const PLACEHOLDER_GRADIENT = {

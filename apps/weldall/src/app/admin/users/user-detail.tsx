@@ -81,7 +81,7 @@ export function UserDetail({ userId }: { userId: string }) {
         </Card>
       </section>
       <hr className="border-border m-0 border-0 border-t" />
-      <section className="grid gap-5" aria-labelledby="user-access-title">
+      <section className="grid grid-cols-1 gap-5" aria-labelledby="user-access-title">
         <div className="grid gap-1">
           <h2 className="m-0 text-xl font-semibold" id="user-access-title">
             Effective access
@@ -135,7 +135,7 @@ function AccessTabs({ access }: { access: UserAccessDto }) {
   const panelId = (tab: AccessTab) => `${id}-${tab}-panel`;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <TabList
         aria-label="Effective access categories"
         hasDivider

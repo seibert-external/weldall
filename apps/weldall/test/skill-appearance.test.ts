@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dependencies } from "../package.json";
 import { resolveSkillAppearance } from "../src/app/_components/skill-appearance";
 import { appearanceValuesFrom, skillMetaFromForm } from "../src/app/admin/skills/skill-meta";
 import {
@@ -54,7 +55,7 @@ describe("brand and icon catalogs", () => {
 
   it("has search tags for Lucide icons from the same Lucide version", () => {
     expect(lucideIconTags["mail"]).toContain("email");
-    expect(Object.keys(lucideIconTags).every((name) => lucideIconNames.includes(name))).toBe(true);
+    expect(dependencies["lucide-static"]).toBe(dependencies["lucide-react"]);
   });
 });
 
