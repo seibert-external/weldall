@@ -1398,6 +1398,21 @@ describe.skipIf(reason !== null)(
       expect(tree).not.toContain("~refs_weldall");
     });
 
+    it("fetches and pushes with the helper it is given when no weldall is on PATH", async () => {
+      const { folder } = await published();
+      // As inside an application that ships the CLI beside itself: git finds no `weldall`.
+      const environment = { ...fake.publishEnvironment(), PATH: "/usr/bin:/bin" };
+      await writeTree(folder, { "src/a.ts": "without weldall on PATH\n" });
+      await expect(publish(folder, { environment })).rejects.toMatchObject({
+        code: "git_authentication",
+      });
+      const result = await publish(folder, {
+        environment,
+        credentialHelper: `!'${join(fake.root, "bin", "weldall")}' git-credential`,
+      });
+      expect(result.outcome).toBe("published");
+    });
+
     it("ignores GIT_DIR and GIT_WORK_TREE that point at another repository", async () => {
       const { folder } = await published();
       const other = join(fake.root, `other-${counter}`);

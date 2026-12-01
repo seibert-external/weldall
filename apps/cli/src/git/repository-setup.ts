@@ -1,4 +1,6 @@
+import { isAbsolute } from "node:path";
 import { CliError } from "../errors.js";
+import { installMode, type InstallMode } from "../install-mode.js";
 import { printable } from "./printable.js";
 import { GitCommandError, type GitRepository } from "../publish/git.js";
 import { GIT_ACCESS_ENV, isGitProxyPath, type GitAccess } from "./credential-helper.js";
@@ -9,6 +11,31 @@ import { GIT_ACCESS_ENV, isGitProxyPath, type GitAccess } from "./credential-hel
  * git reports `command not found`; `gitProxyEnvironment` then still prevents a prompt.
  */
 export const GIT_CREDENTIAL_HELPER = "!weldall git-credential";
+
+/** One word for the shell git starts a helper with (also Git for Windows runs it through sh). */
+const shellWord = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+
+/**
+ * The helper as this running CLI: its own executable (and, for the npm package, its script) by
+ * absolute path. `weldall app publish` and `sync` give it to git on the command line for their
+ * own fetch and push, because a CLI that an application ships beside itself is not on PATH, and
+ * another `weldall` on PATH may be older. The folder's config keeps the name from PATH for the
+ * person's own git commands. Null when the CLI cannot name itself.
+ */
+export function ownGitCredentialHelper(
+  mode: InstallMode = installMode,
+  runtime: { execPath: string; execArgv: readonly string[]; script: string | undefined } = {
+    execPath: process.execPath,
+    execArgv: process.execArgv,
+    script: process.argv[1],
+  },
+): string | null {
+  if (!isAbsolute(runtime.execPath)) return null;
+  if (mode === "standalone") return `!${shellWord(runtime.execPath)} git-credential`;
+  if (!runtime.script || !isAbsolute(runtime.script)) return null;
+  const words = [runtime.execPath, ...runtime.execArgv, runtime.script].map(shellWord);
+  return `!${words.join(" ")} git-credential`;
+}
 
 /**
  * Sends pushes in one piece. Apple Git 2.39.3 with libcurl 8.7.1 aborts chunked pushes over 1 to
@@ -60,11 +87,14 @@ export function parseGitProxyRemote(remoteUrl: string): GitProxyRemote {
  * value clears every helper configured before it (system, global, or the keychain), so a
  * credential reaches no other helper and is stored nowhere.
  */
-export function gitProxySettings(remoteUrl: string): Array<[string, string]> {
+export function gitProxySettings(
+  remoteUrl: string,
+  helper: string = GIT_CREDENTIAL_HELPER,
+): Array<[string, string]> {
   const { scope } = parseGitProxyRemote(remoteUrl);
   return [
     [`credential.${scope}.helper`, ""],
-    [`credential.${scope}.helper`, GIT_CREDENTIAL_HELPER],
+    [`credential.${scope}.helper`, helper],
     [`credential.${scope}.useHttpPath`, "true"],
     [`http.${scope}.postBuffer`, String(GIT_POST_BUFFER_BYTES)],
   ];

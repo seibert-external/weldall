@@ -100,6 +100,11 @@ export interface PublishOptions extends RegistryApiOptions {
   branchName?: () => string;
   /** Parent of the CLI's private git directories (default `~/.weldall/git`); tests move it. */
   privateGitRoot?: string;
+  /**
+   * The credential helper git gets for publish's own fetch and push (`ownGitCredentialHelper`);
+   * without it, the name from PATH as in the folder's config.
+   */
+  credentialHelper?: string;
 }
 
 export type PublishOutcome = "published" | "nothing_to_publish" | "synced" | "conflict" | "refused";
@@ -1021,7 +1026,7 @@ class PublishRun {
           network: true,
           access,
           isolated: true,
-          config: gitProxySettings(remoteUrl),
+          config: gitProxySettings(remoteUrl, this.options.credentialHelper),
         });
         return;
       } catch (error) {

@@ -2,6 +2,7 @@ import { define } from "gunshi";
 import { resolveWeldallConfig } from "./config.js";
 import { CliError } from "./errors.js";
 import { runGitCredentialHelper } from "./git/credential-helper.js";
+import { ownGitCredentialHelper } from "./git/repository-setup.js";
 import { directOpenRegistry, directWeldallAccess } from "./git/weldall-access.js";
 import { info, palette, printWideUi, TableCard, terminalText, type TableColumn } from "./output.js";
 import {
@@ -104,8 +105,10 @@ async function runPublishCommand(
   options: Omit<PublishOptions, "directory" | "registries" | "decisions">,
 ) {
   try {
+    const helper = ownGitCredentialHelper();
     const result = await publishApp({
       ...options,
+      ...(helper ? { credentialHelper: helper } : {}),
       directory: values.dir ?? process.cwd(),
       decisions: parseDecisions(values.decide),
       registries: directOpenRegistry(await resolveWeldallConfig()),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ownGitCredentialHelper } from "../src/git/repository-setup.js";
 import { allowedChoices, hasConflictMarkers, parseMergeTree } from "../src/publish/conflicts.js";
 import { MAX_PUBLISHED_FILE_BYTES, refusalReason } from "../src/publish/file-safety.js";
 import {
@@ -818,5 +819,35 @@ describe("apps of the person", () => {
     await expect(
       confirmMyApp({ directory: "/nonexistent/weldall-app", registries: notOpened }),
     ).rejects.toMatchObject({ code: "folder_missing" });
+  });
+});
+
+describe("the credential helper as the running CLI", () => {
+  it("names a standalone executable by its absolute path, quoted for the shell", () => {
+    expect(
+      ownGitCredentialHelper("standalone", {
+        execPath: "/Applications/Some App.app/it's/weldall",
+        execArgv: [],
+        script: "/ignored.js",
+      }),
+    ).toBe("!'/Applications/Some App.app/it'\\''s/weldall' git-credential");
+  });
+
+  it("names the runtime, its options and the script for the npm package", () => {
+    expect(
+      ownGitCredentialHelper("npm", {
+        execPath: "/usr/local/bin/node",
+        execArgv: ["--use-system-ca"],
+        script: "/opt/weldall/dist/index.js",
+      }),
+    ).toBe("!'/usr/local/bin/node' '--use-system-ca' '/opt/weldall/dist/index.js' git-credential");
+  });
+
+  it("gives nothing when it cannot name itself by absolute path", () => {
+    const runtime = { execPath: "node", execArgv: [], script: "/opt/weldall/dist/index.js" };
+    expect(ownGitCredentialHelper("npm", runtime)).toBeNull();
+    expect(
+      ownGitCredentialHelper("npm", { ...runtime, execPath: "/usr/bin/node", script: undefined }),
+    ).toBeNull();
   });
 });
