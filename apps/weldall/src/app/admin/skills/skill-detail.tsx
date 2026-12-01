@@ -299,6 +299,30 @@ export function SkillDetail({
                   />
                 )}
               </form.Field>
+              <form.Field
+                name="content"
+                validators={{
+                  onBlur: ({ value }) => validateRequiredText(value, "Markdown", 100_000),
+                  onSubmit: ({ value }) => validateRequiredText(value, "Markdown", 100_000),
+                }}
+              >
+                {(field) => (
+                  <TextArea
+                    isDisabled={isReadOnly}
+                    isRequired
+                    label="Markdown instructions"
+                    maxLength={100_000}
+                    onBlur={field.handleBlur}
+                    onChange={field.handleChange}
+                    placeholder={
+                      "Use `weldall request --scope expenses:read https://…` to load expenses.\n\nThis is useful when…"
+                    }
+                    rows={22}
+                    {...fieldStatusProps(field)}
+                    value={String(field.state.value)}
+                  />
+                )}
+              </form.Field>
               <form.Field name="requiredScopes">
                 {(field) => (
                   <MultiSelector
@@ -407,30 +431,6 @@ export function SkillDetail({
                     placeholder="2026-06-25T12:00:00Z"
                     value={String(field.state.value)}
                     width="100%"
-                  />
-                )}
-              </form.Field>
-              <form.Field
-                name="content"
-                validators={{
-                  onBlur: ({ value }) => validateRequiredText(value, "Markdown", 100_000),
-                  onSubmit: ({ value }) => validateRequiredText(value, "Markdown", 100_000),
-                }}
-              >
-                {(field) => (
-                  <TextArea
-                    isDisabled={isReadOnly}
-                    isRequired
-                    label="Markdown instructions"
-                    maxLength={100_000}
-                    onBlur={field.handleBlur}
-                    onChange={field.handleChange}
-                    placeholder={
-                      "Use `weldall request --scope expenses:read https://…` to load expenses.\n\nThis is useful when…"
-                    }
-                    rows={22}
-                    {...fieldStatusProps(field)}
-                    value={String(field.state.value)}
                   />
                 )}
               </form.Field>
