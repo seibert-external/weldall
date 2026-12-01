@@ -1,6 +1,6 @@
 import { resolveResourceForTarget, type ResourceRegistryEntry } from "@weldall/sdk";
 import { CliError } from "../errors.js";
-import { PublishError } from "../publish/errors.js";
+import { PublishError, type RegistryChoice } from "../publish/errors.js";
 import type { AppRegistryListing } from "../services/apps.js";
 import { printable } from "./printable.js";
 
@@ -301,7 +301,7 @@ export const describeRegistry = (registry: Pick<Registry, "key" | "name">) =>
  */
 export const ambiguousRegistries = (
   situation: string,
-  registries: readonly Pick<Registry, "key" | "name">[],
+  registries: readonly Pick<Registry, "key" | "name" | "origin">[],
 ) =>
   new PublishError(
     "registry_ambiguous",
@@ -309,6 +309,12 @@ export const ambiguousRegistries = (
     {
       hint: "Add `--registry <key>` to name one; ask the person which one the app belongs to.",
       details: { registries: registries.map(({ key }) => key).join(", ") },
+      registries: registries.map((registry) => ({
+        key: printable(registry.key, 200),
+        name: printable(registry.name, 200),
+        origin: registry.origin,
+        state: "has_app",
+      })),
     },
   );
 
@@ -374,6 +380,24 @@ function choiceLine(registry: Registry, need: RegistryNeed) {
   return `${printable(registry.key, 200)}: ${printable(registry.name, 200)} at ${registry.origin} (${state})`;
 }
 
+/** One registry as an entry of a choice, for agents (`error.registries` with `--json`). */
+function choiceEntry(registry: Registry, need: RegistryNeed): RegistryChoice {
+  const reason = unfit(registry, need);
+  const base = {
+    key: printable(registry.key, 200),
+    name: printable(registry.name, 200),
+    origin: registry.origin,
+  };
+  if (reason)
+    return {
+      ...base,
+      state: reason.code === "administration_not_offered" ? "no_administration" : "not_publishing",
+    };
+  return allowedFor(registry, need)
+    ? { ...base, state: "usable" }
+    : { ...base, state: "permission_missing", permission: printable(scopeFor(registry, need)!) };
+}
+
 /**
  * `registry_ambiguous` when Weldall lists more than one registry and none was named: every listed
  * registry with its key, name, origin and whether the person may use it, and the ones the CLI
@@ -395,6 +419,16 @@ export function registryChoiceRequired(found: FoundRegistries, need: RegistryNee
     {
       hint: "Add `--registry <key>`; ask the person which registry the app belongs to. Where you lack a registry's permission, ask your Weldall administrator for it.",
       details: { registries: found.registries.map(({ key }) => key).join(", ") },
+      registries: [
+        ...found.registries.map((registry) => choiceEntry(registry, need)),
+        ...found.rejected.map(({ key, reason }) => ({
+          key: printable(key, 120),
+          name: printable(key, 120),
+          origin: null,
+          state: "not_used" as const,
+          reason,
+        })),
+      ],
     },
   );
 }

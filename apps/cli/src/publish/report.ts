@@ -2,7 +2,7 @@ import { CliError } from "../errors.js";
 import { info, printFields, success, terminalText, warning } from "../output.js";
 import type { ConflictChoice } from "./conflicts.js";
 import { PublishError } from "./errors.js";
-import type { PublishResult } from "./publish.js";
+import type { PublishResult, StartResult } from "./publish.js";
 import type {
   AdminAppListReport,
   AppConfirmReport,
@@ -36,6 +36,23 @@ export function parseDecisions(
   return decisions;
 }
 
+/** `--decide-at <position>=<folder|local|repo>`, repeatable: the file's 1-based position in `conflict.files`. */
+export function parsePositionDecisions(
+  values: readonly string[] | undefined,
+): Record<number, ConflictChoice> {
+  const decisions: Record<number, ConflictChoice> = {};
+  for (const value of values ?? []) {
+    const match = /^([1-9][0-9]{0,3})=(folder|local|repo)$/.exec(value);
+    if (!match)
+      throw new CliError(`Invalid --decide-at ${value}`, {
+        exitCode: 2,
+        hint: "Use --decide-at <position>=folder|local|repo, the file's position in conflict.files starting at 1.",
+      });
+    decisions[Number(match[1])] = match[2] as ConflictChoice;
+  }
+  return decisions;
+}
+
 const list = (paths: readonly string[], limit = 20) =>
   [
     ...paths.slice(0, limit).map((path) => `  ${terminalText(path)}`),
@@ -46,6 +63,7 @@ const list = (paths: readonly string[], limit = 20) =>
 export function publishJson(
   value:
     | PublishResult
+    | StartResult
     | AppStatusReport
     | AppListReport
     | AdminAppListReport
@@ -64,12 +82,33 @@ export function publishJson(
           message: value.message,
           ...(value.hint ? { hint: value.hint } : {}),
           ...(value instanceof PublishError && value.details ? { details: value.details } : {}),
+          ...(value instanceof PublishError && value.registries
+            ? { registries: value.registries }
+            : {}),
         },
       },
       null,
       2,
     );
   return JSON.stringify(value, null, 2);
+}
+
+export function printStartResult(result: StartResult) {
+  success(
+    `${result.app.created ? "Created" : "Continued"} the app ${terminalText(result.app.name)} from the template ${terminalText(result.template.name)}; its folder is ${terminalText(result.folder)}.`,
+  );
+  const fields: Array<[string, string]> = [
+    ["App", `${terminalText(result.app.name)} (${result.app.id})`],
+    ["Folder", terminalText(result.folder)],
+    ["Files", String(result.files)],
+  ];
+  if (result.links.live) fields.push(["Live", result.links.live]);
+  printFields({ fields, title: "App" });
+  info(
+    "Build the app in this folder, then run `weldall app publish` in it to send your changes for review.",
+  );
+  for (const item of result.warnings)
+    warning({ message: `Registry: ${terminalText(item.message)}` });
 }
 
 export function printPublishResult(result: PublishResult) {

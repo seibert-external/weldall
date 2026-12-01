@@ -1,0 +1,5 @@
+---
+"@weldall/goose": minor
+---
+
+Add tools to start, publish and look after the person's own apps through their organization's app registry: `start_app`, `publish_app`, `sync_app`, `app_status`, `list_apps` and `confirm_app`. Each runs the installed CLI's `weldall app …` command with `--json` and leaves choosing the registry, creating the app, merging, pushing and credentials to the CLI. Values are passed as single arguments without a shell; text from the repository, the registry, the organization's Git or other people is returned only under `data`, bounded and cleaned; conflicts, refused files, a pushed change without a pull request and several registries to choose from (with each registry's key, name and what the person may do there) get their own results and next steps (the person decides each conflicted file, by path or by position), and an interrupted start or publish is never retried automatically. A CLI without `weldall app` yields `cli_outdated`; the other tools keep working. Set the extension timeout in Goose to 660 seconds (was 300), because starting or publishing an app may take up to ten minutes.

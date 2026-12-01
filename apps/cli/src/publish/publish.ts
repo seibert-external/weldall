@@ -1,8 +1,24 @@
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { access, realpath, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { rmSync } from "node:fs";
+import {
+  access,
+  appendFile,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { errorMessage } from "../errors.js";
 import { printable } from "../git/printable.js";
+import { isEpermError } from "../storage/atomic-write.js";
 import {
   selectRegistry,
   type FoundRegistries,
@@ -33,6 +49,7 @@ import { Folder, LOCAL_SIDE_REF, REPO_SIDE_REF } from "./folder.js";
 import {
   openRegistryApi,
   type AppStatus,
+  type OwnedApp,
   type CreateAppInput,
   type RegistryApi,
   type RegistryApiOptions,
@@ -94,6 +111,8 @@ export interface PublishOptions extends RegistryApiOptions {
   resolve?: boolean;
   /** Per conflicted file, after `resolve`: how it was decided. */
   decisions?: Readonly<Record<string, ConflictChoice>>;
+  /** The same, by the file's 1-based position in `conflict.files`. */
+  decisionsAt?: Readonly<Record<number, ConflictChoice>>;
   git?: string;
   environment?: NodeJS.ProcessEnv;
   /** Name of a new publish branch; must start with `weldall/publish-`. */
@@ -136,6 +155,40 @@ export interface PublishResult {
     files: Array<ConflictFile & { choices: ConflictChoice[]; decided: boolean }>;
   } | null;
   refused: RefusedFile[] | null;
+}
+
+/**
+ * `weldall app start`: what starting a folder needs. The app is created at the start, because the
+ * registry hands out a template's content only as a new app's repository.
+ */
+export interface StartOptions
+  extends
+    Pick<PublishOptions, "registries" | "git" | "environment" | "privateGitRoot">,
+    RegistryApiOptions {
+  /** The new folder: it must not exist yet, or be empty. */
+  directory: string;
+  app: {
+    name?: string;
+    description?: string;
+    template?: string;
+    registry?: string;
+    scopes?: string[];
+    url?: string;
+  };
+}
+
+/** What `weldall app start --json` prints. */
+export interface StartResult {
+  outcome: "started";
+  app: { id: string; name: string; repositoryUrl: string; created: boolean };
+  /** The folder's absolute path. */
+  folder: string;
+  /** The template the app was made from and the folder's first commit (its state). */
+  template: { name: string; commit: string };
+  /** How many files the folder holds now. */
+  files: number;
+  warnings: Array<{ code: string; message: string }>;
+  links: { preview: string | null; live: string | null };
 }
 
 /** Trailer of the published commit: a reference to the app, no personal data. */
@@ -245,8 +298,242 @@ export async function publishApp(options: PublishOptions): Promise<PublishResult
   }
 }
 
+/**
+ * Starts an app folder: creates the app at the registry (from `template`, resumable like a first
+ * publish), fetches its new repository through the registry's git route into `directory`, and
+ * records the template, its commit (the repository's first commit) and the app, so the folder is
+ * an app folder that `publishApp` publishes with a pull request. The work happens in a hidden
+ * sibling folder that becomes `directory` only when everything is recorded; a stopped start leaves
+ * `directory` as it was, and running the same command again continues with the same app.
+ */
+export async function startApp(options: StartOptions): Promise<StartResult> {
+  const name = options.app.name?.trim();
+  const description = options.app.description?.trim();
+  const template = options.app.template?.trim();
+  if (!name || !description || !template)
+    throw new PublishError(
+      "app_details_missing",
+      `Starting an app creates it. Missing: ${[
+        name ? null : "--name",
+        description ? null : "--description",
+        template ? null : "--template",
+      ]
+        .filter(Boolean)
+        .join(", ")}.`,
+      {
+        hint: "Ask the person for the app's name and what it is for; your Weldall administrator knows which templates exist.",
+      },
+    );
+  // Before anything is asked of the registry: a value the folder cannot record would otherwise
+  // leave an app at the registry that no repeat can finish.
+  assertStateValue(CONFIG.appName, name);
+  assertStateValue(CONFIG.template, template);
+  const target = resolve(options.directory);
+  const parent = dirname(target);
+  if (!(await stat(parent).catch(() => null))?.isDirectory())
+    throw new PublishError(
+      "folder_missing",
+      `${parent} does not exist or is not a folder. Name a new folder inside an existing one.`,
+    );
+  await assertEmptyOrMissing(target, false);
+  await removeStaleWork(parent, target);
+  const work = join(parent, `${workPrefix(target)}${randomBytes(4).toString("hex")}`);
+  await mkdir(work, { mode: 0o755 });
+  // A stop by signal (the agent host gave up waiting) must not leave the hidden folder behind.
+  const onSignal = (signal: NodeJS.Signals) => {
+    try {
+      rmSync(work, { recursive: true, force: true });
+    } finally {
+      process.exit(signal === "SIGINT" ? 130 : 143);
+    }
+  };
+  process.once("SIGTERM", onSignal);
+  process.once("SIGINT", onSignal);
+  let run: PublishRun | undefined;
+  try {
+    const init = new GitRepository(options.git ?? "git", work, options.environment ?? process.env);
+    await init.run(["init", "--quiet", "--template=", "--initial-branch=main"]);
+    await writeFile(
+      join(work, ".git", START_MARKER),
+      JSON.stringify({ pid: process.pid, startedAt: Date.now() }),
+      { flag: "wx", mode: 0o600 },
+    );
+    // Never published: macOS may put it into the folder the app moves into.
+    await appendFile(join(work, ".git", "info", "exclude"), "\n.DS_Store\n").catch(async () => {
+      await mkdir(join(work, ".git", "info"), { recursive: true });
+      await writeFile(join(work, ".git", "info", "exclude"), ".DS_Store\n");
+    });
+    const folder = await openRepository({ ...options, directory: work });
+    let result: StartResult;
+    try {
+      const release = await acquirePublishLock(folder);
+      try {
+        run = new PublishRun(folder, {
+          ...options,
+          directory: work,
+          app: { ...options.app, name, description, template },
+        });
+        result = await run.start(target);
+      } finally {
+        await release();
+      }
+    } finally {
+      await folder.repository.disposePrivateDirectory();
+    }
+    await rm(join(work, ".git", START_MARKER), { force: true });
+    // Something may have written into the target meanwhile: never overwrite a folder's content.
+    await assertEmptyOrMissing(target, true);
+    await moveInto(work, target);
+    return result;
+  } catch (error) {
+    await rm(work, { recursive: true, force: true });
+    throw run?.createdApp ? afterCreation(error, run.createdApp) : error;
+  } finally {
+    process.removeListener("SIGTERM", onSignal);
+    process.removeListener("SIGINT", onSignal);
+  }
+}
+
+/** Inside a start's work folder's `.git`: names the folder as this command's own. */
+const START_MARKER = "weldall-start.json";
+/** A work folder older than this belongs to a start that was stopped. */
+const STALE_START_MS = 60 * 60_000;
+const workPrefix = (target: string) => `.${basename(target)}.weldall-start-`;
+
+/**
+ * Removes the work folders that earlier starts of the same target left behind when they were
+ * killed: only plain folders with this command's name pattern and its marker, whose process is
+ * gone or that are older than an hour.
+ */
+async function removeStaleWork(parent: string, target: string) {
+  const prefix = workPrefix(target);
+  for (const entry of await readdir(parent).catch(() => [] as string[])) {
+    if (!entry.startsWith(prefix) || !/^[0-9a-f]{8}$/.test(entry.slice(prefix.length))) continue;
+    const path = join(parent, entry);
+    const stats = await lstat(path).catch(() => null);
+    if (!stats?.isDirectory()) continue;
+    let marker: { pid?: unknown; startedAt?: unknown };
+    try {
+      marker = JSON.parse(
+        await readFile(join(path, ".git", START_MARKER), "utf8"),
+      ) as typeof marker;
+    } catch {
+      continue;
+    }
+    const pid = typeof marker.pid === "number" ? marker.pid : null;
+    const startedAt = typeof marker.startedAt === "number" ? marker.startedAt : 0;
+    let alive = false;
+    if (pid !== null)
+      try {
+        process.kill(pid, 0);
+        alive = true;
+      } catch (error) {
+        alive = (error as NodeJS.ErrnoException).code === "EPERM";
+      }
+    if (!alive || Date.now() - startedAt > STALE_START_MS)
+      await rm(path, { recursive: true, force: true });
+  }
+}
+
+/** `macOS` writes `.DS_Store` into folders it shows; a folder with only that counts as empty. */
+const IGNORED_ENTRIES = new Set([".DS_Store"]);
+
+async function assertEmptyOrMissing(target: string, appExists: boolean) {
+  const stats = await lstat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (!stats) return;
+  if (!stats.isDirectory() || (await readdir(target)).some((entry) => !IGNORED_ENTRIES.has(entry)))
+    throw new PublishError(
+      "folder_not_empty",
+      `${target} already exists and is not an empty folder. Starting an app needs a new or empty folder${appExists ? "; something wrote into it while the app was being started, so the folder was left as it is" : "; nothing was created"}.`,
+      { hint: "Name a new folder for the app." },
+    );
+}
+
+/**
+ * Puts the work folder's content at `target`: a missing target is the renamed work folder; an
+ * existing empty one keeps its identity (a shell or editor may have it open, or it may be a mount
+ * point) and receives the entries.
+ */
+async function moveInto(work: string, target: string) {
+  const exists = await lstat(target).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) {
+    await renameRetrying(work, target);
+    return;
+  }
+  for (const entry of await readdir(work))
+    await renameRetrying(join(work, entry), join(target, entry));
+  await rmdir(work);
+}
+
+/** On Windows a rename fails with EPERM while another process briefly holds a handle. */
+async function renameRetrying(from: string, to: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      if (!isEpermError(error) || attempt >= 5) throw error;
+      await delay(Math.min(50 * 2 ** (attempt - 1), 400));
+    }
+  }
+}
+
+/** A start that stopped after the registry created the app says so, and how to continue. */
+function afterCreation(error: unknown, app: { id: string; name: string }): PublishError {
+  const note = ` The app ${printable(app.name, 200)} (${printable(app.id, 64)}) already exists at the registry; running the same command again continues with it.`;
+  if (error instanceof PublishError)
+    return new PublishError(error.code, `${error.message}${note}`, {
+      cause: error,
+      ...(error.hint ? { hint: error.hint } : {}),
+      details: { ...error.details, appId: app.id },
+      ...(error.registries ? { registries: [...error.registries] } : {}),
+    });
+  return new PublishError(
+    "start_failed",
+    `Starting the app stopped: ${printable(errorMessage(error), 500)}.${note}`,
+    { cause: error, details: { appId: app.id } },
+  );
+}
+
+/**
+ * `created: false` from the registry means "an app of yours with this name already exists": the
+ * start or first publish of this request that stopped, or an older app whose name only looks the
+ * same. Continue only when the answer is what this request asked for.
+ */
+function assertSameRequest(
+  answered: OwnedApp,
+  request: { template: string; name: string; description: string; scopes?: string[]; url?: string },
+) {
+  const scopes = (values: readonly string[] | undefined) => [...(values ?? [])].sort().join(" ");
+  const same =
+    answered.name === request.name &&
+    answered.template === request.template &&
+    answered.description === request.description &&
+    scopes(answered.scopes) === scopes(request.scopes) &&
+    (answered.url ?? null) === (request.url ?? null);
+  if (!same) throw olderApp(answered);
+}
+
+const olderApp = (app: OwnedApp) =>
+  new PublishError(
+    "app_exists",
+    `You already have an app ${printable(app.name, 200)} (${printable(app.id, 64)}) whose name counts as the same (names that differ only in case, accents or punctuation do), and it is not the one this request would create. Nothing was written.`,
+    {
+      hint: "Choose another name. To work on the existing app, use its folder; `weldall app list` shows it.",
+      details: { appId: app.id },
+    },
+  );
+
 class PublishRun {
   private readonly git: GitRepository;
+  /** Set once the registry answered the app of this start: a stop after it leaves the app there. */
+  createdApp: { id: string; name: string } | undefined;
   /** The registry's calls, set by `resolveApp` once Weldall's resource registry named it. */
   private api!: RegistryApi;
   private readonly notices: PublishNotice[] = [];
@@ -553,6 +840,101 @@ class PublishRun {
     });
   }
 
+  /** The work of {@link startApp} inside the new repository; `target` is where it will live. */
+  async start(target: string): Promise<StartResult> {
+    const { git, options } = this;
+    const app = options.app!;
+    await this.openRegistry((found) =>
+      selectRegistry(found, { key: app.registry, need: "changes" }),
+    );
+    assertStateValue(CONFIG.registry, this.api.registry.key);
+    const request = {
+      template: app.template!,
+      name: app.name!,
+      description: app.description!,
+      ...(app.scopes?.length ? { scopes: app.scopes } : {}),
+      ...(app.url ? { url: app.url } : {}),
+    };
+    const { created, app: answered } = await this.api.createApp(request);
+    if (!created) assertSameRequest(answered, request);
+    if (!answered.repository)
+      throw new PublishError(
+        "not_publishable",
+        `The registry created app ${printable(answered.id)} without a repository, so there is nothing to start from.`,
+        { hint: "Ask your Weldall administrator." },
+      );
+    this.createdApp = { id: answered.id, name: answered.name };
+    const remoteUrl = this.remoteOf(answered.repository.name);
+    await configureGitProxyRepository({ repository: git, remoteUrl });
+    await this.fetch(remoteUrl, "HEAD", REFS.theirs);
+    const theirs = (await git.resolve(REFS.theirs))!;
+    if (!created) await this.assertUntouched(answered, theirs);
+    // The repository was made from the template: its only first commit holds the template state.
+    const roots = (
+      await git.text(["rev-list", "--max-parents=0", "--end-of-options", theirs])
+    ).split("\n");
+    if (roots.length !== 1 || !roots[0])
+      throw new PublishError(
+        "template_missing",
+        `The app's repository has ${roots.length} first commits, so Weldall cannot tell which one is the template state. Nothing was recorded.`,
+        { hint: "Tell your Weldall administrator." },
+      );
+    const templateName = answered.template ?? app.template!;
+    const record: Array<[StateKey, string]> = [
+      [CONFIG.template, templateName],
+      [CONFIG.templateCommit, roots[0]],
+      [CONFIG.appName, answered.name],
+      [CONFIG.registry, this.api.registry.key],
+      [CONFIG.remoteUrl, remoteUrl],
+      [CONFIG.repositoryUrl, answered.repository.url],
+      [CONFIG.appId, answered.id],
+    ];
+    for (const [key, value] of record) assertStateValue(key, value);
+    // The folder is empty: its branch and working tree become the repository's state.
+    await git.updateRef("HEAD", theirs);
+    await git.run(["read-tree", "--reset", "-u", "--end-of-options", theirs], { isolated: true });
+    await git.run(["update-index", "-q", "--refresh"], { allow: [1], isolated: true });
+    await git.updateRef(REFS.base, theirs);
+    for (const [key, value] of record) await writeState(git, key, value);
+    const files = (await this.folder.entries(theirs)).size;
+    const links = await this.links(answered.id, null);
+    return {
+      outcome: "started",
+      app: {
+        id: answered.id,
+        name: answered.name,
+        repositoryUrl: answered.repository.url,
+        created,
+      },
+      folder: target,
+      template: { name: templateName, commit: roots[0] },
+      files,
+      warnings: this.warnings,
+      links,
+    };
+  }
+
+  /**
+   * An app the registry answered as existing (`created: false`) is continued only while its
+   * repository is as the registry made it: the template commit, at most the registry's commit of
+   * `weldall-app.yml` on top, and no pull request. Anything else is an older app with that name.
+   */
+  private async assertUntouched(app: OwnedApp, theirs: string) {
+    const commits = (await this.git.text(["rev-list", "--end-of-options", theirs]))
+      .split("\n")
+      .filter(Boolean);
+    let untouched = commits.length === 1;
+    if (commits.length === 2) {
+      const changed = await this.folder.diff(
+        await this.git.treeOf(commits[1]!),
+        await this.git.treeOf(commits[0]!),
+      );
+      untouched = changed.length === 1 && changed[0]!.path === "weldall-app.yml";
+    }
+    if (untouched) untouched = (await this.api.readStatus(app.id)).pullRequest === null;
+    if (!untouched) throw olderApp(app);
+  }
+
   private title(appName: string, forPullRequest: boolean) {
     const title = this.options.pullRequest?.title?.trim();
     if (title) return title.slice(0, 200);
@@ -688,6 +1070,19 @@ class PublishRun {
       await this.openRegistry((found) =>
         recordedRegistry(found, { key, remoteUrl, explicit: options.app?.registry }),
       );
+      const ignored = [
+        ["--name", options.app?.name],
+        ["--description", options.app?.description],
+        ["--share", options.app?.scopes?.length ? "set" : undefined],
+        ["--url", options.app?.url],
+      ]
+        .filter(([, value]) => value !== undefined)
+        .map(([option]) => option!);
+      if (ignored.length)
+        this.notice(
+          "first_publish_options_ignored",
+          `${ignored.join(", ")} only count when the app is created, and this folder's app exists already, so they were not used. The app's name, description, sharing (scopes) and link are in weldall-app.yml in the folder: change them there and publish, and they change once the pull request is merged.`,
+        );
       return {
         id,
         name: (await readState(git, CONFIG.appName)) ?? id,
@@ -722,10 +1117,14 @@ class PublishRun {
         "state_incomplete",
         `${REFS.base} exists but no app is recorded. Publish does not guess which state is agreed with a repository.`,
       );
+    // Before the registry is asked: a value the folder cannot record would leave an app behind.
+    assertStateValue(CONFIG.appName, name);
+    assertStateValue(CONFIG.template, template.name);
 
     await this.openRegistry((found) =>
       selectRegistry(found, { key: options.app?.registry, need: "changes" }),
     );
+    assertStateValue(CONFIG.registry, this.api.registry.key);
     const input: CreateAppInput = {
       template: template.name,
       name,
@@ -733,8 +1132,10 @@ class PublishRun {
       ...(options.app?.scopes?.length ? { scopes: options.app.scopes } : {}),
       ...(options.app?.url ? { url: options.app.url } : {}),
     };
-    // Resumable: the registry continues an earlier attempt with the same name (`created: false`).
+    // Resumable: the registry continues an earlier attempt with the same name (`created: false`),
+    // but it answers the same for an older app whose name counts as the same.
     const { created, app } = await this.api.createApp(input);
+    if (!created) assertSameRequest(app, input);
     if (!app.repository)
       throw new PublishError(
         "not_publishable",
@@ -743,6 +1144,10 @@ class PublishRun {
       );
     const remoteUrl = this.remoteOf(app.repository.name);
     await this.checkRemote(remoteUrl);
+    if (!created) {
+      await this.fetch(remoteUrl, "HEAD", REFS.theirs);
+      await this.assertUntouched(app, (await git.resolve(REFS.theirs))!);
+    }
     // Every value is checked before the first is written, and the app id comes last: a run
     // stopped in between leaves no app id, so the next run repeats the first publish, which the
     // registry answers with the same app (see `INTERRUPTED_HINT`).
@@ -839,15 +1244,28 @@ class PublishRun {
    */
   private async resumeConflict(): Promise<PublishResult["conflict"] | null> {
     const { git, folder, options } = this;
-    const decisions = options.decisions ?? {};
     const pending = await readPendingConflict(folder);
+    const decisions: Record<string, ConflictChoice> = { ...options.decisions };
+    const positions = Object.entries(options.decisionsAt ?? {});
     if (!pending) {
-      if (Object.keys(decisions).length)
+      if (Object.keys(decisions).length || positions.length)
         throw new PublishError(
           "no_conflict",
           "There is no conflict resolution in progress, so there is nothing to decide. Publish with --resolve first.",
         );
       return null;
+    }
+    // A file named by its position in the conflict list, for paths an agent cannot repeat exactly.
+    for (const [position, choice] of positions) {
+      const file = pending.files[Number(position) - 1];
+      if (!file || (decisions[file.path] !== undefined && decisions[file.path] !== choice))
+        throw new PublishError(
+          "invalid_decision",
+          file
+            ? `File ${position} of the conflict (${file.path}) is decided twice, differently.`
+            : `The conflict lists ${pending.files.length} files, so there is no file ${position}.`,
+        );
+      decisions[file.path] = choice;
     }
     const base = await this.requireBase();
     const folderTree = await folder.snapshotTree();

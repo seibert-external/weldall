@@ -23,5 +23,13 @@ export class ConfigurationError extends CliError {
   }
 }
 
+/** Weldall could not be reached while reading its configuration. */
+export class UnreachableError extends ConfigurationError {
+  constructor(message: string, options: { cause?: unknown; hint?: string } = {}) {
+    super(message, options);
+    this.name = "UnreachableError";
+  }
+}
+
 export const errorMessage = (error: unknown) =>
   error instanceof Error && error.message ? error.message : "Unexpected command failure";

@@ -407,6 +407,17 @@ describe("choosing a registry", () => {
     expect(error).toMatchObject({
       code: "registry_ambiguous",
       hint: expect.stringContaining("--registry"),
+      // The same choice for agents, one entry per listed registry (`error.registries` in JSON).
+      registries: [
+        {
+          key: "registry",
+          name: "Registry registry",
+          origin: ORIGIN,
+          state: "permission_missing",
+          permission: "registry:publish",
+        },
+        { key: "second", name: "Registry second", origin: second, state: "usable" },
+      ],
     });
     expect(error.message).toContain(
       `registry: Registry registry at ${ORIGIN} (you lack its permission registry:publish)`,
@@ -423,6 +434,10 @@ describe("choosing a registry", () => {
       code: "registry_ambiguous",
       message: expect.stringContaining("second: not used, it does not match its registration"),
       details: { registries: "registry" },
+      registries: [
+        { key: "registry", state: "usable" },
+        { key: "second", origin: null, state: "not_used", reason: expect.any(String) },
+      ],
     });
     expect(selectRegistry(withRejected, { key: "registry", need: "changes" }).key).toBe("registry");
     // Named, the existing checks apply.

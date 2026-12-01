@@ -1,6 +1,8 @@
 import { define } from "gunshi";
 import { resolveWeldallConfig } from "./config.js";
-import { CliError } from "./errors.js";
+import { CliError, errorMessage, UnreachableError } from "./errors.js";
+import { printable } from "./git/printable.js";
+import { PublishError } from "./publish/errors.js";
 import { runGitCredentialHelper } from "./git/credential-helper.js";
 import { ownGitCredentialHelper } from "./git/repository-setup.js";
 import { directOpenRegistry, directWeldallAccess } from "./git/weldall-access.js";
@@ -19,14 +21,16 @@ import {
   readChecklist,
   requiredCheckFailed,
 } from "./publish/checklist.js";
-import { publishApp, type PublishOptions } from "./publish/publish.js";
+import { publishApp, startApp, type PublishOptions } from "./publish/publish.js";
 import { APP_STATES, type AppState } from "./publish/registry-api.js";
 import {
   parseDecisions,
+  parsePositionDecisions,
   printAppConfirmed,
   printAppStatus,
   printOwnerAssigned,
   printPublishResult,
+  printStartResult,
   PUBLISH_EXIT_CODES,
   publishJson,
   reviewText,
@@ -89,20 +93,56 @@ const publishFolderArguments = {
     description:
       "After --resolve: `<path>=folder|local|repo` for each conflicted file; repeat per file",
   },
+  decideAt: {
+    type: "string",
+    multiple: true,
+    toKebab: true,
+    description:
+      "Like --decide, naming the file by its position in the conflict list (1 is the first): `<position>=folder|local|repo`",
+  },
   json: jsonArgument,
 } as const;
 
-/** Prints a CLI error as JSON on stdout when --json asked for it; otherwise lets it through. */
+/** Prints an error as JSON on stdout when --json asked for it; otherwise lets it through. */
 function failAsJson(json: boolean | undefined, error: unknown) {
-  if (!json || !(error instanceof CliError)) throw error;
-  console.log(publishJson(error));
-  process.exitCode = error.exitCode;
+  if (!json) throw error;
+  if (error instanceof CliError) {
+    console.log(publishJson(error));
+    process.exitCode = error.exitCode;
+    return;
+  }
+  // Not one of the CLI's own errors (a file system or git failure): still JSON, bounded.
+  console.log(
+    publishJson(
+      new PublishError("unexpected", `The command failed: ${printable(errorMessage(error), 500)}`),
+    ),
+  );
+  process.exitCode = 1;
+}
+
+/** Weldall's configuration; unreachable is the stable `network` code for agents. */
+async function appConfig() {
+  try {
+    return await resolveWeldallConfig();
+  } catch (error) {
+    if (error instanceof UnreachableError)
+      throw new PublishError("network", error.message, {
+        cause: error,
+        ...(error.hint ? { hint: error.hint } : {}),
+      });
+    throw error;
+  }
 }
 
 /** Runs publish or sync and prints the result; with --json also errors become JSON on stdout. */
 async function runPublishCommand(
-  values: { dir?: string | undefined; json?: boolean | undefined; decide?: string[] | undefined },
-  options: Omit<PublishOptions, "directory" | "registries" | "decisions">,
+  values: {
+    dir?: string | undefined;
+    json?: boolean | undefined;
+    decide?: string[] | undefined;
+    decideAt?: string[] | undefined;
+  },
+  options: Omit<PublishOptions, "directory" | "registries" | "decisions" | "decisionsAt">,
 ) {
   try {
     const helper = ownGitCredentialHelper();
@@ -111,7 +151,8 @@ async function runPublishCommand(
       ...(helper ? { credentialHelper: helper } : {}),
       directory: values.dir ?? process.cwd(),
       decisions: parseDecisions(values.decide),
-      registries: directOpenRegistry(await resolveWeldallConfig()),
+      decisionsAt: parsePositionDecisions(values.decideAt),
+      registries: directOpenRegistry(await appConfig()),
     });
     if (values.json) console.log(publishJson(result));
     else printPublishResult(result);
@@ -178,6 +219,54 @@ const appPublishCommand = define({
     }),
 });
 
+const appStartCommand = define({
+  name: "start",
+  description:
+    "Start a new app folder from a template: create the app in your organisation's registry and fetch its repository into a new folder, ready to build and publish",
+  args: {
+    dir: {
+      type: "string",
+      required: true,
+      description: "The new folder for the app; it must not exist yet, or be empty",
+    },
+    name: { type: "string", description: "App name" },
+    description: { type: "string", description: "What the app is for, in a sentence or two" },
+    template: { type: "string", description: "The template to start from" },
+    share: {
+      type: "string",
+      multiple: true,
+      description:
+        "A permission whose holders see the app (one you hold yourself, see `weldall scopes`); repeat for more. Without it only you see the app",
+    },
+    url: { type: "string", description: "https link to the running app" },
+    registry: registryArgument(
+      "Resource key of the registry to create the app in, when Weldall lists more than one",
+    ),
+    json: jsonArgument,
+  },
+  examples:
+    'weldall app start --dir ~/apps/travel --template react --name "Travel expenses" --description "Submit and track travel expense claims" --json\n' +
+    "If it stops (a timeout, a busy registry), run the same command again: it continues with the same app.",
+  run: ({ values }) =>
+    runAppJsonCommand(
+      values.json,
+      async () =>
+        startApp({
+          directory: values.dir,
+          registries: directOpenRegistry(await appConfig()),
+          app: {
+            ...(values.name === undefined ? {} : { name: values.name }),
+            ...(values.description === undefined ? {} : { description: values.description }),
+            ...(values.template === undefined ? {} : { template: values.template }),
+            ...(values.registry === undefined ? {} : { registry: values.registry }),
+            ...(values.share === undefined ? {} : { scopes: values.share }),
+            ...(values.url === undefined ? {} : { url: values.url }),
+          },
+        }),
+      printStartResult,
+    ),
+});
+
 const appSyncCommand = define({
   name: "sync",
   description:
@@ -207,7 +296,7 @@ const appStatusCommand = define({
         directory: values.dir ?? process.cwd(),
         ...(values.app === undefined ? {} : { appId: values.app }),
         ...(values.registry === undefined ? {} : { registry: values.registry }),
-        registries: directOpenRegistry(await resolveWeldallConfig()),
+        registries: directOpenRegistry(await appConfig()),
       });
       if (values.json) console.log(publishJson(status));
       else printAppStatus(status);
@@ -376,7 +465,7 @@ const appListCommand = define({
           const page = positiveInteger(values.page, "page");
           const pageSize = positiveInteger(values.pageSize, "page-size");
           return listAllApps({
-            registries: directOpenRegistry(await resolveWeldallConfig()),
+            registries: directOpenRegistry(await appConfig()),
             ...(values.registry === undefined ? {} : { registry: values.registry }),
             ...(state === undefined ? {} : { state: state as AppState }),
             ...(values.withoutOwner ? { ownerless: true } : {}),
@@ -399,7 +488,7 @@ const appListCommand = define({
             exitCode: 2,
           });
         return listMyApps({
-          registries: directOpenRegistry(await resolveWeldallConfig()),
+          registries: directOpenRegistry(await appConfig()),
           ...(values.registry === undefined ? {} : { registry: values.registry }),
         });
       },
@@ -433,7 +522,7 @@ const appConfirmCommand = define({
           directory: values.dir ?? process.cwd(),
           ...(values.app === undefined ? {} : { appId: values.app }),
           ...(values.registry === undefined ? {} : { registry: values.registry }),
-          registries: directOpenRegistry(await resolveWeldallConfig()),
+          registries: directOpenRegistry(await appConfig()),
         }),
       printAppConfirmed,
     ),
@@ -466,7 +555,7 @@ const appSetOwnerCommand = define({
       values.json,
       async () =>
         assignOwner({
-          registries: directOpenRegistry(await resolveWeldallConfig()),
+          registries: directOpenRegistry(await appConfig()),
           appId: values.app,
           owner: values.owner,
           ...(values.registry === undefined ? {} : { registry: values.registry }),
@@ -497,7 +586,7 @@ const appChecklistCommand = define({
       values.json,
       async () =>
         readChecklist({
-          registries: directOpenRegistry(await resolveWeldallConfig()),
+          registries: directOpenRegistry(await appConfig()),
           registry: values.registry,
           appId: values.app,
         }),
@@ -513,6 +602,7 @@ export const appCommand = define({
   description:
     "Create and publish your own apps through your organisation's registry, without a Git account (`weldall apps` lists the apps shared with you)",
   subCommands: {
+    start: appStartCommand,
     publish: appPublishCommand,
     sync: appSyncCommand,
     status: appStatusCommand,
@@ -523,6 +613,6 @@ export const appCommand = define({
   },
   run: () =>
     info(
-      "Run `weldall app publish --help`, `sync --help`, `status --help`, `list --help`, `confirm --help`, `set-owner --help` or `checklist --help`. `weldall apps` lists the apps shared with you.",
+      "Run `weldall app start --help`, `publish --help`, `sync --help`, `status --help`, `list --help`, `confirm --help`, `set-owner --help` or `checklist --help`. `weldall apps` lists the apps shared with you.",
     ),
 });
