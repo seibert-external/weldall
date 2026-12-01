@@ -19,7 +19,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { UserAccessDto } from "@/server/admin/service";
 import { useTRPC } from "@/trpc/react";
 import { HerocrumbsActions } from "../../_components/herocrumbs";
-import { PlanetLoader } from "../../_components/planet-loader";
+import { WeldallLoader } from "../../_components/weldall-loader";
 import { AuditEventsTable } from "../audit/audit-events-table";
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -31,7 +31,7 @@ export function UserDetail({ userId }: { userId: string }) {
   const trpc = useTRPC();
   const userQuery = useQuery(trpc.admin.users.get.queryOptions({ id: userId }));
 
-  if (userQuery.isPending) return <PlanetLoader />;
+  if (userQuery.isPending) return <WeldallLoader />;
   if (userQuery.error) {
     return (
       <Banner

@@ -1,5 +1,5 @@
-import { PlanetLoader } from "../_components/planet-loader";
+import { WeldallLoader } from "../_components/weldall-loader";
 
 export default function AdminLoading() {
-  return <PlanetLoader />;
+  return <WeldallLoader />;
 }

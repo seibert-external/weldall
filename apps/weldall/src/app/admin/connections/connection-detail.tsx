@@ -11,7 +11,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTRPC } from "@/trpc/react";
 import { HerocrumbsActions } from "../../_components/herocrumbs";
-import { PlanetLoader } from "../../_components/planet-loader";
+import { WeldallLoader } from "../../_components/weldall-loader";
 import { useOperationToast } from "../../_components/use-operation-toast";
 import { connectionBadge, type ConnectionRow } from "./connection-view";
 
@@ -75,7 +75,7 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
           description="The connection, linked authorization attempts and stored credentials have been deleted. Provider access was not revoked. Remove access in your provider's account settings if needed; Weldall can no longer revoke it."
         />
       ) : connectionQuery.isPending ? (
-        <PlanetLoader />
+        <WeldallLoader />
       ) : connectionQuery.error ? (
         <Banner
           container="card"

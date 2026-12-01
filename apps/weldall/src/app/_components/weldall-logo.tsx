@@ -19,8 +19,8 @@ export function WeldallMark({ className = "" }: { className?: string }) {
       lightUrl="/assets/images/weldall-mark.svg"
       darkUrl="/assets/images/weldall-mark-on-dark.svg"
       alt="Weldall"
-      width={172}
-      height={68}
+      width={213}
+      height={85}
       className={className}
     />
   );
