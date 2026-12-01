@@ -52,7 +52,7 @@ import {
   REPEATABLE_TRANSFER_CODES,
   TRANSFER_RETRY_DELAY_MS,
 } from "./git.js";
-import { defaultPrivateGitRoot, PrivateGitDirectory } from "./private-git.js";
+import { defaultPrivateGitRoot, PrivateGitDirectory, readExclude } from "./private-git.js";
 import { assertSafeRepository } from "./repository-safety.js";
 import {
   acquirePublishLock,
@@ -193,13 +193,15 @@ export async function openRepository(
   const entries = await assertSafeRepository(git);
   const gitPath = async (path: string) =>
     resolve(options.directory, await git.text(["rev-parse", "--git-path", path]));
+  const exclude = await gitPath("info/exclude");
+  await readExclude(exclude);
   git.usePrivateDirectory(
     new PrivateGitDirectory({
       root: options.privateGitRoot ?? defaultPrivateGitRoot(),
       workTree: options.directory,
       objects: await gitPath("objects"),
       index: await gitPath("index"),
-      exclude: await gitPath("info/exclude"),
+      exclude,
       entries,
     }),
   );

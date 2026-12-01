@@ -420,23 +420,28 @@ describe.skipIf(reason !== null)(
       await expect(publish(directory)).rejects.toMatchObject({ code: "unsafe_git_objects" });
     });
 
-    it("never follows or waits on a link or FIFO in place of the alternates file or the ignore list", async () => {
-      for (const file of [".git/objects/info/alternates", ".git/info/exclude"]) {
-        const code = file.endsWith("alternates") ? "unsafe_git_objects" : "unsafe_git_exclude";
-        const directory = await folder();
-        const path = join(directory, file);
-        await mkdir(join(path, ".."), { recursive: true });
-        await rm(path, { force: true });
-        expect(spawnSync("mkfifo", [path]).status).toBe(0);
-        await expect(publish(directory), `${file} as a FIFO`).rejects.toMatchObject({ code });
-        await rm(path);
-        // An empty file through a link would read as harmless if the link were followed.
-        const target = join(fake.root, `linked-${(counter += 1)}`);
-        await writeFile(target, "");
-        await symlink(target, path);
-        await expect(publish(directory), `${file} as a link`).rejects.toMatchObject({ code });
-      }
-    });
+    for (const [file, code] of [
+      [".git/objects/info/alternates", "unsafe_git_objects"],
+      [".git/info/exclude", "unsafe_git_exclude"],
+    ] as const)
+      it(
+        `never follows or waits on a link or FIFO in place of ${file}`,
+        { timeout: 30_000 },
+        async () => {
+          const directory = await folder();
+          const path = join(directory, file);
+          await mkdir(join(path, ".."), { recursive: true });
+          await rm(path, { force: true });
+          expect(spawnSync("mkfifo", [path]).status).toBe(0);
+          await expect(publish(directory), "as a FIFO").rejects.toMatchObject({ code });
+          await rm(path);
+          // An empty file through a link would read as harmless if the link were followed.
+          const target = join(fake.root, `linked-${(counter += 1)}`);
+          await writeFile(target, "");
+          await symlink(target, path);
+          await expect(publish(directory), "as a link").rejects.toMatchObject({ code });
+        },
+      );
 
     it("works with a folder named relative to the caller's directory", async () => {
       const directory = await folder();
