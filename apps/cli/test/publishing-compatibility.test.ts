@@ -8,9 +8,9 @@ import { generateEs256KeyPair, type ResourceRegistryEntry } from "@weldall/sdk";
 import type { WeldallConfig } from "../src/config.js";
 
 /**
- * Cross-version: this CLI against Weldall servers without publishing: the shipped server, whose
- * `GET /api/me/apps` answers without `registries` or does not exist (404), and a newer one that
- * lists no registry. Whatever resources are registered (none, other resources only, or a registry
+ * Cross-version: this CLI against Weldall servers without publishing: the shipped server, which
+ * has no `GET /api/me/apps` (404), a server with app discovery but without publishing, whose app
+ * list has no `registries`, and a newer one that lists no registry. Whatever resources are registered (none, other resources only, or a registry
  * whose own metadata announces an apps API), only Weldall's `registries` make a resource a
  * registry, so every app command reads Weldall's two lists and nothing else. Each command must say
  * clearly that publishing is not set up, with a stable code and exit code, ask no token for
@@ -174,7 +174,7 @@ describe.each([
 ])("this CLI with %s", (_resources, registry) => {
   describe.each([
     ["a shipped server without the app list (404)", null],
-    ["a shipped server whose app list has no registries", { items: [], warnings: [] }],
+    ["a server with app discovery whose app list has no registries", { items: [], warnings: [] }],
     ["a server that lists no registry", { items: [], warnings: [], registries: [] }],
   ])("against %s", (_server, apps) => {
     beforeEach(() => {
