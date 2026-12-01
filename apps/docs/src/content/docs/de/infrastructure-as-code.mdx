@@ -141,6 +141,8 @@ machines:
       - expenses:read
 ```
 
+Mit `agentDiscoveryEnabled: true` liest Weldall bei jeder Katalogaktualisierung die Agenten, die Personen über die Resource geteilt haben, vom `weldall_agents_endpoint` aus den Resource-Metadaten. Ohne das Feld ist der Schalter aus, unabhängig von `skillDiscoveryEnabled`. Weldall übernimmt Besitzer und Scopes jedes Agenten so, wie die Resource sie meldet; schalte ihn deshalb nur für eine Resource ein, der du das anvertraust. Weldalls System-Scopes öffnen nie einen Agenten. Die Scopes eines Agenten sind seine Zielgruppe: Wer einen davon hält, sieht den Agenten; eine Berechtigung erhält dadurch niemand. Die Resource muss beim Speichern eines Agenten prüfen, dass er der Person gehört und dass sie die Scopes hält, mit denen sie ihn teilt; Weldall gibt nur wieder, was die Resource veröffentlicht. Besitzer sehen ihren eigenen Agenten weiter, auch wenn sie einen seiner Scopes verlieren, und wer den Scope noch hält, sieht den Agenten, bis der Besitzer oder die Resource das Teilen zurücknimmt. Weldall liest den Endpoint mit einer signierten Assertion (`typ` `weldall-agents+jwt`), deren Claim `purpose` den Wert `agents:read` hat; das ist ein JWT-Claim, kein OAuth-Scope. Ein Weldall-Server, der Agent Discovery noch nicht kennt, lehnt ein Manifest ab, das den Schalter einschaltet.
+
 Ins Manifest gehören nur öffentliche Machine-Schlüssel.
 
 Managed Connectors können ebenfalls in YAML beschrieben werden. Das Manifest enthält nur öffentliche Policy; OAuth-Client-Secrets werden in der Admin-Oberfläche eingetragen und von der CLI nie akzeptiert. `envelopeProvider` ist nach der Erstellung unveränderlich. Google-Connectors listen exakte Google-OAuth-Scopes. Atlassian-Cloud-Connectors müssen ressourcenbezogene Grants, mindestens einen erlaubten Jira- oder Confluence-Product-Scope und mindestens eine erlaubte Site-`cloudId` verwenden.
@@ -194,7 +196,7 @@ cli:
 
 ### Client-Policy
 
-Eine Client-Policy legt fest, wie sich ein Desktop-Client mit der Weldall-Extension für Mitarbeitende verhält: den Freigabemodus, welche Extensions erzwungen an oder aus sind, ob die Shell verfügbar ist und welche Modelle zur Auswahl stehen. Eine Standard-Policy steht im `cli`-Block, eine Policy pro Gruppenzuweisung in der Zuweisung:
+Eine Client-Policy legt fest, wie sich ein Desktop-Client mit der Weldall-Extension für Mitarbeitende verhält: den Freigabemodus, welche Extensions erzwungen an oder aus sind, ob die Shell verfügbar ist, ob Shell-Befehle und Datei-Tools eines Chats im Projektordner des Chats bleiben (die Sandbox) und welche Modelle zur Auswahl stehen. Eine Standard-Policy steht im `cli`-Block, eine Policy pro Gruppenzuweisung in der Zuweisung:
 
 ```yaml
 cli:
@@ -203,6 +205,13 @@ cli:
     version: 1
     approvalMode: smart_approve
     shell: false
+    sandbox: true
+    homeSkills:
+      - basics.search
+    modelKey:
+      url: https://models.example.com/key
+      hosts:
+        - models.example.com
 
 groupAssignments:
   developers:
@@ -222,15 +231,25 @@ groupAssignments:
           - name: example-large
             context_limit: 200000
             supports_vision: true
+      homeSkills:
+        - expenses.review
       instructions: |
         Run the test suite before you propose a commit.
 ```
 
-Jede Policy hat `version: 1` und beliebige der Felder `approvalMode` (`auto`, `smart_approve`, `approve` oder `chat`), `extensions`, `shell` und `models`. Gruppen-Policies dürfen zusätzlich `instructions` enthalten. Weldall beginnt mit der Standard-Policy; ein Feld, das eine Gruppe der angemeldeten Mitarbeitenden setzt, ersetzt den Standardwert. In `extensions` zählt jeder Schlüssel einzeln: Setzt eine Gruppe `developer`, ersetzt das nur `developer` aus der Standard-Policy, die übrigen Schlüssel bleiben. Widersprechen sich Gruppen, gewinnt der freizügigste Wert: der höhere Freigabemodus, eine eingeschaltete Extension oder Shell und die Vereinigung der erlaubten Modelle eines Modell-Providers. Gruppen-Instructions werden an die Organisations-Instructions angehängt, die die CLI ausliefert. `weldall policy --json` gibt die zusammengeführte Policy der angemeldeten Mitarbeitenden aus.
+Jede Policy hat `version: 1` und beliebige der Felder `approvalMode` (`auto`, `smart_approve`, `approve` oder `chat`), `extensions`, `shell`, `sandbox`, `models` und `homeSkills`. Gruppen-Policies dürfen zusätzlich `instructions` enthalten, `modelKey` darf nur die Standard-Policy enthalten. Weldall beginnt mit der Standard-Policy; ein Feld, das eine Gruppe der angemeldeten Mitarbeitenden setzt, ersetzt den Standardwert. Eine Ausnahme ist `homeSkills`, siehe unten. In `extensions` zählt jeder Schlüssel einzeln: Setzt eine Gruppe `developer`, ersetzt das nur `developer` aus der Standard-Policy, die übrigen Schlüssel bleiben. Widersprechen sich Gruppen, gewinnt der freizügigste Wert: der höhere Freigabemodus, eine eingeschaltete Extension oder Shell, eine ausgeschaltete Sandbox und die Vereinigung der erlaubten Modelle eines Modell-Providers. Gruppen-Instructions werden an die Organisations-Instructions angehängt, die die CLI ausliefert. `weldall policy --json` gibt die zusammengeführte Policy der angemeldeten Mitarbeitenden aus.
 
 Eine Extension, die mit dem Client ausgeliefert wird, kann eine Policy an- oder ausschalten, jede andere Extension nur ausschalten. Diese Regel setzt der Client um; Weldall akzeptiert `true` daher für jeden Extension-Namen.
 
+Ein Client, dessen Build die Sandbox anbietet, wendet `sandbox: true` unter macOS an; unter Windows und Linux schaltet er stattdessen die Shell aus und begrenzt die Datei-Tools nicht. Jeder andere Client ignoriert das Feld.
+
+`homeSkills` nennt bis zu 50 Skill-Slugs, die der Client in dieser Reihenfolge auf seinem Startbildschirm anheftet. Die zusammengeführte Liste enthält zuerst die Slugs aller Gruppen in der Reihenfolge von Provider-Schlüssel und Gruppen-ID, dann die der Standard-Policy; jeder Slug steht an seiner ersten Position. Weldall prüft nicht, ob es die Skills gibt, und der Client überspringt Skills, die die Mitarbeitenden nicht haben. Eine leere Liste heftet nichts an.
+
+`modelKey` sagt dem Client, wo er den persönlichen Modellschlüssel der Mitarbeitenden abruft: `url` ist eine `https`-URL, deren Host in `hosts` steht; Hosts werden kleingeschrieben und ohne Schema, Port oder Pfad angegeben. Der Wert gilt für die ganze Organisation und wird deshalb nur in `cli.policy` gesetzt.
+
 Fehlt `cli.policy`, bleibt die aktuelle Standard-Policy erhalten; `null` entfernt sie. Eine Gruppenzuweisung ohne `policy` hat keine Policy. Eine Gruppenzuweisung braucht mindestens einen Scope, deshalb führt auch eine Gruppe, die nur eine Policy braucht, einen Scope auf. Da `logoUrl` im `cli`-Block Pflicht ist, muss beim Setzen einer Standard-Policy das aktuelle Logo mit angegeben werden.
+
+Jede Änderung an einer Standard- oder Gruppen-Policy schreibt ein Audit-Ereignis `client_policy.updated` mit den Namen der geänderten Felder und SHA-256-Digests der alten und neuen Policy. Den Inhalt der Policy enthält das Ereignis nie; dessen Historie ist das IaC-Repository.
 
 Administrativ verwaltete Skills enthalten das Markdown direkt und geben alle konfigurierbaren Felder explizit an:
 

@@ -40,7 +40,9 @@ import {
 } from "../connectors/configuration";
 import { ConnectorError } from "../connectors/contracts";
 import { connectorScopeInclude } from "../connectors/access";
+import type { DefaultClientPolicy } from "../policy/client-policy";
 import {
+  clientPolicyAudit,
   deleteMachine,
   mutateEmailAssignment,
   mutateGroupAssignment,
@@ -484,6 +486,14 @@ async function executeDesiredState({
           updatedBy: actor.clientId,
         },
       });
+    if (policyChanged)
+      await clientPolicyAudit(
+        tx,
+        mutationActor(actor),
+        { kind: "default" },
+        current.policy as DefaultClientPolicy | null,
+        manifest.cli.policy ?? null,
+      );
   }
 
   if (replacementResources.size || replacementScopes.size)
@@ -691,6 +701,7 @@ async function upsertObject({
       downstreamClientId: state.downstreamClientId,
       enabled: state.enabled,
       skillDiscoveryEnabled: state.skillDiscoveryEnabled,
+      agentDiscoveryEnabled: state.agentDiscoveryEnabled === true,
       scopeKeys: state.scopes,
       requestPrefixes: state.requestPrefixes,
     };
@@ -1630,6 +1641,7 @@ async function findNatural({
                     downstreamClientId: row.downstreamClientId,
                     enabled: row.enabled,
                     skillDiscoveryEnabled: row.skillDiscoveryEnabled,
+                    ...(row.agentDiscoveryEnabled ? { agentDiscoveryEnabled: true } : {}),
                     requestPrefixes: row.requestPrefixes.map((item: any) => item.urlPrefix).sort(),
                     scopes: row.scopes.map((item: any) => item.scope.key).sort(),
                   }

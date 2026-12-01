@@ -158,6 +158,15 @@ def test_fastapi_dependency_routes_errors_and_auth(keys, discovery):
     init_fastapi(HOST, skill_options).register_routes(skill_app)
     skill_client = TestClient(skill_app, base_url=ORIGIN)
     assert skill_client.get("/.well-known/weldall-skills").status_code == 401
+    assert skill_client.get("/.well-known/weldall-agents").status_code == 404
+
+    agent_options = options(keys, discovery)
+    agent_options["agents"] = {"load": lambda _cursor: {"agents": []}}
+    agent_app = FastAPI()
+    init_fastapi(HOST, agent_options).register_routes(agent_app)
+    assert (
+        TestClient(agent_app, base_url=ORIGIN).get("/.well-known/weldall-agents").status_code == 401
+    )
 
 
 def test_fastapi_machine_principal(keys, discovery):
@@ -329,6 +338,12 @@ def test_django_middleware_views_and_urls(keys, discovery):
         )
     )
     assert unauthorized_skills.status_code == 401
+    assert "weldall-agents" not in {pattern.name for pattern in skill_weldall.urls()}
+
+    agent_options = options(keys, discovery)
+    agent_options["agents"] = {"load": lambda _cursor: {"agents": []}}
+    agent_weldall = init_django(HOST, agent_options)
+    assert "weldall-agents" in {pattern.name for pattern in agent_weldall.urls()}
 
 
 def test_get_auth_requires_middleware(keys, discovery):

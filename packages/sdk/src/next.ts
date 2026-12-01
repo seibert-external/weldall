@@ -31,4 +31,5 @@ export function initWeldall(host: string, options: WeldallOptions) {
 export type NextWeldall = ReturnType<typeof initWeldall>;
 export * from "./types.js";
 export * from "./skills.js";
+export * from "./agents.js";
 export { WeldallAuthError } from "./errors.js";

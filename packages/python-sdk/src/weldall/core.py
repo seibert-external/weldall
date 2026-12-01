@@ -10,12 +10,21 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC
 from typing import Any, Protocol, cast
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 from joserfc import jwt
 from joserfc.jwk import ECKey
 
 from ._url import has_credentials, is_loopback, parse_absolute, serialize
+from .agents import (
+    AGENT_API_METADATA_KEY,
+    AGENT_ASSERTION_PURPOSE,
+    AGENT_ASSERTION_TYPE,
+    AGENT_CATALOG_METADATA_KEY,
+    AGENT_CATALOG_PATH,
+    load_agent_catalog_page,
+    parse_agent_api,
+)
 from .constants import JWT_DPOP_DRAFT, JWT_DPOP_GRANT, MACHINE_TOKEN_LIFETIME_SECONDS
 from .crypto import is_sha256_jwk_thumbprint
 from .discovery import WeldallDiscovery
@@ -152,6 +161,7 @@ class WeldallHandlers:
     protected_resource_metadata: _MetadataHandler
     jwks: _MetadataHandler
     skills: Callable[[Request], Response]
+    agents: Callable[[Request], Response]
     mcp: Callable[[Request], Awaitable[Response]]
 
 
@@ -199,6 +209,34 @@ class Weldall:
                 raise TypeError("skills must configure exactly one of items or load")
             if replay == "disabled":
                 raise TypeError("skill publication requires replay protection")
+        agents = options.get("agents")
+        agents_api: dict[str, str] | None = None
+        if agents is not None:
+            if not callable(_get(agents, "load", None)):
+                raise TypeError("agents must configure load")
+            if replay == "disabled":
+                raise TypeError("agent publication requires replay protection")
+            api = _get(agents, "api", None)
+            if api is not None:
+                # Weldall accepts the API only on the resource's origin and with its own scope.
+                parsed_api = parse_agent_api(dict(api) if isinstance(api, Mapping) else api)
+                try:
+                    endpoint = urlsplit(parsed_api["endpoint"])
+                    same_origin = _origin(parsed_api["endpoint"]) == _origin(public_origin_url)
+                except Exception as error:
+                    raise TypeError(
+                        "agents API endpoint and scope must match this resource"
+                    ) from error
+                if (
+                    not same_origin
+                    or endpoint.username is not None
+                    or endpoint.password is not None
+                    or endpoint.query
+                    or endpoint.fragment
+                    or parsed_api["scope"] not in supported_scopes
+                ):
+                    raise TypeError("agents API endpoint and scope must match this resource")
+                agents_api = {"endpoint": parsed_api["endpoint"], "scope": parsed_api["scope"]}
         signing_key = options["signing_key"]
         assert_signing_config(signing_key)
 
@@ -218,6 +256,9 @@ class Weldall:
         self.token_endpoint = f"{self.issuer}/oauth/token"
         self.skills_endpoint = f"{self.issuer}{SKILL_CATALOG_PATH}" if skills is not None else None
         self._skills_provider = skills
+        self.agents_endpoint = f"{self.issuer}{AGENT_CATALOG_PATH}" if agents is not None else None
+        self._agents_provider = agents
+        self._agents_api = agents_api
         self._mcp_provider = options.get("mcp")
         self._mcp_metadata: dict[str, Any] | None = None
         if self._mcp_provider is not None:
@@ -258,6 +299,7 @@ class Weldall:
             protected_resource_metadata=cast(_MetadataHandler, self.protected_resource_metadata),
             jwks=cast(_MetadataHandler, self.jwks),
             skills=self.skills,
+            agents=self.agents,
             mcp=self.mcp,
         )
 
@@ -330,12 +372,36 @@ class Weldall:
         return payload
 
     def _verify_skill_assertion(self, assertion: str) -> dict[str, Any]:
-        skills_endpoint = self.skills_endpoint
+        return self._verify_catalog_assertion(
+            assertion,
+            label="skill",
+            assertion_type=SKILL_ASSERTION_TYPE,
+            endpoint=self.skills_endpoint,
+            purpose="skills:read",
+            replay_namespace="skills",
+        )
+
+    def _verify_catalog_assertion(
+        self,
+        assertion: str,
+        *,
+        label: str,
+        assertion_type: str,
+        endpoint: str | None,
+        purpose: str,
+        replay_namespace: str,
+    ) -> dict[str, Any]:
+        """Verify the assertion Weldall signs to read a catalog.
+
+        It is for exactly this endpoint and resource, carries the catalog's ``purpose`` claim (a
+        statement of intent, not an OAuth scope) and is usable once.
+        """
+        skills_endpoint = endpoint
         if skills_endpoint is None:
-            raise WeldallAuthError("invalid_token", "skill publication is disabled", 401)
+            raise WeldallAuthError("invalid_token", f"{label} publication is disabled", 401)
 
         def validate(refresh: bool) -> dict[str, Any]:
-            kid, jwk = self.discovery.get_signing_key(assertion, SKILL_ASSERTION_TYPE, refresh)
+            kid, jwk = self.discovery.get_signing_key(assertion, assertion_type, refresh)
             return _verify_signed(
                 assertion,
                 jwk,
@@ -366,11 +432,11 @@ class Weldall:
                 if error.code == "temporarily_unavailable":
                     raise
                 raise WeldallAuthError(
-                    "invalid_token", "skill assertion validation failed", 401
+                    "invalid_token", f"{label} assertion validation failed", 401
                 ) from error
             except Exception as error:
                 raise WeldallAuthError(
-                    "invalid_token", "skill assertion validation failed", 401
+                    "invalid_token", f"{label} assertion validation failed", 401
                 ) from error
         except Exception:
             try:
@@ -379,18 +445,18 @@ class Weldall:
                 if error.code == "temporarily_unavailable":
                     raise
                 raise WeldallAuthError(
-                    "invalid_token", "skill assertion validation failed", 401
+                    "invalid_token", f"{label} assertion validation failed", 401
                 ) from error
             except Exception as error:
                 raise WeldallAuthError(
-                    "invalid_token", "skill assertion validation failed", 401
+                    "invalid_token", f"{label} assertion validation failed", 401
                 ) from error
         if (
             payload.get("iss") != self.host
             or payload.get("sub") != self.host
             or payload.get("aud") != skills_endpoint
             or payload.get("resource") != self.resource
-            or payload.get("purpose") != "skills:read"
+            or payload.get("purpose") != purpose
             or not isinstance(payload.get("jti"), str)
             or not 1 <= len(payload["jti"]) <= 128
             or type(payload.get("iat")) is not int
@@ -398,15 +464,15 @@ class Weldall:
             or payload["exp"] <= payload["iat"]
             or payload["exp"] - payload["iat"] > 60
         ):
-            raise WeldallAuthError("invalid_token", "invalid skill assertion claims", 401)
+            raise WeldallAuthError("invalid_token", f"invalid {label} assertion claims", 401)
         consume_replay(
             self.replay_store,
-            "skills",
+            replay_namespace,
             payload["jti"],
             _timestamp(payload["exp"] + 6),
             {
                 "code": "invalid_token",
-                "message": "skill assertion was already used",
+                "message": f"{label} assertion was already used",
                 "status": 401,
             },
         )
@@ -434,6 +500,47 @@ class Weldall:
                 {
                     "error": "temporarily_unavailable",
                     "error_description": "Skill catalog unavailable",
+                },
+                status=503,
+                headers={"cache-control": "no-store"},
+            )
+
+    def agents(self, request: Request) -> Response:
+        """One page of the agent catalog; Weldall asks for the next with ``?cursor=``."""
+        if self._agents_provider is None:
+            return Response.empty(status=404)
+        try:
+            if request.method != "GET":
+                return Response.empty(status=405, headers={"allow": "GET"})
+            assertion = _single_authorization(request.headers.get("authorization"), "Bearer")
+            if assertion is None:
+                raise WeldallAuthError(
+                    "invalid_token", "exactly one Bearer assertion is required", 401
+                )
+            self._verify_catalog_assertion(
+                assertion,
+                label="agent",
+                assertion_type=AGENT_ASSERTION_TYPE,
+                endpoint=self.agents_endpoint,
+                purpose=AGENT_ASSERTION_PURPOSE,
+                replay_namespace="agents",
+            )
+            cursors = parse_qs(
+                urlsplit(request.url).query, keep_blank_values=True, strict_parsing=False
+            ).get("cursor", [])
+            if len(cursors) > 1 or (cursors and not 1 <= _js_len(cursors[0]) <= 200):
+                raise WeldallAuthError("invalid_request", "invalid cursor", 400)
+            page = load_agent_catalog_page(
+                self._agents_provider, self.resource, cursors[0] if cursors else None
+            )
+            return Response.json(page, headers={"cache-control": "private, no-store"})
+        except WeldallAuthError as error:
+            return oauth_error_response(error)
+        except Exception:
+            return Response.json(
+                {
+                    "error": "temporarily_unavailable",
+                    "error_description": "Agent catalog unavailable",
                 },
                 status=503,
                 headers={"cache-control": "no-store"},
@@ -778,6 +885,10 @@ class Weldall:
         }
         if self.skills_endpoint is not None:
             value["weldall_skills_endpoint"] = self.skills_endpoint
+        if self.agents_endpoint is not None:
+            value[AGENT_CATALOG_METADATA_KEY] = self.agents_endpoint
+            if self._agents_api is not None:
+                value[AGENT_API_METADATA_KEY] = self._agents_api
         if self._mcp_metadata is not None:
             value["weldall_mcp"] = self._mcp_metadata
         return Response.json(value)
