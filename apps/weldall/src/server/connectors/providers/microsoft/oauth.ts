@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
-import { ConnectorError, ProviderTokenError } from "../../errors";
+import { ProviderTokenError, RejectedProviderCredentials } from "../../errors";
 import { readBoundedBody } from "../../core/transport";
 import { canonicalizeScopes } from "./setup";
 
@@ -151,38 +151,39 @@ export async function completeMicrosoftAuthorization({
       code_verifier: input.verifier,
     },
   });
-  const unverified = new ConnectorError(
-    "identity_unverified",
-    "Microsoft identity could not be verified.",
-  );
-  if (!value.refresh_token || !value.id_token) throw unverified;
-  const { payload } = await jwtVerify(
-    value.id_token,
-    createRemoteJWKSet(new URL(`${authority(client.tenantId)}/discovery/v2.0/keys`)),
-    {
-      algorithms: ["RS256"],
-      audience: client.clientId,
-      issuer: `${authority(client.tenantId)}/v2.0`,
-      // No maxTokenAge: Entra documents iat as the authentication time, which SSO may predate.
-      requiredClaims: ["iss", "aud", "exp", "iat", "nonce", "tid", "oid"],
-      clockTolerance: 5,
-    },
-  );
-  if (
-    payload.nonce !== input.nonce ||
-    payload.tid !== client.tenantId ||
-    typeof payload.oid !== "string" ||
-    !payload.oid ||
-    // Display only: preferred_username is mutable and never identifies the account.
-    typeof payload.preferred_username !== "string" ||
-    payload.preferred_username.length > 320
-  )
-    throw unverified;
-  return {
-    accountId: payload.oid,
-    accountName: payload.preferred_username,
-    credentials: buildMicrosoftCredentials({ value, refreshToken: value.refresh_token }),
-  };
+  try {
+    if (!value.refresh_token || !value.id_token)
+      throw new ProviderTokenError({ authorizationLost: true });
+    const { payload } = await jwtVerify(
+      value.id_token,
+      createRemoteJWKSet(new URL(`${authority(client.tenantId)}/discovery/v2.0/keys`)),
+      {
+        algorithms: ["RS256"],
+        audience: client.clientId,
+        issuer: `${authority(client.tenantId)}/v2.0`,
+        // No maxTokenAge: Entra documents iat as the authentication time, which SSO may predate.
+        requiredClaims: ["iss", "aud", "exp", "iat", "nonce", "tid", "oid"],
+        clockTolerance: 5,
+      },
+    );
+    if (
+      payload.nonce !== input.nonce ||
+      payload.tid !== client.tenantId ||
+      typeof payload.oid !== "string" ||
+      !payload.oid ||
+      // Display only: preferred_username is mutable and never identifies the account.
+      typeof payload.preferred_username !== "string" ||
+      payload.preferred_username.length > 320
+    )
+      throw new ProviderTokenError({ authorizationLost: true });
+    return {
+      accountId: payload.oid,
+      accountName: payload.preferred_username,
+      credentials: buildMicrosoftCredentials({ value, refreshToken: value.refresh_token }),
+    };
+  } catch {
+    throw new RejectedProviderCredentials({ reason: "identity_unverified", credentials: {} });
+  }
 }
 /** Refreshes one connection's Microsoft credentials without expanding its persisted consent boundary. */
 export async function refreshMicrosoftCredentials({

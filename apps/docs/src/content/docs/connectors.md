@@ -93,7 +93,7 @@ Requests use `api.atlassian.com`, not the site's own domain. For Confluence page
 
 ### 1. Register the app
 
-Create an app registration in the [Microsoft Entra admin center](https://entra.microsoft.com) for accounts in **this organizational directory only**. Add `https://weldall.example.com/api/connectors/microsoft/callback` with your Weldall origin as a redirect URI of the **Web** platform, and create a client secret. Under **API permissions**, add these delegated Microsoft Graph permissions:
+Create a **Single tenant only** app registration and a client secret in the [Microsoft Entra admin center](https://entra.microsoft.com); [How to: Entra ID](../entra-id/) shows the steps. Add `https://weldall.example.com/api/connectors/microsoft/callback` with your Weldall origin as a redirect URI of the **Web** platform. Under **API permissions**, add these delegated Microsoft Graph permissions:
 
 - always: `openid`, `profile`, `offline_access` and `User.Read`
 - as needed: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` or `Calendars.Read`
@@ -105,9 +105,7 @@ Only the global Microsoft cloud is supported.
 If users may not consent to apps in your tenant, an administrator must select **Grant admin consent** for these permissions.
 
 :::caution[Consent and allowed permissions must match]
-Microsoft issues tokens with **every** Graph permission already consented for the app, whether by an administrator or by the user, even if fewer were requested. Users therefore approve every permission the connector allows, and Weldall rejects a token that does not match them exactly.
-
-To offer different sets of permissions, use separate app registrations and connectors. If you change the allowed or consented permissions later, change both and ask users to reconnect. If you remove a permission, also revoke existing user consents.
+Microsoft issues tokens with **every** Graph permission consented for the app, even if fewer were requested. Weldall rejects a token that does not match the connector's permissions exactly, so users approve all of them. For different sets, use separate app registrations and connectors. After a change, update both sides, revoke removed user consents and ask users to reconnect.
 :::
 
 ### 3. Add the connector
@@ -124,14 +122,14 @@ weldall request --connection my-microsoft \
   'https://graph.microsoft.com/v1.0/me/messages?$top=5&$select=subject,from'
 ```
 
-This example needs the `Mail.Read` permission. Only Microsoft Graph `v1.0` URLs are accepted, not `beta`. Subscriptions and `$batch` are not supported. All offered permissions are read-only.
+This example needs the `Mail.Read` permission. Only Microsoft Graph `v1.0` URLs are accepted, not `beta`. `subscriptions` and `$batch` are not supported; address items in a folder named `subscriptions` by ID. All offered permissions are read-only.
 
 :::note[File contents]
 Download files with `/contentStream` instead of `/content`: Graph answers `/content` with a redirect to another host, and Weldall does not follow provider redirects.
 :::
 
 :::note[Disconnect]
-`weldall connections disconnect my-microsoft` removes the connection from Weldall. Microsoft has no way to revoke a single app's tokens. To revoke permissions you consented to, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application** for the app. Permissions an administrator consented to can only be removed by an administrator. This can affect other connections using that app.
+`weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.
 :::
 
 ## Request limits

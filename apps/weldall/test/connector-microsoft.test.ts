@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RejectedProviderCredentials } from "../src/server/connectors/errors";
+import { RejectedProviderCredentials } from "../src/server/connectors/errors";
 import { microsoftProvider as provider } from "../src/server/connectors/providers/microsoft";
 import {
   canonicalizeScopes,
@@ -69,10 +69,10 @@ const complete = () =>
 const refresh = () => provider.refreshCredentials({ ...context, secrets });
 async function expectRejected(operation: () => Promise<unknown>, code: string) {
   const error: unknown = await operation().catch((error: unknown) => error);
+  expect(error).toBeInstanceOf(RejectedProviderCredentials);
   expect(error).toMatchObject({ code });
   expect(error).not.toHaveProperty("cause");
-  expect((error as RejectedProviderCredentials).credentials).toEqual({});
-  expect(() => provider.parseCredentials({})).toThrow();
+  expect(JSON.stringify(error)).not.toMatch(/private-access|private-refresh|private-client-secret/);
 }
 
 beforeAll(async () => {
@@ -156,7 +156,7 @@ describe("Microsoft configuration", () => {
       [...requiredScopes, "Mail.Read"],
       [...scopes, "Calendars.Read"],
     ])
-      expect(() => validate(value)).toThrow("exactly");
+      expect(() => validate(value)).toThrow("Approve all");
   });
 });
 
@@ -225,12 +225,12 @@ describe("Microsoft authorization", () => {
     ["for another resource", "User.Read Files.Read.All https://outlook.office.com/Mail.Read"],
   ])("fails closed when the grant is %s", async (_name, scope) => {
     tokenResponse.scope = scope;
-    await expect(complete()).rejects.toMatchObject({ code: "grant_mismatch" });
+    await expectRejected(complete, "grant_mismatch");
     await expectRejected(refresh, "grant_mismatch");
   });
   it("fails closed when sign-in omits the scope value", async () => {
     delete tokenResponse.scope;
-    await expect(complete()).rejects.toMatchObject({ code: "grant_mismatch" });
+    await expectRejected(complete, "grant_mismatch");
   });
 
   it.each([
@@ -245,21 +245,22 @@ describe("Microsoft authorization", () => {
     ["missing sign-in name", { preferred_username: undefined }],
   ])("rejects an identity with invalid %s", async (_name, claims) => {
     tokenResponse.id_token = await identityToken(claims);
-    await expect(complete()).rejects.toThrow();
+    await expectRejected(complete, "identity_unverified");
   });
 
-  it("rejects malformed signatures, missing tokens and JWKS outages", async () => {
-    const valid = String(tokenResponse.id_token);
-    tokenResponse.id_token = `${valid.split(".").slice(0, 2).join(".")}.AAAA`;
-    await expect(complete()).rejects.toThrow();
-    delete tokenResponse.id_token;
-    await expect(complete()).rejects.toThrow();
-    tokenResponse.id_token = valid;
-    jwksStatus = 503;
-    await expect(complete()).rejects.toThrow();
-    jwksStatus = 200;
-    delete tokenResponse.refresh_token;
-    await expect(complete()).rejects.toThrow();
+  it.each<[string, () => void]>([
+    [
+      "a malformed signature",
+      () => {
+        tokenResponse.id_token = `${String(tokenResponse.id_token).split(".").slice(0, 2).join(".")}.AAAA`;
+      },
+    ],
+    ["no ID token", () => delete tokenResponse.id_token],
+    ["no refresh token", () => delete tokenResponse.refresh_token],
+    ["a JWKS outage", () => (jwksStatus = 503)],
+  ])("rejects sign-in with %s", async (_name, change) => {
+    change();
+    await expectRejected(complete, "identity_unverified");
   });
 
   it("separates lost authorization from transient token failures", async () => {
@@ -308,6 +309,19 @@ describe("Microsoft authorization", () => {
   });
 });
 
+describe("Microsoft connection", () => {
+  it("describes the granted permissions and usage without token material", () => {
+    const description = provider.describeConnection({ selection, grant });
+    expect(description).toMatchObject({
+      selectedScopes: scopes,
+      grantedScopes: scopes,
+      scopeLabels: { "Mail.Read": "Read your mail" },
+    });
+    expect(description.usage.instructions.join(" ")).toContain("/contentStream");
+    expect(JSON.stringify(description)).not.toContain("private-");
+  });
+});
+
 describe("Microsoft request boundary", () => {
   const resolve = (raw: string) =>
     provider.resolveUpstreamUrl({ ...context, requestedUrl: parseCanonicalHttps(raw), grant });
@@ -335,7 +349,7 @@ describe("Microsoft request boundary", () => {
     "https://contoso.sharepoint.com/v1.0/me",
     "https://login.microsoftonline.com/v1.0/me",
   ])("rejects other targets: %s", (raw) => {
-    expect(() => resolve(raw)).toThrow();
+    expect(() => resolve(raw)).toThrow("support");
   });
   it("rejects a grant that differs from the selection", async () => {
     const requestedUrl = parseCanonicalHttps("https://graph.microsoft.com/v1.0/me");

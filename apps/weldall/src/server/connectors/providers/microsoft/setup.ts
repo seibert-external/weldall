@@ -28,7 +28,7 @@ export const scopeCatalog: ScopeDescriptor[] = [
   {
     id: "User.Read",
     label: "View your user profile",
-    description: "Read your own profile. Entra adds this permission to every new app.",
+    description: "Read your own profile.",
     group: "Identity",
     required: true,
   },
@@ -102,7 +102,7 @@ export function validateSelectedScopes({
   if (JSON.stringify(canonicalizeScopes(selected)) !== JSON.stringify(offered))
     throw new ConnectorError(
       "invalid_scopes",
-      "Approve exactly the permissions the administrator offers. Reconnect if they changed.",
+      "Approve all permissions this connector offers. Reconnect if they changed.",
     );
   return offered;
 }

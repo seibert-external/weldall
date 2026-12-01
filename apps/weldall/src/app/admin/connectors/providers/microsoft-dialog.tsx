@@ -76,7 +76,7 @@ export function MicrosoftConnectorDialog({
         header={
           <DialogHeader
             title={connector ? "Edit Microsoft connector" : "Add Microsoft connector"}
-            subtitle="One Entra tenant. Users approve every allowed permission, so allow exactly those consented in Entra."
+            subtitle="One Entra tenant. Allow exactly the permissions consented in Entra."
             onOpenChange={(open) => {
               if (!open) close();
             }}

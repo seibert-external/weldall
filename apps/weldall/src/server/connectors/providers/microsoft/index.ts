@@ -62,8 +62,11 @@ export const microsoftProvider = {
         instructions: [
           "Microsoft Graph base: https://graph.microsoft.com/v1.0/",
           "Download files with /contentStream instead of /content, which redirects to another host and fails.",
+          "Follow @odata.nextLink for the next page.",
         ],
-        examples: [],
+        examples: [
+          { label: "Current user", method: "GET", url: "https://graph.microsoft.com/v1.0/me" },
+        ],
       },
       scopeLabels: Object.fromEntries(
         scopeCatalog
@@ -72,7 +75,7 @@ export const microsoftProvider = {
       ),
     };
   },
-  /** The administrator's offered set is fixed, so reconnect always starts from the current one. */
+  /** Every connection uses the administrator's full set. */
   buildInitialSelection({ config }) {
     return { scopes: listOfferedScopeIds(parseMicrosoftConfiguration(config)) };
   },
@@ -122,15 +125,19 @@ export const microsoftProvider = {
         ...attemptSchema.parse(attempt),
       },
     });
-    return {
-      ...result,
-      grant: validateMicrosoftGrant({
-        config,
-        selection,
-        credentials: result.credentials,
-        grant: { scopes: result.credentials.grantedScopes },
-      }),
-    };
+    try {
+      return {
+        ...result,
+        grant: validateMicrosoftGrant({
+          config,
+          selection,
+          credentials: result.credentials,
+          grant: { scopes: result.credentials.grantedScopes },
+        }),
+      };
+    } catch {
+      throw new RejectedProviderCredentials({ credentials: result.credentials });
+    }
   },
   parseCredentials: (value) => credentialsSchema.parse(value),
   parseGrant: parseMicrosoftGrant,
@@ -153,8 +160,7 @@ export const microsoftProvider = {
         }),
       };
     } catch {
-      // Entra cannot revoke a single grant, so no token is worth retaining for cleanup.
-      throw new RejectedProviderCredentials({ credentials: {} });
+      throw new RejectedProviderCredentials({ credentials: next });
     }
   },
   /** Microsoft has no separately discoverable resource binding; local exact reconciliation is sufficient. */
