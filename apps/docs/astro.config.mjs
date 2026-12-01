@@ -11,7 +11,8 @@ export default defineConfig({
     starlight({
       title: "Weldall",
       logo: {
-        src: "./src/assets/weldall.png",
+        light: "./src/assets/weldall-logo.svg",
+        dark: "./src/assets/weldall-logo-on-dark.svg",
         alt: "Weldall",
         replacesTitle: true,
       },
