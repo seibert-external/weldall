@@ -6,6 +6,7 @@ import { callbackUrl, firstProviderId, installationCompleted } from "@/server/au
 import { setupConfigurationIssues } from "@/server/auth/oidc-credentials";
 import { SetupForm } from "./setup-form";
 import { Link } from "@astryxdesign/core/Link";
+import { WeldallLogo } from "../_components/weldall-logo";
 
 export const dynamic = "force-dynamic";
 export default async function Setup() {
@@ -15,13 +16,7 @@ export default async function Setup() {
     <div className="login-shell">
       <main className="login-panel setup-panel">
         <VStack gap={5} hAlign="stretch">
-          <img
-            src="/assets/images/weldall.png"
-            alt="Weldall"
-            width={182}
-            height={51}
-            className="login-auth-logo"
-          />
+          <WeldallLogo className="login-auth-logo" />
           {issues.length ? (
             <>
               <Banner

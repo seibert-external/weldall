@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { TestResultNotifier } from "./test-result-notifier";
+import { WeldallLogo } from "../../_components/weldall-logo";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -40,13 +41,7 @@ export default async function LoginTestResultPage({
     <div className="login-shell">
       <main className="login-panel login-auth-panel">
         <VStack gap={5} hAlign="stretch">
-          <img
-            src="/assets/images/weldall.png"
-            alt="Weldall"
-            width={182}
-            height={51}
-            className="login-auth-logo"
-          />
+          <WeldallLogo className="login-auth-logo" />
           <VStack gap={2} hAlign="stretch">
             <Heading level={1}>{passed ? "Login test passed" : "Login test failed"}</Heading>
             <Text color="secondary">{message}</Text>

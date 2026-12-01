@@ -408,6 +408,11 @@
     object-fit: contain;
   }
 
+  .directory-brand[data-fallback] img {
+    max-width: none;
+    height: 1.5rem;
+  }
+
   .directory-header-actions {
     display: flex;
     min-width: 0;

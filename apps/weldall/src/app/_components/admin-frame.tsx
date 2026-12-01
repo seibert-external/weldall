@@ -12,6 +12,7 @@ import {
 import { authClient } from "@/lib/auth-client";
 import { useThemeMode } from "../providers";
 import { queueOperationSuccess, useOperationToast } from "./use-operation-toast";
+import { WeldallLogo, WeldallMark } from "./weldall-logo";
 
 export function AdminFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -206,18 +207,12 @@ function WeldallHeader() {
   return (
     <a href="/" aria-label="Open skill directory" className="block text-inherit no-underline">
       {isCollapsed ? (
-        <div className="border-border bg-surface mx-auto grid h-8 w-8 place-items-center border text-sm font-semibold">
-          W
+        <div className="flex h-8 items-center justify-center">
+          <WeldallMark className="h-auto w-8" />
         </div>
       ) : (
         <div className="admin-brand relative -m-2 flex h-20 w-[calc(100%+1rem)] items-center justify-start overflow-hidden pl-4">
-          <img
-            src="/assets/images/weldall.png"
-            alt="Weldall"
-            width={144}
-            height={40}
-            className="relative h-9 w-auto"
-          />
+          <WeldallLogo className="relative h-5 w-auto" />
         </div>
       )}
     </a>
