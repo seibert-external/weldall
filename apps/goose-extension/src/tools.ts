@@ -6,7 +6,8 @@ import {
   type SkillMcpDependency,
 } from "@weldall/sdk/mcp";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { REQUEST_TIMEOUT, type CliRunner } from "./cli.js";
+import { MAX_FILE_BYTES, REQUEST_TIMEOUT, type CliRunner } from "./cli.js";
+import type { FileType } from "./files.js";
 import { ExtensionError, safeError } from "./errors.js";
 
 const text = z.string().max(16_000);
@@ -75,6 +76,12 @@ const connections = z
         .array(z.object({ label: text, value: text }))
         .max(100)
         .optional(),
+      usage: z
+        .object({
+          instructions: z.array(text).max(100),
+          examples: z.array(z.object({ label: text, method: text, url: text })).max(100),
+        })
+        .optional(),
     }),
   )
   .max(10_000);
@@ -134,7 +141,15 @@ const requestFields = {
   headers: z.array(header).max(16).optional(),
   responseMode,
 };
-const getSchema = z.strictObject(requestFields);
+const getSchema = z.strictObject({
+  ...requestFields,
+  responseMode: z
+    .enum(["text", "docx", "xlsx", "pptx", "pdf"])
+    .optional()
+    .describe(
+      'Omit for automatic text/JSON handling. "text" returns bounded response bytes as UTF-8, including multipart/mixed, for a response documented as textual. "docx", "xlsx", "pptx" or "pdf" saves a response of that type (at most 25 MB) in the chat\'s working folder and returns its path, only for a file type the host can read; the copy is removed when the session ends.',
+    ),
+});
 const requiredScopes = z
   .array(identifier)
   .min(1)
@@ -204,21 +219,21 @@ const definitions = [
     name: "list_connections",
     title: "List Weldall connections",
     description:
-      "List a bounded page of your live managed connections with IDs, account labels, status, connectorEnabled, selectedScopes, grantedScopes and optional details. Includes connection inspection without a separate CLI show call. Check READY, connectorEnabled and required grantedScopes before provider requests; selectedScopes are requested, not proof of permission. Use these details for internal checks, not routine user-facing narration. Ask the user when multiple accounts could apply, using service names and recognizable account labels rather than internal IDs; never choose arbitrarily.",
+      "List a bounded page of your live managed connections with IDs, account labels, status, connectorEnabled, selectedScopes, grantedScopes and optional details and usage (provider-specific hints and example requests). Includes connection inspection without a separate CLI show call. Check READY, connectorEnabled and required grantedScopes before provider requests; selectedScopes are requested, not proof of permission. Use these details for internal checks, not routine user-facing narration. Ask the user when multiple accounts could apply, using service names and recognizable account labels rather than internal IDs; never choose arbitrarily.",
     schema: z.strictObject(page),
   },
   {
     name: "get",
     title: "Read through Weldall",
     description:
-      'Use instead of shell for a skill\'s weldall request with GET or no --method/-X. One authenticated GET to the exact documented HTTPS URL. Map --connection to connection, --scope/-s to scope (string or array), --header/-H to headers. Supply exactly one of scope and connection. Set responseMode to "text" only for a documented textual response whose content type is not handled automatically, including multipart/mixed. Binary and file downloads remain unsupported. Supported headers: Accept, Content-Type, conditional headers, Prefer, Idempotency-Key.',
+      'Use instead of shell for a skill\'s weldall request with GET or no --method/-X. One authenticated GET to the exact documented HTTPS URL. Map --connection to connection, --scope/-s to scope (string or array), --header/-H to headers. Supply exactly one of scope and connection. Set responseMode to "text" only for a documented textual response whose content type is not handled automatically, including multipart/mixed. Set it to a file type to open a binary file. Supported headers: Accept, Content-Type, conditional headers, Prefer, Idempotency-Key.',
     schema: getSchema,
   },
   {
     name: "send",
     title: "POST or write through Weldall",
     description:
-      'Use instead of shell for a skill\'s weldall request --method/-X POST, PUT, PATCH or DELETE. For an operation with side effects, proceed only when the loaded skill explicitly supports that write and the user authorized it; a read/search/list/lookup/review skill never authorizes a write. A skill may explicitly document POST as a read-only, repeatable transport such as a query or batch of inner reads; that does not require write confirmation. For a managed connection, pass the exact provider permissions from the skill as requiredScopes; the extension checks the live READY connection and its grantedScopes before the request. Preserve URL and method. Map --connection to connection or --scope/-s to scope (exactly one), --header/-H to headers, --json/-j to a JSON value in json or --data/-d to text (at most one body). Set responseMode to "text" only for a documented textual response whose content type is not handled automatically, including multipart/mixed. Files, uploads and binary downloads remain unsupported. This tool is never automatically retried, including after timeout, cancellation or ambiguous failure.',
+      'Use instead of shell for a skill\'s weldall request --method/-X POST, PUT, PATCH or DELETE. For an operation with side effects, proceed only when the loaded skill explicitly supports that write and the user authorized it; a read/search/list/lookup/review skill never authorizes a write. A skill may explicitly document POST as a read-only, repeatable transport such as a query or batch of inner reads; that does not require write confirmation. For a managed connection, pass the exact provider permissions from the skill as requiredScopes; the extension checks the live READY connection and its grantedScopes before the request. Preserve URL and method. Map --connection to connection or --scope/-s to scope (exactly one), --header/-H to headers, --json/-j to a JSON value in json or --data/-d to text (at most one body). Set responseMode to "text" only for a documented textual response whose content type is not handled automatically, including multipart/mixed. Files, uploads and binary downloads are not supported by send. This tool is never automatically retried, including after timeout, cancellation or ambiguous failure.',
     schema: sendSchema,
   },
 ] as const;
@@ -277,10 +292,10 @@ const httpStatus = (error: unknown) =>
     ? Number(error.stderr?.match(/\bHTTP\s+(\d{3})\b/i)?.[1] ?? NaN)
     : NaN;
 
-async function runSafeRead(cli: CliRunner, args: string[], signal?: AbortSignal): Promise<string> {
+async function runSafeRead<T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   for (const pause of READ_RETRY_MS) {
     try {
-      return await cli.run(args, signal, REQUEST_TIMEOUT);
+      return await read();
     } catch (error) {
       if (!RETRYABLE_READ_STATUS.has(httpStatus(error))) throw error;
       try {
@@ -291,7 +306,7 @@ async function runSafeRead(cli: CliRunner, args: string[], signal?: AbortSignal)
       }
     }
   }
-  return cli.run(args, signal, REQUEST_TIMEOUT);
+  return read();
 }
 
 async function liveConnections(cli: CliRunner, signal?: AbortSignal): Promise<Connection[]> {
@@ -349,6 +364,7 @@ export async function callTool(
   input: unknown,
   signal?: AbortSignal,
   activate?: (dependencies: SkillMcpDependency[], signal?: AbortSignal) => Promise<unknown>,
+  saveFile?: (bytes: Buffer, type: FileType) => { path: string },
 ): Promise<CallToolResult> {
   try {
     const definition = definitions.find((tool) => tool.name === name);
@@ -357,7 +373,17 @@ export async function callTool(
     if (!validation.success) throw new ExtensionError("invalid_request");
     if (name === "get") {
       const args = getSchema.parse(input);
-      const body = await runSafeRead(cli, requestArguments(args), signal);
+      const argv = requestArguments(args);
+      const { responseMode } = args;
+      if (responseMode !== undefined && responseMode !== "text") {
+        if (!saveFile) throw new ExtensionError("file_unavailable");
+        const bytes = await runSafeRead(
+          () => cli.runBytes(argv, signal, REQUEST_TIMEOUT, MAX_FILE_BYTES),
+          signal,
+        );
+        return result(saveFile(bytes, responseMode));
+      }
+      const body = await runSafeRead(() => cli.run(argv, signal, REQUEST_TIMEOUT), signal);
       return result({ body }, body);
     }
     if (name === "send") {

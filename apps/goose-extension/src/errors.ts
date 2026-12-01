@@ -26,6 +26,11 @@ export const messages = {
     "Choose a ready connection for a pending skill dependency. Do not choose an account arbitrarily.",
   mcp_rebind:
     "This MCP connector is already bound to a different connection. Start a new session to change accounts.",
+  file_unavailable:
+    "The file cannot be saved: the host named no working folder for this chat, or it is not writable.",
+  file_type: "Not saved: the response is not a file of the requested type.",
+  file_quota:
+    "Not saved: this session reached its limit of 100 MB for saved files. Use the files already saved.",
   busy: "Too many concurrent operations. Wait for the current operations to finish.",
 } as const;
 export type ErrorCode = keyof typeof messages;
