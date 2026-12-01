@@ -206,7 +206,9 @@ export async function runGitCredentialHelper({
   weldall,
   sleep = (milliseconds: number) => sleepFor(milliseconds),
 }: GitCredentialHelperOptions): Promise<void> {
-  const say = (message: string) => errors.write(`weldall git-credential: ${message}\n`);
+  // Messages can quote a registry's answer; git shows them in the person's terminal as they are.
+  const say = (message: string) =>
+    errors.write(`weldall git-credential: ${printable(message, 1_000)}\n`);
   let text: string;
   try {
     text = await readCredentialInput(input);

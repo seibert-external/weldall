@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_DIRECTORY } from "../storage/preferences.js";
+import { PublishError } from "./errors.js";
 import { PRIVATE_CONFIG_KEYS, type ConfigEntry } from "./repository-safety.js";
+import { readStateFile } from "./state.js";
 
 /** Where the CLI keeps private git directories: the person's profile, which agents cannot write. */
+/** `.git/info/exclude` is a short list of patterns. */
+const MAX_EXCLUDE_BYTES = 1024 * 1024;
+
 export const defaultPrivateGitRoot = () => join(homedir(), CONFIG_DIRECTORY, "git");
 
 /** A private directory older than this belongs to a run that was killed. */
@@ -75,6 +80,15 @@ export class PrivateGitDirectory {
 
   private async create(): Promise<string> {
     const { root } = this.options;
+    // The folder's own ignore list, read without following a link or blocking on a FIFO. One that
+    // cannot be read is not dropped: publishing without it could send files the person excluded.
+    const exclude = await readStateFile(this.options.exclude, MAX_EXCLUDE_BYTES);
+    if (exclude === "unusable")
+      throw new PublishError(
+        "unsafe_git_exclude",
+        `The ignore list of this folder's git repository (${this.options.exclude}) is not a regular file or is too large, so Weldall stops before working with the folder. Nothing was published and nothing in the folder changed.`,
+        { hint: "Replace it with a plain text file (or delete it), then try again." },
+      );
     await mkdir(root, { recursive: true, mode: 0o700 });
     await this.removeStale();
     const path = join(root, randomUUID());
@@ -83,8 +97,11 @@ export class PrivateGitDirectory {
     const exclusive = { flag: "wx", mode: 0o600 } as const;
     await writeFile(join(path, "HEAD"), "ref: refs/heads/main\n", exclusive);
     await writeFile(join(path, "config"), privateGitConfig(this.options.entries), exclusive);
-    const exclude = await readFile(this.options.exclude).catch(() => Buffer.alloc(0));
-    await writeFile(join(path, "info", "exclude"), exclude, exclusive);
+    await writeFile(
+      join(path, "info", "exclude"),
+      exclude === "missing" ? "" : exclude.text,
+      exclusive,
+    );
     return path;
   }
 

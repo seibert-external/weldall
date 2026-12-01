@@ -1,10 +1,9 @@
-import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { printable } from "../git/printable.js";
 import { GIT_CREDENTIAL_HELPER } from "../git/repository-setup.js";
 import { PublishError } from "./errors.js";
 import type { GitRepository } from "./git.js";
-import { CONFIG } from "./state.js";
+import { CONFIG, readStateFile } from "./state.js";
 
 /**
  * The folder's own git settings, checked before publish, sync or status works with the folder.
@@ -44,6 +43,9 @@ const CORE_KEYS = new Set([
   "hookspath",
 ]);
 /** Settings the private git directory takes over, so it reads the working tree the same way. */
+/** `objects/info/alternates` lists a few paths; anything larger is not a file git wrote. */
+const MAX_ALTERNATES_BYTES = 64 * 1024;
+
 export const PRIVATE_CONFIG_KEYS = [
   "core.repositoryformatversion",
   "core.filemode",
@@ -166,10 +168,13 @@ export async function assertSafeRepository(git: GitRepository): Promise<ConfigEn
     git.directory,
     await git.text(["rev-parse", "--git-path", "objects/info/alternates"]),
   );
-  const borrowed = await readFile(alternates, "utf8").then(
-    (text) => text.split("\n").some((line) => line.trim() && !line.startsWith("#")),
-    () => false,
-  );
+  // Read like publish's own state files: a link, a FIFO or a huge file there is not git's doing
+  // and counts as borrowed, so the folder is refused instead of the CLI hanging on it.
+  const file = await readStateFile(alternates, MAX_ALTERNATES_BYTES);
+  const borrowed =
+    file === "unusable" ||
+    (file !== "missing" &&
+      file.text.split("\n").some((line) => line.trim() && !line.startsWith("#")));
   if (borrowed)
     throw new PublishError(
       "unsafe_git_objects",

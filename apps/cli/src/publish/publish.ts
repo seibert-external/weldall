@@ -154,8 +154,11 @@ const readable = (text: string) =>
  * that its own git settings cannot make git start a program (`assertSafeRepository`).
  */
 export async function openRepository(
-  options: Pick<PublishOptions, "directory" | "git" | "environment" | "privateGitRoot">,
+  given: Pick<PublishOptions, "directory" | "git" | "environment" | "privateGitRoot">,
 ) {
+  // Absolute from here on: git runs inside the folder and would read a relative work tree
+  // (`--dir my-app`) against that folder instead of the caller's.
+  const options = { ...given, directory: resolve(given.directory) };
   // Checked first: git started in a missing folder fails like a missing git.
   const folder = await stat(options.directory).catch(() => null);
   if (!folder?.isDirectory())

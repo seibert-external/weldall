@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { configureGitProxyRepository, GIT_CREDENTIAL_HELPER } from "../src/git/repository-setup.js";
 import { Folder } from "../src/publish/folder.js";
@@ -418,6 +418,36 @@ describe.skipIf(reason !== null)(
         `${join(fake.root, "templates/react/.git/objects")}\n`,
       );
       await expect(publish(directory)).rejects.toMatchObject({ code: "unsafe_git_objects" });
+    });
+
+    it("never follows or waits on a link or FIFO in place of the alternates file or the ignore list", async () => {
+      for (const file of [".git/objects/info/alternates", ".git/info/exclude"]) {
+        const code = file.endsWith("alternates") ? "unsafe_git_objects" : "unsafe_git_exclude";
+        const directory = await folder();
+        const path = join(directory, file);
+        await mkdir(join(path, ".."), { recursive: true });
+        await rm(path, { force: true });
+        expect(spawnSync("mkfifo", [path]).status).toBe(0);
+        await expect(publish(directory), `${file} as a FIFO`).rejects.toMatchObject({ code });
+        await rm(path);
+        // An empty file through a link would read as harmless if the link were followed.
+        const target = join(fake.root, `linked-${(counter += 1)}`);
+        await writeFile(target, "");
+        await symlink(target, path);
+        await expect(publish(directory), `${file} as a link`).rejects.toMatchObject({ code });
+      }
+    });
+
+    it("works with a folder named relative to the caller's directory", async () => {
+      const directory = await folder();
+      const before = process.cwd();
+      process.chdir(join(directory, ".."));
+      try {
+        const result = await publish(relative(process.cwd(), directory));
+        expect(result.outcome).toBe("nothing_to_publish");
+      } finally {
+        process.chdir(before);
+      }
     });
 
     /** Has the git wrapper append `config` to the folder's `.git/config` right before `pattern`. */

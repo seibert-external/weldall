@@ -188,6 +188,16 @@ describe("weldall git-credential get", () => {
     expect(access.requestCredential).not.toHaveBeenCalled();
   });
 
+  it("shows a failure's text without terminal control characters", async () => {
+    const { access } = weldall(async () => {
+      throw new Error("refused \u001b]0;title\u0007\u001b[31m by the registry\u202e");
+    });
+    const { stderr } = await helper({ access });
+    expect(stderr).toContain("by the registry");
+    // Only the line's own newline is left of the control characters.
+    expect(stderr.replace(/\n$/, "")).not.toMatch(/[\u0000-\u001f\u007f\u202e]/);
+  });
+
   it("explains a missing path and asks nothing", async () => {
     const { access } = weldall(issued);
     const result = await helper({
