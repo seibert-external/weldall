@@ -1,0 +1,380 @@
+import { createHash } from "node:crypto";
+import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RejectedProviderCredentials } from "../src/server/connectors/errors";
+import { microsoftProvider as provider } from "../src/server/connectors/providers/microsoft";
+import {
+  canonicalizeScopes,
+  requiredScopes,
+} from "../src/server/connectors/providers/microsoft/setup";
+import { connectorConfig } from "../src/server/connectors/contracts";
+import { filterProxyHeaders, parseCanonicalHttps } from "../src/server/connectors/core/transport";
+
+const tenantId = "11111111-2222-3333-4444-555555555555";
+const otherTenant = "99999999-2222-3333-4444-555555555555";
+const clientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+const authority = `https://login.microsoftonline.com/${tenantId}`;
+const tokenUrl = `${authority}/oauth2/v2.0/token`;
+const keysUrl = `${authority}/discovery/v2.0/keys`;
+const nonce = "n".repeat(43);
+const config = {
+  tenantId,
+  clientId,
+  allowedScopes: ["Files.Read.All", "Mail.Read"],
+};
+const secrets = { clientSecret: "private-client-secret" };
+const scopes = canonicalizeScopes([...requiredScopes, ...config.allowedScopes]);
+const selection = { scopes };
+const credentials = {
+  accessToken: "private-access",
+  refreshToken: "private-refresh",
+  expiresAt: Date.now() + 3600000,
+  grantedScopes: scopes,
+};
+const grant = provider.parseGrant({ scopes });
+const context = { config, selection, credentials, previousGrant: grant };
+let keys: Awaited<ReturnType<typeof generateKeyPair>>;
+let jwks: { keys: Awaited<ReturnType<typeof exportJWK>>[] };
+let tokenResponse: Record<string, unknown>;
+let tokenStatus: number;
+let jwksStatus: number;
+const fetcher = vi.fn<typeof fetch>();
+
+async function identityToken(claims: JWTPayload = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  return new SignJWT({
+    iss: `${authority}/v2.0`,
+    aud: clientId,
+    sub: "pairwise-subject",
+    oid: "object-id",
+    tid: tenantId,
+    iat: now,
+    exp: now + 300,
+    nonce,
+    preferred_username: "owner@example.com",
+    ...claims,
+  })
+    .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+    .sign(keys.privateKey);
+}
+const complete = () =>
+  provider.completeAuthorization({
+    config,
+    secrets,
+    selection,
+    callback: new URLSearchParams({ code: "private-code" }),
+    attempt: { verifier: "v".repeat(43), nonce },
+    callbackUrl: "https://weldall.example.com/api/connectors/microsoft/callback",
+  });
+const refresh = () => provider.refreshCredentials({ ...context, secrets });
+async function expectRejected(operation: () => Promise<unknown>, code: string) {
+  const error: unknown = await operation().catch((error: unknown) => error);
+  expect(error).toMatchObject({ code });
+  expect(error).not.toHaveProperty("cause");
+  expect((error as RejectedProviderCredentials).credentials).toEqual({});
+  expect(() => provider.parseCredentials({})).toThrow();
+}
+
+beforeAll(async () => {
+  keys = await generateKeyPair("RS256");
+  jwks = { keys: [{ ...(await exportJWK(keys.publicKey)), kid: "test-key", alg: "RS256" }] };
+});
+beforeEach(async () => {
+  tokenStatus = 200;
+  jwksStatus = 200;
+  tokenResponse = {
+    access_token: "private-access",
+    refresh_token: "private-refresh",
+    expires_in: 3599,
+    token_type: "Bearer",
+    scope: "User.Read Mail.Read Files.Read.All",
+    id_token: await identityToken(),
+  };
+  fetcher.mockReset().mockImplementation(async (target) => {
+    switch (String(target)) {
+      case tokenUrl:
+        return Response.json(tokenResponse, { status: tokenStatus });
+      case keysUrl:
+        return Response.json(jwks, { status: jwksStatus });
+      default:
+        throw new Error("Unexpected network request in Microsoft OAuth test");
+    }
+  });
+  vi.stubGlobal("fetch", fetcher);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Microsoft configuration", () => {
+  it.each(["common", "organizations", "consumers", "example.com", "", `${tenantId}/..`])(
+    "accepts only a tenant GUID, not %s",
+    (value) => {
+      expect(() => provider.parseConfiguration({ ...config, tenantId: value })).toThrow();
+    },
+  );
+  it("rejects unknown permissions, personal defaults and secret-bearing configuration", () => {
+    for (const value of [
+      { ...config, allowedScopes: ["Mail.ReadWrite"] },
+      { ...config, allowedScopes: ["openid"] },
+      { ...config, defaultScopes: ["Mail.Read"] },
+      { ...config, allowedScopes: [] },
+      { ...config, clientSecret: "secret" },
+    ])
+      expect(() => provider.parseConfiguration(value)).toThrow();
+    const connector = {
+      key: "microsoft",
+      name: "Microsoft",
+      type: "microsoft",
+      enabled: false,
+      envelopeProvider: "LOCAL_ENV",
+      requiredScopes: [],
+      provider: config,
+    };
+    expect(connectorConfig.parse(connector)).toEqual(connector);
+    expect(connectorConfig.safeParse({ ...connector, type: "google" }).success).toBe(false);
+  });
+  it("binds connections to the tenant and the application", () => {
+    const identity = provider.getConfigurationIdentity(config);
+    for (const change of [{ tenantId: otherTenant }, { clientId: otherTenant }])
+      expect(provider.getConfigurationIdentity({ ...config, ...change })).not.toBe(identity);
+    expect(provider.getConfigurationIdentity({ ...config, clientId: clientId.toUpperCase() })).toBe(
+      identity,
+    );
+  });
+  it("shows every offered permission as required and preselected", () => {
+    const setup = provider.describeSetup({ config });
+    expect(canonicalizeScopes(setup.scopes.map(({ id }) => id))).toEqual(scopes);
+    expect(setup.scopes.every(({ required }) => required)).toBe(true);
+    expect(provider.buildInitialSelection({ config })).toEqual(selection);
+  });
+  it("accepts only the complete offered set", () => {
+    const validate = (value: string[]) =>
+      provider.validateSetupInput({ config, value: { scopes: value } });
+    expect(validate([...scopes].reverse())).toEqual(selection);
+    for (const value of [
+      ["Mail.Read"],
+      requiredScopes,
+      [...requiredScopes, "Mail.Read"],
+      [...scopes, "Calendars.Read"],
+    ])
+      expect(() => validate(value)).toThrow("exactly");
+  });
+});
+
+describe("Microsoft authorization", () => {
+  it("binds consent to one tenant, PKCE, state and nonce without forcing consent", async () => {
+    const result = await provider.beginAuthorization({
+      config,
+      selection,
+      secrets,
+      callbackUrl: "https://weldall.example.com/callback",
+    });
+    const url = new URL(result.url);
+    expect(url.origin + url.pathname).toBe(`${authority}/oauth2/v2.0/authorize`);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      client_id: clientId,
+      redirect_uri: "https://weldall.example.com/callback",
+      response_type: "code",
+      response_mode: "query",
+      prompt: "select_account",
+      scope: scopes.join(" "),
+      state: result.state,
+      code_challenge_method: "S256",
+    });
+    const attempt = result.attempt as { nonce: string; verifier: string };
+    expect(url.searchParams.get("nonce")).toBe(attempt.nonce);
+    expect(url.searchParams.get("code_challenge")).toBe(
+      createHash("sha256").update(attempt.verifier).digest("base64url"),
+    );
+    expect(result.url).not.toContain("private-client-secret");
+  });
+
+  it.each([
+    ["omits sign-in scopes", "User.Read Mail.Read Files.Read.All"],
+    [
+      "lists sign-in scopes and full URIs",
+      "openid profile email https://graph.microsoft.com/Files.Read.All https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/User.Read",
+    ],
+  ])("activates a verified identity when Entra %s", async (_name, scope) => {
+    tokenResponse.scope = scope;
+    expect(await complete()).toMatchObject({
+      accountId: "object-id",
+      accountName: "owner@example.com",
+      grant: { scopes },
+      credentials: {
+        accessToken: "private-access",
+        refreshToken: "private-refresh",
+        grantedScopes: scopes,
+      },
+    });
+    const [, init] = fetcher.mock.calls[0]!;
+    expect(init).toMatchObject({ method: "POST", redirect: "error" });
+    expect(Object.fromEntries(init!.body as URLSearchParams)).toEqual({
+      grant_type: "authorization_code",
+      code: "private-code",
+      redirect_uri: "https://weldall.example.com/api/connectors/microsoft/callback",
+      code_verifier: "v".repeat(43),
+      client_id: clientId,
+      client_secret: "private-client-secret",
+    });
+  });
+
+  it.each([
+    ["expanded", "User.Read Mail.Read Files.Read.All Files.ReadWrite.All"],
+    ["reduced", "User.Read Mail.Read"],
+    ["empty", ""],
+    ["for another resource", "User.Read Files.Read.All https://outlook.office.com/Mail.Read"],
+  ])("fails closed when the grant is %s", async (_name, scope) => {
+    tokenResponse.scope = scope;
+    await expect(complete()).rejects.toMatchObject({ code: "grant_mismatch" });
+    await expectRejected(refresh, "grant_mismatch");
+  });
+  it("fails closed when sign-in omits the scope value", async () => {
+    delete tokenResponse.scope;
+    await expect(complete()).rejects.toMatchObject({ code: "grant_mismatch" });
+  });
+
+  it.each([
+    ["nonce", { nonce: "another-browser" }],
+    ["issuer tenant", { iss: `https://login.microsoftonline.com/${otherTenant}/v2.0` }],
+    ["v1 issuer", { iss: `https://sts.windows.net/${tenantId}/` }],
+    ["audience", { aud: "another-client" }],
+    ["expiry", { exp: 1 }],
+    ["tenant claim", { tid: otherTenant }],
+    ["missing tenant claim", { tid: undefined }],
+    ["missing object ID", { oid: undefined }],
+    ["missing sign-in name", { preferred_username: undefined }],
+  ])("rejects an identity with invalid %s", async (_name, claims) => {
+    tokenResponse.id_token = await identityToken(claims);
+    await expect(complete()).rejects.toThrow();
+  });
+
+  it("rejects malformed signatures, missing tokens and JWKS outages", async () => {
+    const valid = String(tokenResponse.id_token);
+    tokenResponse.id_token = `${valid.split(".").slice(0, 2).join(".")}.AAAA`;
+    await expect(complete()).rejects.toThrow();
+    delete tokenResponse.id_token;
+    await expect(complete()).rejects.toThrow();
+    tokenResponse.id_token = valid;
+    jwksStatus = 503;
+    await expect(complete()).rejects.toThrow();
+    jwksStatus = 200;
+    delete tokenResponse.refresh_token;
+    await expect(complete()).rejects.toThrow();
+  });
+
+  it("separates lost authorization from transient token failures", async () => {
+    tokenStatus = 400;
+    for (const error of ["invalid_grant", "interaction_required", "consent_required"]) {
+      tokenResponse = { error };
+      await expect(refresh()).rejects.toMatchObject({ authorizationLost: true, retryable: false });
+    }
+    tokenResponse = { error: "invalid_client" };
+    await expect(refresh()).rejects.toMatchObject({ authorizationLost: false, retryable: true });
+    tokenResponse = { error: "invalid_request" };
+    await expect(refresh()).rejects.toMatchObject({ authorizationLost: false, retryable: false });
+    tokenResponse = { error: "temporarily_unavailable" };
+    await expect(refresh()).rejects.toMatchObject({ authorizationLost: false, retryable: true });
+    tokenStatus = 429;
+    tokenResponse = { error: "throttled" };
+    await expect(complete()).rejects.toMatchObject({ retryable: true });
+  });
+
+  it("rotates the refresh token within the selected consent", async () => {
+    tokenResponse.refresh_token = "rotated";
+    expect(await refresh()).toMatchObject({
+      credentials: { refreshToken: "rotated", grantedScopes: scopes },
+      grant: { scopes },
+    });
+    const [, init] = fetcher.mock.calls[0]!;
+    expect(Object.fromEntries(init!.body as URLSearchParams)).toMatchObject({
+      grant_type: "refresh_token",
+      refresh_token: "private-refresh",
+      scope: scopes.join(" "),
+    });
+    delete tokenResponse.refresh_token;
+    delete tokenResponse.scope;
+    expect((await refresh()).credentials).toMatchObject({
+      refreshToken: "private-refresh",
+      grantedScopes: scopes,
+    });
+  });
+
+  it("does not claim remote revocation", async () => {
+    expect(await provider.disconnectGrant()).toEqual({
+      status: "unsupported",
+      remediationUrl: "https://myapps.microsoft.com",
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("Microsoft request boundary", () => {
+  const resolve = (raw: string) =>
+    provider.resolveUpstreamUrl({ ...context, requestedUrl: parseCanonicalHttps(raw), grant });
+  it.each([
+    "https://graph.microsoft.com/v1.0/me/messages?$top=5&$select=subject",
+    "https://graph.microsoft.com/v1.0/subscribedSkus",
+    "https://graph.microsoft.com/v1.0/me/drive/root:/Reports/plan.docx:/children",
+    "https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com:/sites/team",
+  ])("accepts Graph v1.0 paths: %s", (raw) => {
+    expect(resolve(raw).href).toBe(new URL(raw).href);
+  });
+  it.each([
+    "https://graph.microsoft.com/beta/me",
+    "https://graph.microsoft.com/v1.0",
+    "https://graph.microsoft.com/v1.0evil/me",
+    "https://graph.microsoft.com/V1.0/me",
+    "https://graph.microsoft.com.evil.example/v1.0/me",
+    "https://graph.microsoft.us/v1.0/me",
+    "https://graph.microsoft.com/v1.0/subscriptions",
+    "https://graph.microsoft.com/v1.0//Subscriptions/id",
+    "https://graph.microsoft.com/v1.0/%73ubscriptions",
+    "https://graph.microsoft.com/v1.0/%24batch",
+    "https://graph.microsoft.com/v1.0/myorganization/subscriptions",
+    "https://graph.microsoft.com/v1.0/me/drive/root/subscriptions/socketIo",
+    "https://contoso.sharepoint.com/v1.0/me",
+    "https://login.microsoftonline.com/v1.0/me",
+  ])("rejects other targets: %s", (raw) => {
+    expect(() => resolve(raw)).toThrow();
+  });
+  it("rejects a grant that differs from the selection", async () => {
+    const requestedUrl = parseCanonicalHttps("https://graph.microsoft.com/v1.0/me");
+    for (const next of [requiredScopes, [...scopes, "Calendars.Read"]]) {
+      expect(() =>
+        provider.resolveUpstreamUrl({ ...context, requestedUrl, grant: { scopes: next } as never }),
+      ).toThrow("differs");
+      await expect(
+        provider.ensureGrantCurrent({
+          ...context,
+          credentials: { ...credentials, grantedScopes: next },
+        }),
+      ).rejects.toThrow("differs");
+    }
+    expect(await provider.ensureGrantCurrent(context)).toEqual(grant);
+  });
+  it("adds authorization, removes method overrides and never follows redirects", () => {
+    const requestedUrl = parseCanonicalHttps("https://graph.microsoft.com/v1.0/search/query");
+    const init = provider.buildUpstreamRequest({
+      upstreamUrl: resolve(requestedUrl.href),
+      credentials,
+      request: {
+        requestedUrl,
+        method: "POST",
+        headers: filterProxyHeaders({
+          input: new Headers({
+            authorization: "Bearer caller",
+            "x-http-method-override": "DELETE",
+            consistencylevel: "eventual",
+          }),
+        }),
+        body: new TextEncoder().encode("{}"),
+      },
+      signal: AbortSignal.timeout(1000),
+    });
+    expect(init).toMatchObject({ method: "POST", redirect: "error" });
+    expect(Object.fromEntries(new Headers(init.headers))).toEqual({
+      authorization: "Bearer private-access",
+      consistencylevel: "eventual",
+    });
+  });
+});

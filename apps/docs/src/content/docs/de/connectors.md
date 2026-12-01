@@ -1,11 +1,11 @@
 ---
 title: Connectors
-description: Google- und Atlassian-Cloud-APIs im Namen der angemeldeten Person aufrufen.
+description: Google-, Atlassian-Cloud- und Microsoft-365-APIs im Namen der angemeldeten Person aufrufen.
 ---
 
 Connectors rufen einen Dienst **im Namen der nutzenden Person** auf. Jede Person verbindet ihr eigenes Konto und gibt den Zugriff frei. Weldall speichert die Zugangsdaten verschlüsselt auf dem Server und führt die Aufrufe aus; Provider-Tokens gelangen nie in die CLI.
 
-Google und Atlassian Cloud (Jira und Confluence) werden als Connector-Provider unterstützt. Du möchtest einen anderen Dienst mit API-Token anbinden? Das geht schon heute über eine [Resource](../service-configuration/), die Anfragen weiterleitet und den Token serverseitig verwahrt.
+Google, Atlassian Cloud (Jira und Confluence) und Microsoft 365 werden als Connector-Provider unterstützt. Du möchtest einen anderen Dienst mit API-Token anbinden? Das geht schon heute über eine [Resource](../service-configuration/), die Anfragen weiterleitet und den Token serverseitig verwahrt.
 
 Connectoren/geteilte Verbindungen können deaktiviert angelegt, in der UI provisioniert und anschließend ausdrücklich aktiviert werden. Provisionierung/Rotation aktiviert sie nicht; beide müssen für Aufrufe aktiv sein. [IaC](../infrastructure-as-code/#öffentliche-konfiguration-secrets-nur-in-der-ui) verwaltet öffentliche Konfiguration/Import, niemals Secrets.
 
@@ -87,6 +87,51 @@ Requests verwenden `api.atlassian.com`, nicht die Domain der Site. Für Confluen
 
 :::note[Verbindung entfernen]
 `weldall connections disconnect my-jira` entfernt die Verbindung aus Weldall. Um den Atlassian-Zugriff zu widerrufen, entferne die App in deinen [Atlassian-Kontoeinstellungen](https://id.atlassian.com/manage-profile/apps). Das kann weitere Verbindungen derselben App betreffen.
+:::
+
+## Microsoft 365 einrichten
+
+### 1. App registrieren
+
+Lege im [Microsoft Entra Admin Center](https://entra.microsoft.com) eine App-Registrierung **nur für Konten in diesem Organisationsverzeichnis** an. Hinterlege `https://weldall.example.com/api/connectors/microsoft/callback` mit deiner Weldall-Domain als Redirect-URI der Plattform **Web** und erstelle ein Client-Secret. Füge unter **API-Berechtigungen** diese delegierten Microsoft-Graph-Berechtigungen hinzu:
+
+- immer: `openid`, `profile`, `offline_access` und `User.Read`
+- nach Bedarf: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` oder `Calendars.Read`
+
+Unterstützt wird nur die globale Microsoft-Cloud.
+
+### 2. Zustimmung erteilen
+
+Dürfen Nutzende in deinem Tenant Apps nicht selbst zustimmen, muss ein Administrator für diese Berechtigungen **Administratorzustimmung erteilen** wählen.
+
+:::caution[Zustimmung und erlaubte Berechtigungen müssen übereinstimmen]
+Microsoft stellt Tokens mit **allen** Graph-Berechtigungen aus, denen ein Administrator oder die Person für die App bereits zugestimmt hat, auch wenn weniger angefordert wurden. Nutzende bestätigen deshalb alle Berechtigungen, die der Connector erlaubt, und Weldall lehnt ein Token ab, das nicht genau dazu passt.
+
+Für unterschiedliche Berechtigungen verwende getrennte App-Registrierungen und Connectoren. Änderst du später die erlaubten oder zugestimmten Berechtigungen, ändere beide und bitte die Nutzenden, sich neu zu verbinden. Entfernst du eine Berechtigung, widerrufe auch bereits erteilte Zustimmungen von Nutzenden.
+:::
+
+### 3. Connector anlegen
+
+Trage unter **Admin → Connectors → Microsoft 365** die Verzeichnis-ID (Tenant), die Anwendungs-ID (Client) und das Client-Secret ein. Wähle die erlaubten Berechtigungen und die nötigen Weldall-Scopes aus und aktiviere den Connector.
+
+### 4. Konto verbinden
+
+Für einen Connector mit dem Key `microsoft`:
+
+```sh
+weldall connections connect microsoft --name my-microsoft
+weldall request --connection my-microsoft \
+  'https://graph.microsoft.com/v1.0/me/messages?$top=5&$select=subject,from'
+```
+
+Dieses Beispiel braucht die Berechtigung `Mail.Read`. Erlaubt sind nur URLs von Microsoft Graph `v1.0`, nicht `beta`. Abos (`subscriptions`) und `$batch` werden nicht unterstützt. Alle angebotenen Berechtigungen sind nur lesend.
+
+:::note[Dateiinhalte]
+Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `/content` mit einer Weiterleitung auf einen anderen Host, und Weldall folgt Weiterleitungen des Providers nicht.
+:::
+
+:::note[Verbindung entfernen]
+`weldall connections disconnect my-microsoft` entfernt die Verbindung aus Weldall. Microsoft kann die Tokens einer einzelnen App nicht widerrufen. Um selbst erteilte Berechtigungen zu widerrufen, öffne [My Apps](https://myapps.microsoft.com) und wähle bei der App **Anwendung verwalten**. Vom Administrator erteilte Berechtigungen kann nur ein Administrator entfernen. Das kann weitere Verbindungen derselben App betreffen.
 :::
 
 ## Anfragelimits
