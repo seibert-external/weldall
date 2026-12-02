@@ -139,6 +139,32 @@ describe("entra-id group provider", () => {
     expect(provider).toMatchObject({ name: "Entra ID tenant", tenantId, clientId });
   });
 
+  it("rejects an Entra group ID that could never match a membership", async () => {
+    const provider = await createGroupProvider(
+      {
+        key: `${providerKey}-ids`,
+        name: "Entra IDs",
+        adapterType: "entra-id",
+        tenantId,
+        clientId,
+        token: "",
+        enabled: false,
+      },
+      actor,
+    );
+    await expect(
+      createGroupAssignments(
+        {
+          providerId: provider.id,
+          groupIds: [finance.toUpperCase()],
+          scopeKeys: ["expenses:read"],
+        },
+        actor,
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_GROUP" });
+    await db.groupProvider.delete({ where: { id: provider.id } });
+  });
+
   it("rejects a tenant or client ID that is not a GUID", async () => {
     await expect(
       createGroupProvider(

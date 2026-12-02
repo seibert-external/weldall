@@ -152,20 +152,22 @@ export class EntraIdAdapter implements GroupProviderAdapter {
   private async graph(pathOrLink: string, options: { advanced?: boolean } = {}): Promise<unknown> {
     const url = pathOrLink.startsWith("https://") ? pathOrLink : `${GRAPH}${pathOrLink}`;
     if (!url.startsWith(`${GRAPH}/`)) throw new GroupProviderRequestError("unexpected_link");
-    const response = await this.send(url, {
+    const key = cacheKey(this.config);
+    const result = await this.send(url, {
       method: "GET",
       headers: {
-        Authorization: `Bearer ${await this.accessToken()}`,
+        Authorization: `Bearer ${await this.accessToken(key)}`,
         Accept: "application/json",
         ...(options.advanced ? { ConsistencyLevel: "eventual" } : {}),
       },
     });
-    if (!response.ok) throw new GroupProviderRequestError(`http_${response.status}`);
-    return readJson(response);
+    // A revoked consent or deleted secret must not stay cached until the token expires.
+    if (result.status === 401) tokenCache.delete(key);
+    if (!result.ok) throw new GroupProviderRequestError(`http_${result.status}`);
+    return result.body;
   }
 
-  private async accessToken(): Promise<string> {
-    const key = cacheKey(this.config);
+  private async accessToken(key: string): Promise<string> {
     const cached = tokenCache.get(key);
     if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > this.now()) return cached.token;
     const tenant = entraIdSchema.parse(this.config.tenantId);
@@ -183,7 +185,7 @@ export class EntraIdAdapter implements GroupProviderAdapter {
       }),
     });
     if (!response.ok) throw new GroupProviderRequestError(`token_http_${response.status}`);
-    const token = tokenResponseSchema.parse(await readJson(response));
+    const token = tokenResponseSchema.parse(response.body);
     tokenCache.set(key, {
       token: token.access_token,
       expiresAt: this.now() + token.expires_in * 1000,
@@ -191,7 +193,11 @@ export class EntraIdAdapter implements GroupProviderAdapter {
     return token.access_token;
   }
 
-  private async send(url: string, init: RequestInit): Promise<Response> {
+  /** One request, with the body read inside the same 5 s budget. Error bodies are not read. */
+  private async send(
+    url: string,
+    init: RequestInit,
+  ): Promise<{ ok: boolean; status: number; body: unknown }> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -203,7 +209,11 @@ export class EntraIdAdapter implements GroupProviderAdapter {
       if (response.status >= 300 && response.status < 400) {
         throw new GroupProviderRequestError("redirect");
       }
-      return response;
+      if (!response.ok) {
+        await response.body?.cancel();
+        return { ok: false, status: response.status, body: undefined };
+      }
+      return { ok: true, status: response.status, body: await readJson(response) };
     } catch (error) {
       if (error instanceof GroupProviderRequestError) throw error;
       throw new GroupProviderRequestError(error instanceof DOMException ? "timeout" : "transport");

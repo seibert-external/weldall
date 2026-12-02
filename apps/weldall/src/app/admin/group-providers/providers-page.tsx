@@ -337,7 +337,7 @@ function ProviderDialog({
         await updateMutation.mutateAsync({
           id: provider.id,
           name: value.name.trim(),
-          ...connectionInput(value),
+          ...connectionFields(connectionInput(value)),
           token: value.token.trim() || undefined,
           enabled: value.enabled,
           expectedVersion: provider.version,
@@ -460,8 +460,11 @@ function ProviderDialog({
                       isRequired
                       label="Adapter"
                       onChange={(next) => {
-                        if (next === "management-api-v1" || next === "entra-id")
-                          field.handleChange(next);
+                        if (next !== "management-api-v1" && next !== "entra-id") return;
+                        // Errors of the hidden adapter's fields must not block the form.
+                        for (const name of ["baseUrl", "tenantId", "clientId"] as const)
+                          form.resetField(name);
+                        field.handleChange(next);
                       }}
                       options={adapterTypes.map((value) => ({
                         value,

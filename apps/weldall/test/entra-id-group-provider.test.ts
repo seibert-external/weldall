@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EntraIdAdapter } from "../src/server/group-providers/entra-id.js";
 import { GroupProviderRequestError } from "../src/server/group-providers/management-api-v1.js";
 
@@ -30,6 +30,10 @@ function fakeGraph(routes: (url: URL, init: RequestInit) => Response | undefined
   );
   return { adapter, request };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("entra-id group provider adapter", () => {
   it("authenticates with client credentials once and reuses the Graph token", async () => {
@@ -181,5 +185,35 @@ describe("entra-id group provider adapter", () => {
     await expect(foreign.adapter.getUser(alice)).rejects.toMatchObject({
       category: "unexpected_link",
     });
+  });
+  it("drops a rejected Graph token and fetches a new one on the next request", async () => {
+    let graphStatus = 401;
+    const { adapter, request } = fakeGraph(() =>
+      graphStatus === 401
+        ? json({ error: "InvalidAuthenticationToken" }, 401)
+        : json({ value: [] }),
+    );
+    await expect(adapter.testConnection()).rejects.toMatchObject({ category: "http_401" });
+    graphStatus = 200;
+    await expect(adapter.testConnection()).resolves.toEqual({ groupCount: 0 });
+    expect(request.mock.calls.filter(([url]) => String(url).includes("login."))).toHaveLength(2);
+  });
+
+  it("times out a response whose body stalls after the headers", async () => {
+    vi.useFakeTimers();
+    const { adapter } = fakeGraph((_url, init) => {
+      const body = new ReadableStream({
+        start(controller) {
+          init.signal?.addEventListener("abort", () =>
+            controller.error(new DOMException("aborted", "AbortError")),
+          );
+        },
+      });
+      return new Response(body, { headers: { "content-type": "application/json" } });
+    });
+    const pending = adapter.getGroup(finance);
+    const outcome = expect(pending).rejects.toMatchObject({ category: "timeout" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await outcome;
   });
 });

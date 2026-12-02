@@ -643,6 +643,8 @@ export async function mutateEmailAssignment(
   return saved;
 }
 
+const ENTRA_GROUP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export async function mutateGroupAssignment(
   tx: Prisma.TransactionClient,
   input:
@@ -673,6 +675,12 @@ export async function mutateGroupAssignment(
       throw new PrimitiveMutationError(
         "INVALID_PROVIDER",
         `Provider ${input.providerKey} was not found.`,
+      );
+    // Graph reports object IDs in lowercase; any other spelling would never match a membership.
+    if (provider.adapterType === "entra-id" && !ENTRA_GROUP_ID.test(groupId))
+      throw new PrimitiveMutationError(
+        "INVALID_GROUP",
+        `Entra ID group ${groupId} must be the group's object ID in lowercase.`,
       );
     const scopes = await scopesByKeys(tx, keys);
     const duplicate = await tx.groupScopeAssignment.findUnique({
