@@ -261,6 +261,35 @@ function validateGoogleConfiguration(value: unknown) {
     throw new CliError("Invalid Google provider scopes");
 }
 
+/** Rejects secrets, tenant aliases and unknown permissions before declarative state is submitted. */
+function validateMicrosoftConfiguration(value: unknown) {
+  const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  if (
+    !isRecord(value) ||
+    Object.keys(value).some((key) => !["tenantId", "clientId", "allowedScopes"].includes(key)) ||
+    typeof value.tenantId !== "string" ||
+    !guid.test(value.tenantId) ||
+    typeof value.clientId !== "string" ||
+    !guid.test(value.clientId)
+  )
+    throw new CliError("Invalid Microsoft provider configuration");
+  const known = new Set([
+    "Files.Read",
+    "Files.Read.All",
+    "Sites.Read.All",
+    "Mail.Read",
+    "Calendars.Read",
+  ]);
+  const allowed = value.allowedScopes;
+  if (
+    !Array.isArray(allowed) ||
+    !allowed.length ||
+    allowed.length > 20 ||
+    allowed.some((scope) => typeof scope !== "string" || !known.has(scope))
+  )
+    throw new CliError("Invalid Microsoft provider scopes");
+}
+
 /** Validates one declarative primitive before the CLI canonicalizes or submits a manifest. */
 function validatePrimitive({
   section,
@@ -380,7 +409,7 @@ function validatePrimitive({
     if (object.envelopeProvider !== "LOCAL_ENV" && object.envelopeProvider !== "OPENBAO")
       throw new CliError("Envelope provider must be LOCAL_ENV or OPENBAO");
     if (
-      !["google", "atlassian", "atlassian-mcp"].includes(String(object.type)) ||
+      !["google", "atlassian", "atlassian-mcp", "microsoft"].includes(String(object.type)) ||
       typeof object.enabled !== "boolean"
     )
       throw new CliError("Invalid connector type or enabled flag");
@@ -391,7 +420,8 @@ function validatePrimitive({
     else if (object.type === "atlassian-mcp") {
       if (!atlassianMcpConfigSchema.safeParse(object.provider).success)
         throw new CliError("Invalid Atlassian MCP scope policy");
-    } else validateGoogleConfiguration(object.provider);
+    } else if (object.type === "microsoft") validateMicrosoftConfiguration(object.provider);
+    else validateGoogleConfiguration(object.provider);
   } else if (section === "scopes") {
     validateText({
       field: "key",
@@ -640,7 +670,9 @@ export function canonicalServerManifest(manifest: Record<string, any>) {
                 ? canonicalAtlassianConfiguration(value.provider)
                 : value.provider),
               allowedScopes: canonicalSet(value.provider.allowedScopes),
-              defaultScopes: canonicalSet(value.provider.defaultScopes),
+              ...(value.provider.defaultScopes && {
+                defaultScopes: canonicalSet(value.provider.defaultScopes),
+              }),
             },
           })),
         }
