@@ -255,7 +255,7 @@ Every policy has `version: 1` plus any of `approvalMode` (`auto`, `smart_approve
 
 A policy can turn an extension that ships with the client on or off, and any other extension only off. The client applies this rule, so Weldall accepts `true` for any extension name.
 
-A client whose build offers the sandbox applies `sandbox: true` on macOS; on Windows and Linux it turns the shell off instead and does not confine the file tools. Any other client ignores the field.
+A client whose build offers the sandbox applies `sandbox: true` on macOS, and on Windows where a system check passes (Windows 11 does). Where that check fails, Windows 10 for one, it turns the shell off instead and keeps the file tools in the project folder; on Linux it turns the shell off and does not confine the file tools. Any other client ignores the field.
 
 `homeSkills` lists up to 50 skill slugs the client pins on its home screen, in order. The merged list holds every group's pins in provider-key and group-id order, then the default's, each slug at its first position. Weldall does not check that the slugs exist, and the client skips any the employee does not have. An empty list means no pins.
 
