@@ -41,11 +41,15 @@ export type GroupProviderConfig = z.output<typeof groupProviderConfigSchema>;
 /** Entra ID providers always call Microsoft Graph; the column records that real destination. */
 const ENTRA_ID_GRAPH_ORIGIN = "https://graph.microsoft.com";
 
-/** Stored columns for a provider configuration. */
-export function groupProviderColumns(config: GroupProviderConfig) {
-  return config.adapterType === "entra-id"
-    ? { ...config, baseUrl: ENTRA_ID_GRAPH_ORIGIN }
-    : { ...config, tenantId: null, clientId: null };
+export function groupProviderColumns(
+  config: GroupProviderConfig,
+): GroupProviderConfig & { baseUrl: string; tenantId: string | null; clientId: string | null } {
+  switch (config.adapterType) {
+    case "management-api-v1":
+      return { ...config, tenantId: null, clientId: null };
+    case "entra-id":
+      return { ...config, baseUrl: ENTRA_ID_GRAPH_ORIGIN };
+  }
 }
 
 /** Where the stored credential is sent. Changing it requires a replacement credential. */

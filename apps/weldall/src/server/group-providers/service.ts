@@ -544,18 +544,21 @@ function parseProviderInput(
     name: parseName(input.name),
     enabled: input.enabled,
   };
-  return input.adapterType === "entra-id"
-    ? {
-        ...identity,
-        adapterType: "entra-id",
-        tenantId: parseEntraId(input.tenantId, "directory (tenant) ID"),
-        clientId: parseEntraId(input.clientId, "application (client) ID"),
-      }
-    : {
+  switch (input.adapterType) {
+    case "management-api-v1":
+      return {
         ...identity,
         adapterType: "management-api-v1",
         baseUrl: normalizeProviderBaseUrl(input.baseUrl),
       };
+    case "entra-id":
+      return {
+        ...identity,
+        adapterType: "entra-id",
+        tenantId: parseEntraId(input.tenantId, "directory (tenant) ID"),
+        clientId: parseEntraId(input.clientId, "application (client) ID"),
+      };
+  }
 }
 
 /** Applies the connection fields an edit supplies; the adapter type itself never changes. */
@@ -567,20 +570,25 @@ function withConnection(
     clientId?: string | undefined;
   },
 ): GroupProviderConfig {
-  if (config.adapterType === "entra-id")
-    return {
-      ...config,
-      ...(input.tenantId !== undefined
-        ? { tenantId: parseEntraId(input.tenantId, "directory (tenant) ID") }
-        : {}),
-      ...(input.clientId !== undefined
-        ? { clientId: parseEntraId(input.clientId, "application (client) ID") }
-        : {}),
-    };
-  return {
-    ...config,
-    ...(input.baseUrl !== undefined ? { baseUrl: normalizeProviderBaseUrl(input.baseUrl) } : {}),
-  };
+  switch (config.adapterType) {
+    case "management-api-v1":
+      return {
+        ...config,
+        ...(input.baseUrl !== undefined
+          ? { baseUrl: normalizeProviderBaseUrl(input.baseUrl) }
+          : {}),
+      };
+    case "entra-id":
+      return {
+        ...config,
+        ...(input.tenantId !== undefined
+          ? { tenantId: parseEntraId(input.tenantId, "directory (tenant) ID") }
+          : {}),
+        ...(input.clientId !== undefined
+          ? { clientId: parseEntraId(input.clientId, "application (client) ID") }
+          : {}),
+      };
+  }
 }
 
 function parseEntraId(raw: string, label: string): string {

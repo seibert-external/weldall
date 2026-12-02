@@ -524,12 +524,9 @@ function ProviderDialog({
                   <form.Field
                     name="baseUrl"
                     validators={{
-                      onBlur: ({ value, fieldApi }) =>
-                        validateBaseUrlFor(fieldApi.form.state.values, value),
-                      onChange: ({ value, fieldApi }) =>
-                        validateBaseUrlFor(fieldApi.form.state.values, value),
-                      onSubmit: ({ value, fieldApi }) =>
-                        validateBaseUrlFor(fieldApi.form.state.values, value),
+                      onBlur: ({ value, fieldApi }) => validateBaseUrl(value),
+                      onChange: ({ value, fieldApi }) => validateBaseUrl(value),
+                      onSubmit: ({ value, fieldApi }) => validateBaseUrl(value),
                     }}
                   >
                     {(field) => (
@@ -688,10 +685,6 @@ function validateConnection(value: ConnectionValues): string | undefined {
     ? (validateGuid(value.tenantId, "Directory (tenant) ID") ??
         validateGuid(value.clientId, "Application (client) ID"))
     : validateBaseUrl(value.baseUrl);
-}
-
-function validateBaseUrlFor(values: ConnectionValues, value: unknown): string | undefined {
-  return values.adapterType === "entra-id" ? undefined : validateBaseUrl(value);
 }
 
 function validateGuid(value: unknown, label: string): string | undefined {

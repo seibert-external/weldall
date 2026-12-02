@@ -31,7 +31,6 @@ export function createGroupProviderAdapter(
   }
 }
 
-/** Adapter configuration for a stored provider row and its decrypted credential. */
 export function adapterConfigFor(
   provider: {
     adapterType: string;

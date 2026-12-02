@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { entraObjectIdSchema as entraIdSchema } from "../domain/secret-primitive-contracts";
+import { entraObjectIdSchema } from "../domain/secret-primitive-contracts";
 import { GroupProviderRequestError, readBoundedBody } from "./management-api-v1";
 import type {
   GroupProviderAdapter,
@@ -19,12 +19,12 @@ const MAX_IDS_PER_FILTER = 15;
 const TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 const graphGroupSchema = z.object({
-  id: entraIdSchema,
+  id: entraObjectIdSchema,
   displayName: z.string().trim().max(256).nullable().optional(),
   description: z.string().trim().nullable().optional(),
 });
 const graphUserSchema = z.object({
-  id: entraIdSchema,
+  id: entraObjectIdSchema,
   mail: z.string().email().max(320),
   accountEnabled: z.boolean().nullable().optional(),
   userType: z.string().nullable().optional(),
@@ -71,7 +71,9 @@ export class EntraIdAdapter implements GroupProviderAdapter {
   async getGroups(groupIds: string[]): Promise<GroupProviderGroup[]> {
     if (groupIds.length > 100) throw new GroupProviderRequestError("request_limit");
     // A value that is not an object ID cannot name an Entra group; it simply resolves to nothing.
-    const ids = [...new Set(groupIds.flatMap((id) => entraIdSchema.safeParse(id).data ?? []))];
+    const ids = [
+      ...new Set(groupIds.flatMap((id) => entraObjectIdSchema.safeParse(id).data ?? [])),
+    ];
     const found: GroupProviderGroup[] = [];
     for (let i = 0; i < ids.length; i += MAX_IDS_PER_FILTER) {
       const chunk = ids.slice(i, i + MAX_IDS_PER_FILTER);
@@ -90,7 +92,7 @@ export class EntraIdAdapter implements GroupProviderAdapter {
   }
 
   async getGroup(groupId: string): Promise<GroupProviderGroup> {
-    const id = entraIdSchema.safeParse(groupId).data;
+    const id = entraObjectIdSchema.safeParse(groupId).data;
     if (!id) throw new GroupProviderRequestError("http_404");
     const group = graphGroupSchema.parse(
       await this.graph(`/groups/${id}?$select=id,displayName,description`),
@@ -122,7 +124,7 @@ export class EntraIdAdapter implements GroupProviderAdapter {
   }
 
   async getUser(userId: string): Promise<GroupProviderUser> {
-    const id = entraIdSchema.safeParse(userId).data;
+    const id = entraObjectIdSchema.safeParse(userId).data;
     if (!id) throw new GroupProviderRequestError("http_404");
     const user = mapUser(
       graphUserSchema.parse(
@@ -130,13 +132,12 @@ export class EntraIdAdapter implements GroupProviderAdapter {
       ),
     );
     // Transitive membership resolves nested groups; the cast drops directory roles and units.
+    // No advanced query here: its index can lag, and a removed member must lose scopes at once.
     const groupIds = new Set<string>();
     let next: string | undefined =
-      `${GRAPH}/users/${id}/transitiveMemberOf/microsoft.graph.group?$select=id&$top=999&$count=true`;
+      `${GRAPH}/users/${id}/transitiveMemberOf/microsoft.graph.group?$select=id&$top=999`;
     while (next) {
-      const result = page(graphGroupSchema.pick({ id: true })).parse(
-        await this.graph(next, { advanced: true }),
-      );
+      const result = page(graphGroupSchema.pick({ id: true })).parse(await this.graph(next));
       for (const group of result.value) groupIds.add(group.id);
       if (groupIds.size > MAX_GROUPS) throw new GroupProviderRequestError("group_limit");
       next = result["@odata.nextLink"];
@@ -165,8 +166,7 @@ export class EntraIdAdapter implements GroupProviderAdapter {
   private async accessToken(key: string): Promise<string> {
     const cached = tokenCache.get(key);
     if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > Date.now()) return cached.token;
-    const tenant = entraIdSchema.parse(this.config.tenantId);
-    const response = await this.send(`${LOGIN}/${tenant}/oauth2/v2.0/token`, {
+    const response = await this.send(`${LOGIN}/${this.config.tenantId}/oauth2/v2.0/token`, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",

@@ -76,7 +76,8 @@ describe("entra-id group provider adapter", () => {
         });
       }
       if (url.pathname.endsWith("/transitiveMemberOf/microsoft.graph.group")) {
-        expect(new Headers(init.headers).get("consistencylevel")).toBe("eventual");
+        // Membership must not come from the lagging advanced-query index.
+        expect(new Headers(init.headers).get("consistencylevel")).toBeNull();
         return url.searchParams.has("$skiptoken")
           ? json({ value: [{ id: nested }] })
           : json({
