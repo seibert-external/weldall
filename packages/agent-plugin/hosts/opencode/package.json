@@ -23,6 +23,7 @@
   "main": "plugin.js",
   "files": [
     "plugin.js",
-    "skills"
+    "skills",
+    "LICENSE"
   ]
 }

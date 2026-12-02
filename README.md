@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/seibert-external/weldall/blob/main/LICENSE"><img alt="License: FSL-1.1-ALv2" src="https://img.shields.io/badge/license-FSL--1.1--ALv2-blue.svg" /></a>
+  <a href="https://github.com/seibert-external/weldall/blob/main/LICENSE"><img alt="License: BUSL-1.1" src="https://img.shields.io/badge/license-BUSL--1.1-blue.svg" /></a>
   <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-04"><img alt="ID-JAG" src="https://img.shields.io/badge/OAuth-ID--JAG-8b5cf6" /></a>
   <a href="https://datatracker.ietf.org/doc/html/draft-parecki-oauth-jwt-dpop-grant-01"><img alt="JWT DPoP Grant" src="https://img.shields.io/badge/OAuth-JWT%20DPoP%20Grant-8b5cf6" /></a>
   <a href="https://www.rfc-editor.org/rfc/rfc9449.html"><img alt="RFC 9449 DPoP" src="https://img.shields.io/badge/RFC-9449%20DPoP-2563eb" /></a>
@@ -190,4 +190,8 @@ _Every granted or denied request is recorded, so administrators can trace who as
 
 ## License
 
-FSL-1.1-ALv2 (Functional Source License). Source-available and free to use, modify, and distribute for any purpose other than offering it as a competing commercial service. Each released version converts to Apache-2.0 on its second anniversary.
+The Weldall server and platform are licensed under the Business Source License 1.1 (BUSL-1.1, see [LICENSE](LICENSE)). Development, testing, staging and demonstration are free. Production use, including a pilot with real users or real business data, requires a commercial license from Seibert Products GmbH: weldall@seibert.group. Each version converts to Apache-2.0 four years after its release.
+
+`apps/cli`, `apps/goose-extension`, `packages/sdk`, `packages/python-sdk`, `packages/agent-plugin`, `examples` and `schemas` are licensed under FSL-1.1-ALv2 (Functional Source License, see the LICENSE file in each directory): free to use, modify, and distribute for any purpose other than offering it as a competing commercial service, converting to Apache-2.0 two years after each release.
+
+Versions released before `@weldall/weldall` 0.13.0 and `@weldall/discovery-proxy` 0.1.2 remain available under FSL-1.1-ALv2.
