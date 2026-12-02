@@ -20,6 +20,10 @@ const connection = {
   grantedScopes: ["mail:read"],
   details: [{ label: "Workspace", value: "example.com" }],
 };
+const usage = {
+  instructions: ["Download files with /contentStream instead of /content."],
+  examples: [{ label: "Current user", method: "GET", url: "https://graph.microsoft.com/v1.0/me" }],
+};
 const runner = (value: unknown) => ({
   run: vi.fn().mockResolvedValue(JSON.stringify(value)),
 });
@@ -105,13 +109,16 @@ describe("fixed tool adapters", () => {
         ...connection,
         ownerId: "private-owner",
         providerToken: "secret",
-        usage: { instructions: ["unadvertised guidance"] },
+        usage: {
+          ...usage,
+          examples: [{ ...usage.examples[0], command: "weldall request", token: "nested-secret" }],
+        },
         details: [{ ...connection.details[0], providerToken: "nested-secret" }],
       },
     ]);
     const signal = new AbortController().signal;
     const result = await callTool(cli, "list_connections", {}, signal);
-    const expected = { items: [connection], total: 1, nextOffset: null };
+    const expected = { items: [{ ...connection, usage }], total: 1, nextOffset: null };
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toEqual(expected);
     expect(result.content).toEqual([
