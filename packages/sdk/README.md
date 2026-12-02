@@ -456,7 +456,7 @@ skills: {
 }
 ```
 
-A skill has a resource-local ID, a title, required scopes, visibility, and Markdown instructions. Optional `meta.tags`, `meta.owner`, `meta.appearance`, and `lastUpdatedAt` values supply directory metadata; tags are limited to 20 non-empty strings of at most 40 characters each. Appearance accepts extensible string metadata; Weldall recognizes canonical kebab-case [Lucide icon names](https://lucide.dev/icons/) plus `gradientFrom`, `gradientTo`, `darkGradientFrom`, and `darkGradientTo` six-digit hex colors. Missing or invalid visual values use deterministic fallbacks.
+A skill has a resource-local ID, a title, required scopes, visibility, and Markdown instructions. Optional `meta.tags`, `meta.owner`, `meta.appearance`, and `lastUpdatedAt` values supply directory metadata; tags are limited to 20 non-empty strings of at most 40 characters each. Appearance accepts extensible string metadata; Weldall recognizes canonical kebab-case [Lucide icon names](https://lucide.dev/icons/) plus `gradientFrom`, `gradientTo`, `darkGradientFrom`, and `darkGradientTo` six-digit hex colors, and an optional `brandIcon` [Simple Icons](https://simpleicons.org/) slug that is shown instead of `icon`. Missing or invalid visual values use deterministic fallbacks.
 
 ```ts
 {
@@ -490,6 +490,31 @@ Visibility affects discovery, not authorization:
 The API route still needs its own scope policy. Skill instructions never grant access.
 
 The catalog provider receives no employee identity and must return the same catalog for every caller. Catalogs may contain up to 100 skills or 1 MiB of JSON. IDs must be unique, and required scopes use the `namespace:permission` format. Weldall checks the catalog again and withholds skills that refer to unknown scopes.
+
+## Publishing agents
+
+A resource that keeps agents people share with colleagues (an agent registry) can publish them, so Weldall lists each one for its owner and its audience. Configure a provider that answers one page at a time:
+
+```ts
+agents: {
+  load: async ({ cursor }) => {
+    const { agents, nextCursor } = await listSharedAgents({ after: cursor, limit: 200 });
+    return { agents, nextCursor };
+  },
+  // Optional: where clients keep and share agents at this resource.
+  api: { endpoint: "https://registry.example.com/api/agents", scope: "registry:agents" },
+},
+```
+
+Each agent has an `id`, `name`, `description`, the Weldall user ID of its `owner`, the `scopes` it is shared with, a `config` (`format`, `version`, and a `definition` object), a `revision`, and `createdAt`, `updatedAt`, and `expiresAt` timestamps. `publishedAgentSchema` and the `PublishedAgent` type describe it. A page holds at most 500 agents and 2 MiB of JSON; return `nextCursor` while more follow, and Weldall asks again with `?cursor=`.
+
+An agent's `scopes` are its audience, not a grant: holding any one of them is enough to see the agent, and sharing gives nobody a permission. Weldall takes `owner` and `scopes` as published, so the resource decides who may save what. When an agent is saved, check that the caller is its owner and holds every scope they share it with. The `shareableScopes` in Weldall's `GET /api/me/agents` answer are only the choices a client offers; they authorize nothing. An owner keeps seeing their agent after they lose one of its audience scopes, and the remaining holders of that scope keep seeing it until the owner or the resource withdraws the share.
+
+Weldall does not read `config.definition`. A client must check `format`, `version`, and the definition itself before it starts a chat or configures tools, and refuse what it does not know.
+
+Weldall reads the catalog with a signed assertion of type `weldall-agents+jwt` whose `purpose` claim is `agents:read`. That value is a JWT claim that states what the assertion is for. It is not an OAuth scope: nobody is granted it and no client requests it. The SDK verifies the assertion and accepts each one once, so agent publication requires a replay store. Weldall checks every agent again, leaves out those that break the contract, and reports their number to administrators.
+
+The provider receives no employee identity and must answer the same pages for every caller. Clients read the result from Weldall; `agentListSchema` and the `AgentList` type describe that answer.
 
 ## Framework adapters
 
@@ -648,9 +673,10 @@ Hono's `registerRoutes` mounts all required handlers. Fetch, Next.js, and Astro 
 | `/.well-known/oauth-protected-resource/*` | `protectedResourceMetadata`   |
 | `/.well-known/jwks.json`                  | `jwks`                        |
 | `/.well-known/weldall-skills`             | `skills`                      |
+| `/.well-known/weldall-agents`             | `agents`                      |
 | `/oauth/token`                            | `token`                       |
 
-The handler is available as `weldall.handlers.<name>`. The resource-specific protected metadata path must match the path in `resource`. For `https://contracts.example.com/api`, expose `/.well-known/oauth-protected-resource/api`. The skill route is only needed when `skills` is configured.
+The handler is available as `weldall.handlers.<name>`. The resource-specific protected metadata path must match the path in `resource`. For `https://contracts.example.com/api`, expose `/.well-known/oauth-protected-resource/api`. The skill route is only needed when `skills` is configured, and the agent route only when `agents` is.
 
 ## Production checklist
 

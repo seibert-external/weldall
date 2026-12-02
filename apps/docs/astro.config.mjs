@@ -11,7 +11,8 @@ export default defineConfig({
     starlight({
       title: "Weldall",
       logo: {
-        src: "./src/assets/weldall.png",
+        light: "./src/assets/weldall-logo.svg",
+        dark: "./src/assets/weldall-logo-on-dark.svg",
         alt: "Weldall",
         replacesTitle: true,
       },
@@ -73,6 +74,11 @@ export default defineConfig({
               label: "How to: Run the installer",
               translations: { de: "How to: Installer ausführen" },
               link: "/installer/",
+            },
+            {
+              label: "How to: Entra ID",
+              translations: { de: "How to: Entra ID" },
+              link: "/entra-id/",
             },
             {
               label: "How to: Develop locally",

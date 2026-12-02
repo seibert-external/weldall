@@ -1,7 +1,7 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/weldall.png" />
-    <img alt="Weldall CLI" src="docs/assets/weldall.png" width="364" height="101" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/weldall-logo-on-dark.svg" />
+    <img alt="Weldall CLI" src="docs/assets/weldall-logo.svg" width="364" height="50" />
   </picture>
 </div>
 

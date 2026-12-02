@@ -1,5 +1,6 @@
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { initWeldall as initCore } from "./core.js";
+import { AGENT_CATALOG_PATH } from "./agents.js";
 import { SKILL_CATALOG_PATH } from "./skills.js";
 import type { AuthContext, ScopePolicy, WeldallOptions } from "./types.js";
 
@@ -33,6 +34,7 @@ export function initWeldall(host: string, options: WeldallOptions) {
     );
     app.get("/.well-known/jwks.json", (c) => core.handlers.jwks(c.req.raw));
     app.get(SKILL_CATALOG_PATH, (c) => core.handlers.skills(c.req.raw));
+    app.get(AGENT_CATALOG_PATH, (c) => core.handlers.agents(c.req.raw));
     app.post("/oauth/token", (c) => core.handlers.token(c.req.raw));
     if (core.mcpMetadata) {
       app.all(new URL(core.mcpMetadata.endpoint).pathname, (c) => core.handlers.mcp(c.req.raw));
@@ -45,4 +47,5 @@ export function initWeldall(host: string, options: WeldallOptions) {
 export type HonoWeldall = ReturnType<typeof initWeldall>;
 export * from "./types.js";
 export * from "./skills.js";
+export * from "./agents.js";
 export { WeldallAuthError } from "./errors.js";

@@ -1,42 +1,39 @@
+import type { SkillGradient } from "./skill-gradient";
+
 /**
- * Shared gradient accents drawn from the Seibert corporate identity palette.
- * All nav highlights, hero gradients, and skill auto-colors resolve from these
- * on-brand pairs (pine-green / teal-green / lake-teal / lilac / lavender /
- * apple-green) so the whole app stays within brand instead of a rainbow.
+ * Automatic skill gradients drawn from the Seibert corporate identity palette
+ * (pine-green / teal-green / lake-teal / lilac / lavender / apple-green). Colours are
+ * hex, as the contrast and ring checks in skill-gradient.ts only read hex.
  */
-export type CorporateGradient = {
-  light: readonly [string, string];
-  dark: readonly [string, string];
-};
 
 const brand = {
-  pine700: "rgb(2, 52, 62)", // #02343E
-  pine600: "rgb(2, 70, 75)", // #02464B
-  pine500: "rgb(27, 89, 93)", // #1B595D
-  teal: "rgb(9, 133, 119)", // #098577
-  lake500: "rgb(40, 172, 155)", // #28AC9B
-  lake400: "rgb(98, 197, 174)", // #62C5AE
-  apple: "rgb(190, 230, 0)", // #BEE600
-  darkLilac: "rgb(30, 15, 75)", // #1E0F4B
-  lilac: "rgb(87, 48, 204)", // #5730CC
-  lavender500: "rgb(97, 106, 209)", // #616AD1
-  lavender400: "rgb(130, 139, 226)", // #828BE2
-  lavender300: "rgb(156, 163, 236)", // #9CA3EC
+  pine700: "#02343e",
+  pine600: "#02464b",
+  pine500: "#1b595d",
+  teal: "#098577",
+  lake500: "#28ac9b",
+  lake400: "#62c5ae",
+  apple: "#bee600",
+  darkLilac: "#1e0f4b",
+  lilac: "#5730cc",
+  lavender500: "#616ad1",
+  lavender400: "#828be2",
+  lavender300: "#9ca3ec",
 } as const;
 
 const darken = {
-  pine700: "rgb(1, 26, 32)",
-  pine600: "rgb(1, 35, 39)",
-  pine500: "rgb(13, 46, 49)",
-  teal: "rgb(4, 67, 58)",
-  lake500: "rgb(20, 86, 80)",
-  lake400: "rgb(49, 99, 87)",
-  apple: "rgb(95, 115, 0)",
-  darkLilac: "rgb(15, 7, 38)",
-  lilac: "rgb(44, 24, 102)",
-  lavender500: "rgb(49, 53, 106)",
-  lavender400: "rgb(65, 70, 113)",
-  lavender300: "rgb(78, 82, 118)",
+  pine700: "#011a20",
+  pine600: "#012327",
+  pine500: "#0d2e31",
+  teal: "#04433a",
+  lake500: "#145650",
+  lake400: "#316357",
+  apple: "#5f7300",
+  darkLilac: "#0f0726",
+  lilac: "#2c1866",
+  lavender500: "#31356a",
+  lavender400: "#414671",
+  lavender300: "#4e5276",
 } as const;
 
 export const corporateGradients = {
@@ -55,4 +52,4 @@ export const corporateGradients = {
     light: [brand.lavender400, brand.lavender300],
     dark: [darken.lavender400, darken.lavender300],
   },
-} as const satisfies Record<string, CorporateGradient>;
+} as const satisfies Record<string, SkillGradient>;

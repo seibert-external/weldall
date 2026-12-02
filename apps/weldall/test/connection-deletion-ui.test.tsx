@@ -28,7 +28,7 @@ vi.mock("../src/trpc/react", () => ({
 vi.mock("../src/app/_components/herocrumbs", () => ({
   HerocrumbsActions: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
-vi.mock("../src/app/_components/planet-loader", () => ({ PlanetLoader: () => null }));
+vi.mock("../src/app/_components/weldall-loader", () => ({ WeldallLoader: () => null }));
 vi.mock("../src/app/_components/use-operation-toast", () => ({
   useOperationToast: () => ({ error: vi.fn() }),
 }));

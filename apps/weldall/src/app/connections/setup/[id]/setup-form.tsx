@@ -11,6 +11,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { Link2 } from "lucide-react";
 import type { getAuthorizationAttempt } from "@/server/connectors/core/connections";
 import type { ScopeDescriptor } from "@/server/connectors/display";
+import { WeldallLogo } from "../../../_components/weldall-logo";
 
 const providerLogos = {
   google: { label: "Google", src: "/assets/images/connectors/google.svg" },
@@ -22,13 +23,7 @@ function ConnectionBrand({ providerType }: { providerType: string }) {
   if (!provider) return null;
   return (
     <div className="flex items-center justify-center gap-4">
-      <img
-        src="/assets/images/weldall.png"
-        alt="Weldall"
-        width={182}
-        height={51}
-        className="block h-auto w-40"
-      />
+      <WeldallLogo className="h-auto w-40" />
       <Link2 aria-hidden="true" className="text-secondary shrink-0" size={24} />
       <img
         src={provider.src}

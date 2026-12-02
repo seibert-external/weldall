@@ -50,6 +50,7 @@ class DjangoWeldall:
         self.resource = core.resource
         self.token_endpoint = core.token_endpoint
         self.skills_endpoint = core.skills_endpoint
+        self.agents_endpoint = core.agents_endpoint
         self.mcp_metadata = core.mcp_metadata
         self.handlers = core.handlers
 
@@ -106,6 +107,11 @@ class DjangoWeldall:
             return _method_not_allowed("GET")
         return _response(self.handlers.skills(_request(request)))
 
+    def agents(self, request: HttpRequest) -> HttpResponse:
+        if request.method != "GET":
+            return _method_not_allowed("GET")
+        return _response(self.handlers.agents(_request(request)))
+
     @csrf_exempt
     def token(self, request: HttpRequest) -> HttpResponse:
         if request.method != "POST":
@@ -149,6 +155,14 @@ class DjangoWeldall:
                     ".well-known/weldall-skills",
                     self.skills,
                     name="weldall-skills",
+                )
+            )
+        if self.agents_endpoint is not None:
+            patterns.append(
+                path(
+                    ".well-known/weldall-agents",
+                    self.agents,
+                    name="weldall-agents",
                 )
             )
         if self.mcp_metadata is not None:

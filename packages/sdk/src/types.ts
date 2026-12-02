@@ -1,4 +1,5 @@
 import type { JWK, JWTPayload } from "jose";
+import type { AgentProvider } from "./agents.js";
 import type { SkillProvider } from "./skills.js";
 import type { NativeMcpProvider } from "./mcp/native.js";
 
@@ -107,5 +108,6 @@ export type WeldallOptions = {
   discoveryProxyOrigin?: string;
   allowInsecureLoopback?: boolean;
   skills?: SkillProvider;
+  agents?: AgentProvider;
   mcp?: NativeMcpProvider;
 };

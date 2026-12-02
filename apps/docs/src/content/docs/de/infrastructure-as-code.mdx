@@ -141,6 +141,8 @@ machines:
       - expenses:read
 ```
 
+Mit `agentDiscoveryEnabled: true` liest Weldall bei jeder Katalogaktualisierung die Agenten, die Personen über die Resource geteilt haben, vom `weldall_agents_endpoint` aus den Resource-Metadaten. Ohne das Feld ist der Schalter aus, unabhängig von `skillDiscoveryEnabled`. Weldall übernimmt Besitzer und Scopes jedes Agenten so, wie die Resource sie meldet; schalte ihn deshalb nur für eine Resource ein, der du das anvertraust. Weldalls System-Scopes öffnen nie einen Agenten. Die Scopes eines Agenten sind seine Zielgruppe: Wer einen davon hält, sieht den Agenten; eine Berechtigung erhält dadurch niemand. Die Resource muss beim Speichern eines Agenten prüfen, dass er der Person gehört und dass sie die Scopes hält, mit denen sie ihn teilt; Weldall gibt nur wieder, was die Resource veröffentlicht. Besitzer sehen ihren eigenen Agenten weiter, auch wenn sie einen seiner Scopes verlieren, und wer den Scope noch hält, sieht den Agenten, bis der Besitzer oder die Resource das Teilen zurücknimmt. Weldall liest den Endpoint mit einer signierten Assertion (`typ` `weldall-agents+jwt`), deren Claim `purpose` den Wert `agents:read` hat; das ist ein JWT-Claim, kein OAuth-Scope. Ein Weldall-Server, der Agent Discovery noch nicht kennt, lehnt ein Manifest ab, das den Schalter einschaltet.
+
 Ins Manifest gehören nur öffentliche Machine-Schlüssel.
 
 Managed Connectors können ebenfalls in YAML beschrieben werden. Das Manifest enthält nur öffentliche Policy; OAuth-Client-Secrets werden in der Admin-Oberfläche eingetragen und von der CLI nie akzeptiert. `envelopeProvider` ist nach der Erstellung unveränderlich. Google-Connectors listen exakte Google-OAuth-Scopes. Atlassian-Cloud-Connectors müssen ressourcenbezogene Grants, mindestens einen erlaubten Jira- oder Confluence-Product-Scope und mindestens eine erlaubte Site-`cloudId` verwenden.
@@ -277,7 +279,7 @@ skills:
     lastUpdatedAt: "2026-08-20"
 ```
 
-`meta.appearance.icon` akzeptiert kanonische Namen in Kebab-Case aus dem [Lucide-Icon-Katalog](https://lucide.dev/icons/). Gradient-Overrides werden nur verwendet, wenn beide Farben eines hellen oder dunklen Paars sechsstellige Hex-Farben sind; andernfalls verwendet Weldall den deterministischen Slug-basierten Fallback.
+`meta.appearance.icon` akzeptiert kanonische Namen in Kebab-Case aus dem [Lucide-Icon-Katalog](https://lucide.dev/icons/). Gradient-Overrides werden nur verwendet, wenn beide Farben eines hellen oder dunklen Paars sechsstellige Hex-Farben sind; andernfalls verwendet Weldall den deterministischen Slug-basierten Fallback. Das optionale `meta.appearance.brandIcon` benennt ein Marken-Logo über seinen [Simple-Icons](https://simpleicons.org/)-Slug, zum Beispiel `hubspot`; Weldall zeigt dann dieses Logo statt `icon` in der Farbe der Marke und ignoriert die Gradient-Overrides, und Clients, die `brandIcon` nicht kennen, zeigen weiter `icon`. Ein unbekannter Slug fällt auf `icon` zurück.
 
 Der Slug ist die Identität des Skills; eine Änderung ersetzt den Skill. Ein über IaC verwalteter Skill bleibt in der Admin-Oberfläche bearbeitbar. Solche Änderungen gelten als Drift und werden beim nächsten Apply auf den YAML-Zustand zurückgesetzt. Administrativ verwaltete Skills dürfen einen von einer Ressource veröffentlichten Skill mit derselben kanonischen ID überschreiben. Entdeckte Skills und Kataloge können weder importiert noch verwaltet werden.
 
