@@ -130,24 +130,6 @@ function lines(value: string): string[] {
     .filter(Boolean);
 }
 
-/** The value to send: `undefined` keeps the stored policy when the admin changed nothing. */
-export function policyToSave(
-  kind: ClientPolicyKind,
-  draft: ClientPolicyDraft,
-  stored: ClientPolicy | DefaultClientPolicy | null,
-): ClientPolicy | DefaultClientPolicy | null | undefined {
-  const storedDraft = draftFromPolicy(stored);
-  if (
-    (Object.keys(draft) as (keyof ClientPolicyDraft)[]).every(
-      (key) => draft[key] === storedDraft[key],
-    )
-  )
-    return undefined;
-  const result = policyFromDraft(kind, draft, stored);
-  if ("errors" in result) throw new Error("The client policy is invalid.");
-  return result.policy;
-}
-
 /** A form validator: one summary message; the fields show the details. */
 export function validatePolicyDraft(
   kind: ClientPolicyKind,

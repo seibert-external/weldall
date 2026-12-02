@@ -2,4 +2,4 @@
 "@weldall/weldall": minor
 ---
 
-Administrators set the client policy in the admin UI: the default on the CLI page, a group's policy on its group assignment page. A person's page shows their merged client policy.
+Administrators set the client policy in the admin UI on the new Client policies page: the default and the policy of each group assignment. A person's page shows their merged client policy.

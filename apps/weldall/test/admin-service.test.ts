@@ -24,6 +24,10 @@ import {
   updateSkill,
   type AdminActor,
 } from "../src/server/admin/service.js";
+import {
+  getDefaultClientPolicy,
+  updateDefaultClientPolicy,
+} from "../src/server/client-policies/service.js";
 import { exchangePolicyFor, resourceRegistryFor } from "../src/server/policy/resources.js";
 import {
   createMachineClient,
@@ -857,26 +861,14 @@ describe("admin scope service", () => {
   });
 
   it("sets, keeps and clears the default client policy and shows the merged policy", async () => {
-    const original = await getCliSettings();
+    const original = await getDefaultClientPolicy();
     // Start from no default policy so the first save is a change whatever the database holds.
-    const initial = await updateCliSettings(
-      {
-        appendix: original.appendix,
-        logoUrl: original.logoUrl,
-        darkLogoUrl: original.darkLogoUrl,
-        policy: null,
-        expectedVersion: original.version,
-      },
+    const initial = await updateDefaultClientPolicy(
+      { policy: null, expectedVersion: original.version },
       primaryActor,
     );
-    const base = {
-      appendix: initial.appendix,
-      logoUrl: initial.logoUrl,
-      darkLogoUrl: initial.darkLogoUrl,
-    };
-    const withPolicy = await updateCliSettings(
+    const withPolicy = await updateDefaultClientPolicy(
       {
-        ...base,
         policy: { version: 1, approvalMode: "approve", sandbox: true },
         expectedVersion: initial.version,
       },
@@ -886,40 +878,55 @@ describe("admin scope service", () => {
       policy: { version: 1, approvalMode: "approve", sandbox: true },
       version: initial.version + 1,
     });
-    // A policy-only change writes the policy event, not a branding event.
-    const events = await db.auditEvent.findMany({
-      where: {
-        actorId: primaryUserId,
-        subjectType: "cli_settings",
-        occurredAt: { gte: new Date(withPolicy.updatedAt) },
-      },
+    const audit = await db.auditEvent.findFirstOrThrow({
+      where: { actorId: primaryUserId, eventType: "client_policy.updated" },
+      orderBy: { occurredAt: "desc" },
     });
-    expect(events.map((event) => event.eventType)).toEqual(["client_policy.updated"]);
-    expect(events[0]!.metadata).toMatchObject({
+    expect(audit.metadata).toMatchObject({
       target: "default",
-      changedFields: expect.arrayContaining(["sandbox"]),
+      changedFields: ["approvalMode", "sandbox"],
       source: "admin_api",
     });
     const user = await getUser(primaryUserId);
     expect(user.access.clientPolicy).toMatchObject({ approvalMode: "approve", sandbox: true });
     expect(user.access.clientPolicy).not.toHaveProperty("instructions");
 
-    const kept = await updateCliSettings(
+    // Saving the CLI settings keeps the policy stored on the same row.
+    const settings = await getCliSettings();
+    await updateCliSettings(
       {
-        ...base,
-        appendix: `${initial.appendix}\nKept policy ${runId}.`,
-        expectedVersion: withPolicy.version,
+        appendix: `${settings.appendix}\nKept policy ${runId}.`,
+        logoUrl: settings.logoUrl,
+        darkLogoUrl: settings.darkLogoUrl,
+        expectedVersion: settings.version,
       },
       primaryActor,
     );
-    expect(kept).toMatchObject({ version: withPolicy.version + 1, policy: withPolicy.policy });
-    const cleared = await updateCliSettings(
-      { ...base, policy: null, expectedVersion: kept.version },
+    const kept = await getDefaultClientPolicy();
+    expect(kept.policy).toEqual(withPolicy.policy);
+    await expect(
+      updateDefaultClientPolicy(
+        { policy: null, expectedVersion: withPolicy.version },
+        primaryActor,
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const cleared = await updateDefaultClientPolicy(
+      { policy: null, expectedVersion: kept.version },
       primaryActor,
     );
     expect(cleared.policy).toBeNull();
+    const restored = await getCliSettings();
     await updateCliSettings(
-      { ...base, policy: original.policy, expectedVersion: cleared.version },
+      {
+        appendix: settings.appendix,
+        logoUrl: settings.logoUrl,
+        darkLogoUrl: settings.darkLogoUrl,
+        expectedVersion: restored.version,
+      },
+      primaryActor,
+    );
+    await updateDefaultClientPolicy(
+      { policy: original.policy, expectedVersion: restored.version + 1 },
       primaryActor,
     );
   });

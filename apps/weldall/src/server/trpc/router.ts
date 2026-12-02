@@ -74,6 +74,13 @@ import {
   updateGroupProvider,
 } from "../group-providers/service";
 import { listDiscoveredAgents } from "../agents/service";
+import {
+  getDefaultClientPolicy,
+  getGroupClientPolicy,
+  listGroupClientPolicies,
+  updateDefaultClientPolicy,
+  updateGroupClientPolicy,
+} from "../client-policies/service";
 import { refreshResourceCatalog } from "../skills/catalogs";
 import { errorForLog, logger } from "../observability/logger";
 import {
@@ -390,13 +397,44 @@ export const appRouter = trpc.router({
               appendix: z.string().max(100_000),
               logoUrl: z.string().max(2_000),
               darkLogoUrl: z.string().max(2_000).optional(),
-              policy: defaultClientPolicySchema.nullable().optional(),
               expectedVersion: z.number().int().positive(),
             })
             .strict(),
         )
         .mutation(({ input, ctx }) =>
           mapDomainErrors(() => updateCliSettings(input, ctx.adminActor)),
+        ),
+    }),
+    clientPolicies: trpc.router({
+      getDefault: adminProcedure.query(() => mapDomainErrors(getDefaultClientPolicy)),
+      listGroups: adminProcedure.query(() => mapDomainErrors(listGroupClientPolicies)),
+      getGroup: adminProcedure
+        .input(z.object({ id: z.string().min(1).max(191) }).strict())
+        .query(({ input }) => mapDomainErrors(() => getGroupClientPolicy(input.id))),
+      updateDefault: adminProcedure
+        .input(
+          z
+            .object({
+              policy: defaultClientPolicySchema.nullable(),
+              expectedVersion: z.number().int().positive(),
+            })
+            .strict(),
+        )
+        .mutation(({ input, ctx }) =>
+          mapDomainErrors(() => updateDefaultClientPolicy(input, ctx.adminActor)),
+        ),
+      updateGroup: adminProcedure
+        .input(
+          z
+            .object({
+              id: z.string().min(1).max(191),
+              policy: clientPolicySchema.nullable(),
+              expectedVersion: z.number().int().positive(),
+            })
+            .strict(),
+        )
+        .mutation(({ input, ctx }) =>
+          mapDomainErrors(() => updateGroupClientPolicy(input, ctx.adminActor)),
         ),
     }),
     machineClients: trpc.router({
@@ -767,7 +805,6 @@ export const appRouter = trpc.router({
               providerId: z.string().min(1).max(191),
               groupIds: z.array(z.string().min(1).max(191)).min(1).max(100),
               scopeKeys: z.array(z.string().max(160)).min(1).max(100),
-              policy: clientPolicySchema.nullable().optional(),
             })
             .strict(),
         )
@@ -780,7 +817,6 @@ export const appRouter = trpc.router({
             .object({
               id: z.string().min(1).max(191),
               scopeKeys: z.array(z.string().max(160)).min(1).max(100),
-              policy: clientPolicySchema.nullable().optional(),
               expectedVersion: z.number().int().positive(),
             })
             .strict(),

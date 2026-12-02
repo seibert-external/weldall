@@ -208,7 +208,7 @@ cli:
 
 ### Client-Policy
 
-Eine Client-Policy legt fest, wie sich ein Desktop-Client mit der Weldall-Extension für Mitarbeitende verhält: den Freigabemodus, welche Extensions erzwungen an oder aus sind, ob die Shell verfügbar ist, ob Shell-Befehle und Datei-Tools eines Chats im Projektordner des Chats bleiben (die Sandbox) und welche Modelle zur Auswahl stehen. Eine Standard-Policy steht im `cli`-Block, eine Policy pro Gruppenzuweisung in der Zuweisung. Administratoren ohne IaC setzen dieselben Felder in der Admin-Oberfläche: die Standard-Policy auf der Seite CLI, die Policy einer Gruppe auf der Seite ihrer Gruppenzuweisung. Die Seite einer Person zeigt ihre zusammengeführte Policy, dasselbe Ergebnis wie `weldall policy --json`. Bei einer verwalteten Gruppenzuweisung erscheint eine Policy-Änderung in der Oberfläche als Drift.
+Eine Client-Policy legt fest, wie sich ein Desktop-Client mit der Weldall-Extension für Mitarbeitende verhält: den Freigabemodus, welche Extensions erzwungen an oder aus sind, ob die Shell verfügbar ist, ob Shell-Befehle und Datei-Tools eines Chats im Projektordner des Chats bleiben (die Sandbox) und welche Modelle zur Auswahl stehen. Eine Standard-Policy steht im `cli`-Block, eine Policy pro Gruppenzuweisung in der Zuweisung. Administratoren ohne IaC setzen dieselben Felder in der Admin-Oberfläche auf der Seite Client policies: die Standard-Policy und die Policy jeder Gruppenzuweisung. Die Seite einer Person zeigt ihre zusammengeführte Policy, dasselbe Ergebnis wie `weldall policy --json`. Bei einer verwalteten Gruppenzuweisung erscheint eine Policy-Änderung in der Oberfläche als Drift.
 
 ```yaml
 cli:

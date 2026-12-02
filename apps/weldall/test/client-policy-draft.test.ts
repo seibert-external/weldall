@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  draftFromPolicy,
-  policyFromDraft,
-  policyToSave,
-} from "../src/app/_components/client-policy-draft";
+import { draftFromPolicy, policyFromDraft } from "../src/app/_components/client-policy-draft";
 
 describe("client policy draft", () => {
   it("builds a group policy from the form and leaves unset fields out", () => {
@@ -29,22 +25,20 @@ describe("client policy draft", () => {
     };
     const draft = draftFromPolicy(policy);
     expect(policyFromDraft("default", draft, null)).toEqual({ policy });
-    expect(policyToSave("default", draft, policy)).toBeUndefined();
+    expect(policyFromDraft("default", draft, policy)).toEqual({ policy });
   });
 
   it("clears the policy when no field is set", () => {
     const stored = { version: 1 as const, shell: true };
     const draft = { ...draftFromPolicy(stored), shell: "unset" as const };
-    expect(policyToSave("group", draft, stored)).toBeNull();
+    expect(policyFromDraft("group", draft, stored)).toEqual({ policy: null });
   });
 
   it("keeps an untouched empty home-skills list while another field changes", () => {
     const stored = { version: 1 as const, homeSkills: [] };
     const draft = { ...draftFromPolicy(stored), sandbox: "on" as const };
-    expect(policyToSave("default", draft, stored)).toEqual({
-      version: 1,
-      homeSkills: [],
-      sandbox: true,
+    expect(policyFromDraft("default", draft, stored)).toEqual({
+      policy: { version: 1, homeSkills: [], sandbox: true },
     });
   });
 

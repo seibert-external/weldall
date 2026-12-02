@@ -1,7 +1,6 @@
 "use client";
 
 import { CLIENT_POLICY_APPROVAL_MODES } from "@weldall/sdk";
-import { Heading } from "@astryxdesign/core/Heading";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -71,7 +70,6 @@ export function ClientPolicyFields({
 
   return (
     <>
-      <Heading level={3}>Client policy</Heading>
       <Text color="secondary">{hints.intro}</Text>
       <Selector
         label="Approval mode"

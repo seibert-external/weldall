@@ -208,7 +208,7 @@ cli:
 
 ### Client policy
 
-A client policy sets how a desktop client with the Weldall extension behaves for an employee: the approval mode, which extensions are forced on or off, whether the shell is available, whether a chat's shell commands and file tools stay inside the chat's project folder (the sandbox), and which models the employee may pick. Set a default on the `cli` block and a policy per group assignment. Administrators without IaC set the same fields in the admin UI: the default on the CLI page, a group's policy on its group assignment page. A person's page shows their merged policy, the same result as `weldall policy --json`. On a managed group assignment, a UI change to the policy appears as drift.
+A client policy sets how a desktop client with the Weldall extension behaves for an employee: the approval mode, which extensions are forced on or off, whether the shell is available, whether a chat's shell commands and file tools stay inside the chat's project folder (the sandbox), and which models the employee may pick. Set a default on the `cli` block and a policy per group assignment. Administrators without IaC set the same fields in the admin UI, on the Client policies page: the default and the policy of each group assignment. A person's page shows their merged policy, the same result as `weldall policy --json`. On a managed group assignment, a UI change to the policy appears as drift.
 
 ```yaml
 cli:

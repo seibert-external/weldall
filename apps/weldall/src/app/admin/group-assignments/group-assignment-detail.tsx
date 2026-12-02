@@ -15,13 +15,6 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ManagementBadge } from "@/components/admin/management-badge";
 import { useTRPC } from "@/trpc/react";
-import { ClientPolicyFields } from "../../_components/client-policy-fields";
-import {
-  draftFromPolicy,
-  policyFromDraft,
-  policyToSave,
-  validatePolicyDraft,
-} from "../../_components/client-policy-draft";
 import { HerocrumbsActions, HerocrumbsTitle } from "../../_components/herocrumbs";
 import { ScopeChecklist } from "../../_components/scope-checklist";
 import { useOperationToast } from "../../_components/use-operation-toast";
@@ -74,16 +67,13 @@ export function GroupAssignmentDetail({ assignmentId }: { assignmentId: string |
       providerId: "",
       groupId: "",
       scopeKeys: [] as string[],
-      policy: draftFromPolicy(null),
     },
     onSubmit: async ({ value }) => {
       const assignment = assignmentQuery.data;
-      const policy = policyToSave("group", value.policy, assignment?.policy ?? null);
       if (assignment) {
         await updateMutation.mutateAsync({
           id: assignment.id,
           scopeKeys: value.scopeKeys,
-          ...(policy !== undefined ? { policy } : {}),
           expectedVersion: assignment.version,
         });
       } else {
@@ -91,7 +81,6 @@ export function GroupAssignmentDetail({ assignmentId }: { assignmentId: string |
           providerId: value.providerId,
           groupIds: [value.groupId.trim()],
           scopeKeys: value.scopeKeys,
-          ...(policy ? { policy } : {}),
         });
       }
       await queryClient.invalidateQueries();
@@ -105,12 +94,10 @@ export function GroupAssignmentDetail({ assignmentId }: { assignmentId: string |
       providerId: assignmentQuery.data.providerId,
       groupId: assignmentQuery.data.groupId,
       scopeKeys: assignmentQuery.data.scopes,
-      policy: draftFromPolicy(assignmentQuery.data.policy),
     });
   }, [assignmentQuery.data, form]);
 
   const assignment = assignmentQuery.data;
-  const storedPolicy = assignment?.policy ?? null;
   const title = isNew
     ? "Create group assignment"
     : assignment
@@ -175,7 +162,10 @@ export function GroupAssignmentDetail({ assignmentId }: { assignmentId: string |
 
       <div className="skill-detail-surface">
         {assignmentQuery.data ? (
-          <ManagementBadge management={assignmentQuery.data.management} />
+          <div className="flex flex-wrap items-center gap-3">
+            <ManagementBadge management={assignmentQuery.data.management} />
+            <a href={`/admin/client-policies/${assignmentQuery.data.id}`}>Client policy</a>
+          </div>
         ) : null}
         {mutation.error || loadError ? (
           <Banner
@@ -266,25 +256,6 @@ export function GroupAssignmentDetail({ assignmentId }: { assignmentId: string |
                     value={field.state.value}
                   />
                 )}
-              </form.Field>
-              <form.Field
-                name="policy"
-                validators={{
-                  onChange: ({ value }) => validatePolicyDraft("group", value, storedPolicy),
-                  onSubmit: ({ value }) => validatePolicyDraft("group", value, storedPolicy),
-                }}
-              >
-                {(field) => {
-                  const result = policyFromDraft("group", field.state.value, storedPolicy);
-                  return (
-                    <ClientPolicyFields
-                      draft={field.state.value}
-                      errors={"errors" in result ? result.errors : {}}
-                      kind="group"
-                      onChange={field.handleChange}
-                    />
-                  );
-                }}
               </form.Field>
             </FormLayout>
           </form>
