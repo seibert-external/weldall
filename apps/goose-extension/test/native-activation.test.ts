@@ -56,6 +56,19 @@ afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()));
 });
 
+describe("discover_integrations arguments", () => {
+  it("rejects a query together with selectors as invalid_request, without running the CLI", async () => {
+    const f = fixture();
+    await expect(
+      f.activation.call("discover_integrations", {
+        skills: ["microsoft-365"],
+        query: "Outlook calendar and unread mail",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(f.cli.run).not.toHaveBeenCalled();
+  });
+});
+
 describe("native discovery publication", () => {
   const interactive = (key: string, allowedTools = ["read"]) => ({
     ...source(key),
