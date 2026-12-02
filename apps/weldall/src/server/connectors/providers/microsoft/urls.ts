@@ -4,12 +4,16 @@ import type { ProviderUpstreamUrl } from "../../provider";
 
 /**
  * Authorizes Microsoft Graph v1.0 except subscriptions and batches. The granted Microsoft
- * permissions bound all other upstream access.
+ * permissions bound all other upstream access, apart from the method limits below.
  */
 export function resolveMicrosoftUpstreamUrl({
   requestedUrl,
+  method,
+  canWrite,
 }: {
   requestedUrl: URL;
+  method: string;
+  canWrite: boolean;
 }): ProviderUpstreamUrl {
   const url = parseCanonicalHttps(requestedUrl.href);
   if (url.origin !== "https://graph.microsoft.com" || !url.pathname.startsWith("/v1.0/"))
@@ -19,6 +23,21 @@ export function resolveMicrosoftUpstreamUrl({
     throw new ConnectorError(
       "invalid_target",
       "Graph subscriptions and batches are not supported.",
+    );
+  // Deletion is out of scope for now; ReadWrite permissions would otherwise allow it.
+  if (method === "DELETE")
+    throw new ConnectorError("invalid_method", "DELETE is not supported for Microsoft 365.");
+  // Under Sites.Selected the site role, not the token, decides writes, so read-only connectors
+  // stay read-only here. Search is a read that Graph only offers as POST.
+  if (
+    !canWrite &&
+    method !== "GET" &&
+    method !== "HEAD" &&
+    !(method === "POST" && url.pathname === "/v1.0/search/query")
+  )
+    throw new ConnectorError(
+      "invalid_method",
+      "This Microsoft 365 connector is read-only. Only GET, HEAD and search are supported.",
     );
   return url as ProviderUpstreamUrl;
 }

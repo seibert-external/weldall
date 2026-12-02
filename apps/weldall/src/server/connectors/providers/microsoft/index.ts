@@ -9,6 +9,7 @@ import {
   scopeCatalog,
   selectionSchema,
   validateSelectedScopes,
+  writeScopes,
 } from "./setup";
 import {
   buildMicrosoftAuthorizationUrl,
@@ -63,6 +64,14 @@ export const microsoftProvider = {
           "Microsoft Graph base: https://graph.microsoft.com/v1.0/",
           "Download files with /contentStream instead of /content, which redirects to another host and fails.",
           "Follow @odata.nextLink for the next page.",
+          ...(grantedScopes.some((scope) => writeScopes.includes(scope))
+            ? [
+                "Writes are limited to 10 MB per request. DELETE is not supported.",
+                "Upload new files with PUT .../items/{parent-id}:/{name}:/content?@microsoft.graph.conflictBehavior=fail so nothing is overwritten.",
+                "Replace a file only with an If-Match header carrying the eTag you read before.",
+                "Create mail drafts with POST /me/messages or POST /me/messages/{id}/createReply; sending is not supported.",
+              ]
+            : ["This connection is read-only: only GET, HEAD and POST /v1.0/search/query."]),
         ],
         examples: [
           { label: "Current user", method: "GET", url: "https://graph.microsoft.com/v1.0/me" },
@@ -172,7 +181,7 @@ export const microsoftProvider = {
     return { status: "unsupported", remediationUrl: "https://myapps.microsoft.com" };
   },
   /** Rechecks exact consent before restricting the target to Microsoft Graph v1.0. */
-  resolveUpstreamUrl({ requestedUrl, config, selection, grant }) {
+  resolveUpstreamUrl({ requestedUrl, method, config, selection, grant }) {
     const parsed = parseMicrosoftConfiguration(config);
     const requested = validateSelectedScopes({
       config: parsed,
@@ -180,7 +189,11 @@ export const microsoftProvider = {
     });
     if (JSON.stringify(requested) !== JSON.stringify(parseMicrosoftGrant(grant).scopes))
       throw new ConnectorError("grant_mismatch", "Provider grant differs from the request.");
-    return resolveMicrosoftUpstreamUrl({ requestedUrl });
+    return resolveMicrosoftUpstreamUrl({
+      requestedUrl,
+      method,
+      canWrite: requested.some((scope) => writeScopes.includes(scope)),
+    });
   },
   /** Only the adapter adds provider authorization; method overrides are removed. */
   buildUpstreamRequest({ credentials, request, signal }) {
