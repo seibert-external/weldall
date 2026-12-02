@@ -145,7 +145,7 @@ machines:
 
 Only public machine keys belong in the manifest.
 
-Managed connectors can also be declared in YAML. The manifest carries only public policy; OAuth client secrets are entered in the administration UI and are never accepted by the CLI. `envelopeProvider` is immutable after creation. Google connectors list exact Google OAuth scopes. Atlassian Cloud connectors must use resource-level grants, at least one allowed Jira or Confluence product scope, and at least one allowed site `cloudId`.
+Managed connectors can also be declared in YAML. The manifest carries only public policy; OAuth client secrets are entered in the administration UI and are never accepted by the CLI. `envelopeProvider` is immutable after creation. Google connectors list exact Google OAuth scopes. Atlassian Cloud connectors must use resource-level grants, at least one allowed Jira or Confluence product scope, and at least one allowed site `cloudId`. Microsoft connectors need the tenant ID and client ID as lowercase GUIDs and list Microsoft Graph permissions.
 
 ```yaml
 connectors:
@@ -182,6 +182,18 @@ connectors:
         - read:jira-user
       defaultScopes:
         - read:jira-work
+  microsoft:
+    key: microsoft
+    name: Microsoft 365
+    type: microsoft
+    enabled: false
+    envelopeProvider: LOCAL_ENV
+    requiredScopes: []
+    provider:
+      tenantId: 11111111-2222-3333-4444-555555555555
+      clientId: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+      allowedScopes:
+        - Mail.Read
 ```
 
 Connector manifests can be planned and applied like any other object. Manual UI edits to managed connector policy appear as drift, while provider secrets remain outside the manifest.

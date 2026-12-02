@@ -16,6 +16,7 @@ import { WeldallLogo } from "../../../_components/weldall-logo";
 const providerLogos = {
   google: { label: "Google", src: "/assets/images/connectors/google.svg" },
   atlassian: { label: "Atlassian", src: "/assets/images/connectors/atlassian.svg" },
+  microsoft: { label: "Microsoft", src: "/assets/images/connectors/microsoft.svg" },
 } as const;
 
 function ConnectionBrand({ providerType }: { providerType: string }) {

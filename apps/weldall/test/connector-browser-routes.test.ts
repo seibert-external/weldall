@@ -18,6 +18,7 @@ vi.mock("../src/server/connectors/core/connections", () => ({
 }));
 import { GET as googleCallback } from "../src/app/api/connectors/google/callback/route";
 import { GET as atlassianCallback } from "../src/app/api/connectors/atlassian/callback/route";
+import { GET as microsoftCallback } from "../src/app/api/connectors/microsoft/callback/route";
 import { POST as submit } from "../src/app/api/connectors/setup/[id]/route";
 import { WELDALL_ISSUER } from "../src/server/oauth/constants";
 import { EnvelopeEncryptionError } from "../src/server/connectors/envelope-errors";
@@ -51,6 +52,7 @@ afterEach(() => vi.restoreAllMocks());
 describe.each([
   ["google", googleCallback],
   ["atlassian", atlassianCallback],
+  ["microsoft", microsoftCallback],
 ] as const)("%s callback route authentication (mocked HTTP, no browser)", (type, callback) => {
   const callbackRequest = (query = "state=state&code=code") =>
     new Request(`${WELDALL_ISSUER}/api/connectors/${type}/callback?${query}`, {
