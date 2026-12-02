@@ -156,7 +156,7 @@ In a desktop client with the Weldall extension, the agent can work with files. A
 
 **Opening files.** The agent can open Word, Excel, PowerPoint and PDF files from a connection. The extension saves a copy in the chat's working folder, checks that the file starts like the requested type and gives the agent its path to read. The extension removes copies the agent has not changed when it stops.
 
-**Uploading files.** The agent can upload only files the employee attached to the chat, by dragging them in or with the paperclip. It cannot pick other files from the computer. When the client asks to confirm the change, the confirmation lists the files. Uploads work with a connection or a [resource](../service-configuration/), for example to attach a PDF to a record in your own service.
+**Uploading files.** The agent can upload only files the employee attached to the chat, by dragging them in or with the paperclip, files it opened from a connection, and files the client marks for upload, such as a document it filled from a template. It cannot pick other files from the computer. When the client asks to confirm the change, the confirmation lists the files. Uploads work with a connection or a [resource](../service-configuration/), for example to attach a PDF to a record in your own service.
 
 Administrators do not switch these features on separately. The employee needs a connection whose permissions allow the operation: a read permission such as Microsoft `Files.Read` to open files, and a write permission such as `Files.ReadWrite` to upload them (see [Writing](#writing)). An upload to a resource needs the Weldall scope its skill names.
 

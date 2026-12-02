@@ -277,7 +277,7 @@ const definitions = [
     name: "send",
     title: "POST or write through Weldall",
     description:
-      'Use instead of shell for a skill\'s weldall request --method/-X POST, PUT, PATCH or DELETE. For an operation with side effects, proceed only when the loaded skill explicitly supports that write and the user authorized it; a read/search/list/lookup/review skill never authorizes a write. A skill may explicitly document POST as a read-only, repeatable transport such as a query or batch of inner reads; that does not require write confirmation. For a managed connection, pass the exact provider permissions from the skill as requiredScopes; the extension checks the live READY connection and its grantedScopes before the request. Preserve URL and method. Map --connection to connection or --scope/-s to scope (exactly one), --header/-H to headers, --json/-j to a JSON value in json, --data/-d to text, --upload-file/-T to file and repeated --form/-F to form (at most one body). Only a file the user attached to this chat can be uploaded; never guess or ask for another path, and relay a refusal in plain language. Set responseMode to "text" only for a documented textual response whose content type is not handled automatically, including multipart/mixed. Binary downloads and saving responses to files are not supported by send. This tool is never automatically retried, including after timeout, cancellation or ambiguous failure.',
+      'Use instead of shell for a skill\'s weldall request --method/-X POST, PUT, PATCH or DELETE. For an operation with side effects, proceed only when the loaded skill explicitly supports that write and the user authorized it; a read/search/list/lookup/review skill never authorizes a write. A skill may explicitly document POST as a read-only, repeatable transport such as a query or batch of inner reads; that does not require write confirmation. For a managed connection, pass the exact provider permissions from the skill as requiredScopes; the extension checks the live READY connection and its grantedScopes before the request. Preserve URL and method. Map --connection to connection or --scope/-s to scope (exactly one), --header/-H to headers, --json/-j to a JSON value in json, --data/-d to text, --upload-file/-T to file and repeated --form/-F to form (at most one body). Only a file the user attached to this chat, one get saved, or one a tool of the host names for upload can be uploaded; never guess or ask for another path, and relay a refusal in plain language. Set responseMode to "text" only for a documented textual response whose content type is not handled automatically, including multipart/mixed. Binary downloads and saving responses to files are not supported by send. This tool is never automatically retried, including after timeout, cancellation or ambiguous failure.',
     schema: sendSchema,
   },
 ] as const;
@@ -380,7 +380,8 @@ async function preflightConnection(
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 // The host (the Weldall desktop client) writes the files the user attached to the chat,
-// one resolved absolute path per line, and names that list in this variable. Read on every call,
+// one resolved absolute path per line, and names that list in this variable; `get` adds
+// the files it saves (files.ts). Read on every call,
 // so a file attached mid-session is allowed and one removed is not.
 export const ATTACHED_LIST_ENV = "WELDALL_GOOSE_ATTACHED_LIST";
 

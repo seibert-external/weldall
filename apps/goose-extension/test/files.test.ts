@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { MAX_FILE_BYTES, WeldallCli } from "../src/cli.js";
 import { ExtensionError } from "../src/errors.js";
 import { SessionFiles } from "../src/files.js";
-import { callTool } from "../src/tools.js";
+import { ATTACHED_LIST_ENV, attachedFile, callTool } from "../src/tools.js";
 import { fixture } from "./fixture.mjs";
 
 const pdf = Buffer.from("%PDF-1.7\n\xff\x00", "latin1");
@@ -25,6 +25,7 @@ const folder = () => {
   return directory;
 };
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -41,6 +42,23 @@ describe("session files", () => {
     expect(path.dirname(file)).toBe(directory);
     expect(path.extname(file)).toBe(`.${type}`);
     if (process.platform !== "win32") expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it("puts what it saves on the host's list of attached files, resolved", () => {
+    const directory = folder();
+    const list = path.join(directory, "attached-files");
+    fs.writeFileSync(list, "/elsewhere/attached.docx\n");
+    vi.stubEnv(ATTACHED_LIST_ENV, list);
+    const { path: file } = new SessionFiles().save(Buffer.from("PK\x03\x04"), "docx", directory);
+    const real = fs.realpathSync.native(file);
+    expect(fs.readFileSync(list, "utf8")).toBe(`/elsewhere/attached.docx\n${real}\n`);
+    expect(attachedFile(file)).toBe(real);
+  });
+
+  it("saves without a list, and without listing", () => {
+    const directory = folder();
+    vi.stubEnv(ATTACHED_LIST_ENV, path.join(directory, "missing", "attached-files"));
+    expect(() => new SessionFiles().save(pdf, "pdf", directory)).not.toThrow();
   });
 
   it("limits what one session saves", () => {

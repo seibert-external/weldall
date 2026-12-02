@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ExtensionError } from "./errors.js";
+import { ATTACHED_LIST_ENV } from "./tools.js";
 
 const ZIP = "PK\x03\x04";
 const FIRST_BYTES = { docx: ZIP, xlsx: ZIP, pptx: ZIP, pdf: "%PDF-" };
@@ -28,6 +29,7 @@ export class SessionFiles {
       throw new ExtensionError("file_unavailable");
     }
     this.used += bytes.length;
+    listFetched(file);
     return { path: file };
   }
 
@@ -43,5 +45,17 @@ function remove(file: string, mtimeMs?: number): void {
     if (mtimeMs === undefined || fs.lstatSync(file).mtimeMs === mtimeMs) fs.unlinkSync(file);
   } catch {
     /* Gone, or not removable. */
+  }
+}
+
+// On the host's list of attached files the fetched file can be filled as a template and
+// uploaded, like a file the user attached. Without the list it is still saved for reading.
+function listFetched(file: string): void {
+  const list = process.env[ATTACHED_LIST_ENV];
+  if (!list) return;
+  try {
+    fs.appendFileSync(list, `${fs.realpathSync.native(file)}\n`, { mode: 0o600 });
+  } catch {
+    /* Not listed: it can be read, not filled or uploaded. */
   }
 }
