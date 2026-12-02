@@ -70,7 +70,7 @@ const selectionTool: Tool = {
 const discoveryTool: Tool = {
   name: "discover_integrations",
   description:
-    "Primary entry point for company-service tasks and capability questions unless suitable tools are already active or organization instructions require another workflow. Search with a focused query or select known resources, connector types and skills; activate by default without a preliminary skill search. Successful sources become tools for the next model request. Use catalogOnly only for an explicitly requested catalog-only overview without activation. Follow nextCursor only when relevant; ask the user to choose ambiguous accounts. Activation does not authorize writes.",
+    "Primary entry point for company-service tasks and capability questions unless suitable tools are already active or organization instructions require another workflow. Search with a focused query, or select known resources, connector types and skills, never both in one call; activate by default without a preliminary skill search. Successful sources become tools for the next model request. Use catalogOnly only for an explicitly requested catalog-only overview without activation. Follow nextCursor only when relevant; ask the user to choose ambiguous accounts. Activation does not authorize writes.",
   inputSchema: {
     type: "object",
     properties: {
@@ -224,7 +224,10 @@ export class McpActivation {
       this.sharedDiscovery = undefined;
       return this.exclusive(() => this.discoverNative(input, signal));
     }
-    const request = nativeDiscoveryRequestSchema.parse(input);
+    // A query and selectors exclude each other; the model hears so instead of cli_failed.
+    const parsed = nativeDiscoveryRequestSchema.safeParse(input);
+    if (!parsed.success) throw new ExtensionError("invalid_request");
+    const request = parsed.data;
     const key = JSON.stringify(request);
     let shared = this.sharedDiscovery;
     if (!shared || shared.key !== key || shared.controller.signal.aborted) {
