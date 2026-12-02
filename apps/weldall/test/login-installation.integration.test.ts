@@ -82,7 +82,10 @@ import {
 import { providerConfigSchema } from "../src/server/auth/oidc-config";
 import { digest, seal, unseal } from "../src/server/auth/oidc-credentials";
 import { INSTALLATION_VARIABLES } from "../src/server/auth/installation-environment";
-import { deleteLoginProviderConfiguration } from "../src/server/domain/login-provider-configuration";
+import {
+  deleteLoginProviderConfiguration,
+  prepareLoginProviderConfiguration,
+} from "../src/server/domain/login-provider-configuration";
 import { lockSkillScopeChanges } from "../src/server/domain/configuration";
 
 const server = process.env.OIDC_TEST_SERVER_URL;
@@ -1104,24 +1107,12 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
           updatedBy: "test",
         },
       });
-      const login = await upgrade.loginProvider.create({
-        data: {
-          id: providerId,
-          name: "Migration",
-          buttonLabel: "Login",
-          buttonColor: "#112233",
-          issuer: "https://id.example.com",
-          clientId: "client",
-          encryptedClientSecret: seal("provider", providerId, "fixture-secret"),
-          tokenEndpointAuthMethod: "client_secret_post",
-          scopes: ["openid", "email"],
-          enabled: true,
-          validatedAt: new Date(),
-          version: 9,
-          createdBy: "test",
-          updatedBy: "test",
-        },
-      });
+      // The generated client already has environmentManaged; raw SQL targets the prior schema.
+      await upgrade.$executeRaw`INSERT INTO "LoginProvider" ("id", "name", "buttonLabel", "buttonColor", "issuer", "clientId", "encryptedClientSecret", "tokenEndpointAuthMethod", "scopes", "enabled", "validatedAt", "version", "createdBy", "updatedBy", "updatedAt")
+        VALUES (${providerId}, 'Migration', 'Login', '#112233', 'https://id.example.com', 'client', ${seal("provider", providerId, "fixture-secret")}, 'client_secret_post', ARRAY['openid', 'email'], true, NOW(), 9, 'test', 'test', NOW())`;
+      const [login] = await upgrade.$queryRaw<
+        Array<Record<string, unknown>>
+      >`SELECT * FROM "LoginProvider" WHERE "id" = ${providerId}`;
       const states = ["READY", "RECONNECT_REQUIRED", "DISABLED"] as const;
       for (const status of states) {
         const credential = await upgrade.encryptedValue.create({
@@ -1150,9 +1141,10 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       expect(await upgrade.groupProvider.findUniqueOrThrow({ where: { id: group.id } })).toEqual(
         group,
       );
-      expect(await upgrade.loginProvider.findUniqueOrThrow({ where: { id: login.id } })).toEqual(
-        login,
-      );
+      expect(await upgrade.loginProvider.findUniqueOrThrow({ where: { id: providerId } })).toEqual({
+        ...login,
+        environmentManaged: false,
+      });
       expect(await upgrade.encryptedValue.findMany({ orderBy: { id: "asc" } })).toEqual(
         credentials,
       );
@@ -1897,7 +1889,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     expect(await fixture.prisma.loginProvider.count()).toBe(100);
     expect(await fixture.prisma.auditEvent.count()).toBe(before + 1);
   });
-  it("installs from WELDALL_INSTALL_* with the /setup state, then the admin logs in through the normal flow", async () => {
+  it("installs from WELDALL_INSTALL_* with the /setup state, then the admin logs in through the normal flow and cannot repoint the provider", async () => {
     await freshInstallation(async () => {
       await withInstallEnvironment(installEnvironment, async () => {
         expect(await completeInstallationFromEnvironment()).toBe("completed");
@@ -1955,6 +1947,50 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       const session = await (await request("/get-session")).json();
       expect(session.user.id).toBe(admin.id);
       expect(await fixture.prisma.account.count({ where: { userId: admin.id } })).toBe(1);
+
+      // The shared client secret must not follow an admin-chosen discovery URL, client or domain list.
+      expect(provider.environmentManaged).toBe(true);
+      const installed = {
+        name: provider.name,
+        buttonLabel: provider.buttonLabel,
+        buttonColor: provider.buttonColor,
+        sortOrder: provider.sortOrder,
+        issuer: provider.issuer,
+        clientId: provider.clientId,
+        tokenEndpointAuthMethod: provider.tokenEndpointAuthMethod,
+        scopes: provider.scopes,
+        allowedEmailDomains: provider.allowedEmailDomains,
+      };
+      const edit = (config: object) => ({
+        providerId: provider.id,
+        expectedVersion: provider.version,
+        enabled: true,
+        acknowledgeAuthority: true,
+        config: { ...installed, ...config },
+      });
+      for (const change of [
+        { discoveryUrl: "https://evil.example.net/.well-known/openid-configuration" },
+        { clientId: "other" },
+        { clientSecret: "other-secret" },
+        { allowedEmailDomains: ["evil.example.net"] },
+      ]) {
+        for (const response of [
+          await request("/oidc/admin-save", edit(change)),
+          await request("/oidc/admin-test", { ...edit(change), testId: randomUUID() }),
+        ])
+          expect((await response.json()).error).toBe("environment_managed_provider");
+      }
+      await expect(
+        prepareLoginProviderConfiguration(
+          { ...installed, clientId: "other", id: provider.id, enabled: true },
+          provider,
+        ),
+      ).rejects.toThrow("environment_managed_provider");
+      const relabeled = await request("/oidc/admin-save", edit({ buttonLabel: "Acme SSO" }));
+      expect((await relabeled.json()).provider).toMatchObject({
+        buttonLabel: "Acme SSO",
+        environmentManaged: true,
+      });
     });
   });
   it("environment installation runs once and ignores changed variables after completion", async () => {

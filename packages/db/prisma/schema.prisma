@@ -710,6 +710,8 @@ model LoginProvider {
   scopes                  String[]
   allowedEmailDomains     String[] @default([])
   enabled                 Boolean  @default(false)
+  /// Installed from WELDALL_INSTALL_*; issuer, discovery, client and domains stay as installed.
+  environmentManaged      Boolean  @default(false)
   version                 Int      @default(1)
   validatedAt             DateTime?
   iacBinding              IacObjectBinding?

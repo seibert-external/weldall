@@ -80,7 +80,7 @@ WELDALL_INSTALL_OIDC_CLIENT_SECRET=...
 WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS=example.com
 ```
 
-Weldall prüft die Werte mit denselben Regeln wie das Formular, liest die Provider-Konfiguration vom Issuer und schreibt dasselbe Ergebnis: den Provider, den Administrator mit `weldall:administer` und `weldall:login` und den geschlossenen Installer. `WELDALL_SETUP_TOKEN` ist dafür nicht nötig. Der Provider heißt wie der Host des Issuers; die übrigen Felder erhalten die Vorgaben des Formulars: `Continue with SSO`, `#2563eb`, `client_secret_basic` und `openid profile email`. Ändere sie danach in der Administrationsoberfläche.
+Weldall prüft die Werte mit denselben Regeln wie das Formular, liest die Provider-Konfiguration vom Issuer und schreibt dasselbe Ergebnis: den Provider, den Administrator mit `weldall:administer` und `weldall:login` und den geschlossenen Installer. `WELDALL_SETUP_TOKEN` ist dafür nicht nötig. Der Provider heißt wie der Host des Issuers; die übrigen Felder erhalten die Vorgaben des Formulars: `Continue with SSO`, `#2563eb`, `client_secret_basic` und `openid profile email`. Ändere sie danach in der Administrationsoberfläche; Issuer, Discovery-URL, Client-ID, Client Secret und erlaubte E-Mail-Domains bleiben wie installiert, in der Oberfläche und per IaC, damit ein von mehreren Instanzen geteiltes Client Secret nirgendwo anders hingeht.
 
 - Trage die Callback-URL aus Schritt 3 vor dem ersten Start ein; es ist dieselbe feste URL.
 - Fehlt eine Variable oder ist sie ungültig, bricht der Start ab, und das Log nennt die Variablen, nie ihre Werte. Ebenso bricht er ab, wenn sich die Provider-Konfiguration des Issuers nicht lesen lässt. Die Administrator-Adresse muss zu einer der erlaubten E-Mail-Domains gehören, falls du welche setzt.

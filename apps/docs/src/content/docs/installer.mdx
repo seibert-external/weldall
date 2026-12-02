@@ -80,7 +80,7 @@ WELDALL_INSTALL_OIDC_CLIENT_SECRET=...
 WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS=example.com
 ```
 
-Weldall checks the values with the same rules as the form, reads the provider configuration from the issuer, and writes the same result: the provider, the administrator with `weldall:administer` and `weldall:login`, and the closed installer. `WELDALL_SETUP_TOKEN` is not needed for this. The provider is named after the issuer host; the other fields take the form's defaults: `Continue with SSO`, `#2563eb`, `client_secret_basic` and `openid profile email`. Change them afterwards in the administration interface.
+Weldall checks the values with the same rules as the form, reads the provider configuration from the issuer, and writes the same result: the provider, the administrator with `weldall:administer` and `weldall:login`, and the closed installer. `WELDALL_SETUP_TOKEN` is not needed for this. The provider is named after the issuer host; the other fields take the form's defaults: `Continue with SSO`, `#2563eb`, `client_secret_basic` and `openid profile email`. Change them afterwards in the administration interface; issuer, discovery URL, client ID, client secret and allowed email domains stay as installed, in the interface and through IaC, so a client secret shared between instances never goes elsewhere.
 
 - Register the callback URL from step 3 before the first start; it is the same fixed URL.
 - If a variable is missing or invalid, the start fails and the log names the variables, never their values. It also fails when the issuer's provider configuration cannot be read. The administrator email must belong to one of the allowed email domains, if you set them.

@@ -364,6 +364,7 @@ async function commitInstallation(
       id: providerId,
       encryptedClientSecret: seal("provider", providerId, clientSecret),
       enabled: true,
+      environmentManaged: actor.type === "machine",
       validatedAt: new Date(),
       createdBy: actor.id,
       updatedBy: actor.id,
