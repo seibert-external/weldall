@@ -1,4 +1,4 @@
-import { parseDomains, setupFormDefaults } from "@/app/setup/setup-form-schema";
+import { parseDomains, setupFormDefaults } from "../../app/setup/setup-form-schema";
 import { emailSchema, providerConfigSchema, type ProviderConfig } from "./oidc-config";
 import { isTenantBoundEntraIssuer } from "./oidc-entra";
 

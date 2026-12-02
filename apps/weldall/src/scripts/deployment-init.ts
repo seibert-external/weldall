@@ -20,7 +20,7 @@ async function installFromEnvironment() {
     if (outcome === "skipped")
       logger.info(
         { event: "login.installation.environment_skipped" },
-        "Installation completed by another replica",
+        "Installation completed concurrently",
       );
     if (outcome === "ignored")
       logger.warn(
