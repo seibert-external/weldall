@@ -120,7 +120,9 @@ export function ClientPolicyDetail({ target }: { target: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <Text color="secondary">
               Group <code>{group.groupId}</code> from {group.providerName}.{" "}
-              <a href={`/admin/group-assignments/${group.id}`}>Its scopes</a>
+              <a className="underline" href={`/admin/group-assignments/${group.id}`}>
+                Its scopes
+              </a>
             </Text>
             <ManagementBadge management={group.management} />
           </div>

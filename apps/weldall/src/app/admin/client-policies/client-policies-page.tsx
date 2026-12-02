@@ -11,6 +11,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { useQuery } from "@tanstack/react-query";
 import { ManagementBadge } from "@/components/admin/management-badge";
 import { useTRPC } from "@/trpc/react";
+import { CLIENT_POLICY_DOCS_URL } from "../../_components/client-policy-fields";
 import { HerocrumbsActions } from "../../_components/herocrumbs";
 
 export function ClientPoliciesPage() {
@@ -52,7 +53,10 @@ export function ClientPoliciesPage() {
         A client policy sets how the Weldall desktop client behaves: approval mode, sandbox, shell,
         extensions, models and home skills. The default applies to everyone; a group&apos;s policy
         replaces the fields it sets for that group&apos;s members. A person&apos;s page shows the
-        result.
+        result.{" "}
+        <a className="underline" href={CLIENT_POLICY_DOCS_URL} rel="noreferrer" target="_blank">
+          How client policies work
+        </a>
       </Text>
       <Card padding={6}>
         <div className="flex flex-wrap items-center justify-between gap-4">

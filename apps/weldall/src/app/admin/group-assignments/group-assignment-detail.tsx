@@ -164,7 +164,9 @@ export function GroupAssignmentDetail({ assignmentId }: { assignmentId: string |
         {assignmentQuery.data ? (
           <div className="flex flex-wrap items-center gap-3">
             <ManagementBadge management={assignmentQuery.data.management} />
-            <a href={`/admin/client-policies/${assignmentQuery.data.id}`}>Client policy</a>
+            <a className="underline" href={`/admin/client-policies/${assignmentQuery.data.id}`}>
+              Client policy
+            </a>
           </div>
         ) : null}
         {mutation.error || loadError ? (
