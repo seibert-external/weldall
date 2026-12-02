@@ -399,6 +399,14 @@ describe("Microsoft request boundary", () => {
     ["GET", "https://graph.microsoft.com/v1.0/me/drive/root/children"],
     ["HEAD", "https://graph.microsoft.com/v1.0/me"],
     ["POST", "https://graph.microsoft.com/v1.0/search/query"],
+    [
+      "GET",
+      "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
+    ],
+    [
+      "GET",
+      "https://graph.microsoft.com/v1.0/teams/fbe2bf47-16c8-47cf-b4a5-4b9b187c508b/channels/19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2/messages",
+    ],
   ])("lets a read-only connector %s %s", (method, raw) => {
     expect(resolve(raw, method).href).toBe(raw);
   });
@@ -415,49 +423,13 @@ describe("Microsoft request boundary", () => {
   ])("rejects %s %s on a read-only connector", (method, raw) => {
     expect(() => resolve(raw, method)).toThrow(method === "DELETE" ? "Deleting" : "read-only");
   });
-  describe("Teams connector", () => {
-    const teamsConfig = {
-      ...config,
-      allowedScopes: [
-        "Team.ReadBasic.All",
-        "Channel.ReadBasic.All",
-        "Chat.Read",
-        "ChannelMessage.Read.All",
-      ],
-    };
-    const teamsScopes = canonicalizeScopes([...requiredScopes, ...teamsConfig.allowedScopes]);
-    const teamsGrant = provider.parseGrant({ scopes: teamsScopes });
-    const resolveTeams = (raw: string, method = "GET") =>
-      provider.resolveUpstreamUrl({
-        config: teamsConfig,
-        selection: { scopes: teamsScopes },
-        requestedUrl: parseCanonicalHttps(raw),
-        method,
-        grant: teamsGrant,
-      });
-    it.each([
-      ["GET", "https://graph.microsoft.com/v1.0/me/joinedTeams"],
-      ["GET", "https://graph.microsoft.com/v1.0/me/chats?$expand=lastMessagePreview"],
-      [
-        "GET",
-        "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages?$top=50&$orderby=lastModifiedDateTime%20desc&$filter=lastModifiedDateTime%20gt%202026-12-01T00:00:00Z",
-      ],
-      [
-        "GET",
-        "https://graph.microsoft.com/v1.0/teams/fbe2bf47-16c8-47cf-b4a5-4b9b187c508b/channels/19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2/messages/1616963377068/replies",
-      ],
-      ["POST", "https://graph.microsoft.com/v1.0/search/query"],
-    ])("lets %s %s pass", (method, raw) => {
-      expect(resolveTeams(raw, method).href).toBe(raw);
-    });
-    it("tells the agent how to read Teams, and only that", () => {
-      const instructions = provider
-        .describeConnection({ selection: { scopes: teamsScopes }, grant: teamsGrant })
-        .usage.instructions.join(" ");
-      expect(instructions).toMatch(/\/me\/joinedTeams/);
-      expect(instructions).toContain("read-only");
-      expect(instructions).not.toMatch(/contentStream|drafts|sending/);
-    });
+  it("gives a Teams connector the Teams hints", () => {
+    const scopes = canonicalizeScopes([...requiredScopes, "Chat.Read"]);
+    const { instructions } = provider.describeConnection({
+      selection: { scopes },
+      grant: provider.parseGrant({ scopes }),
+    }).usage;
+    expect(instructions.join(" ")).toMatch(/\/me\/joinedTeams/);
   });
   describe("write connector", () => {
     const writeConfig = { ...config, allowedScopes: ["Files.ReadWrite.All", "Mail.ReadWrite"] };

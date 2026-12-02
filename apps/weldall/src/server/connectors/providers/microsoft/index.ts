@@ -62,11 +62,7 @@ export const microsoftProvider = {
       usage: {
         instructions: [
           "Microsoft Graph base: https://graph.microsoft.com/v1.0/",
-          ...(grantedScopes.some((scope) => /^(Files|Sites)\./.test(scope))
-            ? [
-                "Download files with /contentStream instead of /content, which redirects to another host and fails.",
-              ]
-            : []),
+          "Download files with /contentStream instead of /content, which redirects to another host and fails.",
           "Follow @odata.nextLink for the next page.",
           ...(grantedScopes.some((scope) => writeScopes.includes(scope))
             ? [
