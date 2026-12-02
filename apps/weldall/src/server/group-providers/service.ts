@@ -15,6 +15,7 @@ import {
   type ManagementDto,
 } from "../admin/service";
 import { prismaAuditWriter } from "../audit/service";
+import type { ClientPolicy } from "../policy/client-policy";
 import {
   lockConfigurationChanges,
   managementBindingInclude,
@@ -55,6 +56,7 @@ export interface GroupAssignmentDto {
   providerName: string;
   groupId: string;
   scopes: string[];
+  policy: ClientPolicy | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -421,7 +423,12 @@ export async function getGroupAssignment(id: string): Promise<GroupAssignmentDto
 }
 
 export async function createGroupAssignments(
-  input: { providerId: string; groupIds: string[]; scopeKeys: string[] },
+  input: {
+    providerId: string;
+    groupIds: string[];
+    scopeKeys: string[];
+    policy?: ClientPolicy | null | undefined;
+  },
   actor: AdminActor,
 ): Promise<GroupAssignmentDto[]> {
   const groupIds = parseGroupIds(input.groupIds);
@@ -439,7 +446,13 @@ export async function createGroupAssignments(
         try {
           const assignment = await mutateGroupAssignment(
             tx,
-            { action: "create", providerKey: provider.key, groupId, scopeKeys },
+            {
+              action: "create",
+              providerKey: provider.key,
+              groupId,
+              scopeKeys,
+              policy: input.policy,
+            },
             mutationActor(actor),
           );
           created.push(serializeAssignment(assignment));
@@ -456,7 +469,13 @@ export async function createGroupAssignments(
 }
 
 export async function replaceGroupAssignment(
-  input: { id: string; scopeKeys: string[]; expectedVersion: number },
+  input: {
+    id: string;
+    scopeKeys: string[];
+    /** `undefined` keeps the stored policy; `null` clears it. */
+    policy?: ClientPolicy | null | undefined;
+    expectedVersion: number;
+  },
   actor: AdminActor,
 ): Promise<GroupAssignmentDto> {
   const scopeKeys = parseAssignmentScopeKeys(input.scopeKeys);
@@ -469,7 +488,13 @@ export async function replaceGroupAssignment(
       return serializeAssignment(
         await mutateGroupAssignment(
           tx,
-          { action: "update", id: input.id, scopeKeys, expectedVersion: input.expectedVersion },
+          {
+            action: "update",
+            id: input.id,
+            scopeKeys,
+            policy: input.policy,
+            expectedVersion: input.expectedVersion,
+          },
           mutationActor(actor),
         ),
       );
@@ -640,6 +665,7 @@ function serializeAssignment(assignment: {
   id: string;
   providerId: string;
   groupId: string;
+  policy: Prisma.JsonValue;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -657,6 +683,7 @@ function serializeAssignment(assignment: {
     providerName: assignment.provider.name,
     groupId: assignment.groupId,
     scopes: assignment.grants.map(({ scope }) => parseScopeKey(scope.key)).sort(),
+    policy: assignment.policy === null ? null : (assignment.policy as ClientPolicy),
     version: assignment.version,
     createdAt: assignment.createdAt.toISOString(),
     updatedAt: assignment.updatedAt.toISOString(),

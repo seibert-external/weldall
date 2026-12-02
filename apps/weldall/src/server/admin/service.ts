@@ -21,10 +21,19 @@ import {
   mutateResource,
   mutateScope,
   mutateSkill,
+  clientPolicyAudit,
   PrimitiveMutationError,
   type MutationActor,
 } from "../domain/primitive-mutations";
 import {
+  canonicalPolicyJson,
+  defaultClientPolicySchema,
+  withoutInstructions,
+  type ClientPolicyWithoutInstructions,
+  type DefaultClientPolicy,
+} from "../policy/client-policy";
+import {
+  effectivePolicyFor,
   effectiveScopeAccessFor,
   hasEffectiveSystemScopeFor,
   type EffectiveScopeGrant,
@@ -114,6 +123,8 @@ export interface UserAccessDto {
   effectiveScopes: EffectiveScopeGrant[];
   resources: UserResourceAccessDto[];
   skills: UserSkillAccessDto[];
+  /** The merged client policy, as `weldall policy --json` serves it. */
+  clientPolicy: ClientPolicyWithoutInstructions;
   unavailableGroupProviders: { id: string; key: string; name: string }[];
 }
 
@@ -189,6 +200,7 @@ export interface CliSettingsDto {
   appendix: string;
   logoUrl: string;
   darkLogoUrl: string;
+  policy: DefaultClientPolicy | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -350,7 +362,7 @@ async function getUserIdentity(id: string): Promise<UserDto> {
 async function userAccess(email: string): Promise<UserAccessDto> {
   const scopeAccess = await effectiveScopeAccessFor(email);
   const granted = new Set<string>(scopeAccess.effectiveScopes.map(({ key }) => key));
-  const [resourceRows, visibleSkills] = await Promise.all([
+  const [resourceRows, visibleSkills, effectivePolicy] = await Promise.all([
     db.downstreamResource.findMany({
       where: {
         enabled: true,
@@ -365,6 +377,7 @@ async function userAccess(email: string): Promise<UserAccessDto> {
       },
     }),
     listVisibleSkillsForScopes([...granted]),
+    effectivePolicyFor(email),
   ]);
   const resources = resourceRows
     .map((resource) => ({
@@ -390,6 +403,7 @@ async function userAccess(email: string): Promise<UserAccessDto> {
     effectiveScopes: scopeAccess.effectiveScopes,
     resources,
     skills,
+    clientPolicy: withoutInstructions(effectivePolicy.policy),
     unavailableGroupProviders: scopeAccess.unavailableGroupProviders,
   };
 }
@@ -433,6 +447,8 @@ export async function updateCliSettings(
     appendix: string;
     logoUrl?: string;
     darkLogoUrl?: string | undefined;
+    /** `undefined` keeps the stored policy; `null` clears it. */
+    policy?: DefaultClientPolicy | null | undefined;
     expectedVersion: number;
   },
   actor: AdminActor,
@@ -444,7 +460,10 @@ export async function updateCliSettings(
       "The CLI appendix must contain at most 100,000 characters.",
     );
   }
+  const policy = parseDefaultPolicy(input.policy);
   return db.$transaction(async (tx) => {
+    // The policy is also written by IaC apply, which holds this lock.
+    await lockConfigurationChanges(tx);
     const current = await tx.cliSettings.findUnique({
       where: { id: "default" },
     });
@@ -461,15 +480,23 @@ export async function updateCliSettings(
       );
     }
     assertVersion(current.version, input.expectedVersion);
-    if (
-      current.appendix === appendix &&
-      current.logoUrl === logoUrl &&
-      current.darkLogoUrl === darkLogoUrl
-    )
-      return serializeCliSettings(current);
+    const policyChanged =
+      policy !== undefined && canonicalPolicyJson(current.policy) !== canonicalPolicyJson(policy);
+    const brandingChanged =
+      current.appendix !== appendix ||
+      current.logoUrl !== logoUrl ||
+      current.darkLogoUrl !== darkLogoUrl;
+    if (!brandingChanged && !policyChanged) return serializeCliSettings(current);
     const write = await tx.cliSettings.updateMany({
       where: { id: current.id, version: input.expectedVersion },
-      data: { appendix, logoUrl, darkLogoUrl, version: { increment: 1 }, updatedBy: actor.id },
+      data: {
+        appendix,
+        logoUrl,
+        darkLogoUrl,
+        ...(policyChanged ? { policy: policy ?? Prisma.DbNull } : {}),
+        version: { increment: 1 },
+        updatedBy: actor.id,
+      },
     });
     if (write.count !== 1) {
       throw new AdminDomainError("CONFLICT", "The CLI settings changed. Reload and try again.");
@@ -477,6 +504,15 @@ export async function updateCliSettings(
     const updated = await tx.cliSettings.findUniqueOrThrow({
       where: { id: current.id },
     });
+    if (policyChanged)
+      await clientPolicyAudit(
+        tx,
+        mutationActor(actor),
+        { kind: "default" },
+        current.policy as DefaultClientPolicy | null,
+        policy ?? null,
+      );
+    if (!brandingChanged) return serializeCliSettings(updated);
     await writeAudit(tx, actor, {
       eventType: "cli_settings.updated",
       subjectType: "cli_settings",
@@ -1357,6 +1393,7 @@ function serializeCliSettings(settings: {
   appendix: string;
   logoUrl: string;
   darkLogoUrl: string;
+  policy: Prisma.JsonValue;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -1365,6 +1402,7 @@ function serializeCliSettings(settings: {
     appendix: settings.appendix,
     logoUrl: settings.logoUrl,
     darkLogoUrl: settings.darkLogoUrl,
+    policy: settings.policy === null ? null : (settings.policy as DefaultClientPolicy),
     version: settings.version,
     createdAt: settings.createdAt.toISOString(),
     updatedAt: settings.updatedAt.toISOString(),
@@ -1602,6 +1640,18 @@ function mutationActor(actor: AdminActor): MutationActor {
     ...(actor.correlationId ? { correlationId: actor.correlationId } : {}),
     source: "admin_api",
   };
+}
+
+/** Validates with the SDK schema, the same one IaC uses, and names the failing field. */
+function parseDefaultPolicy(value: DefaultClientPolicy | null | undefined) {
+  if (value === undefined || value === null) return value;
+  const parsed = defaultClientPolicySchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  throw new AdminDomainError(
+    "INVALID_CLI_SETTINGS",
+    `Invalid client policy${issue?.path.length ? ` at ${issue.path.join(".")}` : ""}: ${issue?.message ?? "unknown error"}.`,
+  );
 }
 
 function mapPrimitiveError(error: unknown): unknown {

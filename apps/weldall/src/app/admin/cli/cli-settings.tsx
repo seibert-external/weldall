@@ -13,6 +13,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTRPC } from "@/trpc/react";
 import { messages } from "../../messages/en";
 import { HerocrumbsActions } from "../../_components/herocrumbs";
+import { ClientPolicyFields } from "../../_components/client-policy-fields";
+import {
+  draftFromPolicy,
+  policyFromDraft,
+  policyToSave,
+  validatePolicyDraft,
+} from "../../_components/client-policy-draft";
 import { useOperationToast } from "../../_components/use-operation-toast";
 
 export function CliSettings() {
@@ -30,19 +37,22 @@ export function CliSettings() {
     }),
   );
   const form = useForm({
-    defaultValues: { appendix: "", logoUrl: "", darkLogoUrl: "" },
+    defaultValues: { appendix: "", logoUrl: "", darkLogoUrl: "", policy: draftFromPolicy(null) },
     onSubmit: async ({ value }) => {
       if (!settingsQuery.data) return;
+      const policy = policyToSave("default", value.policy, settingsQuery.data.policy);
       const updated = await updateMutation.mutateAsync({
         appendix: value.appendix,
         logoUrl: value.logoUrl,
         darkLogoUrl: value.darkLogoUrl,
+        ...(policy !== undefined ? { policy } : {}),
         expectedVersion: settingsQuery.data.version,
       });
       form.reset({
         appendix: updated.appendix,
         logoUrl: updated.logoUrl,
         darkLogoUrl: updated.darkLogoUrl,
+        policy: draftFromPolicy(updated.policy),
       });
       await queryClient.invalidateQueries();
     },
@@ -54,8 +64,10 @@ export function CliSettings() {
         appendix: settingsQuery.data.appendix,
         logoUrl: settingsQuery.data.logoUrl,
         darkLogoUrl: settingsQuery.data.darkLogoUrl,
+        policy: draftFromPolicy(settingsQuery.data.policy),
       });
   }, [form, settingsQuery.data]);
+  const storedPolicy = settingsQuery.data?.policy ?? null;
 
   if (settingsQuery.isPending) return <Text color="secondary">Loading CLI settings…</Text>;
   if (settingsQuery.error) {
@@ -160,6 +172,25 @@ export function CliSettings() {
                     value={String(field.state.value)}
                   />
                 )}
+              </form.Field>
+              <form.Field
+                name="policy"
+                validators={{
+                  onChange: ({ value }) => validatePolicyDraft("default", value, storedPolicy),
+                  onSubmit: ({ value }) => validatePolicyDraft("default", value, storedPolicy),
+                }}
+              >
+                {(field) => {
+                  const result = policyFromDraft("default", field.state.value, storedPolicy);
+                  return (
+                    <ClientPolicyFields
+                      draft={field.state.value}
+                      errors={"errors" in result ? result.errors : {}}
+                      kind="default"
+                      onChange={field.handleChange}
+                    />
+                  );
+                }}
               </form.Field>
             </FormLayout>
           </form>

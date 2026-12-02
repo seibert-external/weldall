@@ -1,6 +1,11 @@
 import { skillMcpDependenciesSchema } from "@weldall/sdk/mcp";
 import { initTRPC, TRPCError } from "@trpc/server";
-import { SKILL_TAG_LENGTH_LIMIT, SKILL_TAG_LIMIT } from "@weldall/sdk";
+import {
+  clientPolicySchema,
+  defaultClientPolicySchema,
+  SKILL_TAG_LENGTH_LIMIT,
+  SKILL_TAG_LIMIT,
+} from "@weldall/sdk";
 import { z } from "zod";
 import {
   createSharedConnection,
@@ -385,6 +390,7 @@ export const appRouter = trpc.router({
               appendix: z.string().max(100_000),
               logoUrl: z.string().max(2_000),
               darkLogoUrl: z.string().max(2_000).optional(),
+              policy: defaultClientPolicySchema.nullable().optional(),
               expectedVersion: z.number().int().positive(),
             })
             .strict(),
@@ -761,6 +767,7 @@ export const appRouter = trpc.router({
               providerId: z.string().min(1).max(191),
               groupIds: z.array(z.string().min(1).max(191)).min(1).max(100),
               scopeKeys: z.array(z.string().max(160)).min(1).max(100),
+              policy: clientPolicySchema.nullable().optional(),
             })
             .strict(),
         )
@@ -773,6 +780,7 @@ export const appRouter = trpc.router({
             .object({
               id: z.string().min(1).max(191),
               scopeKeys: z.array(z.string().max(160)).min(1).max(100),
+              policy: clientPolicySchema.nullable().optional(),
               expectedVersion: z.number().int().positive(),
             })
             .strict(),

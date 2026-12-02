@@ -651,7 +651,7 @@ export async function mutateGroupAssignment(
         providerKey: string;
         groupId: string;
         scopeKeys: string[];
-        policy?: ClientPolicy | null;
+        policy?: ClientPolicy | null | undefined;
       }
     | {
         action: "update";
@@ -659,7 +659,7 @@ export async function mutateGroupAssignment(
         scopeKeys: string[];
         expectedVersion: number;
         /** `undefined` keeps the stored policy; `null` clears it. */
-        policy?: ClientPolicy | null;
+        policy?: ClientPolicy | null | undefined;
       }
     | { action: "delete"; id: string; expectedVersion: number },
   actor: MutationActor,
@@ -1156,12 +1156,12 @@ function conflict(label: string): never {
 function parseGroupPolicy(value: ClientPolicy | null | undefined) {
   if (value === undefined || value === null) return value;
   const parsed = clientPolicySchema.safeParse(value);
-  if (!parsed.success)
-    throw new PrimitiveMutationError(
-      "INVALID_RESOURCE",
-      `Invalid client policy: ${parsed.error.issues[0]?.message ?? "unknown error"}.`,
-    );
-  return parsed.data;
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  throw new PrimitiveMutationError(
+    "INVALID_RESOURCE",
+    `Invalid client policy${issue?.path.length ? ` at ${issue.path.join(".")}` : ""}: ${issue?.message ?? "unknown error"}.`,
+  );
 }
 function same(left: readonly string[], right: readonly string[]) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
