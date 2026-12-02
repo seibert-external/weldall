@@ -1,5 +1,18 @@
 # @weldall/weldall
 
+## 0.13.0
+
+### Minor Changes
+
+- 8687344: Resources can publish apps. A resource has a new switch, "Discover apps from this resource" (`appDiscoveryEnabled`, off by default, independent of skill and agent discovery). When it is on, Weldall reads the `weldall_apps_endpoint` named in the resource metadata with every catalog refresh (signed assertion of type `weldall-apps+jwt` with the JWT claim `purpose` set to `apps:read`, which is not an OAuth scope; paged with `cursor`) and keeps a read-only copy: name, purpose, owner (if the resource reports one), the scopes the app is shared with, its repository (if it has one), the link where it runs (if any), and its created, last changed and review dates. An app past the review date the resource set is flagged "Review due" and is listed and linked as before. A page of the catalog may say within how many days before that date an app counts as due soon (`expiringSoonDays`, 1 to 365, the same on every page; pages that disagree give no value): Weldall keeps it with the apps, marks those apps "review due soon" in the directory and on their page, and answers it with each app in `GET /api/me/apps` (`null` when the resource names none). Top-level fields of an app page that Weldall does not know are ignored, so a resource can add one before Weldall knows it; agent pages stay strict. Links and repository URLs must be https URLs without credentials. The app side of a refresh has its own status, like the agent side: when the apps cannot be read or stored, the skills and agents are refreshed all the same and the last copy of the apps is kept for up to a day; a failure of the agents never affects the apps and vice versa. An app that fails validation is left out and counted (`apps_skipped`). The new `GET /api/me/apps` returns the apps the signed-in person owns or holds any one of the app's scopes for; Weldall's own system scopes never open an app, and an app without owner and scopes is seen by administrators only. Administrators see every discovered app under "Apps" (purpose, owner, email, shared with, resource, repository, link, catalog status, created, last changed, review date), and the resource page and list show the app discovery status, count and reload them. People find their apps on a new "Apps" tab of the directory, shown while a resource has app discovery switched on, with a page per app and an "Open app" link. Existing resources are unaffected.
+- ff30a94: Administrators set the client policy in the admin UI on the new Client policies page: the default and the policy of each group assignment. A person's page shows their merged client policy.
+- 81b517d: The server can complete its first installation from `WELDALL_INSTALL_*` environment variables, without the browser form at `/setup`. A provider installed this way keeps its issuer, discovery URL, client and allowed email domains.
+- b7e8990: Let Microsoft 365 connectors read Microsoft Teams: offer `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` and `ChannelMessage.Read.All`, including in IaC.
+
+### Patch Changes
+
+- 4217ee0: The Weldall server and the discovery proxy are licensed under the Business Source License 1.1 from this release on: development, testing, staging and demonstration stay free, production use needs a commercial license from Seibert Products GmbH, and each version becomes Apache-2.0 four years after its release. Both images carry the license file. Earlier releases stay under FSL-1.1-ALv2. The Goose extension, the agent plugins, the examples and the schemas stay FSL-1.1-ALv2 and now ship that license file (the Goose extension had only a placeholder).
+
 ## 0.12.0
 
 ### Minor Changes
