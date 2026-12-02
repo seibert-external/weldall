@@ -144,7 +144,7 @@ Download files with `/contentStream` instead of `/content`: Graph answers `/cont
 
 A connector with the Teams permissions reads the user's teams, channels, chats, channel messages with replies, and searches Teams messages. It cannot send, change or delete messages. Chat messages can be filtered by date; channel messages support only paging and replies. Use its own app registration, for example "Weldall Teams", so administrators can offer Teams separately from mail and files. `ChannelMessage.Read.All` always needs admin consent: without it, sign-in asks for administrator approval, because Weldall requests all permissions of the connector at once.
 
-Microsoft limits Teams reads to about 20 requests per second per app and tenant, which all users of one app registration share, and 1 request per second per chat or channel.
+Microsoft limits reading Teams messages to about 20 requests per second per app and tenant, which all users of one app registration share, and 1 request per second per chat or channel. Other Teams requests have their own limits, see [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
 
 Chats are personal. Weldall reads only what the user can see in Teams, and only on their request. Check with your works council or data protection officer before offering Teams.
 

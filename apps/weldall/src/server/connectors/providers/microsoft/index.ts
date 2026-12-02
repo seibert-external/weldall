@@ -98,7 +98,7 @@ export const microsoftProvider = {
           )
             ? [
                 "Teams: GET /me/joinedTeams, /teams/{team-id}/channels, /me/chats?$expand=lastMessagePreview, /chats/{chat-id}/messages and /teams/{team-id}/channels/{channel-id}/messages.",
-                "Teams message lists return at most 50 messages per page ($top), newest first. Write spaces in $filter and $orderby as %20.",
+                "Teams message lists return at most 50 messages per page ($top); chat messages come newest first. Write spaces in $filter and $orderby as %20.",
                 "For chat messages since a time, use $orderby=lastModifiedDateTime%20desc&$filter=lastModifiedDateTime%20gt%20{time}; createdDateTime supports only lt.",
                 "Channel messages support only $top and $expand and come without replies: add $expand=replies (up to 200 per message) and follow replies@odata.nextLink for more.",
                 'Search Teams messages with POST /v1.0/search/query and entityTypes ["chatMessage"] alone; it cannot be combined with other entity types, so search mail or files in a separate request.',

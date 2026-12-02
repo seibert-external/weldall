@@ -144,7 +144,7 @@ Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `
 
 Ein Connector mit den Teams-Berechtigungen liest die Teams, Kanäle und Chats der Person, Kanalnachrichten mit Antworten und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. Chat-Nachrichten lassen sich nach Datum filtern, Kanalnachrichten nur seitenweise und mit Antworten lesen. Verwende eine eigene App-Registrierung, etwa „Weldall Teams“, damit Administratoren Teams getrennt von Mail und Dateien anbieten können. `ChannelMessage.Read.All` braucht immer Admin-Consent: Ohne ihn bittet schon die Anmeldung um Freigabe durch einen Administrator, weil Weldall alle Berechtigungen des Connectors auf einmal anfragt.
 
-Microsoft begrenzt Lesezugriffe auf Teams auf etwa 20 Anfragen pro Sekunde je App und Tenant, die sich alle Nutzenden einer App-Registrierung teilen, und auf 1 Anfrage pro Sekunde je Chat oder Kanal.
+Microsoft begrenzt das Lesen von Teams-Nachrichten auf etwa 20 Anfragen pro Sekunde je App und Tenant, die sich alle Nutzenden einer App-Registrierung teilen, und auf 1 Anfrage pro Sekunde je Chat oder Kanal. Für andere Teams-Anfragen gelten eigene Grenzen, siehe [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
 
 Chats sind persönlich. Weldall liest nur, was die Person selbst in Teams sieht, und nur auf ihre Anfrage. Kläre das Angebot vorher mit Betriebsrat oder Datenschutz.
 

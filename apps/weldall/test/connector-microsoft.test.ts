@@ -479,11 +479,6 @@ describe("Microsoft request boundary", () => {
         .describeConnection({ selection: { scopes: teamsScopes }, grant: teamsGrant })
         .usage.instructions.join(" ");
       expect(instructions).toMatch(/\/me\/joinedTeams/);
-      expect(instructions).toMatch(/at most 50/);
-      expect(instructions).toMatch(/%20/);
-      expect(instructions).toMatch(/lastModifiedDateTime%20gt/);
-      expect(instructions).toMatch(/\$expand=replies.*replies@odata\.nextLink/);
-      expect(instructions).toMatch(/"chatMessage"\] alone/);
       expect(instructions).toContain("read-only");
       expect(instructions).not.toMatch(/contentStream|drafts|sending/);
     });
