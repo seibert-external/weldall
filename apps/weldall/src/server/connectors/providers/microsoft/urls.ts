@@ -32,7 +32,10 @@ export function resolveMicrosoftUpstreamUrl({
     /[/.]permanentDelete(?=[/(:]|$)/i.test(path) ||
     /\/(messages|mailFolders)\/[^/]+\/move$/i.test(path)
   )
-    throw new ConnectorError("invalid_method", "DELETE is not supported for Microsoft 365.");
+    throw new ConnectorError(
+      "invalid_method",
+      "Deleting is not supported for Microsoft 365, including permanentDelete and moving mail.",
+    );
   // Defense in depth on top of Graph's own scope checks: a connector without a write permission
   // is held to reads. Search is a read that Graph only offers as POST.
   if (

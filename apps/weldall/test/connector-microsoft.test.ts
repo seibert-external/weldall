@@ -408,7 +408,7 @@ describe("Microsoft request boundary", () => {
     ["POST", "https://graph.microsoft.com/v1.0/search/query/x"],
     ["DELETE", "https://graph.microsoft.com/v1.0/me/messages/1"],
   ])("rejects %s %s on a read-only connector", (method, raw) => {
-    expect(() => resolve(raw, method)).toThrow(method === "DELETE" ? "DELETE" : "read-only");
+    expect(() => resolve(raw, method)).toThrow(method === "DELETE" ? "Deleting" : "read-only");
   });
   describe("write connector", () => {
     const writeConfig = { ...config, allowedScopes: ["Files.ReadWrite.All", "Mail.ReadWrite"] };
@@ -437,7 +437,7 @@ describe("Microsoft request boundary", () => {
       ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/1/move"],
       ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/1/move"],
     ])("rejects %s %s", (method, raw) => {
-      expect(() => resolveWrite(raw, method)).toThrow("DELETE is not supported");
+      expect(() => resolveWrite(raw, method)).toThrow("Deleting is not supported");
     });
     it("tells the agent how to write safely", () => {
       const usage = provider.describeConnection({
