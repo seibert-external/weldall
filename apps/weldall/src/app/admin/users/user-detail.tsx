@@ -115,19 +115,20 @@ export function UserDetail({ userId }: { userId: string }) {
             <code>weldall policy --json</code> prints it. Group instructions are not part of it.
           </Text>
         </div>
-        {user.access.unavailableGroupProviders.length > 0 ? (
+        {user.access.clientPolicy ? (
+          <Card padding={4}>
+            <pre className="m-0 overflow-auto whitespace-pre-wrap text-xs">
+              {JSON.stringify(user.access.clientPolicy, null, 2)}
+            </pre>
+          </Card>
+        ) : (
           <Banner
             container="card"
             status="warning"
-            title="The client does not receive this policy right now"
-            description="While a group lookup fails, Weldall serves no policy and the client keeps its last one. The policy below leaves out the groups that could not be resolved."
+            title="No policy is served right now"
+            description="A group lookup failed. Until it succeeds, Weldall serves this person no policy and their client keeps its last one."
           />
-        ) : null}
-        <Card padding={4}>
-          <pre className="m-0 overflow-auto whitespace-pre-wrap text-xs">
-            {JSON.stringify(user.access.clientPolicy, null, 2)}
-          </pre>
-        </Card>
+        )}
       </section>
       <section className="grid grid-cols-1 gap-4" aria-labelledby="user-audit-title">
         <div className="grid gap-1">

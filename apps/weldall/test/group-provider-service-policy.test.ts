@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@weldall/db";
-import { createScope, deleteScope, type AdminActor } from "../src/server/admin/service.js";
+import { createScope, deleteScope, getUser, type AdminActor } from "../src/server/admin/service.js";
 import {
   createGroupAssignments,
   createGroupProvider,
@@ -357,7 +357,10 @@ describe("group provider administration and effective policy", () => {
     malformedUserDetail = true;
     memberGroups = ["finance"];
     await expect(effectiveScopesFor(email)).resolves.toEqual(["expenses:read"]);
+    // Like `GET /api/me/policy`, the person page shows no policy while a group lookup fails.
+    expect((await getUser(avatarUserId)).access.clientPolicy).toBeNull();
     malformedUserDetail = false;
+    expect((await getUser(avatarUserId)).access.clientPolicy).not.toBeNull();
 
     const policy = await exchangePolicyFor({
       email,

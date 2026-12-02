@@ -122,8 +122,11 @@ export interface UserAccessDto {
   effectiveScopes: EffectiveScopeGrant[];
   resources: UserResourceAccessDto[];
   skills: UserSkillAccessDto[];
-  /** The merged client policy, as `weldall policy --json` serves it. */
-  clientPolicy: ClientPolicyWithoutInstructions;
+  /**
+   * The merged client policy, as `weldall policy --json` serves it: `null` while a group lookup
+   * fails, because then the client receives none and keeps its last one.
+   */
+  clientPolicy: ClientPolicyWithoutInstructions | null;
   unavailableGroupProviders: { id: string; key: string; name: string }[];
 }
 
@@ -402,7 +405,9 @@ async function userAccess(email: string): Promise<UserAccessDto> {
     effectiveScopes: scopeAccess.effectiveScopes,
     resources,
     skills,
-    clientPolicy: withoutInstructions(effectivePolicy.policy),
+    clientPolicy: effectivePolicy.unavailableGroupProviders.length
+      ? null
+      : withoutInstructions(effectivePolicy.policy),
     unavailableGroupProviders: scopeAccess.unavailableGroupProviders,
   };
 }
