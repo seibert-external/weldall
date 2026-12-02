@@ -12,11 +12,12 @@ import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
+import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { TableBody, TableCell, TableContext, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { useForm } from "@tanstack/react-form";
+import { useForm, useStore } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   flexRender,
@@ -88,19 +89,20 @@ export function GroupProvidersPage() {
         size: 180,
         minSize: 150,
         maxSize: 260,
-        cell: () => "Management API v1",
+        cell: ({ getValue }) => adapterLabels[getValue<GroupProviderDto["adapterType"]>()],
       },
       {
-        accessorKey: "baseUrl",
-        header: "Base URL",
+        id: "connection",
+        accessorFn: (provider) => connectionLabel(provider),
+        header: "Connection",
         size: 400,
         minSize: 220,
         maxSize: 640,
         cell: ({ getValue }) => {
-          const baseUrl = getValue<string>();
+          const connection = getValue<string>();
           return (
-            <OverflowFade title={baseUrl}>
-              <code className="whitespace-nowrap text-sm">{baseUrl}</code>
+            <OverflowFade title={connection}>
+              <code className="whitespace-nowrap text-sm">{connection}</code>
             </OverflowFade>
           );
         },
@@ -323,7 +325,10 @@ function ProviderDialog({
     defaultValues: {
       key: provider?.key ?? "",
       name: provider?.name ?? "",
-      baseUrl: provider?.baseUrl ?? "",
+      adapterType: provider?.adapterType ?? ("management-api-v1" as AdapterType),
+      baseUrl: provider?.adapterType === "management-api-v1" ? provider.baseUrl : "",
+      tenantId: provider?.tenantId ?? "",
+      clientId: provider?.clientId ?? "",
       token: "",
       enabled: provider?.enabled ?? false,
     },
@@ -332,7 +337,7 @@ function ProviderDialog({
         await updateMutation.mutateAsync({
           id: provider.id,
           name: value.name.trim(),
-          baseUrl: value.baseUrl.trim(),
+          ...connectionInput(value),
           token: value.token.trim() || undefined,
           enabled: value.enabled,
           expectedVersion: provider.version,
@@ -341,15 +346,15 @@ function ProviderDialog({
         await createMutation.mutateAsync({
           key: value.key.trim(),
           name: value.name.trim(),
-          baseUrl: value.baseUrl.trim(),
+          ...connectionInput(value),
           token: value.token.trim(),
           enabled: value.enabled,
-          adapterType: "management-api-v1",
         });
       }
       await onSaved();
     },
   });
+  const adapterType = useStore(form.store, (state) => state.values.adapterType);
   const changeOpen = (open: boolean) => {
     if (!open && !mutation.isPending && !testMutation.isPending) onClose();
   };
@@ -359,13 +364,12 @@ function ProviderDialog({
       provider
         ? {
             id: provider.id,
-            baseUrl: value.baseUrl.trim(),
+            ...connectionFields(connectionInput(value)),
             token: value.token.trim() || undefined,
           }
         : {
             key: value.key.trim(),
-            adapterType: "management-api-v1",
-            baseUrl: value.baseUrl.trim(),
+            ...connectionInput(value),
             token: value.token.trim(),
           },
     );
@@ -444,27 +448,101 @@ function ProviderDialog({
                     />
                   )}
                 </form.Field>
-                <form.Field
-                  name="baseUrl"
-                  validators={{
-                    onBlur: ({ value }) => validateBaseUrl(value),
-                    onChange: ({ value }) => validateBaseUrl(value),
-                    onSubmit: ({ value }) => validateBaseUrl(value),
-                  }}
-                >
+                <form.Field name="adapterType">
                   {(field) => (
-                    <TextInput
+                    <Selector
+                      description={
+                        provider
+                          ? "Selected at creation; cannot be changed."
+                          : "Where Weldall reads groups and memberships."
+                      }
+                      isDisabled={Boolean(provider)}
                       isRequired
-                      label="HTTPS base URL"
-                      onBlur={field.handleBlur}
-                      onChange={field.handleChange}
-                      placeholder="https://directory.example.com"
-                      {...fieldStatusProps(field)}
-                      value={String(field.state.value)}
+                      label="Adapter"
+                      onChange={(next) => {
+                        if (next === "management-api-v1" || next === "entra-id")
+                          field.handleChange(next);
+                      }}
+                      options={adapterTypes.map((value) => ({
+                        value,
+                        label: adapterLabels[value],
+                      }))}
+                      value={field.state.value}
                       width="100%"
                     />
                   )}
                 </form.Field>
+                {adapterType === "entra-id" ? (
+                  <>
+                    <form.Field
+                      name="tenantId"
+                      validators={{
+                        onBlur: ({ value }) => validateGuid(value, "Directory (tenant) ID"),
+                        onChange: ({ value }) => validateGuid(value, "Directory (tenant) ID"),
+                        onSubmit: ({ value }) => validateGuid(value, "Directory (tenant) ID"),
+                      }}
+                    >
+                      {(field) => (
+                        <TextInput
+                          isRequired
+                          label="Directory (tenant) ID"
+                          onBlur={field.handleBlur}
+                          onChange={field.handleChange}
+                          placeholder="00000000-0000-0000-0000-000000000000"
+                          {...fieldStatusProps(field)}
+                          value={String(field.state.value)}
+                          width="100%"
+                        />
+                      )}
+                    </form.Field>
+                    <form.Field
+                      name="clientId"
+                      validators={{
+                        onBlur: ({ value }) => validateGuid(value, "Application (client) ID"),
+                        onChange: ({ value }) => validateGuid(value, "Application (client) ID"),
+                        onSubmit: ({ value }) => validateGuid(value, "Application (client) ID"),
+                      }}
+                    >
+                      {(field) => (
+                        <TextInput
+                          isRequired
+                          label="Application (client) ID"
+                          onBlur={field.handleBlur}
+                          onChange={field.handleChange}
+                          placeholder="11111111-1111-1111-1111-111111111111"
+                          {...fieldStatusProps(field)}
+                          value={String(field.state.value)}
+                          width="100%"
+                        />
+                      )}
+                    </form.Field>
+                  </>
+                ) : (
+                  <form.Field
+                    name="baseUrl"
+                    validators={{
+                      onBlur: ({ value, fieldApi }) =>
+                        validateBaseUrlFor(fieldApi.form.state.values, value),
+                      onChange: ({ value, fieldApi }) =>
+                        validateBaseUrlFor(fieldApi.form.state.values, value),
+                      onSubmit: ({ value, fieldApi }) =>
+                        validateBaseUrlFor(fieldApi.form.state.values, value),
+                    }}
+                  >
+                    {(field) => (
+                      <TextInput
+                        isRequired
+                        label="HTTPS base URL"
+                        onBlur={field.handleBlur}
+                        onChange={field.handleChange}
+                        placeholder="https://directory.example.com"
+                        {...fieldStatusProps(field)}
+                        value={String(field.state.value)}
+                        width="100%"
+                      />
+                    )}
+                  </form.Field>
+                )}
                 <form.Field
                   name="token"
                   validators={{
@@ -483,7 +561,7 @@ function ProviderDialog({
                   {(field) => (
                     <TextInput
                       isOptional
-                      label={provider ? "Replacement token" : "Token"}
+                      label={tokenLabel(adapterType, Boolean(provider))}
                       onBlur={field.handleBlur}
                       onChange={field.handleChange}
                       {...fieldStatusProps(field)}
@@ -520,7 +598,7 @@ function ProviderDialog({
                     isDisabled={Boolean(
                       mutation.isPending ||
                       validateProviderKey(value.key) ||
-                      validateBaseUrl(value.baseUrl) ||
+                      validateConnection(value) ||
                       validateToken(value.token, Boolean(provider)),
                     )}
                     isLoading={testMutation.isPending}
@@ -559,6 +637,62 @@ function ProviderDialog({
       />
     </Dialog>
   );
+}
+
+type AdapterType = GroupProviderDto["adapterType"];
+const adapterTypes: AdapterType[] = ["management-api-v1", "entra-id"];
+const adapterLabels: Record<AdapterType, string> = {
+  "management-api-v1": "Management API v1",
+  "entra-id": "Microsoft Entra ID",
+};
+const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type ConnectionValues = {
+  adapterType: AdapterType;
+  baseUrl: string;
+  tenantId: string;
+  clientId: string;
+};
+
+function connectionInput(value: ConnectionValues) {
+  return value.adapterType === "entra-id"
+    ? {
+        adapterType: "entra-id" as const,
+        tenantId: value.tenantId.trim(),
+        clientId: value.clientId.trim(),
+      }
+    : { adapterType: "management-api-v1" as const, baseUrl: value.baseUrl.trim() };
+}
+
+function connectionFields(input: ReturnType<typeof connectionInput>) {
+  const { adapterType: _adapterType, ...fields } = input;
+  return fields;
+}
+
+function connectionLabel(provider: GroupProviderDto): string {
+  return provider.adapterType === "entra-id"
+    ? `Tenant ${provider.tenantId ?? ""}`
+    : provider.baseUrl;
+}
+
+function tokenLabel(adapterType: AdapterType, editing: boolean): string {
+  const name = adapterType === "entra-id" ? "client secret" : "token";
+  return editing ? `Replacement ${name}` : name[0]!.toUpperCase() + name.slice(1);
+}
+
+function validateConnection(value: ConnectionValues): string | undefined {
+  return value.adapterType === "entra-id"
+    ? (validateGuid(value.tenantId, "Directory (tenant) ID") ??
+        validateGuid(value.clientId, "Application (client) ID"))
+    : validateBaseUrl(value.baseUrl);
+}
+
+function validateBaseUrlFor(values: ConnectionValues, value: unknown): string | undefined {
+  return values.adapterType === "entra-id" ? undefined : validateBaseUrl(value);
+}
+
+function validateGuid(value: unknown, label: string): string | undefined {
+  return guidPattern.test(String(value).trim()) ? undefined : `${label} must be a GUID.`;
 }
 
 function validateProviderKey(value: unknown): string | undefined {

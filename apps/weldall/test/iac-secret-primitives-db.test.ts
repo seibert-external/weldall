@@ -416,6 +416,46 @@ describe.skipIf(!approved)("UI-only IaC secret primitives on disposable PostgreS
       (await planIac(changed)).blockers.filter((b) => b.code === "CREDENTIAL_BINDING"),
     ).toHaveLength(2);
   });
+  it("manages an Entra ID provider by tenant and client, with the secret only from the UI", async () => {
+    const m = manifest();
+    const tenantId = "00000000-0000-4000-8000-00000000aaaa";
+    m.groupProviders!.directory = {
+      key: m.groupProviders!.directory!.key,
+      name: "Entra ID",
+      adapterType: "entra-id",
+      tenantId,
+      clientId: "00000000-0000-4000-8000-00000000bbbb",
+      enabled: false,
+    };
+    await apply(m);
+    const draft = await rows(m);
+    expect(draft.group).toMatchObject({
+      adapterType: "entra-id",
+      tenantId,
+      baseUrl: "https://graph.microsoft.com",
+      encryptedToken: null,
+    });
+    expect((await planIac(m)).actions.every((a) => a.action === "noop")).toBe(true);
+
+    await updateGroupProvider(
+      {
+        id: draft.group.id,
+        expectedVersion: draft.group.version,
+        name: draft.group.name,
+        enabled: false,
+        token: "fixture-entra-secret",
+      },
+      admin,
+    );
+    expect((await planIac(m)).actions.every((a) => a.action === "noop")).toBe(true);
+    const changed = structuredClone(m);
+    if (changed.groupProviders!.directory!.adapterType !== "entra-id") throw new Error("fixture");
+    changed.groupProviders!.directory!.tenantId = "00000000-0000-4000-8000-00000000cccc";
+    expect((await planIac(changed)).blockers).toContainEqual(
+      expect.objectContaining({ code: "CREDENTIAL_BINDING" }),
+    );
+    expect(JSON.stringify(await planIac(m))).not.toContain("fixture-entra-secret");
+  });
   it("requires fresh plan-bound identity approval server-side and never disables the final provider", async () => {
     const m = manifest();
     await apply(m);
