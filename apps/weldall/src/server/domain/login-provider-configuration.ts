@@ -11,6 +11,28 @@ import {
 } from "./secret-primitive-contracts";
 import type { MutationActor } from "./primitive-mutations";
 
+/**
+ * An environment-installed provider may share its client secret with other instances, so neither the
+ * admin UI nor IaC may repoint where that secret goes or widen who can log in with it.
+ */
+export function assertEnvironmentManagedUnchanged(
+  row: LoginProvider | null,
+  config: {
+    discoveryUrl?: string | undefined;
+    clientId: string;
+    allowedEmailDomains: string[];
+  },
+  clientSecret?: string,
+) {
+  if (
+    row?.environmentManaged &&
+    (row.discoveryUrl !== (config.discoveryUrl ?? null) ||
+      row.clientId !== config.clientId ||
+      !isDeepStrictEqual(row.allowedEmailDomains, config.allowedEmailDomains) ||
+      clientSecret !== undefined)
+  )
+    throw new LoginError("environment_managed_provider");
+}
 /** Prepared outside DB transactions; configuration and version are bound to the discovery result. */
 export async function prepareLoginProviderConfiguration(
   value: unknown,
@@ -19,6 +41,7 @@ export async function prepareLoginProviderConfiguration(
 ) {
   const config = loginProviderConfigSchema.parse(value);
   if (row && row.issuer !== config.issuer) throw new LoginError("immutable_issuer");
+  assertEnvironmentManagedUnchanged(row, config, clientSecret);
   const bindingChanged =
     row &&
     (row.clientId !== config.clientId ||
