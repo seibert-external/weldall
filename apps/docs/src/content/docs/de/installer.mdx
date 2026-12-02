@@ -67,6 +67,30 @@ Der erste Provider behält die feste ID `00000000-0000-4000-8000-000000000001`, 
 
 Beide Buttons starten einen einmaligen Versuch, der an deinen Browser gebunden ist und nach zehn Minuten verfällt. Eine falsche E-Mail oder eine abgebrochene Anmeldung lässt sich wiederholen.
 
+## Ohne Browser installieren
+
+Automatisierte Deployments, etwa eine Testinstanz pro Firma, können das Formular überspringen. Setze diese Variablen, dann schließt der Container die Installation beim Start ab:
+
+```sh
+WELDALL_INSTALL_ADMIN_EMAIL=admin@example.com
+WELDALL_INSTALL_OIDC_ISSUER=https://accounts.google.com
+WELDALL_INSTALL_OIDC_CLIENT_ID=...
+WELDALL_INSTALL_OIDC_CLIENT_SECRET=...
+# Optional, durch Kommas getrennt:
+WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS=example.com
+```
+
+Weldall prüft die Werte mit denselben Regeln wie das Formular, liest die Provider-Konfiguration vom Issuer und schreibt dasselbe Ergebnis: den Provider, den Administrator mit `weldall:administer` und `weldall:login` und den geschlossenen Installer. `WELDALL_SETUP_TOKEN` ist dafür nicht nötig. Die übrigen Provider-Felder erhalten die Vorgaben des Formulars: den Host des Issuers als Namen, `Continue with SSO`, `#2563eb`, `client_secret_basic` und `openid profile email`. Ändere sie danach in der Administrationsoberfläche.
+
+- Trage die Callback-URL aus Schritt 3 vor dem ersten Start ein; es ist dieselbe feste URL.
+- Fehlt eine Variable oder ist sie ungültig, bricht der Start ab, und das Log nennt die Variablen, nie ihre Werte. Ebenso bricht er ab, wenn sich die Provider-Konfiguration des Issuers nicht lesen lässt. Die Administrator-Adresse muss zu einer der erlaubten E-Mail-Domains gehören, falls du welche setzt.
+- Für Entra ID muss der Issuer tenant-gebunden v2.0 sein, und die App-Registrierung braucht die optionalen Claims aus [How to: Entra ID](../entra-id/). Ohne sie scheitert die erste Anmeldung.
+- Die Variablen wirken nur einmal. Nach der Installation ignoriert Weldall sie und warnt im Log, solange eine davon gesetzt ist. Entferne sie, vor allem das Client Secret.
+
+:::caution[Administrator-Adresse prüfen]
+Auf diesem Weg gibt es keine Testanmeldung. Eine falsche Administrator-Adresse sperrt die Instanz: Niemand kann sich als Administrator anmelden, und die Installation lässt sich nicht zurücksetzen. Erzeuge die Instanz mit einer neuen Datenbank neu.
+:::
+
 ## Nach der Installation
 
 Der Administrator meldet sich auf der Anmeldeseite an und pflegt Scopes, Ressourcen und Zuweisungen in der Administrationsoberfläche. Weldall vergibt `weldall:login` niemals vom Identity Provider: Weise den Scope Mitarbeitenden vor ihrer ersten CLI-Anmeldung zu, direkt oder über eine Provider-Gruppe.

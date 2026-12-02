@@ -80,7 +80,7 @@ docker run -d --name weldall \
 Every start runs three steps in this order:
 
 1. `prisma migrate deploy` applies all database migrations the database does not have yet. A fresh database receives all of them, an upgrade only the new ones. Prisma records applied migrations in the table `_prisma_migrations`.
-2. Deployment initialization creates the required default records and refreshes the published skill catalogs.
+2. Deployment initialization creates the required default records and refreshes the published skill catalogs. If the `WELDALL_INSTALL_*` variables are set, it also completes an open installation, see [Install without a browser](../installer/#install-without-a-browser).
 3. The server starts and answers on port 3000.
 
 If step 1 or 2 fails, the container exits with a non-zero code and the server does not start. Typical causes are an unreachable database (Prisma error `P1001`), a user without schema permissions, or a database that already contains conflicting tables (`P3005`, `P3018`). The log names the failing migration. Fix the cause and start the container again; Prisma continues with the migrations that are still missing.

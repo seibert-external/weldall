@@ -40,7 +40,7 @@ const upstreamFetch = async (url: string) => {
       jwks_uri: "https://id.example.com/jwks",
       response_types_supported: ["code"],
       id_token_signing_alg_values_supported: ["ES256"],
-      token_endpoint_auth_methods_supported: ["client_secret_post"],
+      token_endpoint_auth_methods_supported: ["client_secret_post", "client_secret_basic"],
       code_challenge_methods_supported: ["S256"],
     });
   }
@@ -73,13 +73,15 @@ import {
   consumeAttempt,
   firstProviderId,
   callbackUrl,
+  completeInstallationFromEnvironment,
   linkIdentity,
   publicLoginProviders,
   startSetup,
   type ConsumedAttempt,
 } from "../src/server/auth/login-service";
 import { providerConfigSchema } from "../src/server/auth/oidc-config";
-import { digest, seal } from "../src/server/auth/oidc-credentials";
+import { digest, seal, unseal } from "../src/server/auth/oidc-credentials";
+import { INSTALLATION_VARIABLES } from "../src/server/auth/installation-environment";
 import { deleteLoginProviderConfiguration } from "../src/server/domain/login-provider-configuration";
 import { lockSkillScopeChanges } from "../src/server/domain/configuration";
 
@@ -256,6 +258,20 @@ function expectTestResult(
     passed: String(passed),
     ...(reason ? { reason } : {}),
   });
+}
+const installEnvironment = {
+  WELDALL_INSTALL_ADMIN_EMAIL: "Alice@example.com",
+  WELDALL_INSTALL_OIDC_ISSUER: "https://id.example.com",
+  WELDALL_INSTALL_OIDC_CLIENT_ID: "client",
+  WELDALL_INSTALL_OIDC_CLIENT_SECRET: "env-secret",
+};
+async function withInstallEnvironment(values: Record<string, string>, run: () => Promise<void>) {
+  for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value);
+  try {
+    await run();
+  } finally {
+    for (const name of INSTALLATION_VARIABLES) vi.stubEnv(name, undefined);
+  }
 }
 async function freshInstallation(run: () => Promise<void>) {
   const name = `weldall_oidc_test_${randomUUID().replaceAll("-", "")}`;
@@ -1880,5 +1896,127 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     expect((await denied.json()).error).toBe("too_many_providers");
     expect(await fixture.prisma.loginProvider.count()).toBe(100);
     expect(await fixture.prisma.auditEvent.count()).toBe(before + 1);
+  });
+  it("installs from WELDALL_INSTALL_* with the /setup state, then the admin logs in through the normal flow", async () => {
+    await freshInstallation(async () => {
+      await withInstallEnvironment(installEnvironment, async () => {
+        expect(await completeInstallationFromEnvironment()).toBe("completed");
+      });
+      const installation = await fixture.prisma.loginInstallation.findUniqueOrThrow({
+        where: { id: "default" },
+      });
+      const admin = await fixture.prisma.user.findUniqueOrThrow({
+        where: { email: "alice@example.com" },
+      });
+      expect(installation).toMatchObject({ state: "COMPLETED", completedAdminUserId: admin.id });
+      expect(admin.emailVerified).toBe(true);
+      expect(await fixture.prisma.account.count()).toBe(0);
+      const provider = await fixture.prisma.loginProvider.findUniqueOrThrow({
+        where: { id: firstProviderId() },
+      });
+      expect(provider).toMatchObject({
+        name: "id.example.com",
+        buttonLabel: "Continue with SSO",
+        issuer: "https://id.example.com",
+        clientId: "client",
+        tokenEndpointAuthMethod: "client_secret_basic",
+        scopes: ["openid", "profile", "email"],
+        enabled: true,
+      });
+      expect(provider.validatedAt).not.toBeNull();
+      expect(provider.encryptedClientSecret).not.toContain("env-secret");
+      expect(unseal("provider", provider.id, provider.encryptedClientSecret!)).toBe("env-secret");
+      const assignment = await fixture.prisma.emailScopeAssignment.findUniqueOrThrow({
+        where: { normalizedEmail: "alice@example.com" },
+        include: { grants: { include: { scope: true } } },
+      });
+      expect(assignment.grants.map((grant) => grant.scope.key).sort()).toEqual(
+        [ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY].sort(),
+      );
+      const [audit, ...otherAudits] = await fixture.prisma.auditEvent.findMany();
+      expect(otherAudits).toEqual([]);
+      expect(audit).toMatchObject({
+        eventType: "login.installation.completed",
+        actorType: "machine",
+        actorId: "environment-installation",
+        metadata: { source: "environment", adminEmail: "alice@example.com" },
+      });
+      expect(JSON.stringify(audit)).not.toContain("env-secret");
+
+      const start = await (
+        await request("/oidc/start", { providerId: provider.id, returnTo: "/" })
+      ).json();
+      const url = new URL(start.url);
+      fixture.nonce = url.searchParams.get("nonce")!;
+      const callback = await request(
+        `/callback/${provider.id}?state=${url.searchParams.get("state")}&code=test`,
+      );
+      expect(callback.headers.get("location")).toBe(`${origin}/`);
+      const session = await (await request("/get-session")).json();
+      expect(session.user.id).toBe(admin.id);
+      expect(await fixture.prisma.account.count({ where: { userId: admin.id } })).toBe(1);
+    });
+  });
+  it("environment installation runs once and ignores changed variables after completion", async () => {
+    await freshInstallation(async () => {
+      await withInstallEnvironment(installEnvironment, async () => {
+        expect(await completeInstallationFromEnvironment()).toBe("completed");
+      });
+      const before = await snapshot();
+      await withInstallEnvironment(installEnvironment, async () => {
+        expect(await completeInstallationFromEnvironment()).toBe("ignored");
+      });
+      // Partial or changed variables after installation are ignored, not validated or reconciled.
+      await withInstallEnvironment(
+        { WELDALL_INSTALL_ADMIN_EMAIL: "mallory@example.com", WELDALL_INSTALL_OIDC_CLIENT_ID: "x" },
+        async () => {
+          expect(await completeInstallationFromEnvironment()).toBe("ignored");
+        },
+      );
+      expect(await snapshot()).toEqual(before);
+    });
+  });
+  it.each([
+    [
+      "a partial set",
+      { WELDALL_INSTALL_ADMIN_EMAIL: "alice@example.com" },
+      "InstallationEnvironmentError",
+    ],
+    [
+      "an invalid email",
+      { ...installEnvironment, WELDALL_INSTALL_ADMIN_EMAIL: "alice" },
+      "InstallationEnvironmentError",
+    ],
+    [
+      "a multi-tenant Entra issuer",
+      {
+        ...installEnvironment,
+        WELDALL_INSTALL_OIDC_ISSUER: "https://login.microsoftonline.com/common/v2.0",
+      },
+      "InstallationEnvironmentError",
+    ],
+    // A new secret misses the five-minute discovery cache filled by earlier tests.
+    [
+      "an unreachable provider",
+      { ...installEnvironment, WELDALL_INSTALL_OIDC_CLIENT_SECRET: "env-secret-offline" },
+      "invalid_discovery",
+    ],
+  ])("environment installation with %s fails without writes", async (_, values, failure) => {
+    await freshInstallation(async () => {
+      const before = await snapshot();
+      fixture.offline = failure === "invalid_discovery";
+      try {
+        await withInstallEnvironment(values, async () => {
+          const error = await completeInstallationFromEnvironment().catch((e: Error) => e);
+          expect(error).toBeInstanceOf(Error);
+          expect([(error as Error).name, (error as Error).message]).toContain(failure);
+          expect((error as Error).message).not.toContain("env-secret");
+        });
+      } finally {
+        fixture.offline = false;
+      }
+      expect(await snapshot()).toEqual(before);
+      expect(await fixture.prisma.loginAttempt.count()).toBe(0);
+    });
   });
 });

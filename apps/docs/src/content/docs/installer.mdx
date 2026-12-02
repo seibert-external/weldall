@@ -67,6 +67,30 @@ The first provider keeps the fixed ID `00000000-0000-4000-8000-000000000001`, so
 
 Both buttons start a single-use attempt that is bound to your browser and expires after ten minutes. A wrong email or a cancelled login can be retried.
 
+## Install without a browser
+
+Automated deployments, for example one trial instance per company, can skip the form. Set these variables and the container completes the installation during start-up:
+
+```sh
+WELDALL_INSTALL_ADMIN_EMAIL=admin@example.com
+WELDALL_INSTALL_OIDC_ISSUER=https://accounts.google.com
+WELDALL_INSTALL_OIDC_CLIENT_ID=...
+WELDALL_INSTALL_OIDC_CLIENT_SECRET=...
+# Optional, comma-separated:
+WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS=example.com
+```
+
+Weldall checks the values with the same rules as the form, reads the provider configuration from the issuer, and writes the same result: the provider, the administrator with `weldall:administer` and `weldall:login`, and the closed installer. `WELDALL_SETUP_TOKEN` is not needed for this. The other provider fields take the form's defaults: the issuer host as name, `Continue with SSO`, `#2563eb`, `client_secret_basic` and `openid profile email`. Change them afterwards in the administration interface.
+
+- Register the callback URL from step 3 before the first start; it is the same fixed URL.
+- If a variable is missing or invalid, the start fails and the log names the variables, never their values. It also fails when the issuer's provider configuration cannot be read. The administrator email must belong to one of the allowed email domains, if you set them.
+- For Entra ID the issuer must be tenant-bound v2.0, and the app registration needs the optional claims from [How to: Entra ID](../entra-id/). Without them the first login fails.
+- The variables act only once. After the installation Weldall ignores them and logs a warning while any of them is still set. Remove them, above all the client secret.
+
+:::caution[Check the administrator email]
+There is no test login on this path. A wrong administrator email locks the instance: no one can sign in as administrator, and the installation cannot be reset. Recreate the instance with a fresh database.
+:::
+
 ## After the installation
 
 The administrator signs in on the login page and configures scopes, resources and assignments in the administration interface. Weldall never grants `weldall:login` from the identity provider: assign it to employees before their first CLI login, either directly or through a provider group.
