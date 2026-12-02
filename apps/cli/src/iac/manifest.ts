@@ -283,6 +283,10 @@ function validateMicrosoftConfiguration(value: unknown) {
     "Mail.Read",
     "Mail.ReadWrite",
     "Calendars.Read",
+    "Team.ReadBasic.All",
+    "Channel.ReadBasic.All",
+    "Chat.Read",
+    "ChannelMessage.Read.All",
   ]);
   const allowed = value.allowedScopes;
   if (
