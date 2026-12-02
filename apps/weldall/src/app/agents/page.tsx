@@ -41,7 +41,7 @@ export default async function AgentsPage() {
   ]);
 
   return (
-    <div className="public-page">
+    <div className="skill-directory-page">
       <DirectoryHeader logoUrls={logoUrls}>
         <DirectoryUserMenu
           email={session.user.email}
@@ -51,7 +51,7 @@ export default async function AgentsPage() {
           showApps={showApps}
         />
       </DirectoryHeader>
-      <main className="public-page-main">
+      <main className="skill-directory-main">
         <AgentDirectory
           agents={items.map((agent) => ({
             id: agent.id,

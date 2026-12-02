@@ -109,15 +109,18 @@ describe("connection setup presentation", () => {
     expect(html).toContain('aria-expanded="true"');
   });
 
-  it("renders the Atlassian connector logo", () => {
+  it.each([
+    ["atlassian", "Atlassian"],
+    ["microsoft", "Microsoft"],
+  ])("renders the %s connector logo", (providerType, label) => {
     mocks.useQuery.mockReturnValue({
       isPending: false,
       error: null,
-      data: { ...attempt, connector: { ...attempt.connector, providerType: "atlassian" } },
+      data: { ...attempt, connector: { ...attempt.connector, providerType } },
     });
     const html = renderToStaticMarkup(<SetupForm id="attempt" />);
-    expect(html).toContain('src="/assets/images/connectors/atlassian.svg"');
-    expect(html).toContain('alt="Atlassian"');
+    expect(html).toContain(`src="/assets/images/connectors/${providerType}.svg"`);
+    expect(html).toContain(`alt="${label}"`);
     expect(html).toContain('width="48" height="48"');
   });
 

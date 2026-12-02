@@ -1,5 +1,16 @@
 # @weldall/cli
 
+## 0.25.0
+
+### Minor Changes
+
+- 3c3e456: `weldall agents` lists the shared agents the signed-in person owns or that are shared with a permission they hold: one line per agent with its ID, name, owner, the scopes it is shared with, and its creation and expiry dates, followed by a line with its purpose (`--json` for the full entries, including the agent registries and the scopes the person can share with). A server that predates agent discovery is reported as such.
+
+  IaC manifests accept `agentDiscoveryEnabled` on a resource. It is sent only when it is `true`, so manifests without it keep their digest and keep working against servers that predate agent discovery.
+
+- 9c69642: Add Microsoft 365 connectors: per-person read access to Microsoft Graph v1.0 for files, SharePoint, mail and calendars through a single-tenant Entra app. Support the `microsoft` connector type in IaC.
+- fc2847a: Let Microsoft 365 connectors write: offer `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` and `Mail.ReadWrite`, including in IaC. Read-only Microsoft connectors pass only `GET`, `HEAD` and search, and every Microsoft connector rejects `DELETE`, `permanentDelete` and mail moves.
+
 ## 0.24.1
 
 ### Patch Changes

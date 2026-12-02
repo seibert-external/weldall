@@ -299,7 +299,7 @@
             "maxLength": 200
           },
           "type": {
-            "enum": ["google", "atlassian", "atlassian-mcp"]
+            "enum": ["google", "atlassian", "atlassian-mcp", "microsoft"]
           },
           "enabled": {
             "type": "boolean"
@@ -1164,6 +1164,39 @@
                 },
                 "required": ["allowedScopes", "defaultScopes"],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["tenantId", "clientId", "allowedScopes"],
+                "properties": {
+                  "tenantId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "clientId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "allowedScopes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                      "enum": [
+                        "Files.Read",
+                        "Files.Read.All",
+                        "Files.ReadWrite",
+                        "Files.ReadWrite.All",
+                        "Sites.Read.All",
+                        "Sites.Selected",
+                        "Mail.Read",
+                        "Mail.ReadWrite",
+                        "Calendars.Read"
+                      ]
+                    }
+                  }
+                }
               }
             ]
           }
@@ -1183,7 +1216,7 @@
                 "provider": {
                   "required": ["clientId"],
                   "not": {
-                    "required": ["grantType"]
+                    "anyOf": [{ "required": ["grantType"] }, { "required": ["tenantId"] }]
                   }
                 }
               }
@@ -1221,6 +1254,23 @@
                   "not": {
                     "required": ["clientId"]
                   }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["type"],
+              "properties": {
+                "type": {
+                  "const": "microsoft"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "provider": {
+                  "required": ["tenantId"]
                 }
               }
             }

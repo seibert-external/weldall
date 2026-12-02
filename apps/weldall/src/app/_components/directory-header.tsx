@@ -1,5 +1,6 @@
 import type { CliLogoUrls } from "@/server/branding";
 import { ThemeLogo } from "./theme-logo";
+import { WeldallLogo, WeldallMark } from "./weldall-logo";
 
 export function DirectoryHeader({
   children,
@@ -10,8 +11,13 @@ export function DirectoryHeader({
 }) {
   return (
     <header className="directory-header">
-      {logoUrls.light ? (
-        <a className="directory-brand" href="/" aria-label="Skill directory home">
+      <a
+        className="directory-brand"
+        data-fallback={logoUrls.light ? undefined : ""}
+        href="/"
+        aria-label="Skill directory home"
+      >
+        {logoUrls.light ? (
           <ThemeLogo
             lightUrl={logoUrls.light}
             darkUrl={logoUrls.dark}
@@ -19,8 +25,17 @@ export function DirectoryHeader({
             width={958}
             height={245}
           />
-        </a>
-      ) : null}
+        ) : (
+          <>
+            <span className="directory-brand-full">
+              <WeldallLogo />
+            </span>
+            <span className="directory-brand-mark">
+              <WeldallMark />
+            </span>
+          </>
+        )}
+      </a>
       <div className="directory-header-actions">{children}</div>
     </header>
   );
