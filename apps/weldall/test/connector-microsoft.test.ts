@@ -142,6 +142,26 @@ describe("Microsoft configuration", () => {
         "Unknown",
       );
   });
+  it("offers reading Teams, but not sending or changing messages", () => {
+    const allowedScopes = [
+      "Team.ReadBasic.All",
+      "Channel.ReadBasic.All",
+      "Chat.Read",
+      "ChannelMessage.Read.All",
+    ];
+    expect(provider.parseConfiguration({ ...config, allowedScopes }).allowedScopes).toEqual(
+      canonicalizeScopes(allowedScopes),
+    );
+    for (const scope of [
+      "ChatMessage.Send",
+      "ChannelMessage.Send",
+      "Chat.ReadWrite",
+      "Chat.Create",
+    ])
+      expect(() => provider.parseConfiguration({ ...config, allowedScopes: [scope] })).toThrow(
+        "Unknown",
+      );
+  });
   it.each(["Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All"])(
     "rejects Sites.Selected with %s, which would void the site limit",
     (scope) => {
@@ -410,6 +430,63 @@ describe("Microsoft request boundary", () => {
   ])("rejects %s %s on a read-only connector", (method, raw) => {
     expect(() => resolve(raw, method)).toThrow(method === "DELETE" ? "Deleting" : "read-only");
   });
+  describe("Teams connector", () => {
+    const teamsConfig = {
+      ...config,
+      allowedScopes: [
+        "Team.ReadBasic.All",
+        "Channel.ReadBasic.All",
+        "Chat.Read",
+        "ChannelMessage.Read.All",
+      ],
+    };
+    const teamsScopes = canonicalizeScopes([...requiredScopes, ...teamsConfig.allowedScopes]);
+    const teamsGrant = provider.parseGrant({ scopes: teamsScopes });
+    const resolveTeams = (raw: string, method = "GET") =>
+      provider.resolveUpstreamUrl({
+        config: teamsConfig,
+        selection: { scopes: teamsScopes },
+        requestedUrl: parseCanonicalHttps(raw),
+        method,
+        grant: teamsGrant,
+      });
+    it.each([
+      ["GET", "https://graph.microsoft.com/v1.0/me/joinedTeams"],
+      ["GET", "https://graph.microsoft.com/v1.0/me/chats?$expand=lastMessagePreview"],
+      [
+        "GET",
+        "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages?$top=50&$orderby=lastModifiedDateTime%20desc&$filter=lastModifiedDateTime%20gt%202026-12-01T00:00:00Z",
+      ],
+      [
+        "GET",
+        "https://graph.microsoft.com/v1.0/teams/fbe2bf47-16c8-47cf-b4a5-4b9b187c508b/channels/19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2/messages/1616963377068/replies",
+      ],
+      ["POST", "https://graph.microsoft.com/v1.0/search/query"],
+    ])("lets %s %s pass", (method, raw) => {
+      expect(resolveTeams(raw, method).href).toBe(raw);
+    });
+    it("holds the connector to reads", () => {
+      expect(() =>
+        resolveTeams(
+          "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
+          "POST",
+        ),
+      ).toThrow("read-only");
+    });
+    it("tells the agent how to read Teams, and only that", () => {
+      const instructions = provider
+        .describeConnection({ selection: { scopes: teamsScopes }, grant: teamsGrant })
+        .usage.instructions.join(" ");
+      expect(instructions).toMatch(/\/me\/joinedTeams/);
+      expect(instructions).toMatch(/at most 50/);
+      expect(instructions).toMatch(/%20/);
+      expect(instructions).toMatch(/lastModifiedDateTime%20gt/);
+      expect(instructions).toMatch(/\$expand=replies.*replies@odata\.nextLink/);
+      expect(instructions).toMatch(/"chatMessage"\] alone/);
+      expect(instructions).toContain("read-only");
+      expect(instructions).not.toMatch(/contentStream|drafts|sending/);
+    });
+  });
   describe("write connector", () => {
     const writeConfig = { ...config, allowedScopes: ["Files.ReadWrite.All", "Mail.ReadWrite"] };
     const writeScopes = canonicalizeScopes([...requiredScopes, ...writeConfig.allowedScopes]);
@@ -439,15 +516,37 @@ describe("Microsoft request boundary", () => {
     ])("rejects %s %s", (method, raw) => {
       expect(() => resolveWrite(raw, method)).toThrow("Deleting is not supported");
     });
+    it.each([
+      "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages/1/softDelete",
+      "https://graph.microsoft.com/v1.0/teams/t/channels/19:a@thread.tacv2/messages/1/replies/2/microsoft.graph.softDelete",
+    ])("rejects softDelete on read-only and write connectors: %s", (raw) => {
+      expect(() => resolve(raw, "POST")).toThrow("Deleting is not supported");
+      expect(() => resolveWrite(raw, "POST")).toThrow("Deleting is not supported");
+    });
     it("tells the agent how to write safely", () => {
       const usage = provider.describeConnection({
         selection: { scopes: writeScopes },
         grant: provider.parseGrant({ scopes: writeScopes }),
       }).usage;
-      expect(usage.instructions.join(" ")).toMatch(/conflictBehavior=fail.*If-Match/);
+      expect(usage.instructions.join(" ")).toMatch(/conflictBehavior=fail.*If-Match.*drafts/);
       expect(
         provider.describeConnection({ selection, grant }).usage.instructions.join(" "),
       ).toContain("read-only");
+    });
+    it("gives write hints only for the granted write permission", () => {
+      const instructions = (allowedScopes: string[]) => {
+        const scopes = canonicalizeScopes([...requiredScopes, ...allowedScopes]);
+        return provider
+          .describeConnection({
+            selection: { scopes },
+            grant: provider.parseGrant({ scopes }),
+          })
+          .usage.instructions.join(" ");
+      };
+      expect(instructions(["Files.ReadWrite"])).toMatch(/If-Match/);
+      expect(instructions(["Files.ReadWrite"])).not.toMatch(/drafts|sending/);
+      expect(instructions(["Mail.ReadWrite"])).toMatch(/drafts/);
+      expect(instructions(["Mail.ReadWrite"])).not.toMatch(/If-Match|contentStream/);
     });
   });
   it("adds authorization, removes method overrides and never follows redirects", () => {

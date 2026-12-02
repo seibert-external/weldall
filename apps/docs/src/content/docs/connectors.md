@@ -97,6 +97,7 @@ Create a **Single tenant only** app registration and a client secret in the [Mic
 
 - always: `openid`, `profile`, `offline_access` and `User.Read`
 - to read, as needed: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` or `Calendars.Read`
+- to read Teams, as needed: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` or `ChannelMessage.Read.All`
 - to write, as needed: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite`
 
 Only the global Microsoft cloud is supported.
@@ -127,9 +128,17 @@ This example needs the `Mail.Read` permission. Only Microsoft Graph `v1.0` URLs 
 
 ### Writing
 
-A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. It cannot send mail. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete` and moving mail or mail folders for every Microsoft connector.
+A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. It cannot send mail. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete`, `softDelete` and moving mail or mail folders for every Microsoft connector.
 
 `Sites.Selected` reaches only the SharePoint sites an administrator granted to the app, with the role (`read` or `write`) granted per site. Grant each site with `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` from an app that holds `Sites.FullControl.All`, naming this connector's application (client) ID. A user can then write only where both their own access and the site role allow it. `Sites.Selected` cannot be combined with `Files.Read.All`, `Files.ReadWrite.All` or `Sites.Read.All`, which reach every site.
+
+### Teams
+
+A connector with `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` and `ChannelMessage.Read.All` reads the user's teams, channels, chats, channel messages with replies, and searches Teams messages. It cannot send, change or delete messages. Use its own app registration, for example "Weldall Teams", so administrators can offer Teams separately from mail and files. `ChannelMessage.Read.All` always needs admin consent: without it, sign-in asks for administrator approval, because Weldall requests all permissions of the connector at once.
+
+Microsoft limits Teams reads to about 20 requests per second per app and tenant, which all users of one app registration share, and 1 request per second per chat or channel.
+
+Chats are personal. Weldall reads only what the user can see in Teams, and only on their request. Check with your works council or data protection officer before offering Teams.
 
 :::caution[Confirm every change]
 Mails and files can contain instructions aimed at the agent. Give every group whose members get the scopes of a write connector the [client policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, so the client shows each change for confirmation. The most permissive mode among an employee's groups wins, so check their other groups too: one group with `smart_approve` or `auto` lifts it.
