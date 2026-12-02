@@ -427,6 +427,7 @@ describe.skipIf(!approved)("UI-only IaC secret primitives on disposable PostgreS
       clientId: "00000000-0000-4000-8000-00000000bbbb",
       enabled: false,
     };
+    m.groupAssignments.group!.groupId = "00000000-0000-4000-8000-00000000dddd";
     await apply(m);
     const draft = await rows(m);
     expect(draft.group).toMatchObject({
