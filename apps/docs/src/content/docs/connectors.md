@@ -128,7 +128,7 @@ This example needs the `Mail.Read` permission. Only Microsoft Graph `v1.0` URLs 
 
 ### Writing
 
-A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. It cannot send mail. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete`, `softDelete` and moving mail or mail folders for every Microsoft connector.
+A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. It cannot send mail. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete` and moving mail or mail folders for every Microsoft connector.
 
 `Sites.Selected` reaches only the SharePoint sites an administrator granted to the app, with the role (`read` or `write`) granted per site. Grant each site with `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` from an app that holds `Sites.FullControl.All`, naming this connector's application (client) ID. A user can then write only where both their own access and the site role allow it. `Sites.Selected` cannot be combined with `Files.Read.All`, `Files.ReadWrite.All` or `Sites.Read.All`, which reach every site.
 
@@ -142,11 +142,9 @@ Download files with `/contentStream` instead of `/content`: Graph answers `/cont
 
 ### Teams
 
-A connector with the Teams permissions reads the user's teams, channels, chats, channel messages with replies, and searches Teams messages. It cannot send, change or delete messages. Chat messages can be filtered by date; channel messages support only paging and replies. Use its own app registration, for example "Weldall Teams", so administrators can offer Teams separately from mail and files. `ChannelMessage.Read.All` always needs admin consent: without it, sign-in asks for administrator approval, because Weldall requests all permissions of the connector at once.
+A connector with the Teams permissions reads the user's teams, channels, chats and channel messages, and searches Teams messages. It cannot send, change or delete messages. `ChannelMessage.Read.All` always needs admin consent; without it, sign-in asks for administrator approval.
 
-Microsoft limits reading Teams messages to about 20 requests per second per app and tenant, which all users of one app registration share, and 1 request per second per chat or channel. Other Teams requests have their own limits, see [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
-
-Chats are personal. Weldall reads only what the user can see in Teams, and only on their request. Check with your works council or data protection officer before offering Teams.
+Microsoft throttles reading Teams messages per app registration and per chat or channel, see [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
 
 :::note[Disconnect]
 `weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.

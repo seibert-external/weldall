@@ -56,52 +56,31 @@ export const microsoftProvider = {
     const selectedScopes = selectionSchema.parse(selection).scopes;
     const grantedScopes = [...parseMicrosoftGrant(grant).scopes];
     const displayedScopes = new Set([...selectedScopes, ...grantedScopes]);
-    const granted = (...scopes: string[]) => scopes.some((scope) => grantedScopes.includes(scope));
     return {
       selectedScopes,
       grantedScopes,
       usage: {
         instructions: [
           "Microsoft Graph base: https://graph.microsoft.com/v1.0/",
-          "Follow @odata.nextLink for the next page.",
-          ...(granted(...writeScopes)
-            ? ["Writes are limited to 10 MB per request. DELETE is not supported."]
-            : ["This connection is read-only: only GET, HEAD and POST /v1.0/search/query."]),
-          ...(granted(
-            "Files.Read",
-            "Files.Read.All",
-            "Files.ReadWrite",
-            "Files.ReadWrite.All",
-            "Sites.Read.All",
-            "Sites.Selected",
-          )
+          ...(grantedScopes.some((scope) => /^(Files|Sites)\./.test(scope))
             ? [
                 "Download files with /contentStream instead of /content, which redirects to another host and fails.",
               ]
             : []),
-          ...(granted("Files.ReadWrite", "Files.ReadWrite.All", "Sites.Selected")
+          "Follow @odata.nextLink for the next page.",
+          ...(grantedScopes.some((scope) => writeScopes.includes(scope))
             ? [
+                "Writes are limited to 10 MB per request. DELETE is not supported.",
                 "Upload new files with PUT .../items/{parent-id}:/{name}:/content?@microsoft.graph.conflictBehavior=fail so nothing is overwritten.",
                 "Replace a file only with an If-Match header carrying the eTag you read before.",
-              ]
-            : []),
-          ...(granted("Mail.ReadWrite")
-            ? [
                 "Create mail drafts with POST /me/messages or POST /me/messages/{id}/createReply; sending is not supported.",
               ]
-            : []),
-          ...(granted(
-            "Team.ReadBasic.All",
-            "Channel.ReadBasic.All",
-            "Chat.Read",
-            "ChannelMessage.Read.All",
-          )
+            : ["This connection is read-only: only GET, HEAD and POST /v1.0/search/query."]),
+          ...(scopeCatalog.some(({ id, group }) => group === "Teams" && grantedScopes.includes(id))
             ? [
-                "Teams: GET /me/joinedTeams, /teams/{team-id}/channels, /me/chats?$expand=lastMessagePreview, /chats/{chat-id}/messages and /teams/{team-id}/channels/{channel-id}/messages.",
-                "Teams message lists return at most 50 messages per page ($top); chat messages come newest first. Write spaces in $filter and $orderby as %20.",
-                "For chat messages since a time, use $orderby=lastModifiedDateTime%20desc&$filter=lastModifiedDateTime%20gt%20{time}; createdDateTime supports only lt.",
-                "Channel messages support only $top and $expand and come without replies: add $expand=replies (up to 200 per message) and follow replies@odata.nextLink for more.",
-                'Search Teams messages with POST /v1.0/search/query and entityTypes ["chatMessage"] alone; it cannot be combined with other entity types, so search mail or files in a separate request.',
+                "Teams: GET /me/joinedTeams, /teams/{team-id}/channels, /me/chats, /chats/{chat-id}/messages, /teams/{team-id}/channels/{channel-id}/messages?$expand=replies.",
+                "Teams messages: $top at most 50; write spaces in $filter and $orderby as %20; filter chat messages by lastModifiedDateTime gt {time}.",
+                'Search Teams messages with POST /v1.0/search/query and entityTypes ["chatMessage"] only.',
               ]
             : []),
         ],

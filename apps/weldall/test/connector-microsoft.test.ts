@@ -142,26 +142,6 @@ describe("Microsoft configuration", () => {
         "Unknown",
       );
   });
-  it("offers reading Teams, but not sending or changing messages", () => {
-    const allowedScopes = [
-      "Team.ReadBasic.All",
-      "Channel.ReadBasic.All",
-      "Chat.Read",
-      "ChannelMessage.Read.All",
-    ];
-    expect(provider.parseConfiguration({ ...config, allowedScopes }).allowedScopes).toEqual(
-      canonicalizeScopes(allowedScopes),
-    );
-    for (const scope of [
-      "ChatMessage.Send",
-      "ChannelMessage.Send",
-      "Chat.ReadWrite",
-      "Chat.Create",
-    ])
-      expect(() => provider.parseConfiguration({ ...config, allowedScopes: [scope] })).toThrow(
-        "Unknown",
-      );
-  });
   it.each(["Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All"])(
     "rejects Sites.Selected with %s, which would void the site limit",
     (scope) => {
@@ -427,6 +407,10 @@ describe("Microsoft request boundary", () => {
     ["PATCH", "https://graph.microsoft.com/v1.0/me/drive/items/1/workbook/worksheets/S/range"],
     ["POST", "https://graph.microsoft.com/v1.0/me/messages"],
     ["POST", "https://graph.microsoft.com/v1.0/search/query/x"],
+    [
+      "POST",
+      "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
+    ],
     ["DELETE", "https://graph.microsoft.com/v1.0/me/messages/1"],
   ])("rejects %s %s on a read-only connector", (method, raw) => {
     expect(() => resolve(raw, method)).toThrow(method === "DELETE" ? "Deleting" : "read-only");
@@ -466,14 +450,6 @@ describe("Microsoft request boundary", () => {
     ])("lets %s %s pass", (method, raw) => {
       expect(resolveTeams(raw, method).href).toBe(raw);
     });
-    it("holds the connector to reads", () => {
-      expect(() =>
-        resolveTeams(
-          "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
-          "POST",
-        ),
-      ).toThrow("read-only");
-    });
     it("tells the agent how to read Teams, and only that", () => {
       const instructions = provider
         .describeConnection({ selection: { scopes: teamsScopes }, grant: teamsGrant })
@@ -512,41 +488,15 @@ describe("Microsoft request boundary", () => {
     ])("rejects %s %s", (method, raw) => {
       expect(() => resolveWrite(raw, method)).toThrow("Deleting is not supported");
     });
-    it.each([
-      "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages/1/softDelete",
-      "https://graph.microsoft.com/v1.0/teams/t/channels/19:a@thread.tacv2/messages/1/replies/2/microsoft.graph.softDelete",
-    ])("rejects softDelete on read-only and write connectors: %s", (raw) => {
-      expect(() => resolve(raw, "POST")).toThrow("Deleting is not supported");
-      expect(() => resolveWrite(raw, "POST")).toThrow("Deleting is not supported");
-    });
-    it("still allows undoSoftDelete", () => {
-      const raw = "https://graph.microsoft.com/v1.0/chats/19:a@thread.v2/messages/1/undoSoftDelete";
-      expect(resolveWrite(raw, "POST").href).toBe(raw);
-    });
     it("tells the agent how to write safely", () => {
       const usage = provider.describeConnection({
         selection: { scopes: writeScopes },
         grant: provider.parseGrant({ scopes: writeScopes }),
       }).usage;
-      expect(usage.instructions.join(" ")).toMatch(/conflictBehavior=fail.*If-Match.*drafts/);
+      expect(usage.instructions.join(" ")).toMatch(/conflictBehavior=fail.*If-Match/);
       expect(
         provider.describeConnection({ selection, grant }).usage.instructions.join(" "),
       ).toContain("read-only");
-    });
-    it("gives write hints only for the granted write permission", () => {
-      const instructions = (allowedScopes: string[]) => {
-        const scopes = canonicalizeScopes([...requiredScopes, ...allowedScopes]);
-        return provider
-          .describeConnection({
-            selection: { scopes },
-            grant: provider.parseGrant({ scopes }),
-          })
-          .usage.instructions.join(" ");
-      };
-      expect(instructions(["Files.ReadWrite"])).toMatch(/If-Match/);
-      expect(instructions(["Files.ReadWrite"])).not.toMatch(/drafts|sending/);
-      expect(instructions(["Mail.ReadWrite"])).toMatch(/drafts/);
-      expect(instructions(["Mail.ReadWrite"])).not.toMatch(/If-Match|contentStream/);
     });
   });
   it("adds authorization, removes method overrides and never follows redirects", () => {
