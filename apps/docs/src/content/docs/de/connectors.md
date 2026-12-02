@@ -132,14 +132,6 @@ Ein Connector mit `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` ode
 
 `Sites.Selected` erreicht nur die SharePoint-Sites, die ein Administrator für die App freigegeben hat, mit der je Site erteilten Rolle (`read` oder `write`). Gib jede Site mit `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` über eine App mit `Sites.FullControl.All` frei und nenne dabei die Application (client) ID dieses Connectors. Schreiben geht dann nur, wo der eigene Zugriff der Person und die Site-Rolle es beide erlauben. `Sites.Selected` lässt sich nicht mit `Files.Read.All`, `Files.ReadWrite.All` oder `Sites.Read.All` kombinieren, die jede Site erreichen.
 
-### Teams
-
-Ein Connector mit `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` und `ChannelMessage.Read.All` liest die Teams, Kanäle und Chats der Person, Kanalnachrichten mit Antworten und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. Verwende eine eigene App-Registrierung, etwa „Weldall Teams", damit Administratoren Teams getrennt von Mail und Dateien anbieten können. `ChannelMessage.Read.All` braucht immer Admin-Consent: Ohne ihn bittet schon die Anmeldung um Freigabe durch einen Administrator, weil Weldall alle Berechtigungen des Connectors auf einmal anfragt.
-
-Microsoft begrenzt Lesezugriffe auf Teams auf etwa 20 Anfragen pro Sekunde je App und Tenant, die sich alle Nutzenden einer App-Registrierung teilen, und auf 1 Anfrage pro Sekunde je Chat oder Kanal.
-
-Chats sind persönlich. Weldall liest nur, was die Person selbst in Teams sieht, und nur auf ihre Anfrage. Kläre das Angebot vorher mit Betriebsrat oder Datenschutz.
-
 :::caution[Jede Änderung bestätigen]
 Mails und Dateien können Anweisungen an den Agenten enthalten. Setze für jede Gruppe, deren Mitglieder die Scopes eines Schreib-Connectors bekommen, in der [Client-Policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, damit der Client jede Änderung zur Bestätigung zeigt. Unter den Gruppen einer Person gewinnt der freizügigste Modus, prüfe also auch ihre anderen Gruppen: Eine Gruppe mit `smart_approve` oder `auto` hebt es auf.
 :::
@@ -147,6 +139,14 @@ Mails und Dateien können Anweisungen an den Agenten enthalten. Setze für jede 
 :::note[Dateiinhalte]
 Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `/content` mit einer Weiterleitung auf einen anderen Host, und Weldall folgt Weiterleitungen des Providers nicht.
 :::
+
+### Teams
+
+Ein Connector mit den Teams-Berechtigungen liest die Teams, Kanäle und Chats der Person, Kanalnachrichten mit Antworten und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. Chat-Nachrichten lassen sich nach Datum filtern, Kanalnachrichten nur seitenweise und mit Antworten lesen. Verwende eine eigene App-Registrierung, etwa „Weldall Teams“, damit Administratoren Teams getrennt von Mail und Dateien anbieten können. `ChannelMessage.Read.All` braucht immer Admin-Consent: Ohne ihn bittet schon die Anmeldung um Freigabe durch einen Administrator, weil Weldall alle Berechtigungen des Connectors auf einmal anfragt.
+
+Microsoft begrenzt Lesezugriffe auf Teams auf etwa 20 Anfragen pro Sekunde je App und Tenant, die sich alle Nutzenden einer App-Registrierung teilen, und auf 1 Anfrage pro Sekunde je Chat oder Kanal.
+
+Chats sind persönlich. Weldall liest nur, was die Person selbst in Teams sieht, und nur auf ihre Anfrage. Kläre das Angebot vorher mit Betriebsrat oder Datenschutz.
 
 :::note[Verbindung entfernen]
 `weldall connections disconnect my-microsoft` entfernt die Verbindung aus Weldall. Um den Microsoft-Zugriff zu widerrufen, öffne [My Apps](https://myapps.microsoft.com) und wähle **Anwendung verwalten**; vom Administrator erteilte Berechtigungen kann nur ein Administrator entfernen. Beides kann weitere Verbindungen derselben App betreffen.

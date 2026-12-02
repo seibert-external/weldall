@@ -356,6 +356,7 @@ describe("Microsoft connection", () => {
       scopeLabels: { "Mail.Read": "Read your mail" },
     });
     expect(description.usage.instructions.join(" ")).toContain("/contentStream");
+    expect(description.usage.instructions.join(" ")).not.toContain("joinedTeams");
     expect(JSON.stringify(description)).not.toContain("private-");
   });
 });
@@ -522,6 +523,10 @@ describe("Microsoft request boundary", () => {
     ])("rejects softDelete on read-only and write connectors: %s", (raw) => {
       expect(() => resolve(raw, "POST")).toThrow("Deleting is not supported");
       expect(() => resolveWrite(raw, "POST")).toThrow("Deleting is not supported");
+    });
+    it("still allows undoSoftDelete", () => {
+      const raw = "https://graph.microsoft.com/v1.0/chats/19:a@thread.v2/messages/1/undoSoftDelete";
+      expect(resolveWrite(raw, "POST").href).toBe(raw);
     });
     it("tells the agent how to write safely", () => {
       const usage = provider.describeConnection({
