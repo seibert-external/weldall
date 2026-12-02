@@ -34,6 +34,7 @@ if (args[0] === "status") {
 if (process.env.FAKE_PID) fs.writeFileSync(process.env.FAKE_PID, String(process.pid));
 if (process.env.FAKE_WAIT) { setInterval(() => {}, 1000); }
 else if (process.env.FAKE_ERROR) { console.error("\\x1b[31mMissing scope: expenses:read\\x1b[0m\\nAsk for access, then run weldall login."); process.exit(3); }
+else if (process.env.FAKE_FILE && args.includes("--output=-")) { process.stdout.write(fs.readFileSync(process.env.FAKE_FILE)); }
 else if (process.env.FAKE_LARGE) { process.stdout.write("x".repeat(3 * 1024 * 1024)); }
 else {
   const skill = {slug: "expenses.review", title: "Review expenses", preview: "Review employee expenses", available: true, missingScopes: [], source: {type: "admin"}, meta: {tags: ["expense"]}};

@@ -1,11 +1,11 @@
 ---
 title: Connectors
-description: Call Google and Atlassian Cloud APIs on behalf of the signed-in user.
+description: Call Google, Atlassian Cloud and Microsoft 365 APIs on behalf of the signed-in user.
 ---
 
 Connectors let you call a service **on behalf of the user**. Each person connects their own account and approves access. Weldall keeps the credentials encrypted on the server and makes the calls; provider tokens never reach the CLI.
 
-Google and Atlassian Cloud (Jira and Confluence) are supported connector providers. Want to use another service with an API token? You can already do that through a [resource](../service-configuration/) that proxies requests to it and keeps the token server-side.
+Google, Atlassian Cloud (Jira and Confluence) and Microsoft 365 are supported connector providers. Want to use another service with an API token? You can already do that through a [resource](../service-configuration/) that proxies requests to it and keeps the token server-side.
 
 Connectors/shared connections can be created disabled and provisioned in the UI, then explicitly enabled. Provisioning/rotation does not enable them; both must be enabled for use. [IaC](../infrastructure-as-code/#public-configuration-ui-only-credentials) manages public configuration/import, never secrets.
 
@@ -87,6 +87,60 @@ Requests use `api.atlassian.com`, not the site's own domain. For Confluence page
 
 :::note[Disconnect]
 `weldall connections disconnect my-jira` removes the connection from Weldall. To revoke Atlassian access, remove the app in your [Atlassian account settings](https://id.atlassian.com/manage-profile/apps). This can affect other connections using that app.
+:::
+
+## Set up Microsoft 365
+
+### 1. Register the app
+
+Create a **Single tenant only** app registration and a client secret in the [Microsoft Entra admin center](https://entra.microsoft.com); [How to: Entra ID](../entra-id/) shows the steps. Add `https://weldall.example.com/api/connectors/microsoft/callback` with your Weldall origin as a redirect URI of the **Web** platform. Under **API permissions**, add these delegated Microsoft Graph permissions:
+
+- always: `openid`, `profile`, `offline_access` and `User.Read`
+- to read, as needed: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` or `Calendars.Read`
+- to write, as needed: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite`
+
+Only the global Microsoft cloud is supported.
+
+### 2. Grant consent
+
+If users may not consent to apps in your tenant, an administrator must select **Grant admin consent** for these permissions.
+
+:::caution[Consent and allowed permissions must match]
+Microsoft issues tokens with **every** Graph permission consented for the app, even if fewer were requested. Weldall rejects a token that does not match the connector's permissions exactly, so users approve all of them. For different sets, use separate app registrations and connectors: a read-only and a write connector that share one app fail with `grant_mismatch`. After a change, update both sides, revoke removed user consents and ask users to reconnect.
+:::
+
+### 3. Add the connector
+
+Under **Admin → Connectors → Microsoft 365**, enter the directory (tenant) ID, the application (client) ID and the client secret. Choose the allowed permissions and the Weldall scopes users need, then enable the connector.
+
+### 4. Connect your account
+
+For a connector with the key `microsoft`:
+
+```sh
+weldall connections connect microsoft --name my-microsoft
+weldall request --connection my-microsoft \
+  'https://graph.microsoft.com/v1.0/me/messages?$top=5&$select=subject,from'
+```
+
+This example needs the `Mail.Read` permission. Only Microsoft Graph `v1.0` URLs are accepted, not `beta`. `subscriptions` and `$batch` are not supported; address items in a folder named `subscriptions` by ID.
+
+### Writing
+
+A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. It cannot send mail. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete` and moving mail or mail folders for every Microsoft connector.
+
+`Sites.Selected` reaches only the SharePoint sites an administrator granted to the app, with the role (`read` or `write`) granted per site. Grant each site with `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` from an app that holds `Sites.FullControl.All`, naming this connector's application (client) ID. A user can then write only where both their own access and the site role allow it. `Sites.Selected` cannot be combined with `Files.Read.All`, `Files.ReadWrite.All` or `Sites.Read.All`, which reach every site.
+
+:::caution[Confirm every change]
+Mails and files can contain instructions aimed at the agent. Give every group whose members get the scopes of a write connector the [client policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, so the client shows each change for confirmation. The most permissive mode among an employee's groups wins, so check their other groups too: one group with `smart_approve` or `auto` lifts it.
+:::
+
+:::note[File contents]
+Download files with `/contentStream` instead of `/content`: Graph answers `/content` with a redirect to another host, and Weldall does not follow provider redirects.
+:::
+
+:::note[Disconnect]
+`weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.
 :::
 
 ## Request limits

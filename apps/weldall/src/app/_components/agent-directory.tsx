@@ -1,13 +1,10 @@
 "use client";
 
-import { Button } from "@astryxdesign/core/Button";
-import { Icon } from "@astryxdesign/core/Icon";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
-import { useMemo, type CSSProperties, type SVGProps } from "react";
-import { resolveSkillAppearance } from "./skill-appearance";
-import { SkillAppearanceIcon } from "./skill-appearance-icon";
+import { useMemo, type CSSProperties } from "react";
+import { SkillIconTile } from "./skill-icon-tile";
 
 /** A shared agent as the directory shows it on a card. */
 export interface DirectoryAgent {
@@ -34,6 +31,10 @@ const shareLabels: Record<Share, string> = {
 };
 const SORTS = ["name", "changed"] as const;
 type Sort = (typeof SORTS)[number];
+const shareOptions = SHARES.filter((share) => share !== "all").map((share) => ({
+  value: share,
+  label: shareLabels[share],
+}));
 const sortOptions = [
   { value: "name", label: "Name" },
   { value: "changed", label: "Last changed" },
@@ -97,35 +98,6 @@ export function AgentDirectory({ agents }: { agents: DirectoryAgent[] }) {
 
   return (
     <section className="skill-directory-layout" aria-label="Agents">
-      <div className="skill-directory-tags">
-        <div className="skill-directory-tag-viewport">
-          <div className="skill-directory-tag-list">
-            <div aria-label="Who shared" role="group">
-              {SHARES.map((share) => (
-                <Button
-                  aria-pressed={state.share === share}
-                  icon={
-                    share === "all" ? (
-                      <Icon color="inherit" icon={GridIcon} size="sm" />
-                    ) : (
-                      <SkillAppearanceIcon height={16} seed={`agents-${share}`} width={16} />
-                    )
-                  }
-                  key={share}
-                  label={shareLabels[share]}
-                  onClick={() => void setState({ share: share === "all" ? null : share })}
-                  size="lg"
-                  style={tagStyle(`agents-${share}`)}
-                  variant="ghost"
-                >
-                  {shareLabels[share]}
-                </Button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
       <div className="skill-directory-results">
         <div className="skill-directory-results-heading">
           <h1>{state.share === "all" ? "All agents" : shareLabels[state.share]}</h1>
@@ -137,9 +109,23 @@ export function AgentDirectory({ agents }: { agents: DirectoryAgent[] }) {
               isLabelHidden
               label="Sort agents"
               options={sortOptions}
+              size="lg"
               startIcon="arrowsUpDown"
               value={state.sort}
               width={168}
+            />
+            <Selector
+              hasClear
+              isLabelHidden
+              changeAction={async (value) => {
+                await setState({ share: value === "mine" || value === "others" ? value : null });
+              }}
+              label="Filter by who shared"
+              options={shareOptions}
+              placeholder="Shared by anyone"
+              size="lg"
+              value={state.share === "all" ? null : state.share}
+              width={190}
             />
             <Selector
               hasClear
@@ -150,6 +136,7 @@ export function AgentDirectory({ agents }: { agents: DirectoryAgent[] }) {
               label="Filter by resource"
               options={resourceOptions}
               placeholder="All resources"
+              size="lg"
               value={resource || null}
               width={190}
             />
@@ -162,6 +149,7 @@ export function AgentDirectory({ agents }: { agents: DirectoryAgent[] }) {
               label="Filter by permission"
               options={scopeOptions}
               placeholder="All permissions"
+              size="lg"
               value={scope || null}
               width={220}
             />
@@ -201,14 +189,7 @@ export function AgentDirectory({ agents }: { agents: DirectoryAgent[] }) {
 }
 
 function AgentCard({ agent, animationOrder }: { agent: DirectoryAgent; animationOrder: number }) {
-  const gradient = resolveSkillAppearance(agent.id);
-  const style = {
-    "--skill-card-light-from": gradient.light[0],
-    "--skill-card-light-to": gradient.light[1],
-    "--skill-card-dark-from": gradient.dark[0],
-    "--skill-card-dark-to": gradient.dark[1],
-    "--skill-card-animation-order": animationOrder,
-  } as CSSProperties;
+  const style = { "--skill-card-animation-order": animationOrder } as CSSProperties;
   return (
     <article className="skill-card" style={style}>
       <a
@@ -216,21 +197,21 @@ function AgentCard({ agent, animationOrder }: { agent: DirectoryAgent; animation
         className="skill-card-link"
         href={`/agent/${encodeURIComponent(agent.id)}`}
       />
-      <div className="skill-card-icon" aria-hidden="true">
-        <SkillAppearanceIcon seed={agent.id} />
-      </div>
       <div className="skill-card-heading">
         <div className="skill-card-title">
-          <h2>{agent.name}</h2>
+          <SkillIconTile seed={agent.id} />
+          <div className="skill-card-name">
+            <h2>{agent.name}</h2>
+          </div>
         </div>
         {agent.description && agent.description !== agent.name ? (
           <p className="skill-card-preview">{agent.description}</p>
         ) : null}
         <div className="skill-card-tags">
           <span className="skill-card-resource-tag">
-            {agent.own ? "shared by you" : `by ${agent.sharedBy}`}
+            {agent.own ? "Shared by you" : `By ${agent.sharedBy}`}
           </span>
-          {agent.expired ? <span>not confirmed for a while</span> : null}
+          {agent.expired ? <span>Not confirmed for a while</span> : null}
           {agent.skills.map((skill) => (
             <span key={skill}>{skill}</span>
           ))}
@@ -253,25 +234,4 @@ function matches(agent: DirectoryAgent, terms: readonly string[]): boolean {
     .join(" ")
     .toLocaleLowerCase();
   return terms.every((term) => text.includes(term));
-}
-
-function tagStyle(seed: string): CSSProperties {
-  const gradient = resolveSkillAppearance(seed);
-  return {
-    "--skill-tag-light-from": gradient.light[0],
-    "--skill-tag-light-to": gradient.light[1],
-    "--skill-tag-dark-from": gradient.dark[0],
-    "--skill-tag-dark-to": gradient.dark[1],
-  } as CSSProperties;
-}
-
-function GridIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" {...props}>
-      <rect x="3" y="3" width="7" height="7" />
-      <rect x="14" y="3" width="7" height="7" />
-      <rect x="3" y="14" width="7" height="7" />
-      <rect x="14" y="14" width="7" height="7" />
-    </svg>
-  );
 }

@@ -8,6 +8,7 @@ import { ExtensionError, type ErrorCode } from "./errors.js";
 
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 export const MAX_APP_OUTPUT_BYTES = 12 * 1024 * 1024;
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const CATALOG_TIMEOUT = 60_000;
 export const REQUEST_TIMEOUT = 240_000;
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -69,6 +70,13 @@ export interface CliResult {
   stderr: string;
 }
 
+/** What one run of the CLI left, before stdout is read as text or kept as bytes. */
+interface RawResult {
+  exitCode: number | null;
+  stdout: Buffer;
+  stderr: string;
+}
+
 export interface CliRunner {
   nativeDiscoveryVersion?: 1 | undefined;
   run(
@@ -77,6 +85,12 @@ export interface CliRunner {
     timeout?: number,
     maximumOutput?: number,
   ): Promise<string>;
+  runBytes(
+    args: string[],
+    signal?: AbortSignal,
+    timeout?: number,
+    maximumOutput?: number,
+  ): Promise<Buffer>;
   /**
    * Runs once, without retries, and resolves with stdout and stderr also on a non-zero exit, for
    * commands that report their outcome as JSON with an exit code (`weldall app …`).
@@ -89,7 +103,7 @@ export class WeldallCli implements CliRunner {
   private readonly operations = new Set<AbortController>();
   private running = 0;
   private readonly waiting = new Set<(error?: ExtensionError) => void>();
-  private readonly pending = new Set<Promise<CliResult>>();
+  private readonly pending = new Set<Promise<RawResult>>();
   private closed = false;
   constructor(
     readonly executable: string,
@@ -130,6 +144,15 @@ export class WeldallCli implements CliRunner {
     timeout = CATALOG_TIMEOUT,
     maximumOutput = MAX_OUTPUT_BYTES,
   ): Promise<string> {
+    return (await this.runBytes(args, signal, timeout, maximumOutput)).toString("utf8");
+  }
+
+  async runBytes(
+    args: string[],
+    signal?: AbortSignal,
+    timeout = CATALOG_TIMEOUT,
+    maximumOutput = MAX_OUTPUT_BYTES,
+  ): Promise<Buffer> {
     // Retries share one deadline, so waiting for a slot never extends a call past its timeout.
     const deadline = Date.now() + timeout;
     const once = async () => {
@@ -163,8 +186,13 @@ export class WeldallCli implements CliRunner {
    * The app commands may report thousands of files: a larger output bound, so a publish that
    * succeeded is not reported as an error only because its report is long (the tool shortens it).
    */
-  runForResult(args: string[], signal?: AbortSignal, timeout = CATALOG_TIMEOUT) {
-    return this.runOnce(args, signal, Date.now() + timeout, MAX_APP_OUTPUT_BYTES);
+  async runForResult(
+    args: string[],
+    signal?: AbortSignal,
+    timeout = CATALOG_TIMEOUT,
+  ): Promise<CliResult> {
+    const result = await this.runOnce(args, signal, Date.now() + timeout, MAX_APP_OUTPUT_BYTES);
+    return { ...result, stdout: result.stdout.toString("utf8") };
   }
 
   private async runOnce(
@@ -172,12 +200,8 @@ export class WeldallCli implements CliRunner {
     signal: AbortSignal | undefined,
     deadline: number,
     maximumOutput: number,
-  ): Promise<CliResult> {
-    if (
-      !Number.isSafeInteger(maximumOutput) ||
-      maximumOutput < 1 ||
-      maximumOutput > 12 * 1024 * 1024
-    )
+  ): Promise<RawResult> {
+    if (!Number.isSafeInteger(maximumOutput) || maximumOutput < 1 || maximumOutput > MAX_FILE_BYTES)
       throw new ExtensionError("invalid_request");
     if (this.closed || signal?.aborted) throw new ExtensionError("cancelled");
     if (this.running < 4) this.running++;
@@ -200,7 +224,7 @@ export class WeldallCli implements CliRunner {
       "WELDALL_DEBUG_TIMINGS",
     ])
       delete env[key as keyof typeof env];
-    const promise = new Promise<CliResult>((resolve, reject) => {
+    const promise = new Promise<RawResult>((resolve, reject) => {
       const child = spawn(this.executable, args, {
         cwd: path.parse(this.executable).root,
         env,
@@ -259,7 +283,7 @@ export class WeldallCli implements CliRunner {
         }
         resolve({
           exitCode: code,
-          stdout: Buffer.concat(stdout).toString("utf8"),
+          stdout: Buffer.concat(stdout),
           stderr: Buffer.concat(stderr).toString("utf8"),
         });
       });

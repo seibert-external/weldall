@@ -26,7 +26,20 @@ export const messages = {
     "Choose a ready connection for a pending skill dependency. Do not choose an account arbitrarily.",
   mcp_rebind:
     "This MCP connector is already bound to a different connection. Start a new session to change accounts.",
+  file_unavailable:
+    "The file cannot be saved: the host named no working folder for this chat, or it is not writable.",
+  file_type: "Not saved: the response is not a file of the requested type.",
+  file_quota:
+    "Not saved: this session reached its limit of 100 MB for saved files. Use the files already saved.",
   busy: "Too many concurrent operations. Wait for the current operations to finish.",
+  upload_unavailable:
+    'Not uploaded. Tell the user: "Uploading files needs the Weldall desktop client."',
+  upload_not_attached:
+    'Not uploaded. Tell the user: "Only a file you attach to this chat can be uploaded. Attach it with the paperclip and ask again."',
+  upload_not_file:
+    'Not uploaded. Tell the user: "Only a single file can be uploaded, not a folder."',
+  upload_too_large:
+    'Not uploaded. Tell the user: "The file is larger than 100 MB, the upload limit."',
   cli_outdated:
     "The local Weldall CLI is too old for this: it cannot start, publish or look after apps (weldall app). Ask the person to update the Weldall CLI, then try again. The other tools keep working.",
   folder_invalid:
