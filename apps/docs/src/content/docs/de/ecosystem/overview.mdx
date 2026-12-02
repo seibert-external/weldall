@@ -25,7 +25,7 @@ import seibertGroupTeam from "../../../../assets/seibert-group-team.png";
 
 Wir glauben, dass Mitarbeitende Aufgaben künftig zunehmend in **natürlicher Sprache** steuern. Agenten beantworten dann nicht nur Fragen, sie **führen Aufgaben aus**. Dafür brauchen sie Zugriff auf **geschützte Unternehmenssysteme**, ohne dass Zugangsdaten in Agenten und Konfigurationen liegen.
 
-Das Weldall Ecosystem verbindet **drei Bausteine**. Sie lösen zusammen, wie Mitarbeitende Unternehmensfunktionen sicher über Agenten nutzen, wie diese Funktionen überhaupt als Service bereitstehen und wie Verbindungen zu bestehenden Systemen geschützt werden. Das Ecosystem ist **self-hostable**, in großen Teilen **Open Source** und folgt aktuellen **OAuth-Standards**. Weitere Details zum Sicherheitsmodell, Schlüsselverwaltung und Betrieb stehen unter [Sicherheit](../../oauth-security/).
+Das Weldall Ecosystem verbindet **drei Bausteine**. Sie lösen zusammen, wie Mitarbeitende Unternehmensfunktionen sicher über Agenten nutzen, wie diese Funktionen überhaupt als Service bereitstehen und wie Verbindungen zu bestehenden Systemen geschützt werden. Das Ecosystem ist **self-hostable**, **quelloffen** und folgt aktuellen **OAuth-Standards**. Weitere Details zum Sicherheitsmodell, Schlüsselverwaltung und Betrieb stehen unter [Sicherheit](../../oauth-security/).
 
 ## Weldall CLI
 
@@ -38,7 +38,7 @@ Das Weldall Ecosystem verbindet **drei Bausteine**. Sie lösen zusammen, wie Mit
   <Image src={walkthroughDark} alt="Nutzung der Weldall CLI durch einen Agenten" data-zoom />
 </div>
 
-Weldall CLI ist **Open Source**, **self-hostable** und eines der ersten Repositories auf GitHub, das den **Identity Assertion JWT Authorization Grant** umsetzt. Es folgt aktuellen OAuth-Standards: ID-JAG, JWT Authorization Grant mit DPoP, RFC 8252, RFC 7636, RFC 9700 und RFC 9449.
+Weldall CLI ist **quelloffen**, **self-hostable** und eines der ersten Repositories auf GitHub, das den **Identity Assertion JWT Authorization Grant** umsetzt. Es folgt aktuellen OAuth-Standards: ID-JAG, JWT Authorization Grant mit DPoP, RFC 8252, RFC 7636, RFC 9700 und RFC 9449.
 
 Dadurch können weder **Secrets noch Passwörter** verloren gehen. Der Agent erhält **kein Access Token**. Kurzlebige, **DPoP-gebundene Tokens** lassen sich auf einem anderen System nicht wiederverwenden. Administratoren behalten die Kontrolle über Tokens, Schlüssel und Audit-Logs.
 

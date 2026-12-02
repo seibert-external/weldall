@@ -190,7 +190,7 @@ _Every granted or denied request is recorded, so administrators can trace who as
 
 ## License
 
-The Weldall server and platform are licensed under the Business Source License 1.1 (BUSL-1.1, see [LICENSE](LICENSE)). Development, testing, staging and demonstration are free. Production use, including a pilot with real users or real business data, requires a commercial license from Seibert Products GmbH: weldall@seibert.group. Each version converts to Apache-2.0 four years after its release.
+The Weldall server and platform are licensed under the Business Source License 1.1 (BUSL-1.1, see [LICENSE](LICENSE)). Development, testing, staging and demonstration are free. Production use, including a pilot in which people do their actual work with real business data, requires a commercial license from Seibert Products GmbH: weldall@seibert.group. Each version converts to Apache-2.0 four years after its release.
 
 `apps/cli`, `apps/goose-extension`, `packages/sdk`, `packages/python-sdk`, `packages/agent-plugin`, `examples` and `schemas` are licensed under FSL-1.1-ALv2 (Functional Source License, see the LICENSE file in each directory): free to use, modify, and distribute for any purpose other than offering it as a competing commercial service, converting to Apache-2.0 two years after each release.
 

@@ -4,7 +4,7 @@
   "license": "BUSL-1.1",
   "private": true,
   "scripts": {
-    "test": "sh scripts/test-upstream.sh",
+    "test": "cmp LICENSE ../../LICENSE && sh scripts/test-upstream.sh",
     "image:build": "docker build --tag weldall-discovery-proxy:local .",
     "image:test": "pnpm image:build && sh scripts/test-image.sh"
   }

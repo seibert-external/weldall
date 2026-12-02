@@ -64,7 +64,7 @@ The implementation must start by reading these files rather than relying only on
 
 - `apps/weldall/src/server/oauth/facade.ts`, `apps/weldall/src/server/oauth/machine-api.ts`, `apps/weldall/src/server/oauth/cli-api.ts`, `apps/weldall/src/server/oauth/jwt.ts` — how the issuer actually signs (`getWeldallSigningKey`) and verifies machine tokens
 - `examples/next`, `examples/hono`, `examples/basic` — consumer expectations
-- `LICENSE` (root) — FSL-1.1-ALv2 text to reproduce verbatim in the package
+- `packages/sdk/LICENSE` — FSL-1.1-ALv2 text to reproduce verbatim in the package
 
 ## Protocol pins (from `constants.ts` / `machine.ts` — do not change)
 
@@ -238,7 +238,7 @@ Tooling: `pytest`, `pytest-asyncio` (only if an async wrapper is added), `mypy` 
 
 Notes for the executor:
 
-- **`license = "FSL-1.1-ALv2"` is a deliberate choice** consistent with the monorepo — PEP 639 accepts arbitrary SPDX expressions but FSL isn't in the SPDX list, so PyPI displays "Other". Ship the `LICENSE` file (byte-identical to repo root) via `license-files` so the text is in the wheel.
+- **`license = "FSL-1.1-ALv2"` is a deliberate choice** consistent with the monorepo — PEP 639 accepts arbitrary SPDX expressions but FSL isn't in the SPDX list, so PyPI displays "Other". Ship the `LICENSE` file (byte-identical to `packages/sdk/LICENSE`) via `license-files` so the text is in the wheel.
 - Ship **sdist + wheel**; pure Python, so no platform wheels.
 - **`uv` workflow:** `uv sync` (dev), `uv build` → `dist/`; publishing is intentionally handled by the manual trusted-publishing workflow, not local commands.
 - **Trusted publishing:** `.github/workflows/release-python-sdk.yml` validates an explicitly authorized `weldall-sdk-vX.Y.Z` tag, builds without OIDC permission, and gives `id-token: write` only to the artifact-only publish job. TestPyPI and PyPI each use a protected environment; no API token secrets.

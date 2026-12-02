@@ -7,8 +7,8 @@ Licensor:             Seibert Products GmbH
 Licensed Work:        The Weldall server (@weldall/weldall version 0.13.0
                       or later), the Weldall discovery proxy
                       (@weldall/discovery-proxy version 0.1.2 or later)
-                      and all other files in this repository as of the
-                      release of @weldall/weldall version 0.13.0,
+                      and all other files in this repository from the
+                      release of @weldall/weldall version 0.13.0 on,
                       excluding the directories apps/cli,
                       apps/goose-extension, packages/sdk,
                       packages/python-sdk, packages/agent-plugin, examples
