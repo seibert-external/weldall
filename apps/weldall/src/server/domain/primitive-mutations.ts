@@ -651,7 +651,7 @@ export async function mutateGroupAssignment(
         providerKey: string;
         groupId: string;
         scopeKeys: string[];
-        policy?: ClientPolicy | null | undefined;
+        policy?: ClientPolicy | null;
       }
     | {
         action: "update";
@@ -659,7 +659,7 @@ export async function mutateGroupAssignment(
         scopeKeys: string[];
         expectedVersion: number;
         /** `undefined` keeps the stored policy; `null` clears it. */
-        policy?: ClientPolicy | null | undefined;
+        policy?: ClientPolicy | null;
       }
     | { action: "delete"; id: string; expectedVersion: number },
   actor: MutationActor,
