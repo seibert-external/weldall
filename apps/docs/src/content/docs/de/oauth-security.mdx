@@ -56,7 +56,7 @@ Der Agent ruft `weldall request` auf und erhält ausschließlich die Antwort des
 - **Kein Leak über den Kontext.** Käme ein Token in den Kontext des Agenten, könnte es dort durch Logs, Übertragung oder einen Prompt-Token-Dump nach außen gelangen. Weil der Agent das Token nie sieht, kann es auch nicht in seinen Kontext geraten.
 - **Kein Weiterreichen über den Chat.** Ein Agent kann ein Token nicht in einer Chat-Antwort versenden, weil er es gar nicht besitzt. Selbst ein anderweitig abgegriffenes Access-Token wäre wertlos: Es ist per DPoP an den Geräteschlüssel der CLI gebunden und lässt sich auf einem anderen Gerät nicht verwenden.
 
-Selbst wenn doch etwas verloren ginge, hielte es nicht lange: Tokens sind **kurzlebig**, und DPoP-**Replay-Schutz** macht sie nur für genau einen Request gültig. Ein abgefangenes Token verliert damit rasch jeden Wert.
+Selbst wenn doch etwas verloren ginge, hielte es nicht lange: Tokens sind **kurzlebig**, und DPoP bindet sie an einen Schlüssel, der auf dem Gerät bleibt; jeder Request braucht einen frischen, nur einmal gültigen Nachweis mit diesem Schlüssel. Ein abgefangenes Token allein nützt deshalb nichts und läuft schnell ab.
 
 ## Zugriff zentral kontrollieren
 
@@ -81,5 +81,5 @@ Weldall protokolliert **erteilte und abgelehnte Zugriffe**. Administratoren kön
 ## Weitere Themen
 
 - Wie die Komponenten zusammenarbeiten, zeigt [Ein vollständiger Agentenlauf](../agent-run/).
-- Backend-Services mit eigenen Identitäten sichern Sie unter [Machine-to-Machine-Authentifizierung](../machine-authentication/).
+- Backend-Services mit eigenen Identitäten sicherst du unter [Machine-to-Machine-Authentifizierung](../machine-authentication/).
 - Metadaten und Signaturschlüssel über einen vertrauenswürdigen Proxy abrufen: [Discovery-Proxy](../discovery-proxy/).
