@@ -311,8 +311,6 @@ Mit `enabled: false` anlegen und anwenden, Credential in der UI hinterlegen, dan
 
 Geteilte Verbindungen benötigen einen vorhandenen Connector, einen bestehenden Benutzer als Credential-Verantwortlichen und eine nichtleere Liste von Nicht-System-Nutzungsscopes (Scopes dürfen im selben Workspace deklariert werden). Alle Connector-/Nutzungsscopes gelten auch für Administratoren und Credential-Manager. Persönliches OAuth kann nicht importiert werden.
 
-Einen Login-Provider, den die Variablen `WELDALL_INSTALL_*` beim ersten Start angelegt haben, änderst du danach hier oder in der UI; diese Variablen wirken nur einmal.
-
 Pläne prüfen Credential-Präsenz und bekannte Voraussetzungen, nicht die Upstream-Gültigkeit; Planung/Import entschlüsseln keine Secrets und kontaktieren OpenBao nicht. Aktivierung/Credential-Operationen behalten Provider-Prüfungen und Fail-closed-Verhalten. Der Login-Issuer ist unveränderlich; credential-gebundene Client-IDs oder Directory-URLs benötigen ausdrückliche Reprovisionierung in der UI statt stiller Wiederverwendung.
 
 ### Identity-Administration und Bestätigung

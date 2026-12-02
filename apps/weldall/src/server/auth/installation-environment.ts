@@ -1,5 +1,10 @@
-import { parseDomains, setupFormDefaults } from "../../app/setup/setup-form-schema";
-import { emailSchema, providerConfigSchema, type ProviderConfig } from "./oidc-config";
+import {
+  defaultButton,
+  emailSchema,
+  parseDomains,
+  providerConfigSchema,
+  type ProviderConfig,
+} from "./oidc-config";
 import { isTenantBoundEntraIssuer } from "./oidc-entra";
 
 const variables = {
@@ -43,8 +48,8 @@ export function readInstallationEnvironment(
   const config = providerConfigSchema.safeParse({
     ...fields,
     name: URL.canParse(issuer) ? new URL(issuer).host : issuer,
-    buttonLabel: setupFormDefaults.buttonLabel,
-    buttonColor: setupFormDefaults.buttonColor,
+    buttonLabel: defaultButton.label,
+    buttonColor: defaultButton.color,
     tokenEndpointAuthMethod: "client_secret_basic",
   });
   const invalid = new Set<string>();

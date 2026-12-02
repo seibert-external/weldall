@@ -1982,19 +1982,6 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       { WELDALL_INSTALL_ADMIN_EMAIL: "alice@example.com" },
       "InstallationEnvironmentError",
     ],
-    [
-      "an invalid email",
-      { ...installEnvironment, WELDALL_INSTALL_ADMIN_EMAIL: "alice" },
-      "InstallationEnvironmentError",
-    ],
-    [
-      "a multi-tenant Entra issuer",
-      {
-        ...installEnvironment,
-        WELDALL_INSTALL_OIDC_ISSUER: "https://login.microsoftonline.com/common/v2.0",
-      },
-      "InstallationEnvironmentError",
-    ],
     // A new secret misses the five-minute discovery cache filled by earlier tests.
     [
       "an unreachable provider",

@@ -311,8 +311,6 @@ Create with `enabled: false`, apply, provision the credential in the UI, then ex
 
 Shared connections require an existing connector, an existing credential-manager user and a nonempty list of non-system use scopes (scopes may be declared in the same workspace). All connector/use scopes apply even to administrators and credential managers. Personal OAuth cannot be imported.
 
-After the first start, change a login provider created from the `WELDALL_INSTALL_*` variables here or in the UI; those variables act only once.
-
 Plans check credential presence and known prerequisites, not upstream token validity; planning/import neither decrypt secrets nor contact OpenBao. Activation/credential operations retain provider checks and fail closed. The login issuer is immutable; credential-bound client IDs or directory endpoints need explicit UI reprovisioning, not silent credential reuse.
 
 ### Identity administration and approval

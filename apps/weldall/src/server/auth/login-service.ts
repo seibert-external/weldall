@@ -412,10 +412,9 @@ async function commitInstallation(
  * Validates the provider through discovery first. The admin user is created verified but without an
  * account; the first login through the provider proves the email and links the identity.
  * Returns "absent" without variables and "ignored" once installed, so later starts never reconcile.
- * Returns "skipped" when another replica completed the installation during this start.
  */
 export async function completeInstallationFromEnvironment(): Promise<
-  "absent" | "ignored" | "skipped" | "completed"
+  "absent" | "ignored" | "completed"
 > {
   if (!installationVariablesSet().length) return "absent";
   if (await installationCompleted()) return "ignored";
@@ -426,7 +425,7 @@ export async function completeInstallationFromEnvironment(): Promise<
     const installations = await tx.$queryRaw<
       Array<{ state: string }>
     >`SELECT "state" FROM "LoginInstallation" WHERE "id" = 'default' FOR UPDATE`;
-    if (installations[0]?.state !== "UNINITIALIZED") return "skipped";
+    if (installations[0]?.state !== "UNINITIALIZED") return "ignored";
     const existing = await tx.user.findUnique({ where: { email: adminEmail } });
     if (existing && !existing.emailVerified) throw new LoginError("local_identity_conflict");
     const admin =
