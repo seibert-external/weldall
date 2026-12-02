@@ -8,8 +8,9 @@ import type { listManagedConnectorConfiguration } from "@/server/connectors/conf
 import type { listScopeOptions } from "@/server/admin/service";
 import { AtlassianConnectorDialog } from "./providers/atlassian-dialog";
 import { AtlassianMcpConnectorDialog } from "./providers/atlassian-mcp-dialog";
+import { MicrosoftConnectorDialog } from "./providers/microsoft-dialog";
 
-// Brand marks from Simple Icons (https://simpleicons.org), bundled locally.
+// Google and Atlassian marks from Simple Icons (https://simpleicons.org), bundled locally.
 function GoogleLogo() {
   return (
     <svg aria-hidden="true" width={20} height={20} viewBox="0 0 24 24" fill="#4285F4">
@@ -21,6 +22,16 @@ function AtlassianLogo() {
   return (
     <svg aria-hidden="true" width={20} height={20} viewBox="0 0 24 24" fill="#0052CC">
       <path d="M7.12 11.084a.683.683 0 00-1.16.126L.075 22.974a.703.703 0 00.63 1.018h8.19a.678.678 0 00.63-.39c1.767-3.65.696-9.203-2.406-12.52zM11.434.386a15.515 15.515 0 00-.906 15.317l3.95 7.9a.703.703 0 00.628.388h8.19a.703.703 0 00.63-1.017L12.63.38a.664.664 0 00-1.196.006z" />
+    </svg>
+  );
+}
+function MicrosoftLogo() {
+  return (
+    <svg aria-hidden="true" width={20} height={20} viewBox="0 0 21 21">
+      <path fill="#F25022" d="M0 0h10v10H0z" />
+      <path fill="#7FBA00" d="M11 0h10v10H11z" />
+      <path fill="#00A4EF" d="M0 11h10v10H0z" />
+      <path fill="#FFB900" d="M11 11h10v10H11z" />
     </svg>
   );
 }
@@ -74,6 +85,17 @@ export function ConnectorDialog({
         }
       />
     );
+  if (type === "microsoft")
+    return (
+      <MicrosoftConnectorDialog
+        {...props}
+        connector={
+          props.connector?.config.type === "microsoft"
+            ? { ...props.connector, config: props.connector.config }
+            : null
+        }
+      />
+    );
   return (
     <Dialog
       isOpen
@@ -108,6 +130,11 @@ export function ConnectorDialog({
                 label="Atlassian MCP"
                 icon={<AtlassianLogo />}
                 onClick={() => setType("atlassian-mcp")}
+              />
+              <Button
+                label="Microsoft 365"
+                icon={<MicrosoftLogo />}
+                onClick={() => setType("microsoft")}
               />
             </VStack>
           </LayoutContent>

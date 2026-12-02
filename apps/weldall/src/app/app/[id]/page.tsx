@@ -3,10 +3,9 @@ import { Button } from "@astryxdesign/core/Button";
 import { after } from "next/server";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { AnimatedSkillHeadline } from "../../_components/animated-skill-headline";
 import { DirectoryHeader } from "../../_components/directory-header";
 import { DirectoryUserMenu } from "../../_components/directory-user-menu";
-import { SkillNoiseBadge } from "../../_components/skill-noise-badge";
+import { SkillBadge } from "../../_components/skill-badge";
 import { isAdminEmail } from "@/server/admin/service";
 import { agentsOffered } from "@/server/agents/service";
 import { httpsHref } from "@/server/apps/href";
@@ -59,7 +58,7 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
         <Button href="/apps" label="All apps" size="sm" variant="secondary" />
 
         <header className="skill-detail-hero">
-          <AnimatedSkillHeadline title={app.name} />
+          <h1>{app.name}</h1>
           {appHref ? (
             <div className="mt-4">
               <Button
@@ -154,7 +153,7 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
                 <ul className="skill-scope-list">
                   {app.scopes.map((scope) => (
                     <li key={scope}>
-                      <SkillNoiseBadge tone="granted">{scope}</SkillNoiseBadge>
+                      <SkillBadge tone="granted">{scope}</SkillBadge>
                     </li>
                   ))}
                 </ul>

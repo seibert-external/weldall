@@ -5,6 +5,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack } from "@astryxdesign/core/Layout";
 import { Pagination } from "@astryxdesign/core/Pagination";
@@ -215,25 +216,27 @@ export function AgentsTable() {
   return (
     <>
       <HerocrumbsActions>
-        {source ? (
-          <Button
-            label={sourceName ? `Only ${sourceName}: show all` : "Show all resources"}
-            onClick={() => void setTableQuery({ source: null, page: 1 })}
-            type="button"
-            variant="secondary"
+        <div className="admin-table-action-row">
+          {source ? (
+            <Button
+              label={sourceName ? `Only ${sourceName}: show all` : "Show all resources"}
+              onClick={() => void setTableQuery({ source: null, page: 1 })}
+              type="button"
+              variant="secondary"
+            />
+          ) : null}
+          <TextInput
+            hasClear
+            isLabelHidden
+            label="Find agents"
+            onChange={(value) => void setTableQuery({ q: value || null, page: 1 })}
+            placeholder="Find agents…"
+            size="lg"
+            startIcon="search"
+            value={q}
+            width={280}
           />
-        ) : null}
-        <TextInput
-          hasClear
-          isLabelHidden
-          label="Find agents"
-          onChange={(value) => void setTableQuery({ q: value || null, page: 1 })}
-          placeholder="Find agents…"
-          size="lg"
-          startIcon="search"
-          value={q}
-          width={280}
-        />
+        </div>
       </HerocrumbsActions>
       {agentsQuery.error ? (
         <Banner
@@ -254,43 +257,45 @@ export function AgentsTable() {
             verticalAlign: "middle",
           }}
         >
-          <div className="w-full overflow-x-auto" role="group" aria-label="Shared agents table">
-            <table
-              className="admin-resizable-table table-fixed border-collapse text-left"
-              style={{ minWidth: "100%", width: table.getTotalSize() }}
-            >
-              <ResizableTableHeader table={table} />
-              <TableBody>
-                {table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id}>
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id} style={{ width: cell.column.getSize() }}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+          <Card>
+            <div className="w-full overflow-x-auto" role="group" aria-label="Shared agents table">
+              <table
+                className="admin-resizable-table table-fixed border-collapse text-left"
+                style={{ minWidth: "100%", width: table.getTotalSize() }}
+              >
+                <ResizableTableHeader table={table} />
+                <TableBody>
+                  {table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id} style={{ width: cell.column.getSize() }}>
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                  {!agentsQuery.isPending && table.getRowModel().rows.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={columns.length}>
+                        <Text color="secondary">
+                          {q
+                            ? "No shared agents match this search."
+                            : "No shared agents were discovered. A resource publishes them once “Discover agents from this resource” is on."}
+                        </Text>
                       </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-                {!agentsQuery.isPending && table.getRowModel().rows.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={columns.length}>
-                      <Text color="secondary">
-                        {q
-                          ? "No shared agents match this search."
-                          : "No shared agents were discovered. A resource publishes them once “Discover agents from this resource” is on."}
-                      </Text>
-                    </TableCell>
-                  </TableRow>
-                ) : null}
-                {agentsQuery.isPending ? (
-                  <TableRow>
-                    <TableCell colSpan={columns.length}>
-                      <Text color="secondary">Loading agents…</Text>
-                    </TableCell>
-                  </TableRow>
-                ) : null}
-              </TableBody>
-            </table>
-          </div>
+                    </TableRow>
+                  ) : null}
+                  {agentsQuery.isPending ? (
+                    <TableRow>
+                      <TableCell colSpan={columns.length}>
+                        <Text color="secondary">Loading agents…</Text>
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                </TableBody>
+              </table>
+            </div>
+          </Card>
         </TableContext.Provider>
         <div className="admin-table-footer">
           <Pagination

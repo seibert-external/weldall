@@ -10,6 +10,7 @@ describe("provider-derived connector capabilities", () => {
       ["google", ["http"]],
       ["atlassian", ["http"]],
       ["atlassian-mcp", ["mcp"]],
+      ["microsoft", ["http"]],
     ]);
     expect(
       connectorCapabilities({ ...getConnectorProvider("atlassian-mcp"), type: "future-provider" }),

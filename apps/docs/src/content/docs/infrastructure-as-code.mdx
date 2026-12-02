@@ -147,7 +147,7 @@ machines:
 
 Only public machine keys belong in the manifest.
 
-Managed connectors can also be declared in YAML. The manifest carries only public policy; OAuth client secrets are entered in the administration UI and are never accepted by the CLI. `envelopeProvider` is immutable after creation. Google connectors list exact Google OAuth scopes. Atlassian Cloud connectors must use resource-level grants, at least one allowed Jira or Confluence product scope, and at least one allowed site `cloudId`.
+Managed connectors can also be declared in YAML. The manifest carries only public policy; OAuth client secrets are entered in the administration UI and are never accepted by the CLI. `envelopeProvider` is immutable after creation. Google connectors list exact Google OAuth scopes. Atlassian Cloud connectors must use resource-level grants, at least one allowed Jira or Confluence product scope, and at least one allowed site `cloudId`. Microsoft connectors need the tenant ID and client ID as lowercase GUIDs and list Microsoft Graph permissions.
 
 ```yaml
 connectors:
@@ -184,6 +184,18 @@ connectors:
         - read:jira-user
       defaultScopes:
         - read:jira-work
+  microsoft:
+    key: microsoft
+    name: Microsoft 365
+    type: microsoft
+    enabled: false
+    envelopeProvider: LOCAL_ENV
+    requiredScopes: []
+    provider:
+      tenantId: 11111111-2222-3333-4444-555555555555
+      clientId: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+      allowedScopes:
+        - Mail.Read
 ```
 
 Connector manifests can be planned and applied like any other object. Manual UI edits to managed connector policy appear as drift, while provider secrets remain outside the manifest.
@@ -281,7 +293,7 @@ skills:
     lastUpdatedAt: "2026-08-20"
 ```
 
-`meta.appearance.icon` accepts canonical kebab-case names from the [Lucide icon catalog](https://lucide.dev/icons/). Gradient overrides are applied only when both colors in a light or dark pair are six-digit hex colors; otherwise Weldall uses the deterministic slug-based fallback.
+`meta.appearance.icon` accepts canonical kebab-case names from the [Lucide icon catalog](https://lucide.dev/icons/). Gradient overrides are applied only when both colors in a light or dark pair are six-digit hex colors; otherwise Weldall uses the deterministic slug-based fallback. The optional `meta.appearance.brandIcon` names a brand logo by its [Simple Icons](https://simpleicons.org/) slug, for example `hubspot`; Weldall shows that logo instead of `icon` on the brand's own color, ignoring the gradient overrides, and clients that do not know `brandIcon` keep showing `icon`. An unknown slug falls back to `icon`.
 
 The slug is the skill identity, so changing it replaces the skill. An IaC-managed skill remains editable in the admin UI; such edits are drift and the next apply restores the YAML state. Administrator-managed skills may override resource-published skills with the same canonical ID. Discovered skills and catalogs cannot be imported or managed.
 
