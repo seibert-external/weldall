@@ -15,7 +15,8 @@ const groupProviderIdentity = {
   name: z.string().trim().min(1).max(200),
   enabled: z.boolean(),
 };
-const entraObjectId = z
+/** A Microsoft Entra object ID (tenant, application, user or group), normalized to lowercase. */
+export const entraObjectIdSchema = z
   .string()
   .trim()
   .toLowerCase()
@@ -32,13 +33,13 @@ export const groupProviderConfigSchema = z.discriminatedUnion("adapterType", [
   z.strictObject({
     ...groupProviderIdentity,
     adapterType: z.literal("entra-id"),
-    tenantId: entraObjectId,
-    clientId: entraObjectId,
+    tenantId: entraObjectIdSchema,
+    clientId: entraObjectIdSchema,
   }),
 ]);
 export type GroupProviderConfig = z.output<typeof groupProviderConfigSchema>;
 /** Entra ID providers always call Microsoft Graph; the column records that real destination. */
-export const ENTRA_ID_GRAPH_ORIGIN = "https://graph.microsoft.com";
+const ENTRA_ID_GRAPH_ORIGIN = "https://graph.microsoft.com";
 
 /** Stored columns for a provider configuration. */
 export function groupProviderColumns(config: GroupProviderConfig) {

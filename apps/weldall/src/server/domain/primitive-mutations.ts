@@ -21,6 +21,7 @@ import {
   type MergedClientPolicy,
 } from "../policy/client-policy";
 import { scopeKeySchema } from "../policy/scope-key";
+import { entraObjectIdSchema } from "./secret-primitive-contracts";
 
 export type MutationSource =
   "admin_api" | "weldall_up" | "static_manifest_import" | "scope_delete_cascade";
@@ -643,8 +644,6 @@ export async function mutateEmailAssignment(
   return saved;
 }
 
-const ENTRA_GROUP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
 export async function mutateGroupAssignment(
   tx: Prisma.TransactionClient,
   input:
@@ -677,7 +676,10 @@ export async function mutateGroupAssignment(
         `Provider ${input.providerKey} was not found.`,
       );
     // Graph reports object IDs in lowercase; any other spelling would never match a membership.
-    if (provider.adapterType === "entra-id" && !ENTRA_GROUP_ID.test(groupId))
+    if (
+      provider.adapterType === "entra-id" &&
+      entraObjectIdSchema.safeParse(groupId).data !== groupId
+    )
       throw new PrimitiveMutationError(
         "INVALID_GROUP",
         `Entra ID group ${groupId} must be the group's object ID in lowercase.`,

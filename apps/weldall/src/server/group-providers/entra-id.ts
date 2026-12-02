@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { entraObjectIdSchema as entraIdSchema } from "../domain/secret-primitive-contracts";
 import { GroupProviderRequestError, readBoundedBody } from "./management-api-v1";
 import type {
   GroupProviderAdapter,
@@ -16,12 +17,6 @@ const REQUEST_TIMEOUT_MS = 5_000;
 // Graph allows at most 15 values in an `in` filter.
 const MAX_IDS_PER_FILTER = 15;
 const TOKEN_REFRESH_MARGIN_MS = 60_000;
-
-export const entraIdSchema = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
 const graphGroupSchema = z.object({
   id: entraIdSchema,
@@ -60,7 +55,6 @@ export class EntraIdAdapter implements GroupProviderAdapter {
   constructor(
     private readonly config: EntraIdConfig,
     private readonly request: typeof fetch = fetch,
-    private readonly now: () => number = Date.now,
   ) {}
 
   async searchGroups(query: string, limit: number): Promise<GroupProviderGroup[]> {
@@ -71,7 +65,7 @@ export class EntraIdAdapter implements GroupProviderAdapter {
     const result = page(graphGroupSchema).parse(
       await this.graph(`/groups?${params}`, { advanced: Boolean(term) }),
     );
-    return result.value.slice(0, top).map(mapGroup);
+    return result.value.map(mapGroup);
   }
 
   async getGroups(groupIds: string[]): Promise<GroupProviderGroup[]> {
@@ -170,7 +164,7 @@ export class EntraIdAdapter implements GroupProviderAdapter {
 
   private async accessToken(key: string): Promise<string> {
     const cached = tokenCache.get(key);
-    if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > this.now()) return cached.token;
+    if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > Date.now()) return cached.token;
     const tenant = entraIdSchema.parse(this.config.tenantId);
     const response = await this.send(`${LOGIN}/${tenant}/oauth2/v2.0/token`, {
       method: "POST",
@@ -189,7 +183,7 @@ export class EntraIdAdapter implements GroupProviderAdapter {
     const token = tokenResponseSchema.parse(response.body);
     tokenCache.set(key, {
       token: token.access_token,
-      expiresAt: this.now() + token.expires_in * 1000,
+      expiresAt: Date.now() + token.expires_in * 1000,
     });
     return token.access_token;
   }

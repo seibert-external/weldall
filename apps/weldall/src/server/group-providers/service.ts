@@ -5,6 +5,7 @@ import {
   groupProviderColumns,
   groupProviderConfigSchema,
   groupProviderDestination,
+  entraObjectIdSchema,
   publicGroupProvider,
   type GroupProviderConfig,
 } from "../domain/secret-primitive-contracts";
@@ -583,10 +584,8 @@ function withConnection(
 }
 
 function parseEntraId(raw: string, label: string): string {
-  const value = raw.trim().toLowerCase();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)) {
-    throw new AdminDomainError("INVALID_PROVIDER", `Enter the ${label} as a GUID.`);
-  }
+  const value = entraObjectIdSchema.safeParse(raw).data;
+  if (!value) throw new AdminDomainError("INVALID_PROVIDER", `Enter the ${label} as a GUID.`);
   return value;
 }
 
