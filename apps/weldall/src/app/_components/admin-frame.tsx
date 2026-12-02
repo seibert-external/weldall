@@ -139,10 +139,22 @@ export function AdminFrame({ children }: { children: ReactNode }) {
                 isSelected={selected("/admin/agents")}
               />
               <SectionNavItem
+                label="Apps"
+                href="/admin/apps"
+                icon={AppIcon}
+                isSelected={selected("/admin/apps")}
+              />
+              <SectionNavItem
                 label="Audit logs"
                 href="/admin/audit"
                 icon={AuditIcon}
                 isSelected={selected("/admin/audit")}
+              />
+              <SectionNavItem
+                label="Client policies"
+                href="/admin/client-policies"
+                icon={PolicyIcon}
+                isSelected={selected("/admin/client-policies")}
               />
               <SectionNavItem
                 label="CLI"
@@ -254,6 +266,15 @@ function AuditIcon(props: IconProps) {
   );
 }
 
+function PolicyIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6z" />
+      <path d="m9 12 2 2 4-4" />
+    </IconBase>
+  );
+}
+
 function CliIcon(props: IconProps) {
   return (
     <IconBase {...props}>
@@ -335,6 +356,15 @@ function AgentIcon(props: IconProps) {
     <IconBase {...props}>
       <path d="M12 3v3M6 6h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
       <path d="M9 12h.01M15 12h.01M9 16h6" />
+    </IconBase>
+  );
+}
+
+function AppIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M4 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
+      <path d="M4 9h16M8 6.5h.01M11 6.5h.01" />
     </IconBase>
   );
 }

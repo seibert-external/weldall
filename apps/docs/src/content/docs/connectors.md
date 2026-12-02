@@ -96,7 +96,8 @@ Requests use `api.atlassian.com`, not the site's own domain. For Confluence page
 Create a **Single tenant only** app registration and a client secret in the [Microsoft Entra admin center](https://entra.microsoft.com); [How to: Entra ID](../entra-id/) shows the steps. Add `https://weldall.example.com/api/connectors/microsoft/callback` with your Weldall origin as a redirect URI of the **Web** platform. Under **API permissions**, add these delegated Microsoft Graph permissions:
 
 - always: `openid`, `profile`, `offline_access` and `User.Read`
-- as needed: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` or `Calendars.Read`
+- to read, as needed: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` or `Calendars.Read`
+- to write, as needed: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite`
 
 Only the global Microsoft cloud is supported.
 
@@ -105,7 +106,7 @@ Only the global Microsoft cloud is supported.
 If users may not consent to apps in your tenant, an administrator must select **Grant admin consent** for these permissions.
 
 :::caution[Consent and allowed permissions must match]
-Microsoft issues tokens with **every** Graph permission consented for the app, even if fewer were requested. Weldall rejects a token that does not match the connector's permissions exactly, so users approve all of them. For different sets, use separate app registrations and connectors. After a change, update both sides, revoke removed user consents and ask users to reconnect.
+Microsoft issues tokens with **every** Graph permission consented for the app, even if fewer were requested. Weldall rejects a token that does not match the connector's permissions exactly, so users approve all of them. For different sets, use separate app registrations and connectors: a read-only and a write connector that share one app fail with `grant_mismatch`. After a change, update both sides, revoke removed user consents and ask users to reconnect.
 :::
 
 ### 3. Add the connector
@@ -122,7 +123,17 @@ weldall request --connection my-microsoft \
   'https://graph.microsoft.com/v1.0/me/messages?$top=5&$select=subject,from'
 ```
 
-This example needs the `Mail.Read` permission. Only Microsoft Graph `v1.0` URLs are accepted, not `beta`. `subscriptions` and `$batch` are not supported; address items in a folder named `subscriptions` by ID. All offered permissions are read-only.
+This example needs the `Mail.Read` permission. Only Microsoft Graph `v1.0` URLs are accepted, not `beta`. `subscriptions` and `$batch` are not supported; address items in a folder named `subscriptions` by ID.
+
+### Writing
+
+A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. It cannot send mail. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete` and moving mail or mail folders for every Microsoft connector.
+
+`Sites.Selected` reaches only the SharePoint sites an administrator granted to the app, with the role (`read` or `write`) granted per site. Grant each site with `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` from an app that holds `Sites.FullControl.All`, naming this connector's application (client) ID. A user can then write only where both their own access and the site role allow it. `Sites.Selected` cannot be combined with `Files.Read.All`, `Files.ReadWrite.All` or `Sites.Read.All`, which reach every site.
+
+:::caution[Confirm every change]
+Mails and files can contain instructions aimed at the agent. Give every group whose members get the scopes of a write connector the [client policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, so the client shows each change for confirmation. The most permissive mode among an employee's groups wins, so check their other groups too: one group with `smart_approve` or `auto` lifts it.
+:::
 
 :::note[File contents]
 Download files with `/contentStream` instead of `/content`: Graph answers `/content` with a redirect to another host, and Weldall does not follow provider redirects.
@@ -130,6 +141,25 @@ Download files with `/contentStream` instead of `/content`: Graph answers `/cont
 
 :::note[Disconnect]
 `weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.
+:::
+
+## Files in the desktop client
+
+In a desktop client with the Weldall extension, the agent can work with files. An employee asks for a summary of a Word report in OneDrive, and the agent opens the file. Another employee drags a signed PDF into the chat and asks the agent to store it in a SharePoint folder, and the agent uploads it.
+
+**Opening files.** The agent can open Word, Excel, PowerPoint and PDF files from a connection. The extension saves a copy in the chat's working folder, checks that the file starts like the requested type and gives the agent its path to read. The extension removes copies the agent has not changed when it stops.
+
+**Uploading files.** The agent can upload only files the employee attached to the chat, by dragging them in or with the paperclip. It cannot pick other files from the computer. When the client asks to confirm the change, the confirmation lists the files. Uploads work with a connection or a [resource](../service-configuration/), for example to attach a PDF to a record in your own service.
+
+Administrators do not switch these features on separately. The employee needs a connection whose permissions allow the operation: a read permission such as Microsoft `Files.Read` to open files, and a write permission such as `Files.ReadWrite` to upload them (see [Writing](#writing)). An upload to a resource needs the Weldall scope its skill names.
+
+:::note[Limits]
+
+- Through a connection, Weldall transfers at most 10 MB per request, in both directions.
+- The agent can open at most 25 MB per file and 100 MB per chat session. Other file types are not supported.
+- An upload can be at most 100 MB per file.
+- A client that does not report the attached files to the extension cannot upload any file.
+
 :::
 
 ## Request limits

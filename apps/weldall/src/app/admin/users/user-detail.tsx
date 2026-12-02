@@ -105,6 +105,31 @@ export function UserDetail({ userId }: { userId: string }) {
         ) : null}
         <AccessTabs access={user.access} />
       </section>
+      <section className="grid grid-cols-1 gap-4" aria-labelledby="user-policy-title">
+        <div className="grid gap-1">
+          <h2 className="m-0 text-xl font-semibold" id="user-policy-title">
+            Client policy
+          </h2>
+          <Text color="secondary">
+            The merged policy this person&apos;s desktop client receives, as{" "}
+            <code>weldall policy --json</code> prints it. Group instructions are not part of it.
+          </Text>
+        </div>
+        {user.access.clientPolicy ? (
+          <Card padding={4}>
+            <pre className="m-0 overflow-auto whitespace-pre-wrap text-xs">
+              {JSON.stringify(user.access.clientPolicy, null, 2)}
+            </pre>
+          </Card>
+        ) : (
+          <Banner
+            container="card"
+            status="warning"
+            title="No policy is served right now"
+            description="A group lookup failed. Until it succeeds, Weldall serves this person no policy and their client keeps its last one."
+          />
+        )}
+      </section>
       <section className="grid grid-cols-1 gap-4" aria-labelledby="user-audit-title">
         <div className="grid gap-1">
           <h2 className="m-0 text-xl font-semibold" id="user-audit-title">

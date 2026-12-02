@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@weldall/db";
-import { createScope, deleteScope, type AdminActor } from "../src/server/admin/service.js";
+import { createScope, deleteScope, getUser, type AdminActor } from "../src/server/admin/service.js";
 import {
   createGroupAssignments,
   createGroupProvider,
@@ -13,7 +13,15 @@ import {
   testGroupProvider,
   updateGroupProvider,
 } from "../src/server/group-providers/service.js";
-import { effectiveScopesFor, exchangePolicyFor } from "../src/server/policy/resources.js";
+import {
+  listGroupClientPolicies,
+  updateGroupClientPolicy,
+} from "../src/server/client-policies/service.js";
+import {
+  effectivePolicyFor,
+  effectiveScopesFor,
+  exchangePolicyFor,
+} from "../src/server/policy/resources.js";
 
 const runId = randomUUID().replaceAll("-", "");
 const email = `group-policy-${runId}@example.com`;
@@ -202,6 +210,52 @@ describe("group provider administration and effective policy", () => {
       groupId: "finance",
       scopes: ["expenses:create", "expenses:delete", "weldall:administer", "weldall:login"],
     });
+    // An admin switches the sandbox on for the group; members get it in their merged policy.
+    let groupPolicy = await updateGroupClientPolicy(
+      {
+        id: assignment.id,
+        policy: { version: 1, sandbox: true },
+        expectedVersion: assignment.version,
+      },
+      actor,
+    );
+    expect(groupPolicy).toMatchObject({ version: 3, policy: { version: 1, sandbox: true } });
+    await expect(effectivePolicyFor(email)).resolves.toMatchObject({
+      policy: { sandbox: true },
+    });
+    const policyAudit = await db.auditEvent.findFirstOrThrow({
+      where: { subjectId: assignment.id, eventType: "client_policy.updated" },
+    });
+    expect(policyAudit.metadata).toMatchObject({
+      target: "group",
+      changedFields: ["sandbox"],
+      source: "admin_api",
+    });
+    // Editing the policy keeps the scopes, and editing the scopes keeps the policy.
+    assignment = await replaceGroupAssignment(
+      { id: assignment.id, scopeKeys: assignment.scopes, expectedVersion: groupPolicy.version },
+      actor,
+    );
+    groupPolicy = (await listGroupClientPolicies()).find(({ id }) => id === assignment.id)!;
+    expect(groupPolicy.policy).toEqual({ version: 1, sandbox: true });
+    await expect(
+      updateGroupClientPolicy(
+        { id: assignment.id, policy: { version: 1, sandbox: true }, expectedVersion: 1 },
+        actor,
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    groupPolicy = await updateGroupClientPolicy(
+      { id: assignment.id, policy: null, expectedVersion: groupPolicy.version },
+      actor,
+    );
+    expect(groupPolicy.policy).toBeNull();
+    assignment = await getGroupAssignment(assignment.id);
+    expect(assignment.scopes).toEqual([
+      "expenses:create",
+      "expenses:delete",
+      "weldall:administer",
+      "weldall:login",
+    ]);
     await expect(getGroupAssignment("missing-assignment")).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
@@ -298,7 +352,10 @@ describe("group provider administration and effective policy", () => {
     malformedUserDetail = true;
     memberGroups = ["finance"];
     await expect(effectiveScopesFor(email)).resolves.toEqual(["expenses:read"]);
+    // Like `GET /api/me/policy`, the person page shows no policy while a group lookup fails.
+    expect((await getUser(avatarUserId)).access.clientPolicy).toBeNull();
     malformedUserDetail = false;
+    expect((await getUser(avatarUserId)).access.clientPolicy).not.toBeNull();
 
     const policy = await exchangePolicyFor({
       email,

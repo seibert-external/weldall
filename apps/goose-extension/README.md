@@ -103,7 +103,32 @@ transport; actual iframe rendering in an installed Goose remains a separate acce
 The `get` and `send` tools normally parse text and JSON responses automatically. For an endpoint
 documented to return textual bytes with another content type, such as Gmail's `multipart/mixed`
 batch response, set `responseMode` to `text`. The response is returned inline under the extension's
-existing output limits. Binary downloads and saving responses to local files remain unsupported.
+existing output limits.
+
+## Opening files from a connection
+
+`get` with `responseMode` `docx`, `xlsx`, `pptx` or `pdf` saves the response in the chat's working
+folder, which Goose names with each call, and returns its path. Limits are 25 MB per file and 100 MB
+per session (one extension process); files unchanged since are removed when the session ends.
+
+## File uploads
+
+`send` takes at most one body: `json`, `text`, `file` or `form`.
+
+- `file`: absolute path of a file sent as the whole body (`--upload-file`). Without a
+  `Content-Type` header the CLI sends `application/octet-stream`.
+- `form`: multipart parts (`--form`), each `{ name, value }` for a text field or
+  `{ name, file, type? }` for a file. `type` defaults to `application/octet-stream`. A name
+  must not contain `=`, a text value must not start with `@`, and no `Content-Type` header is
+  allowed.
+
+Only files the user attached to the chat can be uploaded. The host sets
+`WELDALL_GOOSE_ATTACHED_LIST` to the path of a file it writes, with one resolved absolute path
+per line. The extension reads that list on every call. A path to upload must resolve, links
+included, to a regular file of at most 100 MB whose resolved path equals a line of the list as
+written; list lines are not resolved again, so a listed file later replaced by a link does not
+match. The CLI receives the resolved path. Otherwise `send` refuses before the CLI runs. Without
+the variable, as in stock Goose, every upload is refused.
 
 ## Request retries and managed connections
 

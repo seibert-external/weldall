@@ -1,5 +1,12 @@
 # @weldall/goose
 
+## 0.5.0
+
+### Minor Changes
+
+- c2a0a70: `send` uploads files the user attached to the chat: `file` sends one as the request body, `form` sends multipart parts. Uploads are allowed only for files listed in `WELDALL_GOOSE_ATTACHED_LIST`, which the host writes.
+- 1118684: The agent can open Word, Excel, PowerPoint and PDF files from a connection and sees each connection's usage hints.
+
 ## 0.4.6
 
 ### Patch Changes
