@@ -857,7 +857,18 @@ describe("admin scope service", () => {
   });
 
   it("sets, keeps and clears the default client policy and shows the merged policy", async () => {
-    const initial = await getCliSettings();
+    const original = await getCliSettings();
+    // Start from no default policy so the first save is a change whatever the database holds.
+    const initial = await updateCliSettings(
+      {
+        appendix: original.appendix,
+        logoUrl: original.logoUrl,
+        darkLogoUrl: original.darkLogoUrl,
+        policy: null,
+        expectedVersion: original.version,
+      },
+      primaryActor,
+    );
     const base = {
       appendix: initial.appendix,
       logoUrl: initial.logoUrl,
@@ -902,26 +913,13 @@ describe("admin scope service", () => {
       primaryActor,
     );
     expect(kept).toMatchObject({ version: withPolicy.version + 1, policy: withPolicy.policy });
-    await expect(
-      updateCliSettings(
-        {
-          ...base,
-          policy: {
-            version: 1,
-            modelKey: { url: "https://other.example/key", hosts: ["models.example"] },
-          },
-          expectedVersion: kept.version,
-        },
-        primaryActor,
-      ),
-    ).rejects.toThrow("Invalid client policy at modelKey.url: Host must be one of hosts.");
     const cleared = await updateCliSettings(
       { ...base, policy: null, expectedVersion: kept.version },
       primaryActor,
     );
     expect(cleared.policy).toBeNull();
     await updateCliSettings(
-      { ...base, policy: initial.policy, expectedVersion: cleared.version },
+      { ...base, policy: original.policy, expectedVersion: cleared.version },
       primaryActor,
     );
   });

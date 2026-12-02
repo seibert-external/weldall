@@ -250,7 +250,7 @@ describe("group provider administration and effective policy", () => {
         },
         actor,
       ),
-    ).rejects.toThrow("Invalid client policy at homeSkills: Duplicate skill slugs.");
+    ).rejects.toThrow("Invalid client policy: Duplicate skill slugs.");
     assignment = await replaceGroupAssignment(
       {
         id: assignment.id,

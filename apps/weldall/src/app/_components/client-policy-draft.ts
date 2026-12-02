@@ -1,5 +1,4 @@
 import {
-  CLIENT_POLICY_APPROVAL_MODES,
   clientPolicySchema,
   defaultClientPolicySchema,
   type ClientPolicy,
@@ -45,8 +44,6 @@ const DRAFT_FIELD: Record<PolicyField, keyof ClientPolicyDraft> = {
   instructions: "instructions",
   modelKey: "modelKeyUrl",
 };
-
-export const APPROVAL_MODE_OPTIONS = CLIENT_POLICY_APPROVAL_MODES;
 
 export function draftFromPolicy(
   policy: ClientPolicy | DefaultClientPolicy | null,

@@ -27,7 +27,6 @@ import {
 } from "../domain/primitive-mutations";
 import {
   canonicalPolicyJson,
-  defaultClientPolicySchema,
   withoutInstructions,
   type ClientPolicyWithoutInstructions,
   type DefaultClientPolicy,
@@ -460,7 +459,7 @@ export async function updateCliSettings(
       "The CLI appendix must contain at most 100,000 characters.",
     );
   }
-  const policy = parseDefaultPolicy(input.policy);
+  const { policy } = input;
   return db.$transaction(async (tx) => {
     // The policy is also written by IaC apply, which holds this lock.
     await lockConfigurationChanges(tx);
@@ -1640,18 +1639,6 @@ function mutationActor(actor: AdminActor): MutationActor {
     ...(actor.correlationId ? { correlationId: actor.correlationId } : {}),
     source: "admin_api",
   };
-}
-
-/** Validates with the SDK schema, the same one IaC uses, and names the failing field. */
-function parseDefaultPolicy(value: DefaultClientPolicy | null | undefined) {
-  if (value === undefined || value === null) return value;
-  const parsed = defaultClientPolicySchema.safeParse(value);
-  if (parsed.success) return parsed.data;
-  const issue = parsed.error.issues[0];
-  throw new AdminDomainError(
-    "INVALID_CLI_SETTINGS",
-    `Invalid client policy${issue?.path.length ? ` at ${issue.path.join(".")}` : ""}: ${issue?.message ?? "unknown error"}.`,
-  );
 }
 
 function mapPrimitiveError(error: unknown): unknown {

@@ -1,12 +1,12 @@
 "use client";
 
+import { CLIENT_POLICY_APPROVAL_MODES } from "@weldall/sdk";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import {
-  APPROVAL_MODE_OPTIONS,
   type ClientPolicyDraft,
   type ClientPolicyDraftErrors,
   type ClientPolicyKind,
@@ -35,9 +35,6 @@ const HINTS: Record<ClientPolicyKind, Record<string, string>> = {
   default: {
     intro:
       "Applies to everyone. A group's policy replaces a field it sets. Leave a field not set to let the client decide.",
-    approvalMode: "",
-    shell: "",
-    sandbox: "",
     homeSkills: "One skill slug per line.",
     extensions: 'JSON, e.g. {"developer": false}.',
     models:
@@ -78,7 +75,10 @@ export function ClientPolicyFields({
       <Text color="secondary">{hints.intro}</Text>
       <Selector
         label="Approval mode"
-        options={[NOT_SET, ...APPROVAL_MODE_OPTIONS.map((mode) => ({ value: mode, label: mode }))]}
+        options={[
+          NOT_SET,
+          ...CLIENT_POLICY_APPROVAL_MODES.map((mode) => ({ value: mode, label: mode })),
+        ]}
         {...common("approvalMode")}
       />
       <Selector label="Shell" options={TOGGLE_OPTIONS} {...common("shell")} />
