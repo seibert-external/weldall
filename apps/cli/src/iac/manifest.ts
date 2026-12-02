@@ -276,8 +276,12 @@ function validateMicrosoftConfiguration(value: unknown) {
   const known = new Set([
     "Files.Read",
     "Files.Read.All",
+    "Files.ReadWrite",
+    "Files.ReadWrite.All",
     "Sites.Read.All",
+    "Sites.Selected",
     "Mail.Read",
+    "Mail.ReadWrite",
     "Calendars.Read",
   ]);
   const allowed = value.allowedScopes;
