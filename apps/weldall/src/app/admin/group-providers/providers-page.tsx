@@ -524,9 +524,9 @@ function ProviderDialog({
                   <form.Field
                     name="baseUrl"
                     validators={{
-                      onBlur: ({ value, fieldApi }) => validateBaseUrl(value),
-                      onChange: ({ value, fieldApi }) => validateBaseUrl(value),
-                      onSubmit: ({ value, fieldApi }) => validateBaseUrl(value),
+                      onBlur: ({ value }) => validateBaseUrl(value),
+                      onChange: ({ value }) => validateBaseUrl(value),
+                      onSubmit: ({ value }) => validateBaseUrl(value),
                     }}
                   >
                     {(field) => (
