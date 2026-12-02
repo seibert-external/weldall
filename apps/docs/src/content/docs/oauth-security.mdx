@@ -56,7 +56,7 @@ The agent runs `weldall request` and receives only the service's response. It kn
 - **No leak through the context.** If a token entered the agent's context, it could escape through logs, transmission, or a prompt token dump. Because the agent never sees the token, it cannot enter its context in the first place.
 - **No forwarding through the chat.** An agent cannot send a token in a chat response because it does not hold it at all. Even an otherwise intercepted access token would be worthless: it is bound to the CLI's device key via DPoP and cannot be used on another device.
 
-Even if something did leak, it would not last long: tokens are **short-lived**, and DPoP **replay protection** makes them valid for exactly one request. An intercepted token therefore loses its value quickly.
+Even if something did leak, it would not last long: tokens are **short-lived**, and DPoP binds them to a key that stays on the device; each request needs a fresh single-use proof signed with it. An intercepted token alone is therefore useless and expires quickly.
 
 ## Central access control
 
