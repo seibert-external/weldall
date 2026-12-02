@@ -208,7 +208,7 @@ cli:
 
 ### Client policy
 
-A client policy sets how a desktop client with the Weldall extension behaves for an employee: the approval mode, which extensions are forced on or off, whether the shell is available, whether a chat's shell commands and file tools stay inside the chat's project folder (the sandbox), and which models the employee may pick. Set a default on the `cli` block and a policy per group assignment:
+A client policy sets how a desktop client with the Weldall extension behaves for an employee: the approval mode, which extensions are forced on or off, whether the shell is available, whether a chat's shell commands and file tools stay inside the chat's project folder (the sandbox), and which models the employee may pick. Set a default on the `cli` block and a policy per group assignment. Administrators without IaC set the same fields in the admin UI: the default on the CLI page, a group's policy on its group assignment page. A person's page shows their merged policy, the same result as `weldall policy --json`. On a managed group assignment, a UI change to the policy appears as drift.
 
 ```yaml
 cli:
@@ -261,7 +261,7 @@ A client whose build offers the sandbox applies `sandbox: true` on macOS; on Win
 
 Leaving out `cli.policy` keeps the current default and `null` removes it. A group assignment without `policy` has no policy. A group assignment needs at least one scope, so a group that only needs a policy still lists one scope. Because `logoUrl` is required in the `cli` block, restate the current logo when you set a default policy.
 
-Every change to a default or group policy writes a `client_policy.updated` audit event with the changed field names and SHA-256 digests of the old and new policy. The event never carries the policy content; the IaC repository is its history.
+Every change to a default or group policy writes a `client_policy.updated` audit event with the changed field names and SHA-256 digests of the old and new policy. The event never carries the policy content; for a policy kept in IaC, the repository is its history.
 
 Administrator-managed skills use inline Markdown and explicitly declare every configurable field:
 

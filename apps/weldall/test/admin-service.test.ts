@@ -856,6 +856,76 @@ describe("admin scope service", () => {
     );
   });
 
+  it("sets, keeps and clears the default client policy and shows the merged policy", async () => {
+    const initial = await getCliSettings();
+    const base = {
+      appendix: initial.appendix,
+      logoUrl: initial.logoUrl,
+      darkLogoUrl: initial.darkLogoUrl,
+    };
+    const withPolicy = await updateCliSettings(
+      {
+        ...base,
+        policy: { version: 1, approvalMode: "approve", sandbox: true },
+        expectedVersion: initial.version,
+      },
+      primaryActor,
+    );
+    expect(withPolicy).toMatchObject({
+      policy: { version: 1, approvalMode: "approve", sandbox: true },
+      version: initial.version + 1,
+    });
+    // A policy-only change writes the policy event, not a branding event.
+    const events = await db.auditEvent.findMany({
+      where: {
+        actorId: primaryUserId,
+        subjectType: "cli_settings",
+        occurredAt: { gte: new Date(withPolicy.updatedAt) },
+      },
+    });
+    expect(events.map((event) => event.eventType)).toEqual(["client_policy.updated"]);
+    expect(events[0]!.metadata).toMatchObject({
+      target: "default",
+      changedFields: expect.arrayContaining(["sandbox"]),
+      source: "admin_api",
+    });
+    const user = await getUser(primaryUserId);
+    expect(user.access.clientPolicy).toMatchObject({ approvalMode: "approve", sandbox: true });
+    expect(user.access.clientPolicy).not.toHaveProperty("instructions");
+
+    const kept = await updateCliSettings(
+      {
+        ...base,
+        appendix: `${initial.appendix}\nKept policy ${runId}.`,
+        expectedVersion: withPolicy.version,
+      },
+      primaryActor,
+    );
+    expect(kept).toMatchObject({ version: withPolicy.version + 1, policy: withPolicy.policy });
+    await expect(
+      updateCliSettings(
+        {
+          ...base,
+          policy: {
+            version: 1,
+            modelKey: { url: "https://other.example/key", hosts: ["models.example"] },
+          },
+          expectedVersion: kept.version,
+        },
+        primaryActor,
+      ),
+    ).rejects.toThrow("Invalid client policy at modelKey.url: Host must be one of hosts.");
+    const cleared = await updateCliSettings(
+      { ...base, policy: null, expectedVersion: kept.version },
+      primaryActor,
+    );
+    expect(cleared.policy).toBeNull();
+    await updateCliSettings(
+      { ...base, policy: initial.policy, expectedVersion: cleared.version },
+      primaryActor,
+    );
+  });
+
   it("creates, filters, updates, renders, and deletes skills", async () => {
     const publicSkill = await createSkill(
       {

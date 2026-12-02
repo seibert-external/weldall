@@ -13,7 +13,11 @@ import {
   testGroupProvider,
   updateGroupProvider,
 } from "../src/server/group-providers/service.js";
-import { effectiveScopesFor, exchangePolicyFor } from "../src/server/policy/resources.js";
+import {
+  effectivePolicyFor,
+  effectiveScopesFor,
+  exchangePolicyFor,
+} from "../src/server/policy/resources.js";
 
 const runId = randomUUID().replaceAll("-", "");
 const email = `group-policy-${runId}@example.com`;
@@ -202,6 +206,61 @@ describe("group provider administration and effective policy", () => {
       groupId: "finance",
       scopes: ["expenses:create", "expenses:delete", "weldall:administer", "weldall:login"],
     });
+    expect(assignment.policy).toBeNull();
+
+    // An admin switches the sandbox on for the group; members get it in their merged policy.
+    assignment = await replaceGroupAssignment(
+      {
+        id: assignment.id,
+        scopeKeys: assignment.scopes,
+        policy: { version: 1, sandbox: true },
+        expectedVersion: assignment.version,
+      },
+      actor,
+    );
+    expect(assignment).toMatchObject({ version: 3, policy: { version: 1, sandbox: true } });
+    await expect(effectivePolicyFor(email)).resolves.toMatchObject({
+      policy: { sandbox: true },
+    });
+    const policyAudit = await db.auditEvent.findFirstOrThrow({
+      where: { subjectId: assignment.id, eventType: "client_policy.updated" },
+    });
+    expect(policyAudit.metadata).toMatchObject({
+      target: "group",
+      changedFields: ["sandbox"],
+      source: "admin_api",
+    });
+    // Saving without a policy keeps it; an invalid policy names the failing field.
+    assignment = await replaceGroupAssignment(
+      {
+        id: assignment.id,
+        scopeKeys: assignment.scopes,
+        expectedVersion: assignment.version,
+      },
+      actor,
+    );
+    expect(assignment.policy).toEqual({ version: 1, sandbox: true });
+    await expect(
+      replaceGroupAssignment(
+        {
+          id: assignment.id,
+          scopeKeys: assignment.scopes,
+          policy: { version: 1, homeSkills: ["a", "a"] },
+          expectedVersion: assignment.version,
+        },
+        actor,
+      ),
+    ).rejects.toThrow("Invalid client policy at homeSkills: Duplicate skill slugs.");
+    assignment = await replaceGroupAssignment(
+      {
+        id: assignment.id,
+        scopeKeys: assignment.scopes,
+        policy: null,
+        expectedVersion: assignment.version,
+      },
+      actor,
+    );
+    expect(assignment.policy).toBeNull();
     await expect(getGroupAssignment("missing-assignment")).rejects.toMatchObject({
       code: "NOT_FOUND",
     });

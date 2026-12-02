@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import {
+  draftFromPolicy,
+  policyFromDraft,
+  policyToSave,
+} from "../src/app/_components/client-policy-draft";
+
+describe("client policy draft", () => {
+  it("builds a group policy from the form and leaves unset fields out", () => {
+    const draft = { ...draftFromPolicy(null), sandbox: "on" as const };
+    expect(policyFromDraft("group", draft, null)).toEqual({
+      policy: { version: 1, sandbox: true },
+    });
+  });
+
+  it("round-trips every field of a stored policy", () => {
+    const policy = {
+      version: 1 as const,
+      approvalMode: "smart_approve" as const,
+      shell: false,
+      sandbox: true,
+      homeSkills: ["basics.search", "expenses.review"],
+      extensions: { developer: false },
+      models: {
+        provider: "example-provider",
+        allowed: [{ name: "example-large", context_limit: 200000, supports_vision: true }],
+      },
+      modelKey: { url: "https://models.example.com/key", hosts: ["models.example.com"] },
+    };
+    const draft = draftFromPolicy(policy);
+    expect(policyFromDraft("default", draft, null)).toEqual({ policy });
+    expect(policyToSave("default", draft, policy)).toBeUndefined();
+  });
+
+  it("clears the policy when no field is set", () => {
+    const stored = { version: 1 as const, shell: true };
+    const draft = { ...draftFromPolicy(stored), shell: "unset" as const };
+    expect(policyToSave("group", draft, stored)).toBeNull();
+  });
+
+  it("keeps an untouched empty home-skills list while another field changes", () => {
+    const stored = { version: 1 as const, homeSkills: [] };
+    const draft = { ...draftFromPolicy(stored), sandbox: "on" as const };
+    expect(policyToSave("default", draft, stored)).toEqual({
+      version: 1,
+      homeSkills: [],
+      sandbox: true,
+    });
+  });
+
+  it("puts errors on the field that caused them", () => {
+    const draft = {
+      ...draftFromPolicy(null),
+      extensions: "{not json",
+      homeSkills: "a\na",
+      modelKeyUrl: "http://models.example.com/key",
+      modelKeyHosts: "models.example.com",
+    };
+    expect(policyFromDraft("default", draft, null)).toEqual({
+      errors: { extensions: "Enter valid JSON or leave the field empty." },
+    });
+    expect(policyFromDraft("default", { ...draft, extensions: "" }, null)).toEqual({
+      errors: {
+        homeSkills: "Duplicate skill slugs.",
+        modelKeyUrl: "url: Must be an absolute https URL.",
+      },
+    });
+  });
+
+  it("ignores fields the policy kind cannot carry", () => {
+    const draft = { ...draftFromPolicy(null), instructions: "Be brief.", modelKeyUrl: "x" };
+    expect(policyFromDraft("default", { ...draft, modelKeyUrl: "" }, null)).toEqual({
+      policy: null,
+    });
+    expect(policyFromDraft("group", draft, null)).toEqual({
+      policy: { version: 1, instructions: "Be brief." },
+    });
+  });
+});

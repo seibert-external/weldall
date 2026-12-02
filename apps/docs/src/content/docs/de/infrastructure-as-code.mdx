@@ -208,7 +208,7 @@ cli:
 
 ### Client-Policy
 
-Eine Client-Policy legt fest, wie sich ein Desktop-Client mit der Weldall-Extension für Mitarbeitende verhält: den Freigabemodus, welche Extensions erzwungen an oder aus sind, ob die Shell verfügbar ist, ob Shell-Befehle und Datei-Tools eines Chats im Projektordner des Chats bleiben (die Sandbox) und welche Modelle zur Auswahl stehen. Eine Standard-Policy steht im `cli`-Block, eine Policy pro Gruppenzuweisung in der Zuweisung:
+Eine Client-Policy legt fest, wie sich ein Desktop-Client mit der Weldall-Extension für Mitarbeitende verhält: den Freigabemodus, welche Extensions erzwungen an oder aus sind, ob die Shell verfügbar ist, ob Shell-Befehle und Datei-Tools eines Chats im Projektordner des Chats bleiben (die Sandbox) und welche Modelle zur Auswahl stehen. Eine Standard-Policy steht im `cli`-Block, eine Policy pro Gruppenzuweisung in der Zuweisung. Administratoren ohne IaC setzen dieselben Felder in der Admin-Oberfläche: die Standard-Policy auf der Seite CLI, die Policy einer Gruppe auf der Seite ihrer Gruppenzuweisung. Die Seite einer Person zeigt ihre zusammengeführte Policy, dasselbe Ergebnis wie `weldall policy --json`. Bei einer verwalteten Gruppenzuweisung erscheint eine Policy-Änderung in der Oberfläche als Drift.
 
 ```yaml
 cli:
@@ -261,7 +261,7 @@ Ein Client, dessen Build die Sandbox anbietet, wendet `sandbox: true` unter macO
 
 Fehlt `cli.policy`, bleibt die aktuelle Standard-Policy erhalten; `null` entfernt sie. Eine Gruppenzuweisung ohne `policy` hat keine Policy. Eine Gruppenzuweisung braucht mindestens einen Scope, deshalb führt auch eine Gruppe, die nur eine Policy braucht, einen Scope auf. Da `logoUrl` im `cli`-Block Pflicht ist, muss beim Setzen einer Standard-Policy das aktuelle Logo mit angegeben werden.
 
-Jede Änderung an einer Standard- oder Gruppen-Policy schreibt ein Audit-Ereignis `client_policy.updated` mit den Namen der geänderten Felder und SHA-256-Digests der alten und neuen Policy. Den Inhalt der Policy enthält das Ereignis nie; dessen Historie ist das IaC-Repository.
+Jede Änderung an einer Standard- oder Gruppen-Policy schreibt ein Audit-Ereignis `client_policy.updated` mit den Namen der geänderten Felder und SHA-256-Digests der alten und neuen Policy. Den Inhalt der Policy enthält das Ereignis nie; für eine Policy in IaC ist das Repository ihre Historie.
 
 Administrativ verwaltete Skills enthalten das Markdown direkt und geben alle konfigurierbaren Felder explizit an:
 
