@@ -5,6 +5,7 @@ import { ConnectorDialog } from "../src/app/admin/connectors/provider-dialog";
 import { GoogleConnectorDialog } from "../src/app/admin/connectors/configuration-page";
 import { AtlassianConnectorDialog } from "../src/app/admin/connectors/providers/atlassian-dialog";
 import { AtlassianMcpConnectorDialog } from "../src/app/admin/connectors/providers/atlassian-mcp-dialog";
+import { MicrosoftConnectorDialog } from "../src/app/admin/connectors/providers/microsoft-dialog";
 
 // Render dialog content without a portal; this is an SSR unit test, not a browser test.
 vi.mock("@astryxdesign/core/Dialog", () => ({
@@ -51,9 +52,11 @@ describe("connector dialog presentation", () => {
     expect(html).toContain("Google Workspace");
     expect(html).toContain("Atlassian Cloud");
     expect(html).toContain("Atlassian MCP");
+    expect(html).toContain("Microsoft 365");
     expect(html).toContain('fill="#4285F4"');
     expect(html).toContain('fill="#0052CC"');
-    expect(html.match(/<svg/g)).toHaveLength(3);
+    expect(html).toContain('fill="#F25022"');
+    expect(html.match(/<svg/g)).toHaveLength(4);
   });
   it("configures MCP without an endpoint, client ID or client secret", () => {
     const html = renderToStaticMarkup(<AtlassianMcpConnectorDialog {...props} />);
@@ -66,7 +69,7 @@ describe("connector dialog presentation", () => {
     expect(html).not.toContain('type="password"');
     expect(html).not.toContain("Endpoint URL");
   });
-  it.each([GoogleConnectorDialog, AtlassianConnectorDialog])(
+  it.each([GoogleConnectorDialog, AtlassianConnectorDialog, MicrosoftConnectorDialog])(
     "allows disabled OAuth drafts without a client secret",
     (Component) => {
       const html = renderToStaticMarkup(<Component {...props} />);
@@ -76,6 +79,15 @@ describe("connector dialog presentation", () => {
       expect(html).toContain("Optional for disabled drafts");
     },
   );
+  it("asks for the Microsoft tenant, application and permissions", () => {
+    const html = renderToStaticMarkup(<MicrosoftConnectorDialog {...props} />);
+    expect(html).toContain("Add Microsoft connector");
+    expect(html).toContain("Directory (tenant) ID");
+    expect(html).toContain("Application (client) ID");
+    for (const label of ["Allowed permissions", "Required Weldall scopes"])
+      expect(html).toContain(`data-selector="${label}"`);
+    expect(html).not.toContain("Selected by default");
+  });
   it("uses the standard labeled textarea without presets or the setup paragraph", () => {
     const html = renderToStaticMarkup(<AtlassianConnectorDialog {...props} />);
     expect(html).toContain("Allowed site cloud IDs");
