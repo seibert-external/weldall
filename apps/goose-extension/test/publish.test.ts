@@ -834,3 +834,224 @@ describe("sync_app, app_status, list_apps and confirm_app", () => {
     ).toMatchObject({ error: { code: "invalid_response" } });
   });
 });
+
+describe("sharing and the app's details", () => {
+  it("lists only the permissions an app can be shared with, from weldall scopes", async () => {
+    const { cli, recorded } = await fakeCli({
+      stdout: {
+        assignedScopes: [
+          "intranet:user",
+          "registry:team-sales",
+          "weldall:login",
+          "weldall:scopes",
+          `Odd ${INJECTION}`,
+        ],
+        resources: [
+          {
+            key: "registry",
+            name: "App registry",
+            supportedScopes: ["registry:team-sales", "registry:publish"],
+          },
+        ],
+      },
+    });
+    const result = await call(cli, "list_share_permissions", {});
+    expect(await recorded()).toEqual([["scopes", "--json"]]);
+    expect(result.structuredContent).toMatchObject({
+      outcome: "permissions",
+      data: {
+        permissions: [
+          { key: "intranet:user", resource: null },
+          { key: "registry:team-sales", resource: "App registry" },
+        ],
+      },
+    });
+    const text = instructionText(result.structuredContent);
+    expect(text).toContain("let the person choose");
+    expect(text).toContain("never guess or make up a permission name");
+    expect(tools.find((tool) => tool.name === "list_share_permissions")!.annotations).toMatchObject(
+      { readOnlyHint: true, destructiveHint: false },
+    );
+  });
+
+  it("tells the agent the file's format, the sharing rule and to keep the person's words", () => {
+    const byName = (name: string) => tools.find((tool) => tool.name === name)!;
+    const publish = byName("publish_app").description!;
+    expect(publish).toContain("there is no field called share");
+    expect(publish).toContain("scopes:\n  - <a key from list_share_permissions>");
+    for (const name of ["start_app", "publish_app"]) {
+      const description = byName(name).description!;
+      expect(description).toContain("call list_share_permissions");
+      expect(description).toContain("only after the person confirmed exactly that change");
+      expect(description).toContain("add nothing");
+    }
+    const schema = JSON.stringify(byName("start_app").inputSchema);
+    expect(schema).toContain("exactly as the person said it");
+    expect(schema).toContain("propose one and use it only after they agreed");
+    expect(schema).not.toContain("sales:member");
+  });
+
+  it("names the file's problems and the permissions the person holds when publishing stops", async () => {
+    const invalid = await fakeCli({
+      stdout: errorOf("app_file_invalid", {
+        problems: [
+          { field: "share", message: 'unknown field: who sees the app is the list "scopes"' },
+        ],
+      }),
+      exit: 1,
+    });
+    const stopped = await call(invalid.cli, "publish_app", { folder: invalid.app });
+    expect(stopped.structuredContent).toMatchObject({
+      error: {
+        code: "publish_stopped",
+        cliCode: "app_file_invalid",
+        data: { problems: [{ field: "share" }] },
+      },
+    });
+    expect(instructionText(stopped.structuredContent)).toContain("there is no field called share");
+
+    const notHeld = await fakeCli({
+      stdout: errorOf("app_file_scope_not_held", {
+        scopes: { notHeld: ["sales:member"], held: ["registry:team-sales"] },
+      }),
+      exit: 1,
+    });
+    const refused = await call(notHeld.cli, "publish_app", { folder: notHeld.app });
+    expect(refused.structuredContent).toMatchObject({
+      error: {
+        cliCode: "app_file_scope_not_held",
+        data: { scopes: { notHeld: ["sales:member"], held: ["registry:team-sales"] } },
+      },
+    });
+    expect(instructionText(refused.structuredContent)).toContain(
+      "Never pick a permission yourself",
+    );
+  });
+});
+
+describe("app_status and approvals", () => {
+  const statusWith = (pullRequest: Record<string, unknown>) => ({
+    outcome: "status",
+    app: { id: "app_1", name: "Meeting rooms" },
+    pullRequest: {
+      number: 3,
+      webUrl: "https://git.example.com/apps/app-meeting-rooms/pull/3",
+      state: "open",
+      headBranch: "weldall/publish-1",
+      headCommit: "a".repeat(40),
+      checks: [],
+      ...pullRequest,
+    },
+    links: { preview: null, live: null },
+    warnings: [],
+  });
+  const botApproval = {
+    author: "github-actions[bot]",
+    state: "approved",
+    body: "",
+    submittedAt: null,
+  };
+  const read = async (stdout: unknown) => {
+    const { cli, app } = await fakeCli({ stdout });
+    return (await call(cli, "app_status", { folder: app })).structuredContent;
+  };
+
+  it("never calls an approval by a bot a person's, and names reviewers still requested", async () => {
+    const structured = await read(
+      statusWith({
+        reviews: [{ ...botApproval, bot: true }],
+        requestedReviewers: { users: [], teams: ["app-reviewers"] },
+      }),
+    );
+    const text = instructionText(structured);
+    expect(text).toContain("approved only automatically by 1 bot account");
+    expect(text).toContain("no person has approved it yet");
+    expect(text).toContain("have not reviewed it yet");
+    expect(text).toContain("the only approval is automatic");
+    expect(text).not.toContain("waits to be merged");
+    expect(structured).toMatchObject({
+      data: {
+        pullRequest: {
+          reviews: [{ bot: true }],
+          requestedReviewers: { teams: ["app-reviewers"], users: [] },
+        },
+      },
+    });
+  });
+
+  it("counts a person's approval as such, and says when it waits only for the merge", async () => {
+    const text = instructionText(
+      await read(
+        statusWith({
+          reviews: [
+            { ...botApproval, bot: true },
+            { author: "rita", state: "approved", body: "", submittedAt: null, bot: false },
+          ],
+          requestedReviewers: { users: [], teams: [] },
+        }),
+      ),
+    );
+    expect(text).toContain("approved by 1 person; it waits to be merged");
+    expect(text).toContain("1 of them automatic");
+    expect(text).not.toContain("the only approval is automatic");
+  });
+
+  it("trusts the registry's summary over the shown window, and makes no claim when reviews are missing", async () => {
+    const thirtyBots = Array.from({ length: 30 }, () => ({ ...botApproval, bot: true }));
+    const summarised = instructionText(
+      await read(
+        statusWith({
+          reviews: thirtyBots,
+          reviewSummary: {
+            approvedByPeople: 1,
+            approvedByBots: 1,
+            approvedByUnknown: 0,
+            changesRequested: 0,
+            complete: true,
+          },
+        }),
+      ),
+    );
+    expect(summarised).toContain("approved by 1 person; it waits to be merged");
+    expect(summarised).not.toContain("no person");
+
+    for (const pullRequest of [
+      { reviews: thirtyBots },
+      {
+        reviews: [{ ...botApproval, bot: true }],
+        reviewSummary: {
+          approvedByPeople: 0,
+          approvedByBots: 1,
+          approvedByUnknown: 0,
+          changesRequested: 0,
+          complete: false,
+        },
+      },
+    ]) {
+      const text = instructionText(await read(statusWith(pullRequest)));
+      expect(text).toContain("whether a person approved it is not known");
+      expect(text).toContain("make no statement about who has or has not approved it");
+      expect(text).not.toMatch(/no person has approved|the only approval is automatic/);
+    }
+  });
+
+  it("never counts an author the Git host does not identify as a person", async () => {
+    const structured = await read(
+      statusWith({ reviews: [{ ...botApproval, author: "ghost", bot: null }] }),
+    );
+    const text = instructionText(structured);
+    expect(text).toContain("by an author the Git host does not identify");
+    expect(text).toContain("never call it a person's approval");
+    expect(text).not.toContain("approved by 1 person");
+    expect(structured).toMatchObject({ data: { pullRequest: { reviews: [{ bot: null }] } } });
+  });
+
+  it("says nothing about bots when the registry does not report them", async () => {
+    const structured = await read(statusWith({ reviews: [botApproval] }));
+    const text = instructionText(structured);
+    expect(text).toContain("has 1 approving review");
+    expect(text).not.toMatch(/bot|automatic|approved by 1 person/);
+    expect(structured).not.toHaveProperty("data.pullRequest.requestedReviewers");
+    expect(structured).not.toHaveProperty("data.pullRequest.reviews.0.bot");
+  });
+});

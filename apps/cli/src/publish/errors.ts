@@ -32,6 +32,13 @@ export class PublishError extends CliError {
   readonly details: Readonly<Record<string, string>> | undefined;
   /** The registries to choose from (`registry_ambiguous`); `--json` prints them as `error.registries`. */
   readonly registries: readonly RegistryChoice[] | undefined;
+  /** Each problem of `weldall-app.yml` (`app_file_invalid`); `--json` prints `error.problems`. */
+  readonly problems: ReadonlyArray<{ field: string; message: string }> | undefined;
+  /**
+   * The permissions in `weldall-app.yml` the person does not hold, and those they hold and could
+   * share with instead (`app_file_scope_not_held`); `--json` prints `error.scopes`.
+   */
+  readonly scopes: { notHeld: readonly string[]; held: readonly string[] } | undefined;
 
   constructor(
     readonly code: string,
@@ -42,12 +49,16 @@ export class PublishError extends CliError {
       exitCode?: number;
       details?: Record<string, string>;
       registries?: RegistryChoice[];
+      problems?: Array<{ field: string; message: string }>;
+      scopes?: { notHeld: string[]; held: string[] };
     } = {},
   ) {
-    const { details, registries, ...rest } = options;
+    const { details, registries, problems, scopes, ...rest } = options;
     super(message, rest);
     this.name = "PublishError";
     this.details = details;
     this.registries = registries;
+    this.problems = problems;
+    this.scopes = scopes;
   }
 }

@@ -85,6 +85,8 @@ export function publishJson(
           ...(value instanceof PublishError && value.registries
             ? { registries: value.registries }
             : {}),
+          ...(value instanceof PublishError && value.problems ? { problems: value.problems } : {}),
+          ...(value instanceof PublishError && value.scopes ? { scopes: value.scopes } : {}),
         },
       },
       null,
@@ -180,13 +182,18 @@ export function printAppStatus(status: AppStatusReport) {
     const pending = pull.checks.filter(({ state }) => state === "pending").length;
     if (pull.checks.length)
       fields.push(["Checks", `${pull.checks.length} (${failed} failed, ${pending} pending)`]);
+    const waiting = [
+      ...(pull.requestedReviewers?.teams ?? []).map((team) => `team ${team}`),
+      ...(pull.requestedReviewers?.users ?? []),
+    ];
+    if (waiting.length) fields.push(["Waiting for", terminalText(waiting.join(", "))]);
   } else fields.push(["Pull request", "none"]);
   if (status.links.preview) fields.push(["Preview", status.links.preview]);
   if (status.links.live) fields.push(["Live", status.links.live]);
   printFields({ fields, title: "App status" });
   for (const review of pull?.reviews ?? [])
     info(
-      `Review by ${terminalText(review.author)} (${REVIEW_STATE[review.state]})${
+      `Review by ${terminalText(review.author)} (${REVIEW_STATE[review.state]}${review.bot === true ? ", automatic: no person reviewed" : review.bot === null ? ", author unknown" : ""})${
         review.body ? `:\n${terminalText(review.body)}` : ""
       }`,
     );

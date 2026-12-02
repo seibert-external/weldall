@@ -128,26 +128,51 @@ organisation's Git host, receives each change through Weldall, and opens a pull 
 reviewer of the organisation approves and merges it before anything goes live; neither you nor
 the user can do that through Weldall.
 
-Use the `start_app`, `publish_app`, `sync_app` and `app_status` tools where they are available.
-Otherwise run the CLI with `--json`; each tool is one command:
+Use the `start_app`, `publish_app`, `sync_app`, `app_status` and `list_share_permissions` tools
+where they are available. Otherwise run the CLI with `--json`; each tool is one command:
 
 ```sh
 weldall app start --dir <new folder> --template <name> --name <name> --description <text> --json
 weldall app publish --dir <app folder> --json
 weldall app sync --dir <app folder> --json
 weldall app status --dir <app folder> --json
+weldall scopes --json
 ```
 
 Start a new app only when the user wants one, and ask them for its name, what it is for, and
-which template to start from; do not invent them. Starting creates the app at once and fetches
-the template into a new, empty folder. Only the user sees the app unless they ask to share it
-with holders of a permission (`--share <permission>`, only when starting). Later, the app's
-name, description, sharing (`scopes`) and link change through `weldall-app.yml` in the folder:
-edit it as the user asks and publish; it takes effect once the pull request is merged. Name,
-description and sharing options given to a later publish are not used, and the result says so. Build the app in that folder; never create an app folder from a template any
-other way. Publish only when the user asks to publish their app or to send an update of it; a
-started folder needs no name or description again. `weldall app sync` brings the repository's
-state, for example a reviewer's change, into the folder and publishes nothing.
+which template to start from; do not invent them. Colleagues and administrators read the name
+and the description, so take them as the user gave them: translate them or tidy the grammar at
+most, and add nothing the user did not say, such as features or benefits. If the user gave
+none, propose them and ask before starting. Starting creates the app at once and fetches the
+template into a new, empty folder. Build the app in that folder; never create an app folder
+from a template any other way. Publish only when the user asks to publish their app or to send
+an update of it; a started folder needs no name or description again. `weldall app sync` brings
+the repository's state, for example a reviewer's change, into the folder and publishes nothing.
+
+Only the user sees the app unless it is shared with the holders of a permission: with
+`--share <permission>` when starting, later through `weldall-app.yml` in the folder. That file
+holds what colleagues see, in exactly this format, with no other fields (there is no field
+called `share`):
+
+```yaml
+version: 1
+name: Meeting rooms
+description: Shows free meeting rooms
+scopes: # optional; holders of any one of these permissions see the app
+  - <permission key>
+url: https://rooms.example.com # optional, https only
+```
+
+Before any change of who sees an app, look up the permissions the user holds
+(`list_share_permissions`, or `weldall scopes --json` without the tools: its `assignedScopes`,
+leaving out Weldall's own `weldall:` permissions). Propose the one that fits who the user named,
+and let the user choose. Never guess a permission name or make one up: a team's name is not a
+permission. If none fits, say so; their Weldall administrator can help. Change the file exactly
+as the user chose and publish the change only after the user confirmed it in that wording.
+Name, description, sharing and link change the same way, once the pull request is merged; the
+same options given to a later publish are not used, and the result says so. The file must stay
+in the folder. When a publish changes it, the CLI checks the change first and sends nothing when
+the file would be invalid or removed, or would add a permission the user does not hold.
 
 When Weldall lists several registries, the CLI never picks one: it stops with
 `registry_ambiguous` and lists each registry with its key, name and whether the user may
@@ -170,6 +195,15 @@ Act on the outcome:
 - `published`: give the pull request link and say a reviewer must approve it. Give the preview
   or live link when the result includes one; otherwise say they appear in the app status once
   the app's CI reports them.
+- The status: a review with `bot: true` comes from an automation, for example a workflow that
+  approves every pull request. It is no person's review: never say the change is approved by a
+  reviewer, or only waits for the merge, when bots made every approval. `bot: null` means the
+  Git host does not say who the author is; never count it as a person. The status shows at most
+  30 reviews: judge approvals by `reviewSummary`, which covers every review the registry read,
+  and when it says `complete: false` (or is missing and reviews may be cut off), make no
+  statement about who has or has not approved. Teams and people in `requestedReviewers` have not
+  reviewed yet; say the change still waits for them. When the status has none of these fields,
+  the registry does not report them: say nothing about bots.
 - `conflict`: nothing was published. Name the conflicting files. Publish again with
   `--resolve`, which writes the merge result with conflict markers into the folder. Then the
   user decides each file, unless they already told you how: show what changed on each side and
@@ -188,6 +222,19 @@ Act on the outcome:
   continues where it stopped.
 - `app_exists`: another app of the user has a name that counts as the same. Nothing was
   written. Ask for another name.
+- `app_file_invalid`: nothing was published. `weldall-app.yml` breaks the format above;
+  `error.problems` names each problem by field. Tell the user, and fix the file only as they
+  want it.
+- `app_file_removed`: nothing was published. The change would remove `weldall-app.yml` or
+  replace it with something that is not a file. Tell the user the file must stay; to stop
+  offering an app they ask their Weldall administrator.
+- `app_file_scope_not_held`: nothing was published. The change shares the app with permissions
+  the user does not hold (`error.scopes.notHeld`); `error.scopes.held` lists the ones they hold.
+  The user decides who sees the app: one of those, or none. Publish again only after they
+  confirmed it.
+- `app_file_scope_unverifiable`: nothing was published. Weldall could not say which permissions
+  the user holds, so the sharing change could not be checked. Tell the user; try again only
+  when they ask.
 - `login`: the user signs in again with `weldall login`.
 - `publishing_not_set_up`, `publishing_not_configured` or `scope_missing`: publishing is not
   set up for the user. They ask their Weldall administrator.

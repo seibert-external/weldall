@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { publishApp, startApp, type PublishOptions } from "../src/publish/publish.js";
 import { readAppStatus } from "../src/publish/status.js";
-import type { PublishError } from "../src/publish/errors.js";
+import { PublishError } from "../src/publish/errors.js";
 import { publishJson } from "../src/publish/report.js";
 import {
   BOT_IDENTITY,
@@ -285,6 +285,231 @@ describe.skipIf(reason !== null)(
         } finally {
           fake.addMarkerFile(false);
         }
+      });
+    });
+
+    describe("weldall-app.yml", () => {
+      const appFile = (name: string, ...extra: string[]) => ({
+        "weldall-app.yml": `${["version: 1", `name: ${name}`, "description: Tests", ...extra].join("\n")}\n`,
+      });
+      const shared = (...scopes: string[]) => ["scopes:", ...scopes.map((scope) => `  - ${scope}`)];
+      const head = (bare: string, branch: string) => fake.must(["rev-parse", branch], bare);
+      const stopped = (promise: Promise<unknown>) =>
+        promise.then(
+          () => expect.unreachable("publish went through"),
+          (caught: unknown) => caught as PublishError,
+        );
+      /** A published app whose repository's main branch has `file` (merged). */
+      async function withFile(...extra: string[]) {
+        const app = await published();
+        await writeTree(app.folder, appFile(app.name, ...extra));
+        const sent = await publish(app.folder, { heldScopes: async () => ["registry:team-sales"] });
+        expect(sent.outcome).toBe("published");
+        await fake.squashMerge(sent.pullRequest!.number);
+        return { ...app, branch: sent.pullRequest!.branch };
+      }
+
+      it("publishes nothing while a changed file breaks the registry's rules, then publishes the fix", async () => {
+        const { folder, name, first, bare } = await published();
+        const branch = first.pullRequest!.branch;
+        const before = await head(bare, branch);
+        let asked = 0;
+        const heldScopes = async () => {
+          asked += 1;
+          return ["registry:team-sales", "weldall:login"];
+        };
+        await writeTree(folder, {
+          "weldall-app.yml": `version: 1\nname: ${name}\ndescription: It shows free meeting rooms\nshare:\n  - sales:member\n`,
+        });
+        const error = await stopped(publish(folder, { heldScopes }));
+        expect(error).toMatchObject({
+          code: "app_file_invalid",
+          message: expect.stringContaining("Nothing was published"),
+          hint: expect.stringContaining("only as they decide"),
+          problems: [{ field: "share", message: expect.stringContaining('"scopes"') }],
+        });
+        expect(JSON.parse(publishJson(error)).error.problems).toEqual(error.problems);
+        expect(await head(bare, branch)).toBe(before);
+        expect(asked).toBe(0);
+
+        await writeTree(folder, appFile(name, ...shared("registry:team-sales")));
+        const fixed = await publish(folder, { heldScopes });
+        expect(fixed.outcome).toBe("published");
+        expect(fixed.files).toEqual([{ path: "weldall-app.yml", change: "added" }]);
+        expect(asked).toBe(1);
+      });
+
+      it("publishes nothing when the change shares the app with a permission the person does not hold", async () => {
+        const { folder, name, first, bare } = await published();
+        const branch = first.pullRequest!.branch;
+        const before = await head(bare, branch);
+        await writeTree(folder, appFile(name, ...shared("sales:member", "registry:team-sales")));
+        const error = await stopped(
+          publish(folder, {
+            heldScopes: async () => [
+              "weldall:login",
+              "registry:team-sales",
+              "intranet:user",
+              "Odd",
+            ],
+          }),
+        );
+        expect(error).toMatchObject({
+          code: "app_file_scope_not_held",
+          message: expect.stringContaining("sales:member"),
+          hint: expect.stringContaining("The person decides who sees the app"),
+          scopes: { notHeld: ["sales:member"], held: ["intranet:user", "registry:team-sales"] },
+        });
+        expect(JSON.parse(publishJson(error)).error.scopes).toEqual({
+          notHeld: ["sales:member"],
+          held: ["intranet:user", "registry:team-sales"],
+        });
+        expect(await head(bare, branch)).toBe(before);
+      });
+
+      it("does not judge an unchanged file, and checks only the permissions a change adds", async () => {
+        const { folder, name } = await withFile(...shared("registry:team-sales"));
+        const lost = async (): Promise<string[]> => [];
+        // The person lost the permission: an unrelated change still goes out, nobody is asked.
+        let asked = 0;
+        await writeTree(folder, { "src/app.ts": "export const app = 7;\n" });
+        const unrelated = await publish(folder, {
+          heldScopes: async () => {
+            asked += 1;
+            return lost();
+          },
+        });
+        expect(unrelated.outcome).toBe("published");
+        expect(unrelated.files).toEqual([{ path: "src/app.ts", change: "modified" }]);
+        expect(asked).toBe(0);
+
+        // Adding a permission checks only the added one.
+        await writeTree(folder, appFile(name, ...shared("registry:team-sales", "intranet:user")));
+        const added = await publish(folder, {
+          heldScopes: async () => {
+            asked += 1;
+            return ["intranet:user"];
+          },
+        });
+        expect(added.outcome).toBe("published");
+        expect(asked).toBe(1);
+      });
+
+      it("stops with its own code when Weldall cannot say which permissions the person holds", async () => {
+        const { folder, name } = await withFile();
+        await writeTree(folder, appFile(name, ...shared("registry:team-sales")));
+        const unverifiable = await stopped(
+          publish(folder, {
+            heldScopes: async () => {
+              throw new Error("Weldall grants request failed with HTTP 503");
+            },
+          }),
+        );
+        expect(unverifiable).toMatchObject({
+          code: "app_file_scope_unverifiable",
+          message: expect.stringMatching(/Nothing was published.*could not be checked/),
+        });
+        const unreachable = await stopped(
+          publish(folder, {
+            heldScopes: async () => {
+              throw new PublishError("network", "Weldall is unreachable.");
+            },
+          }),
+        );
+        expect(unreachable).toMatchObject({ code: "network" });
+      });
+
+      it("refuses to remove the file, or to replace it with a directory or a link", async () => {
+        const { folder, name, bare, branch } = await withFile();
+        const before = await head(bare, branch);
+        await rm(join(folder, "weldall-app.yml"));
+        expect(await stopped(publish(folder))).toMatchObject({
+          code: "app_file_removed",
+          message: expect.stringContaining("must stay"),
+        });
+        await mkdir(join(folder, "weldall-app.yml"));
+        await writeFile(join(folder, "weldall-app.yml", "inside.txt"), "x\n");
+        expect(await stopped(publish(folder))).toMatchObject({ code: "app_file_removed" });
+        await rm(join(folder, "weldall-app.yml"), { recursive: true });
+        await writeTree(folder, { "other.yml": appFile(name)["weldall-app.yml"] });
+        await symlink("other.yml", join(folder, "weldall-app.yml"));
+        expect(await stopped(publish(folder))).toMatchObject({ code: "app_file_removed" });
+        expect(await head(bare, branch)).toBe(before);
+      });
+
+      it("refuses a new file that is a link or too large", async () => {
+        const { folder, name } = await published();
+        await writeTree(folder, { "other.yml": appFile(name)["weldall-app.yml"] });
+        await symlink("other.yml", join(folder, "weldall-app.yml"));
+        expect(await stopped(publish(folder))).toMatchObject({
+          code: "app_file_invalid",
+          problems: [{ field: "file", message: expect.stringContaining("symbolic link") }],
+        });
+        await rm(join(folder, "weldall-app.yml"));
+        await writeTree(folder, {
+          "weldall-app.yml": `${appFile(name)["weldall-app.yml"]}# ${"x".repeat(17_000)}\n`,
+        });
+        expect(await stopped(publish(folder))).toMatchObject({
+          code: "app_file_invalid",
+          problems: [{ field: "file", message: "the file is larger than 16384 bytes" }],
+        });
+      });
+
+      it("opens the pull request for a pushed branch without judging the file again", async () => {
+        const { folder, name, first } = await published();
+        await fake.squashMerge(first.pullRequest!.number);
+        await writeTree(folder, appFile(name, ...shared("registry:team-sales")));
+        fake.failNextPullRequest();
+        const failure = await stopped(
+          publish(folder, { heldScopes: async () => ["registry:team-sales"] }),
+        );
+        expect(failure).toMatchObject({ code: "pull_request_not_opened" });
+        let asked = 0;
+        const retry = await publish(folder, {
+          heldScopes: async () => {
+            asked += 1;
+            return [];
+          },
+        });
+        expect(retry).toMatchObject({ outcome: "published", commit: null });
+        expect(retry.pullRequest?.created).toBe(true);
+        expect(asked).toBe(0);
+      });
+
+      it("judges the file a conflict decision would publish", async () => {
+        const { folder, name, bare } = await withFile();
+        await fake.commitFiles(
+          bare,
+          "main",
+          appFile(name, "url: https://rooms.example.com"),
+          "Theirs",
+        );
+        await writeTree(folder, appFile(name, "url: https://mine.example.com"));
+        const conflict = await publish(folder, { resolve: true });
+        expect(conflict.outcome).toBe("conflict");
+        expect(conflict.conflict?.files.map(({ path }) => path)).toEqual(["weldall-app.yml"]);
+        await writeTree(folder, appFile(name, "share:", "  - sales:member"));
+        expect(
+          await stopped(publish(folder, { decisions: { "weldall-app.yml": "folder" } })),
+        ).toMatchObject({ code: "app_file_invalid", problems: [{ field: "share" }] });
+        // The decision was taken over; once the file is fixed, a plain publish sends it.
+        await writeTree(folder, appFile(name, "url: https://rooms.example.com/new"));
+        const decided = await publish(folder);
+        expect(decided.outcome).toBe("published");
+        expect(await show(bare, `${decided.pullRequest!.branch}:weldall-app.yml`)).toContain(
+          "url: https://rooms.example.com/new",
+        );
+      });
+
+      it("does not ask Weldall when the file shares the app with nobody, and syncs whatever the file says", async () => {
+        const { folder, name } = await published();
+        await writeTree(folder, appFile(name));
+        const heldScopes = async (): Promise<string[]> => {
+          throw new Error("not asked");
+        };
+        expect((await publish(folder, { heldScopes })).outcome).toBe("published");
+        await writeTree(folder, { "weldall-app.yml": "version: 2\n" });
+        expect((await publish(folder, { syncOnly: true, heldScopes })).outcome).toBe("synced");
       });
     });
 

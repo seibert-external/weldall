@@ -36,6 +36,13 @@ import {
   type ConflictChoice,
   type ConflictFile,
 } from "./conflicts.js";
+import {
+  APP_FILE,
+  APP_FILE_LIMITS,
+  describeAppFileProblems,
+  isShareableScope,
+  readAppFile,
+} from "./app-file.js";
 import { PublishError } from "./errors.js";
 import {
   looksBinary,
@@ -45,7 +52,7 @@ import {
   refusalReason,
   type RefusedFile,
 } from "./file-safety.js";
-import { Folder, LOCAL_SIDE_REF, REPO_SIDE_REF } from "./folder.js";
+import { Folder, LOCAL_SIDE_REF, REPO_SIDE_REF, type TreeEntry } from "./folder.js";
 import {
   openRegistryApi,
   type AppStatus,
@@ -124,6 +131,12 @@ export interface PublishOptions extends RegistryApiOptions {
    * without it, the name from PATH as in the folder's config.
    */
   credentialHelper?: string;
+  /**
+   * The permissions the person holds in Weldall (`weldall scopes`), asked only when the
+   * `weldall-app.yml` to publish shares the app. The command always passes it; without it the
+   * sharing is not checked.
+   */
+  heldScopes?: () => Promise<readonly string[]>;
 }
 
 export type PublishOutcome = "published" | "nothing_to_publish" | "synced" | "conflict" | "refused";
@@ -533,6 +546,9 @@ const olderApp = (app: OwnedApp) =>
     },
   );
 
+const invalidAppFile = (message: string) =>
+  ({ valid: false, problems: [{ field: "file", message }] }) as const;
+
 class PublishRun {
   private readonly git: GitRepository;
   /** Set once the registry answered the app of this start: a stop after it leaves the app there. */
@@ -696,6 +712,8 @@ class PublishRun {
 
     // 5. Publish: one commit on top of the fetched state, a plain push without force.
     const result = merged.tree;
+    // Only a change of the file against the repository is judged (see checkAppFile).
+    if (!options.syncOnly) await this.checkAppFile(theirsTree, result);
     let pushed: string | null = null;
     let branch = prBranch;
     const files = options.syncOnly ? [] : await this.folder.diff(theirsTree, result);
@@ -841,6 +859,99 @@ class PublishRun {
         : { updated: [], removed: [] },
       links,
     });
+  }
+
+  /**
+   * Stops before anything is pushed when this publish changes `weldall-app.yml` in a way the
+   * registry would not take. An unchanged file is not judged: the repository's copy is the state
+   * the registry already accepted (or judges anyway), and a publish that only changes the app must
+   * not fail on it. A changed file must be one the registry reads; a file the repository has must
+   * stay (without it the registry stops listing the app after the merge); and permissions the
+   * change adds must be ones the person holds. The registry checks sharing only when it creates an
+   * app; after that, whoever can merge decides it, so this is the check for changes. A file
+   * missing on both sides is left alone: the registry writes it when it creates the app.
+   */
+  private async checkAppFile(repositoryTree: string, resultTree: string) {
+    const [before, after] = await Promise.all([
+      this.folder.entry(repositoryTree, APP_FILE),
+      this.folder.entry(resultTree, APP_FILE),
+    ]);
+    if (before?.mode === after?.mode && before?.object === after?.object) return;
+    const regular = (entry: typeof before): entry is NonNullable<typeof before> =>
+      entry !== null && (entry.mode === "100644" || entry.mode === "100755");
+    if (regular(before) && !regular(after))
+      throw new PublishError(
+        "app_file_removed",
+        `Nothing was published: the app's repository has ${APP_FILE}, but this publish would remove it or replace it with something that is not a file. Without it the registry stops listing the app once the pull request is merged, so the file must stay.`,
+        {
+          hint: `Put ${APP_FILE} back in the folder as a file with the app's details. To stop offering the app, the person asks their Weldall administrator; publishing does not do that.`,
+        },
+      );
+    if (!after) return;
+    const added = await this.readChangedAppFile(after);
+    const previous = regular(before) ? await this.readAppFileEntry(before) : null;
+    const accepted = new Set(previous?.valid ? previous.app.scopes : []);
+    const newScopes = added.scopes.filter((scope) => !accepted.has(scope));
+    if (!newScopes.length || !this.options.heldScopes) return;
+    let held: Set<string>;
+    try {
+      held = new Set(await this.options.heldScopes());
+    } catch (error) {
+      // Unreachable stays `network`; anything else means the change could not be checked.
+      if (error instanceof PublishError && error.code === "network") throw error;
+      throw new PublishError(
+        "app_file_scope_unverifiable",
+        `Nothing was published: this publish shares the app with ${newScopes.join(", ")} in ${APP_FILE}, and Weldall could not say which permissions you hold, so the change could not be checked (${printable(errorMessage(error), 300)}).`,
+        {
+          cause: error,
+          hint: "Try again later. If it keeps failing, `weldall scopes` shows what Weldall answers; otherwise ask your Weldall administrator.",
+        },
+      );
+    }
+    const notHeld = newScopes.filter((scope) => !held.has(scope));
+    if (!notHeld.length) return;
+    const usable = [...held].filter(isShareableScope).sort();
+    throw new PublishError(
+      "app_file_scope_not_held",
+      `Nothing was published: this publish shares the app with ${notHeld.join(", ")} in ${APP_FILE}, which you do not hold. An app can be shared only with permissions you hold yourself.`,
+      {
+        hint: usable.length
+          ? "The person decides who sees the app: one or more permissions they hold (error.scopes.held with --json, or `weldall scopes`), or none. Change scopes only as they decide, and publish again only once they have."
+          : "The person holds no permission an app can be shared with: they decide whether only they see the app (no scopes) or ask their Weldall administrator. Publish again only once they have decided.",
+        scopes: { notHeld, held: usable },
+      },
+    );
+  }
+
+  /** Reads one `weldall-app.yml` entry under the registry's rules; links and large files fail. */
+  private async readAppFileEntry(entry: TreeEntry) {
+    // A link would make the Git host serve another file, or none; a large file is not read.
+    if (entry.mode === "120000")
+      return invalidAppFile("must be a regular file, not a symbolic link");
+    if (entry.mode !== "100644" && entry.mode !== "100755")
+      return invalidAppFile("must be a regular file");
+    if (entry.size === null || entry.size > APP_FILE_LIMITS.fileBytes)
+      return invalidAppFile(`the file is larger than ${APP_FILE_LIMITS.fileBytes} bytes`);
+    return readAppFile(
+      (await this.folder.readBlobs([entry.object])).get(entry.object) ?? Buffer.alloc(0),
+    );
+  }
+
+  /** The changed file's content, or `app_file_invalid` naming each problem. */
+  private async readChangedAppFile(entry: TreeEntry) {
+    const read = await this.readAppFileEntry(entry);
+    if (read.valid) return read.app;
+    throw new PublishError(
+      "app_file_invalid",
+      `Nothing was published: the changed ${APP_FILE} is not valid, so the registry would stop listing the app once the pull request is merged. ${printable(describeAppFileProblems(read.problems), 2_000)}.`,
+      {
+        hint: `The file must keep this format: version: 1, name (one line), description, optionally scopes (a list of permission keys whose holders see the app) and url (https), and no other fields. Tell the person what is wrong; change the file only as they decide, and publish again only once they have.`,
+        problems: read.problems.map(({ field, message }) => ({
+          field: printable(field, 100),
+          message: printable(message, 500),
+        })),
+      },
+    );
   }
 
   /** The work of {@link startApp} inside the new repository; `target` is where it will live. */

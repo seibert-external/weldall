@@ -1,5 +1,5 @@
 import { define } from "gunshi";
-import { resolveWeldallConfig } from "./config.js";
+import { resolveWeldallConfig, type WeldallConfig } from "./config.js";
 import { CliError, errorMessage, UnreachableError } from "./errors.js";
 import { printable } from "./git/printable.js";
 import { PublishError } from "./publish/errors.js";
@@ -36,6 +36,7 @@ import {
   reviewText,
 } from "./publish/report.js";
 import { readAppStatus } from "./publish/status.js";
+import { listScopes } from "./services/resources.js";
 
 /**
  * `weldall app …` (singular): create, publish and look after one's own apps through the
@@ -134,6 +135,23 @@ async function appConfig() {
   }
 }
 
+/**
+ * The permissions the person holds, as `weldall scopes` lists them (Weldall's effective scopes, the
+ * same answer the registry's subject check gets). Unreachable is the stable `network` code.
+ */
+async function heldScopes(config: WeldallConfig): Promise<string[]> {
+  try {
+    return (await listScopes(config)).assignedScopes;
+  } catch (error) {
+    if (error instanceof UnreachableError)
+      throw new PublishError("network", error.message, {
+        cause: error,
+        ...(error.hint ? { hint: error.hint } : {}),
+      });
+    throw error;
+  }
+}
+
 /** Runs publish or sync and prints the result; with --json also errors become JSON on stdout. */
 async function runPublishCommand(
   values: {
@@ -146,13 +164,15 @@ async function runPublishCommand(
 ) {
   try {
     const helper = ownGitCredentialHelper();
+    const config = await appConfig();
     const result = await publishApp({
       ...options,
       ...(helper ? { credentialHelper: helper } : {}),
       directory: values.dir ?? process.cwd(),
       decisions: parseDecisions(values.decide),
       decisionsAt: parsePositionDecisions(values.decideAt),
-      registries: directOpenRegistry(await appConfig()),
+      registries: directOpenRegistry(config),
+      heldScopes: () => heldScopes(config),
     });
     if (values.json) console.log(publishJson(result));
     else printPublishResult(result);
@@ -178,7 +198,7 @@ const appPublishCommand = define({
       type: "string",
       multiple: true,
       description:
-        "First publish only: a permission whose holders see the app (one you hold yourself, see `weldall scopes`); repeat for more. Without it only you see the app",
+        "First publish only: a permission whose holders see the app, exactly as `weldall scopes` lists it for you (never a guessed name); repeat for more. Without it only you see the app",
     },
     url: {
       type: "string",
@@ -196,11 +216,12 @@ const appPublishCommand = define({
   },
   examples:
     'weldall app publish --name "Travel expenses" --description "Submit and track travel expense claims" --json\n' +
-    'weldall app publish --name "Travel expenses" --description "Track claims" --share sales:member --json\n' +
+    'weldall app publish --name "Travel expenses" --description "Track claims" --share registry:team-sales --json\n' +
     "weldall app publish --title 'Add receipt upload' --json\n" +
     "weldall app publish --resolve --json\n" +
     "weldall app publish --decide src/total.ts=folder --decide logo.png=repo --json\n" +
-    "If creating the app stops (a timeout, a busy registry), run the same command again: it continues with the same app.",
+    "If creating the app stops (a timeout, a busy registry), run the same command again: it continues with the same app.\n" +
+    "Later, the app's name, description, sharing and link change in weldall-app.yml (version: 1, name, description, optional scopes: a list of permissions from `weldall scopes`, optional https url; no other fields). A publish that changes it checks the change first and sends nothing when the file would be invalid (app_file_invalid) or removed (app_file_removed), or would add a permission you do not hold (app_file_scope_not_held; app_file_scope_unverifiable when Weldall cannot say).",
   run: ({ values }) =>
     runPublishCommand(values, {
       resolve: values.resolve ?? false,
@@ -236,7 +257,7 @@ const appStartCommand = define({
       type: "string",
       multiple: true,
       description:
-        "A permission whose holders see the app (one you hold yourself, see `weldall scopes`); repeat for more. Without it only you see the app",
+        "A permission whose holders see the app, exactly as `weldall scopes` lists it for you (never a guessed name); repeat for more. Without it only you see the app",
     },
     url: { type: "string", description: "https link to the running app" },
     registry: registryArgument(

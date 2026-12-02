@@ -18,7 +18,10 @@ import {
   publishApp,
   publishDescription,
   publishSchema,
+  listSharePermissions,
   readAppStatus,
+  sharePermissionsDescription,
+  sharePermissionsSchema,
   startApp,
   startDescription,
   startSchema,
@@ -272,6 +275,12 @@ const definitions = [
     schema: listAppsSchema,
   },
   {
+    name: "list_share_permissions",
+    title: "Permissions to share an app with",
+    description: sharePermissionsDescription,
+    schema: sharePermissionsSchema,
+  },
+  {
     name: "confirm_app",
     title: "Confirm an app is still needed",
     description: confirmAppDescription,
@@ -446,6 +455,8 @@ export async function callTool(
     if (name === "app_status") return await readAppStatus(cli, statusSchema.parse(input), signal);
     if (name === "list_apps") return await listApps(cli, listAppsSchema.parse(input), signal);
     if (name === "confirm_app") return await confirmApp(cli, confirmAppSchema.parse(input), signal);
+    if (name === "list_share_permissions")
+      return await listSharePermissions(cli, sharePermissionsSchema.parse(input), signal);
     if (name === "read_skill_document") {
       const args = z.object({ slug }).parse(input);
       const skill = parsed(detail, await cli.run(["skills", "show", args.slug, "--json"], signal));
