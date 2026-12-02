@@ -97,6 +97,7 @@ Lege im [Microsoft Entra Admin Center](https://entra.microsoft.com) eine App-Reg
 
 - immer: `openid`, `profile`, `offline_access` und `User.Read`
 - zum Lesen nach Bedarf: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` oder `Calendars.Read`
+- zum Lesen von Teams nach Bedarf: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` oder `ChannelMessage.Read.All`
 - zum Schreiben nach Bedarf: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite`
 
 Unterstützt wird nur die globale Microsoft-Cloud.
@@ -138,6 +139,12 @@ Mails und Dateien können Anweisungen an den Agenten enthalten. Setze für jede 
 :::note[Dateiinhalte]
 Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `/content` mit einer Weiterleitung auf einen anderen Host, und Weldall folgt Weiterleitungen des Providers nicht.
 :::
+
+### Teams
+
+Ein Connector mit den Teams-Berechtigungen liest die Teams, Kanäle, Chats und Kanalnachrichten der Person und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. `ChannelMessage.Read.All` braucht immer Admin-Consent; ohne ihn bittet die Anmeldung um Freigabe durch einen Administrator.
+
+Microsoft drosselt das Lesen von Teams-Nachrichten je App-Registrierung und je Chat oder Kanal, siehe [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
 
 :::note[Verbindung entfernen]
 `weldall connections disconnect my-microsoft` entfernt die Verbindung aus Weldall. Um den Microsoft-Zugriff zu widerrufen, öffne [My Apps](https://myapps.microsoft.com) und wähle **Anwendung verwalten**; vom Administrator erteilte Berechtigungen kann nur ein Administrator entfernen. Beides kann weitere Verbindungen derselben App betreffen.

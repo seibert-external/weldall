@@ -336,6 +336,7 @@ describe("Microsoft connection", () => {
       scopeLabels: { "Mail.Read": "Read your mail" },
     });
     expect(description.usage.instructions.join(" ")).toContain("/contentStream");
+    expect(description.usage.instructions.join(" ")).not.toContain("joinedTeams");
     expect(JSON.stringify(description)).not.toContain("private-");
   });
 });
@@ -398,6 +399,14 @@ describe("Microsoft request boundary", () => {
     ["GET", "https://graph.microsoft.com/v1.0/me/drive/root/children"],
     ["HEAD", "https://graph.microsoft.com/v1.0/me"],
     ["POST", "https://graph.microsoft.com/v1.0/search/query"],
+    [
+      "GET",
+      "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
+    ],
+    [
+      "GET",
+      "https://graph.microsoft.com/v1.0/teams/fbe2bf47-16c8-47cf-b4a5-4b9b187c508b/channels/19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2/messages",
+    ],
   ])("lets a read-only connector %s %s", (method, raw) => {
     expect(resolve(raw, method).href).toBe(raw);
   });
@@ -406,9 +415,21 @@ describe("Microsoft request boundary", () => {
     ["PATCH", "https://graph.microsoft.com/v1.0/me/drive/items/1/workbook/worksheets/S/range"],
     ["POST", "https://graph.microsoft.com/v1.0/me/messages"],
     ["POST", "https://graph.microsoft.com/v1.0/search/query/x"],
+    [
+      "POST",
+      "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
+    ],
     ["DELETE", "https://graph.microsoft.com/v1.0/me/messages/1"],
   ])("rejects %s %s on a read-only connector", (method, raw) => {
     expect(() => resolve(raw, method)).toThrow(method === "DELETE" ? "Deleting" : "read-only");
+  });
+  it("gives a Teams connector the Teams hints", () => {
+    const scopes = canonicalizeScopes([...requiredScopes, "Chat.Read"]);
+    const { instructions } = provider.describeConnection({
+      selection: { scopes },
+      grant: provider.parseGrant({ scopes }),
+    }).usage;
+    expect(instructions.join(" ")).toMatch(/\/me\/joinedTeams/);
   });
   describe("write connector", () => {
     const writeConfig = { ...config, allowedScopes: ["Files.ReadWrite.All", "Mail.ReadWrite"] };

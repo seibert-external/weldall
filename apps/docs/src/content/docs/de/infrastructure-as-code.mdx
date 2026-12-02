@@ -261,7 +261,7 @@ Jede Policy hat `version: 1` und beliebige der Felder `approvalMode` (`auto`, `s
 
 Eine Extension, die mit dem Client ausgeliefert wird, kann eine Policy an- oder ausschalten, jede andere Extension nur ausschalten. Diese Regel setzt der Client um; Weldall akzeptiert `true` daher für jeden Extension-Namen.
 
-Ein Client, dessen Build die Sandbox anbietet, wendet `sandbox: true` unter macOS an; unter Windows und Linux schaltet er stattdessen die Shell aus und begrenzt die Datei-Tools nicht. Jeder andere Client ignoriert das Feld.
+Ein Client, dessen Build die Sandbox anbietet, wendet `sandbox: true` unter macOS an, und unter Windows, wenn eine Systemprüfung gelingt (unter Windows 11 gelingt sie). Wo sie scheitert, etwa unter Windows 10, schaltet er stattdessen die Shell aus und hält die Datei-Tools im Projektordner; unter Linux schaltet er die Shell aus und begrenzt die Datei-Tools nicht. Jeder andere Client ignoriert das Feld.
 
 `homeSkills` nennt bis zu 50 Skill-Slugs, die der Client in dieser Reihenfolge auf seinem Startbildschirm anheftet. Die zusammengeführte Liste enthält zuerst die Slugs aller Gruppen in der Reihenfolge von Provider-Schlüssel und Gruppen-ID, dann die der Standard-Policy; jeder Slug steht an seiner ersten Position. Weldall prüft nicht, ob es die Skills gibt, und der Client überspringt Skills, die die Mitarbeitenden nicht haben. Eine leere Liste heftet nichts an.
 

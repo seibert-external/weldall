@@ -60,7 +60,7 @@ jobs:
           uv run pytest
       - name: Build and inspect distributions
         run: |
-          cmp LICENSE ../../LICENSE
+          cmp LICENSE ../sdk/LICENSE
           rm -rf "$RUNNER_TEMP/python-sdk-dist"
           uv build --out-dir "$RUNNER_TEMP/python-sdk-dist"
           uv run twine check "$RUNNER_TEMP/python-sdk-dist"/*

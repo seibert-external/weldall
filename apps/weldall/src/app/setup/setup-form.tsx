@@ -8,8 +8,8 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput, type TextInputProps } from "@astryxdesign/core/TextInput";
+import { parseDomains } from "@/server/auth/oidc-config";
 import {
-  parseDomains,
   parseScopes,
   setupFieldSchemas,
   setupFormDefaults,

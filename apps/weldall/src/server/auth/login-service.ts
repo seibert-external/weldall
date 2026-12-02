@@ -6,7 +6,8 @@ import { WELDALL_ISSUER } from "../oauth/constants";
 import { emailSchema, LoginError, providerConfigSchema, type ProviderConfig } from "./oidc-config";
 import { digest, requireSetupToken, seal, unseal } from "./oidc-credentials";
 import type { VerifiedIdentity } from "./oidc-identity";
-import { authorizationUrl, verifyCallback } from "./oidc-runtime";
+import { installationVariablesSet, readInstallationEnvironment } from "./installation-environment";
+import { authorizationUrl, discover, verifyCallback } from "./oidc-runtime";
 
 /** Builds a provider callback from the configured Weldall origin, never the request Host. */
 export const callbackUrl = (id: string) => `${WELDALL_ISSUER}/api/auth/callback/${id}`;
@@ -337,54 +338,104 @@ export async function completeVerifiedAttempt(
     if (attempt.providerId !== firstProviderId()) throw new LoginError("invalid_attempt");
     assertSetupToken(attempt.payload.setupTokenHash);
     const user = await linkIdentity(tx, identity, attempt.providerId);
-    const { clientSecret, ...config } = attempt.payload.config;
-    await tx.loginProvider.create({
-      data: {
-        ...config,
-        discoveryUrl: config.discoveryUrl ?? null,
-        id: attempt.providerId,
-        encryptedClientSecret: seal("provider", attempt.providerId, clientSecret),
-        enabled: true,
-        validatedAt: new Date(),
-        createdBy: user.id,
-        updatedBy: user.id,
-      },
-    });
-    await ensureSystemScopes(tx, user.id);
-    const assignment = await tx.emailScopeAssignment.upsert({
-      where: { normalizedEmail: identity.email },
-      create: { normalizedEmail: identity.email, createdBy: user.id, updatedBy: user.id },
-      update: { version: { increment: 1 }, updatedBy: user.id },
-    });
-    const scopes = await tx.scope.findMany({
-      where: { key: { in: [ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY] } },
-    });
-    for (const scope of scopes)
-      await tx.emailScopeGrant.upsert({
-        where: { assignmentId_scopeId: { assignmentId: assignment.id, scopeId: scope.id } },
-        create: { assignmentId: assignment.id, scopeId: scope.id, createdBy: user.id },
-        update: {},
-      });
-    await tx.auditEvent.create({
-      data: {
-        eventType: "login.installation.completed",
-        actorType: "user",
-        actorId: user.id,
-        actorEmail: identity.email,
-        requestId: randomUUID(),
-        outcome: "success",
-        subjectType: "login-provider",
-        subjectId: attempt.providerId,
-        metadata: { providerId: attempt.providerId, scopes: [ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY] },
-      },
-    });
-    await tx.loginInstallation.update({
-      where: { id: "default" },
-      data: { state: "COMPLETED", completedAdminUserId: user.id, completedAt: new Date() },
-    });
+    await commitInstallation(tx, attempt.payload.config, user, { type: "user", id: user.id });
     assertSetupToken(attempt.payload.setupTokenHash);
-    await tx.loginAttempt.deleteMany({ where: { mode: { in: ["setup", "setup-test"] } } });
     return { user, returnTo: "/" };
+  });
+}
+const ENVIRONMENT_ACTOR = "environment-installation";
+/**
+ * Writes the installed state shared by /setup and the environment installation: the first provider,
+ * system scopes, the admin's email grants, the audit event and the closed installation.
+ * The caller must hold the installation row lock and have checked that it is still open.
+ */
+async function commitInstallation(
+  tx: Prisma.TransactionClient,
+  providerConfig: ProviderConfig,
+  admin: { id: string; email: string },
+  actor: { type: "user" | "machine"; id: string },
+) {
+  const providerId = firstProviderId();
+  const { clientSecret, ...config } = providerConfig;
+  await tx.loginProvider.create({
+    data: {
+      ...config,
+      discoveryUrl: config.discoveryUrl ?? null,
+      id: providerId,
+      encryptedClientSecret: seal("provider", providerId, clientSecret),
+      enabled: true,
+      environmentManaged: actor.type === "machine",
+      validatedAt: new Date(),
+      createdBy: actor.id,
+      updatedBy: actor.id,
+    },
+  });
+  await ensureSystemScopes(tx, actor.id);
+  const assignment = await tx.emailScopeAssignment.upsert({
+    where: { normalizedEmail: admin.email },
+    create: { normalizedEmail: admin.email, createdBy: actor.id, updatedBy: actor.id },
+    update: { version: { increment: 1 }, updatedBy: actor.id },
+  });
+  const scopes = await tx.scope.findMany({
+    where: { key: { in: [ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY] } },
+  });
+  for (const scope of scopes)
+    await tx.emailScopeGrant.upsert({
+      where: { assignmentId_scopeId: { assignmentId: assignment.id, scopeId: scope.id } },
+      create: { assignmentId: assignment.id, scopeId: scope.id, createdBy: actor.id },
+      update: {},
+    });
+  await tx.auditEvent.create({
+    data: {
+      eventType: "login.installation.completed",
+      actorType: actor.type,
+      actorId: actor.id,
+      actorEmail: actor.type === "user" ? admin.email : null,
+      requestId: randomUUID(),
+      outcome: "success",
+      subjectType: "login-provider",
+      subjectId: providerId,
+      metadata: {
+        providerId,
+        scopes: [ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY],
+        ...(actor.type === "machine" ? { source: "environment", adminEmail: admin.email } : {}),
+      },
+    },
+  });
+  await tx.loginInstallation.update({
+    where: { id: "default" },
+    data: { state: "COMPLETED", completedAdminUserId: admin.id, completedAt: new Date() },
+  });
+  await tx.loginAttempt.deleteMany({ where: { mode: { in: ["setup", "setup-test"] } } });
+}
+/**
+ * Completes an open installation from `WELDALL_INSTALL_*` with the same writes as /setup.
+ * Validates the provider through discovery first. The admin user is created verified but without an
+ * account; the first login through the provider proves the email and links the identity.
+ * Returns "absent" without variables and "ignored" once installed, so later starts never reconcile.
+ */
+export async function completeInstallationFromEnvironment(): Promise<
+  "absent" | "ignored" | "completed"
+> {
+  if (!installationVariablesSet().length) return "absent";
+  if (await installationCompleted()) return "ignored";
+  const { adminEmail, config } = readInstallationEnvironment()!;
+  await discover(config);
+  return db.$transaction(async (tx) => {
+    // Replicas starting together serialize here; only the first one installs.
+    const installations = await tx.$queryRaw<
+      Array<{ state: string }>
+    >`SELECT "state" FROM "LoginInstallation" WHERE "id" = 'default' FOR UPDATE`;
+    if (installations[0]?.state !== "UNINITIALIZED") return "ignored";
+    const existing = await tx.user.findUnique({ where: { email: adminEmail } });
+    if (existing && !existing.emailVerified) throw new LoginError("local_identity_conflict");
+    const admin =
+      existing ??
+      (await tx.user.create({
+        data: { id: randomUUID(), email: adminEmail, name: adminEmail, emailVerified: true },
+      }));
+    await commitInstallation(tx, config, admin, { type: "machine", id: ENVIRONMENT_ACTOR });
+    return "completed";
   });
 }
 /**

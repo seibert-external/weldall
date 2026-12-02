@@ -97,6 +97,7 @@ Create a **Single tenant only** app registration and a client secret in the [Mic
 
 - always: `openid`, `profile`, `offline_access` and `User.Read`
 - to read, as needed: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` or `Calendars.Read`
+- to read Teams, as needed: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` or `ChannelMessage.Read.All`
 - to write, as needed: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite`
 
 Only the global Microsoft cloud is supported.
@@ -138,6 +139,12 @@ Mails and files can contain instructions aimed at the agent. Give every group wh
 :::note[File contents]
 Download files with `/contentStream` instead of `/content`: Graph answers `/content` with a redirect to another host, and Weldall does not follow provider redirects.
 :::
+
+### Teams
+
+A connector with the Teams permissions reads the user's teams, channels, chats and channel messages, and searches Teams messages. It cannot send, change or delete messages. `ChannelMessage.Read.All` always needs admin consent; without it, sign-in asks for administrator approval.
+
+Microsoft throttles reading Teams messages per app registration and per chat or channel, see [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
 
 :::note[Disconnect]
 `weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.

@@ -43,6 +43,9 @@ const domainSchema = z
   .toLowerCase()
   .max(253)
   .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/);
+export const parseDomains = (value: string) => value.split(/[\s,]+/).filter(Boolean);
+/** Button defaults of the /setup form and of the environment installation. */
+export const defaultButton = { label: "Continue with SSO", color: "#2563eb" };
 export const providerConfigSchema = z
   .object({
     name: z.string().trim().min(1).max(100),

@@ -57,6 +57,7 @@ RUN cd packages/db \
     prisma@6.19.3 \
     @prisma/client@6.19.3 >/dev/null
 COPY entrypoint.sh ./entrypoint.sh
+COPY LICENSE ./LICENSE
 
 USER nextjs
 EXPOSE 3000
