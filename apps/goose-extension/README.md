@@ -103,7 +103,13 @@ transport; actual iframe rendering in an installed Goose remains a separate acce
 The `get` and `send` tools normally parse text and JSON responses automatically. For an endpoint
 documented to return textual bytes with another content type, such as Gmail's `multipart/mixed`
 batch response, set `responseMode` to `text`. The response is returned inline under the extension's
-existing output limits. Binary downloads and saving responses to local files remain unsupported.
+existing output limits.
+
+## Opening files from a connection
+
+`get` with `responseMode` `docx`, `xlsx`, `pptx` or `pdf` saves the response in the chat's working
+folder, which Goose names with each call, and returns its path. Limits are 25 MB per file and 100 MB
+per session (one extension process); files unchanged since are removed when the session ends.
 
 ## File uploads
 

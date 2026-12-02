@@ -1,5 +1,20 @@
 # @weldall/weldall
 
+## 0.12.0
+
+### Minor Changes
+
+- 3c3e456: Resources can publish shared agents. A resource has a new switch, "Discover agents from this resource" (`agentDiscoveryEnabled`, off by default, independent of skill discovery). When it is on, Weldall reads the `weldall_agents_endpoint` named in the resource metadata with every catalog refresh (signed assertion of type `weldall-agents+jwt` with the JWT claim `purpose` set to `agents:read`, which is not an OAuth scope; paged with `cursor`) and keeps a copy. The agent side of a refresh has its own status: when the agents cannot be read or stored (no agent endpoint in the metadata, endpoint unreachable, assertion refused, malformed page, every published agent invalid, a write error), the skills are refreshed all the same, the last copy of the agents is kept for up to a day, and the resource list and page show the agent status next to the skill status; a resource that discovers only agents takes the agent status as its own, and a failed agent read there is retried like a failed refresh. An agent that fails validation (including values Weldall cannot store) is left out and counted, and the rest is stored; administrators see the count on the resource page and as an `agents_skipped` warning. Fields of an agent that Weldall does not know are ignored, so a resource can add fields without its agents being left out. Each agent carries `createdAt` and `expiresAt` as the resource reports them. The new `GET /api/me/agents` returns the agents the signed-in person owns or holds any one of the agent's scopes for; Weldall's own system scopes never open an agent. An owner keeps seeing their agent after losing one of its scopes, and the remaining holders of that scope keep seeing it until the share is withdrawn at the resource. The agent page of the directory now also schedules the catalog refresh. Administrators see the discovered agents under "Shared agents" (who shared what with which scopes, created, last changed and expiry dates, and the status of the copy each comes from, without the agents' instructions), and the resource page counts and reloads them. People find the agents shared with them on a new "Agents" tab of the directory, shown while a resource has agent discovery switched on: cards filtered by who shared, resource and permission, and a page per agent with its instructions, starter questions, skills and connections, and its created, last changed and expiry dates. Existing resources are unaffected.
+- 9c69642: Add Microsoft 365 connectors: per-person read access to Microsoft Graph v1.0 for files, SharePoint, mail and calendars through a single-tenant Entra app. Support the `microsoft` connector type in IaC.
+- fc2847a: Let Microsoft 365 connectors write: offer `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` and `Mail.ReadWrite`, including in IaC. Read-only Microsoft connectors pass only `GET`, `HEAD` and search, and every Microsoft connector rejects `DELETE`, `permanentDelete` and mail moves.
+
+### Patch Changes
+
+- 9a3729f: `GET /api/brand-icons/<slug>` draws the logo in the brand's color, so a client can read the color with the logo.
+- 6475558: Refresh the web UI to match the Weldall website: the current Weldall logo and favicon, brand colors, card-based admin tables and detail pages, consistent 36px controls, skill cards with tags, a reworked skill detail page with an always-visible copyable prompt, and skill icon tiles with a searchable icon and brand picker that derives gradients from a single color or the exact brand color.
+- Updated dependencies [3c3e456]
+  - @weldall/sdk@0.15.0
+
 ## 0.11.0
 
 ### Minor Changes
