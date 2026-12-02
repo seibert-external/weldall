@@ -28,7 +28,8 @@ type AdminRoute =
   | "login-providers"
   | "users"
   | "skills"
-  | "agents";
+  | "agents"
+  | "apps";
 
 const adminSectionTitles: Record<AdminRoute, string> = {
   connectors: "Connectors",
@@ -45,6 +46,7 @@ const adminSectionTitles: Record<AdminRoute, string> = {
   users: "Users",
   skills: "Skill registry",
   agents: "Shared agents",
+  apps: "Apps",
 };
 
 const ActionsContext = createContext<HTMLDivElement | null>(null);
@@ -68,6 +70,7 @@ export function AdminPageChrome({ children }: { children: ReactNode }) {
     if (pathname.startsWith("/admin/users")) return "users";
     if (pathname.startsWith("/admin/skills")) return "skills";
     if (pathname.startsWith("/admin/agents")) return "agents";
+    if (pathname.startsWith("/admin/apps")) return "apps";
     return "scopes";
   }, [pathname]);
 
