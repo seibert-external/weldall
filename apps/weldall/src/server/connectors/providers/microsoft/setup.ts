@@ -150,7 +150,9 @@ export function validateConnectorScopeConfig(config: MicrosoftConfig) {
     throw new ConnectorError("invalid_scopes", "Allow at least one API permission.");
   if (
     config.allowedScopes.includes("Sites.Selected") &&
-    config.allowedScopes.some((id) => /^(Files|Sites)\.[^.]+\.All$/.test(id))
+    config.allowedScopes.some((id) =>
+      ["Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All"].includes(id),
+    )
   )
     throw new ConnectorError(
       "invalid_scopes",

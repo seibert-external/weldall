@@ -24,15 +24,17 @@ export function resolveMicrosoftUpstreamUrl({
       "invalid_target",
       "Graph subscriptions and batches are not supported.",
     );
-  // Deletion is out of scope for now; ReadWrite permissions would otherwise allow it, also
-  // through the permanentDelete actions, which skip the recycle bin.
+  // Weldall rejects deletion; ReadWrite permissions would otherwise allow it, also through
+  // permanentDelete, which skips the recycle bin, and by moving mail to Deleted Items.
+  const path = decodeURIComponent(url.pathname);
   if (
     method === "DELETE" ||
-    /[/.]permanentDelete(?=[/(:]|$)/i.test(decodeURIComponent(url.pathname))
+    /[/.]permanentDelete(?=[/(:]|$)/i.test(path) ||
+    /\/(messages|mailFolders)\/[^/]+\/move$/i.test(path)
   )
     throw new ConnectorError("invalid_method", "DELETE is not supported for Microsoft 365.");
-  // Graph permissions do not separate reading from writing for every resource, so a connector
-  // without a write permission is held to reads. Search is a read that Graph only offers as POST.
+  // Defense in depth on top of Graph's own scope checks: a connector without a write permission
+  // is held to reads. Search is a read that Graph only offers as POST.
   if (
     !canWrite &&
     method !== "GET" &&

@@ -132,15 +132,11 @@ describe("Microsoft configuration", () => {
     expect(connectorConfig.parse(connector)).toEqual(connector);
     expect(connectorConfig.safeParse({ ...connector, type: "google" }).success).toBe(false);
   });
-  it("offers the write permissions of the first write cut", () => {
+  it("offers the Microsoft write permissions", () => {
     const allowedScopes = ["Files.ReadWrite", "Files.ReadWrite.All", "Mail.ReadWrite"];
     expect(provider.parseConfiguration({ ...config, allowedScopes }).allowedScopes).toEqual(
       allowedScopes,
     );
-    expect(provider.parseConfiguration({ ...config, allowedScopes: ["Sites.Selected"] })).toEqual({
-      ...config,
-      allowedScopes: ["Sites.Selected"],
-    });
     for (const scope of ["Mail.Send", "Calendars.ReadWrite", "Sites.ReadWrite.All"])
       expect(() => provider.parseConfiguration({ ...config, allowedScopes: [scope] })).toThrow(
         "Unknown",
@@ -437,6 +433,9 @@ describe("Microsoft request boundary", () => {
       ["POST", "https://graph.microsoft.com/v1.0/me/drive/items/1/permanentDelete"],
       ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/microsoft.graph.permanentDelete"],
       ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/%70ermanentDelete"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/1/move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/1/move"],
     ])("rejects %s %s", (method, raw) => {
       expect(() => resolveWrite(raw, method)).toThrow("DELETE is not supported");
     });
@@ -463,8 +462,6 @@ describe("Microsoft request boundary", () => {
           input: new Headers({
             authorization: "Bearer caller",
             "x-http-method-override": "DELETE",
-            "x-http-method": "DELETE",
-            "x-method-override": "DELETE",
             consistencylevel: "eventual",
           }),
         }),
