@@ -143,6 +143,25 @@ Download files with `/contentStream` instead of `/content`: Graph answers `/cont
 `weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.
 :::
 
+## Files in the desktop client
+
+In a desktop client with the Weldall extension, the agent can work with files. An employee asks for a summary of a Word report in OneDrive, and the agent opens the file. Another employee drags a signed PDF into the chat and asks the agent to store it in a SharePoint folder, and the agent uploads it.
+
+**Opening files.** The agent can open Word, Excel, PowerPoint and PDF files from a connection. The extension saves a copy in the chat's working folder, checks that the file starts like the requested type and gives the agent its path to read. The extension removes copies the agent has not changed when it stops.
+
+**Uploading files.** The agent can upload only files the employee attached to the chat, by dragging them in or with the paperclip. It cannot pick other files from the computer. When the client asks to confirm the change, the confirmation lists the files. Uploads work with a connection or a [resource](../service-configuration/), for example to attach a PDF to a record in your own service.
+
+Administrators do not switch these features on separately. The employee needs a connection whose permissions allow the operation: a read permission such as Microsoft `Files.Read` to open files, and a write permission such as `Files.ReadWrite` to upload them (see [Writing](#writing)). An upload to a resource needs the Weldall scope its skill names.
+
+:::note[Limits]
+
+- Through a connection, Weldall transfers at most 10 MB per request, in both directions.
+- The agent can open at most 25 MB per file and 100 MB per chat session. Other file types are not supported.
+- An upload can be at most 100 MB per file.
+- A client that does not report the attached files to the extension cannot upload any file.
+
+:::
+
 ## Request limits
 
 Weldall allows **60 requests per connection in each 60-second window**. Once that limit is reached, it returns HTTP `429` before contacting OpenBao or the provider. Requests that pass this check still count if they later fail. This is Weldall's limit; the provider's API limits apply separately.

@@ -151,6 +151,12 @@ export function AdminFrame({ children }: { children: ReactNode }) {
                 isSelected={selected("/admin/audit")}
               />
               <SectionNavItem
+                label="Client policies"
+                href="/admin/client-policies"
+                icon={PolicyIcon}
+                isSelected={selected("/admin/client-policies")}
+              />
+              <SectionNavItem
                 label="CLI"
                 href="/admin/cli"
                 icon={CliIcon}
@@ -256,6 +262,15 @@ function AuditIcon(props: IconProps) {
     <IconBase {...props}>
       <path d="M5 4h14v16H5z" />
       <path d="M8 8h8M8 12h8M8 16h5" />
+    </IconBase>
+  );
+}
+
+function PolicyIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6z" />
+      <path d="m9 12 2 2 4-4" />
     </IconBase>
   );
 }

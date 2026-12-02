@@ -138,3 +138,21 @@ Der Provider erhält keine Identität eines Mitarbeiters. Er muss für alle Aufr
 Der Hono-Adapter registriert die Katalogroute mit `weldall.registerRoutes(app)`. Bei Fetch, Next.js und Astro muss `weldall.handlers.skills` unter `/.well-known/weldall-skills` erreichbar sein – neben den Handlern für OAuth-Metadaten, Token und JWKS.
 
 Die [TypeScript-Anleitung](../service-configuration/typescript/) zeigt eine vollständige Hono-Einrichtung. Die [Python-Anleitung](../service-configuration/python/) beschreibt FastAPI und verweist auf das Django-Beispiel. Beide verlinken den SDK-Quellcode und die Beispielverzeichnisse auf GitHub. Hintergründe zu Schlüsseln, Replay-Schutz und Protokollen stehen unter [Sicherheit](../oauth-security/).
+
+## Netzwerkzugriff aus einer MCP App erlauben
+
+Eine [MCP App](../mcp/#eine-mcp-app-anzeigen) kann standardmäßig keine Netzwerkverbindungen öffnen. Ihre Content Security Policy sperrt `fetch`, XHR und WebSockets. Soll die Ansicht Daten von einer API laden, trage die Origins in `connectDomains` ein:
+
+```ts
+const view = createMcpAppResource({
+  name: "contract",
+  scopes: ["contracts:read"],
+  resourceOrigin: "https://contracts.example.com",
+  connectDomains: ["https://contracts.example.com"],
+  render: () => `<main id="root"></main>`,
+});
+```
+
+Jeder Eintrag ist ein exakter Origin: HTTPS, oder HTTP auf `localhost`, `127.0.0.1` oder `[::1]` für die Entwicklung. Pfade, Wildcards und Zugangsdaten werden abgelehnt, höchstens 16 Origins sind erlaubt. Die Ziel-API muss zusätzlich passende CORS-Header senden. Jeder erlaubte Origin kann Daten aus der Ansicht erhalten. Trage deshalb nur Services ein, die diese Daten sehen dürfen.
+
+`<object>` und `<embed>` bleiben gesperrt. Um ein PDF anzuzeigen, lade es per `fetch` und stelle es mit einer Bibliothek wie PDF.js dar. `connectDomains` braucht das TypeScript SDK ab 0.12.0, und die Weldall CLI gibt es ab Version 0.22.1 weiter.
