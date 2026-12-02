@@ -21,23 +21,20 @@ export interface DefaultClientPolicyDto {
   policy: DefaultClientPolicy | null;
   /** The CLI settings version: the default policy is stored on the CLI settings row. */
   version: number;
-  updatedAt: string;
 }
 
 export interface GroupClientPolicyDto {
   /** The group assignment that stores the policy. */
   id: string;
   providerName: string;
-  providerKey: string;
   groupId: string;
   policy: ClientPolicy | null;
   version: number;
-  updatedAt: string;
   management: ManagementDto;
 }
 
 const assignmentInclude = {
-  provider: { select: { key: true, name: true } },
+  provider: { select: { name: true } },
   iacBinding: managementBindingInclude,
 } as const;
 
@@ -47,22 +44,13 @@ export async function getDefaultClientPolicy(): Promise<DefaultClientPolicyDto> 
   return serializeDefault(settings);
 }
 
-/** Every group assignment, with or without a policy: the page lists one and offers the other. */
+/** Every group assignment, with or without a policy: the overview lists one and offers the other, the editor picks its group. */
 export async function listGroupClientPolicies(): Promise<GroupClientPolicyDto[]> {
   const assignments = await db.groupScopeAssignment.findMany({
     orderBy: [{ provider: { name: "asc" } }, { groupId: "asc" }],
     include: assignmentInclude,
   });
   return assignments.map(serializeGroup);
-}
-
-export async function getGroupClientPolicy(id: string): Promise<GroupClientPolicyDto> {
-  const assignment = await db.groupScopeAssignment.findUnique({
-    where: { id },
-    include: assignmentInclude,
-  });
-  if (!assignment) throw new AdminDomainError("NOT_FOUND", "Group assignment not found.");
-  return serializeGroup(assignment);
 }
 
 /** `null` clears the default policy. */
@@ -139,12 +127,10 @@ export async function updateGroupClientPolicy(
 function serializeDefault(settings: {
   policy: Prisma.JsonValue;
   version: number;
-  updatedAt: Date;
 }): DefaultClientPolicyDto {
   return {
     policy: settings.policy === null ? null : (settings.policy as DefaultClientPolicy),
     version: settings.version,
-    updatedAt: settings.updatedAt.toISOString(),
   };
 }
 
@@ -153,18 +139,15 @@ function serializeGroup(assignment: {
   groupId: string;
   policy: Prisma.JsonValue;
   version: number;
-  updatedAt: Date;
-  provider: { key: string; name: string };
+  provider: { name: string };
   iacBinding: { address: string; workspace: { id: string; name: string } } | null;
 }): GroupClientPolicyDto {
   return {
     id: assignment.id,
     providerName: assignment.provider.name,
-    providerKey: assignment.provider.key,
     groupId: assignment.groupId,
     policy: assignment.policy === null ? null : (assignment.policy as ClientPolicy),
     version: assignment.version,
-    updatedAt: assignment.updatedAt.toISOString(),
     management: managementMetadata(assignment.iacBinding),
   };
 }

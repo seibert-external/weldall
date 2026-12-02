@@ -76,7 +76,6 @@ import {
 import { listDiscoveredAgents } from "../agents/service";
 import {
   getDefaultClientPolicy,
-  getGroupClientPolicy,
   listGroupClientPolicies,
   updateDefaultClientPolicy,
   updateGroupClientPolicy,
@@ -408,9 +407,6 @@ export const appRouter = trpc.router({
     clientPolicies: trpc.router({
       getDefault: adminProcedure.query(() => mapDomainErrors(getDefaultClientPolicy)),
       listGroups: adminProcedure.query(() => mapDomainErrors(listGroupClientPolicies)),
-      getGroup: adminProcedure
-        .input(z.object({ id: z.string().min(1).max(191) }).strict())
-        .query(({ input }) => mapDomainErrors(() => getGroupClientPolicy(input.id))),
       updateDefault: adminProcedure
         .input(
           z

@@ -14,7 +14,7 @@ import {
   updateGroupProvider,
 } from "../src/server/group-providers/service.js";
 import {
-  getGroupClientPolicy,
+  listGroupClientPolicies,
   updateGroupClientPolicy,
 } from "../src/server/client-policies/service.js";
 import {
@@ -236,7 +236,7 @@ describe("group provider administration and effective policy", () => {
       { id: assignment.id, scopeKeys: assignment.scopes, expectedVersion: groupPolicy.version },
       actor,
     );
-    groupPolicy = await getGroupClientPolicy(assignment.id);
+    groupPolicy = (await listGroupClientPolicies()).find(({ id }) => id === assignment.id)!;
     expect(groupPolicy.policy).toEqual({ version: 1, sandbox: true });
     await expect(
       updateGroupClientPolicy(

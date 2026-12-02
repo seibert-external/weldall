@@ -31,12 +31,21 @@ export function ClientPolicyDetail({ target }: { target: string }) {
     ...trpc.admin.clientPolicies.getDefault.queryOptions(),
     enabled: kind === "default",
   });
-  const groupQuery = useQuery({
-    ...trpc.admin.clientPolicies.getGroup.queryOptions({ id: target }),
+  const groupsQuery = useQuery({
+    ...trpc.admin.clientPolicies.listGroups.queryOptions(),
     enabled: kind === "group",
   });
-  const query = kind === "default" ? defaultQuery : groupQuery;
-  const group = groupQuery.data;
+  const group = groupsQuery.data?.find(({ id }) => id === target);
+  const query =
+    kind === "default"
+      ? defaultQuery
+      : {
+          ...groupsQuery,
+          data: group,
+          error:
+            groupsQuery.error ??
+            (groupsQuery.data && !group ? new Error("Group assignment not found.") : null),
+        };
   const stored = query.data?.policy ?? null;
   const onSuccess = async () => {
     operationToast.success("Client policy saved", "client-policy-save");
@@ -142,7 +151,6 @@ export function ClientPolicyDetail({ target }: { target: string }) {
                 name="policy"
                 validators={{
                   onChange: ({ value }) => validatePolicyDraft(kind, value, stored),
-                  onSubmit: ({ value }) => validatePolicyDraft(kind, value, stored),
                 }}
               >
                 {(field) => {
