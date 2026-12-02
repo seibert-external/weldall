@@ -30,7 +30,7 @@ describe("Microsoft connector IaC scope parity", () => {
     ...offeredScopes.map((scope) => ({ scopes: [scope], valid: true })),
     ...[
       ...scopeCatalog.filter((scope) => scope.required).map((scope) => scope.id),
-      "Mail.ReadWrite",
+      "Mail.Send",
       "https://graph.microsoft.com/Mail.Read",
     ].map((scope) => ({ scopes: [scope], valid: false })),
     ...[

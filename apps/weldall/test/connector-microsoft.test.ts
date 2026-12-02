@@ -113,7 +113,7 @@ describe("Microsoft configuration", () => {
   );
   it("rejects unknown permissions, personal defaults and secret-bearing configuration", () => {
     for (const value of [
-      { ...config, allowedScopes: ["Mail.ReadWrite"] },
+      { ...config, allowedScopes: ["Mail.Send"] },
       { ...config, allowedScopes: ["openid"] },
       { ...config, defaultScopes: ["Mail.Read"] },
       { ...config, allowedScopes: [] },
@@ -132,6 +132,24 @@ describe("Microsoft configuration", () => {
     expect(connectorConfig.parse(connector)).toEqual(connector);
     expect(connectorConfig.safeParse({ ...connector, type: "google" }).success).toBe(false);
   });
+  it("offers the Microsoft write permissions", () => {
+    const allowedScopes = ["Files.ReadWrite", "Files.ReadWrite.All", "Mail.ReadWrite"];
+    expect(provider.parseConfiguration({ ...config, allowedScopes }).allowedScopes).toEqual(
+      allowedScopes,
+    );
+    for (const scope of ["Mail.Send", "Calendars.ReadWrite", "Sites.ReadWrite.All"])
+      expect(() => provider.parseConfiguration({ ...config, allowedScopes: [scope] })).toThrow(
+        "Unknown",
+      );
+  });
+  it.each(["Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All"])(
+    "rejects Sites.Selected with %s, which would void the site limit",
+    (scope) => {
+      expect(() =>
+        provider.parseConfiguration({ ...config, allowedScopes: ["Sites.Selected", scope] }),
+      ).toThrow("Sites.Selected cannot be combined");
+    },
+  );
   it("binds connections to the tenant and the application", () => {
     const identity = provider.getConfigurationIdentity(config);
     for (const change of [{ tenantId: otherTenant }, { clientId: otherTenant }])
@@ -323,8 +341,13 @@ describe("Microsoft connection", () => {
 });
 
 describe("Microsoft request boundary", () => {
-  const resolve = (raw: string) =>
-    provider.resolveUpstreamUrl({ ...context, requestedUrl: parseCanonicalHttps(raw), grant });
+  const resolve = (raw: string, method = "GET") =>
+    provider.resolveUpstreamUrl({
+      ...context,
+      requestedUrl: parseCanonicalHttps(raw),
+      method,
+      grant,
+    });
   it.each([
     "https://graph.microsoft.com/v1.0/me/messages?$top=5&$select=subject",
     "https://graph.microsoft.com/v1.0/subscribedSkus",
@@ -355,7 +378,12 @@ describe("Microsoft request boundary", () => {
     const requestedUrl = parseCanonicalHttps("https://graph.microsoft.com/v1.0/me");
     for (const next of [requiredScopes, [...scopes, "Calendars.Read"]]) {
       expect(() =>
-        provider.resolveUpstreamUrl({ ...context, requestedUrl, grant: { scopes: next } as never }),
+        provider.resolveUpstreamUrl({
+          ...context,
+          requestedUrl,
+          method: "GET",
+          grant: { scopes: next } as never,
+        }),
       ).toThrow("differs");
       await expect(
         provider.ensureGrantCurrent({
@@ -366,10 +394,66 @@ describe("Microsoft request boundary", () => {
     }
     expect(await provider.ensureGrantCurrent(context)).toEqual(grant);
   });
+  it.each([
+    ["GET", "https://graph.microsoft.com/v1.0/me/drive/root/children"],
+    ["HEAD", "https://graph.microsoft.com/v1.0/me"],
+    ["POST", "https://graph.microsoft.com/v1.0/search/query"],
+  ])("lets a read-only connector %s %s", (method, raw) => {
+    expect(resolve(raw, method).href).toBe(raw);
+  });
+  it.each([
+    ["PUT", "https://graph.microsoft.com/v1.0/me/drive/items/root:/a.md:/content"],
+    ["PATCH", "https://graph.microsoft.com/v1.0/me/drive/items/1/workbook/worksheets/S/range"],
+    ["POST", "https://graph.microsoft.com/v1.0/me/messages"],
+    ["POST", "https://graph.microsoft.com/v1.0/search/query/x"],
+    ["DELETE", "https://graph.microsoft.com/v1.0/me/messages/1"],
+  ])("rejects %s %s on a read-only connector", (method, raw) => {
+    expect(() => resolve(raw, method)).toThrow(method === "DELETE" ? "Deleting" : "read-only");
+  });
+  describe("write connector", () => {
+    const writeConfig = { ...config, allowedScopes: ["Files.ReadWrite.All", "Mail.ReadWrite"] };
+    const writeScopes = canonicalizeScopes([...requiredScopes, ...writeConfig.allowedScopes]);
+    const resolveWrite = (raw: string, method: string) =>
+      provider.resolveUpstreamUrl({
+        config: writeConfig,
+        selection: { scopes: writeScopes },
+        requestedUrl: parseCanonicalHttps(raw),
+        method,
+        grant: provider.parseGrant({ scopes: writeScopes }),
+      });
+    it.each([
+      ["PUT", "https://graph.microsoft.com/v1.0/me/drive/items/root:/a.md:/content"],
+      ["PATCH", "https://graph.microsoft.com/v1.0/me/drive/items/1/workbook/worksheets/S/range"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages"],
+    ])("allows %s %s", (method, raw) => {
+      expect(resolveWrite(raw, method).href).toBe(raw);
+    });
+    it.each([
+      ["DELETE", "https://graph.microsoft.com/v1.0/me/drive/items/1"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/drive/items/1/permanentDelete"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/microsoft.graph.permanentDelete"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/%70ermanentDelete"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/1/move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/1/move"],
+    ])("rejects %s %s", (method, raw) => {
+      expect(() => resolveWrite(raw, method)).toThrow("Deleting is not supported");
+    });
+    it("tells the agent how to write safely", () => {
+      const usage = provider.describeConnection({
+        selection: { scopes: writeScopes },
+        grant: provider.parseGrant({ scopes: writeScopes }),
+      }).usage;
+      expect(usage.instructions.join(" ")).toMatch(/conflictBehavior=fail.*If-Match/);
+      expect(
+        provider.describeConnection({ selection, grant }).usage.instructions.join(" "),
+      ).toContain("read-only");
+    });
+  });
   it("adds authorization, removes method overrides and never follows redirects", () => {
     const requestedUrl = parseCanonicalHttps("https://graph.microsoft.com/v1.0/search/query");
     const init = provider.buildUpstreamRequest({
-      upstreamUrl: resolve(requestedUrl.href),
+      upstreamUrl: resolve(requestedUrl.href, "POST"),
       credentials,
       request: {
         requestedUrl,

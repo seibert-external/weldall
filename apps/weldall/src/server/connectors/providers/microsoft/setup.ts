@@ -47,9 +47,31 @@ export const scopeCatalog: ScopeDescriptor[] = [
     required: false,
   },
   {
+    id: "Files.ReadWrite",
+    label: "Read and write your files",
+    description: "Read, upload and change the files in your own OneDrive.",
+    group: "Files",
+    required: false,
+  },
+  {
+    id: "Files.ReadWrite.All",
+    label: "Read and write all files you can access",
+    description: "Read, upload and change all files you can access in OneDrive and SharePoint.",
+    group: "Files",
+    required: false,
+  },
+  {
     id: "Sites.Read.All",
     label: "Read all sites you can access",
     description: "Read documents, lists and pages in all SharePoint sites you can access.",
+    group: "SharePoint",
+    required: false,
+  },
+  {
+    id: "Sites.Selected",
+    label: "Read and write selected sites",
+    description:
+      "Access only the SharePoint sites an administrator granted to this app, with the role granted per site.",
     group: "SharePoint",
     required: false,
   },
@@ -61,12 +83,26 @@ export const scopeCatalog: ScopeDescriptor[] = [
     required: false,
   },
   {
+    id: "Mail.ReadWrite",
+    label: "Read and draft mail",
+    description: "Read mail and create or change drafts. Does not allow sending.",
+    group: "Outlook",
+    required: false,
+  },
+  {
     id: "Calendars.Read",
     label: "View your calendars",
     description: "Read your calendars and their events.",
     group: "Outlook",
     required: false,
   },
+];
+/** Scopes that let Graph accept changes; any of them makes a connector a write connector. */
+export const writeScopes = [
+  "Files.ReadWrite",
+  "Files.ReadWrite.All",
+  "Sites.Selected",
+  "Mail.ReadWrite",
 ];
 export const requiredScopes = scopeCatalog.filter((s) => s.required).map((s) => s.id);
 /** Canonicalizes scope sets without aliases or inferred permissions. */
@@ -106,10 +142,20 @@ export function validateSelectedScopes({
     );
   return offered;
 }
-/** Rejects unknown scopes and an empty offered set. */
+/** Rejects unknown scopes, an empty offered set, and sets that void the Sites.Selected limit. */
 export function validateConnectorScopeConfig(config: MicrosoftConfig) {
   if (config.allowedScopes.some((id) => !scopeCatalog.some((s) => !s.required && s.id === id)))
     throw new ConnectorError("invalid_scopes", "Unknown Microsoft permission.");
   if (!config.allowedScopes.length)
     throw new ConnectorError("invalid_scopes", "Allow at least one API permission.");
+  if (
+    config.allowedScopes.includes("Sites.Selected") &&
+    config.allowedScopes.some((id) =>
+      ["Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All"].includes(id),
+    )
+  )
+    throw new ConnectorError(
+      "invalid_scopes",
+      "Sites.Selected cannot be combined with Files.*.All or Sites.*.All permissions, which reach every site.",
+    );
 }
