@@ -1,5 +1,0 @@
----
-"@weldall/sdk": minor
----
-
-Resources can publish shared agents. The new `agents` option takes a provider whose `load({ cursor })` answers one page of agents (at most 500 agents and 2 MiB, `nextCursor` while more follow) and an optional `api` (`{ endpoint, scope }`) that says where clients keep and share agents at the resource. With it, the resource metadata names `weldall_agents_endpoint` (and `weldall_agents_api`), and the new `agents` handler serves `/.well-known/weldall-agents` to a single-use assertion of type `weldall-agents+jwt` whose `purpose` claim is `agents:read` (a JWT claim, not an OAuth scope); Hono's `registerRoutes` mounts it. Agent publication requires a replay store. The contracts are exported as Zod schemas with their types: `publishedAgentSchema`, `agentCatalogPageSchema`, `agentApiSchema` and `parseAgentCatalogPage` for the catalog, and `agentListSchema` (`AgentList`, `AgentSummary`, `AgentRegistry`, `AgentAudienceScope`, `AgentWarning`) for the answer of Weldall's `GET /api/me/agents`.
