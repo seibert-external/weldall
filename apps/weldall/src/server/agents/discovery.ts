@@ -71,6 +71,9 @@ export const agentCatalog = pagedCatalog({
   assertionType: AGENT_ASSERTION_TYPE,
   assertionPurpose: AGENT_ASSERTION_PURPOSE,
   item: storedAgentSchema,
+  // As shipped: a page with a field Weldall does not know fails. Unlike the app catalog, whose
+  // reader came later and was made tolerant before it shipped (`apps/discovery.ts`).
+  unknownPageFields: "refuse",
 });
 
 /**

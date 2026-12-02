@@ -580,6 +580,7 @@ describe("agent discovery", () => {
     ["an unreachable endpoint", { agentStatus: 503 }, "agents_unavailable"],
     ["a refused assertion", { agentStatus: 401 }, "agents_unauthorized"],
     ["another resource's page", { pages: [{ ...page([]), resource: origin }] }, "agents_invalid"],
+    // Agent pages stay strict as shipped; app pages ignore fields Weldall does not know.
     ["a page with an unknown field", { pages: [{ ...page([]), extra: 1 }] }, "agents_invalid"],
     ["a page that is no JSON object", { pages: [[agent()]] }, "agents_invalid"],
     ["the same agent twice", { pages: [page([agent()], "1"), page([agent()])] }, "agents_invalid"],

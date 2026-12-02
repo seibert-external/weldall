@@ -1310,11 +1310,28 @@ export const agentsCommand = define({
   },
 });
 
+const DAY_MS = 24 * 60 * 60 * 1_000;
+
+/**
+ * True when the review date is ahead and within the days the app's resource names; never when the
+ * server or the resource names none.
+ */
+const reviewDueSoon = (app: AppSummary, now: Date) => {
+  if (typeof app.expiringSoonDays !== "number") return false;
+  const left = Date.parse(app.expiresAt) - now.getTime();
+  return left > 0 && left <= app.expiringSoonDays * DAY_MS;
+};
+
 /**
  * One app for the terminal: its link, owner, repository, the scopes it is shared with, and when it
  * was made and expires, followed by its purpose.
  */
-export const formatAppEntry = (app: AppSummary) => {
+export const formatAppEntry = (app: AppSummary, now: Date = new Date()) => {
+  const review = app.expired
+    ? "review due since"
+    : reviewDueSoon(app, now)
+      ? "review due soon, by"
+      : "review by";
   const summary = [
     app.id,
     app.name,
@@ -1324,7 +1341,7 @@ export const formatAppEntry = (app: AppSummary) => {
     `shared with ${app.scopes.join(", ") || "nobody"}`,
     `created ${formatShortTimestamp(app.createdAt)}`,
     // A flag only: an app past its review date is listed and reachable as before.
-    `${app.expired ? "review due since" : "review by"} ${formatShortTimestamp(app.expiresAt)}`,
+    `${review} ${formatShortTimestamp(app.expiresAt)}`,
   ]
     // Every part carries server text (an unparsable timestamp is shown as sent).
     .map(terminalText)

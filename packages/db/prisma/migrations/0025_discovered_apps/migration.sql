@@ -9,6 +9,8 @@ ALTER TABLE "DiscoveredSkillCatalog" ADD COLUMN "appsStaleAfter" TIMESTAMP(3);
 ALTER TABLE "DiscoveredSkillCatalog" ADD COLUMN "appsLastFailureCategory" TEXT;
 ALTER TABLE "DiscoveredSkillCatalog" ADD COLUMN "appsLastFailureAt" TIMESTAMP(3);
 ALTER TABLE "DiscoveredSkillCatalog" ADD COLUMN "appsSkippedCount" INTEGER NOT NULL DEFAULT 0;
+-- The resource's rule for "expiring soon", as its app pages said; null without one.
+ALTER TABLE "DiscoveredSkillCatalog" ADD COLUMN "appsExpiringSoonDays" INTEGER;
 
 CREATE TABLE "DiscoveredApp" (
     "id" TEXT NOT NULL,

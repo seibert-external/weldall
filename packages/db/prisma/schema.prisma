@@ -227,6 +227,9 @@ model DiscoveredSkillCatalog {
   appsLastFailureCategory       String?
   appsLastFailureAt             DateTime?
   appsSkippedCount              Int                @default(0)
+  /// Within how many days before an app's review date the resource counts it as expiring soon, as
+  /// its app pages said (`expiringSoonDays`); null when they said none or disagreed.
+  appsExpiringSoonDays          Int?
   lastAttemptAt                 DateTime?
   lastSuccessfulRefreshAt       DateTime?
   nextRefreshAt                 DateTime           @default(now())

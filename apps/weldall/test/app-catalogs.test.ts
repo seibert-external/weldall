@@ -14,6 +14,7 @@ import {
   listDiscoveredApps,
   listVisibleApps,
   ownerLabel,
+  reviewDueSoon,
 } from "../src/server/apps/service.js";
 import { logger } from "../src/server/observability/logger.js";
 import { REFRESH_TIMING, refreshResourceCatalog } from "../src/server/skills/catalogs.js";
@@ -355,6 +356,8 @@ describe("app discovery", () => {
           updatedAt: "2026-11-20T10:00:00.000Z",
           expiresAt: "2100-01-01T00:00:00.000Z",
           expired: false,
+          // The resource's pages name no expiring-soon rule (as a registry that predates it).
+          expiringSoonDays: null,
           source: { type: "resource", key, name: "App catalog test" },
         },
       ],
@@ -475,7 +478,18 @@ describe("app discovery", () => {
     ],
     ["an unreachable endpoint", { status: 503 }, "apps_unavailable"],
     ["a refused assertion", { status: 403 }, "apps_unauthorized"],
-    ["a page with an unknown field", { pages: [{ ...page([]), extra: 1 }] }, "apps_invalid"],
+    [
+      "an expiring-soon rule of zero days",
+      { pages: [{ ...page([app()]), expiringSoonDays: 0 }] },
+      "apps_invalid",
+    ],
+    [
+      "an expiring-soon rule that is no number",
+      {
+        pages: [page([app()], "1"), { ...page([app({ id: "app_two" })]), expiringSoonDays: "14" }],
+      },
+      "apps_invalid",
+    ],
     ["the same app twice", { pages: [page([app()], "1"), page([app()])] }, "apps_invalid"],
     [
       "only invalid apps",
@@ -839,13 +853,105 @@ describe("app discovery", () => {
     expect(paged).toMatchObject({ total: 2, items: [{ name: "Expense tracker" }] });
   });
 
+  it("reads a page with a field it does not know, unlike the agent catalog, and ignores the field", async () => {
+    // A resource may add a field to its pages before Weldall knows it (agent pages with one fail).
+    served.appPages = [
+      { ...page([app()], "1"), extra: 1 },
+      { ...page([app({ id: "app_two" })]), extra: { nested: true }, expiringSoonDays: 7 },
+    ];
+    await expect(refresh()).resolves.toBe("succeeded");
+    expect((await storedApps()).map((stored) => stored.localId)).toEqual([
+      "app_expenses",
+      "app_two",
+    ]);
+    // The known field is still read by its rule: the pages disagree, so there is none.
+    expect((await storedCatalog()).appsExpiringSoonDays).toBeNull();
+    const parsed = parseAppCatalogPage(
+      { ...page([app()]), extra: true, expiringSoonDays: 7 },
+      resourceIdentifier,
+    );
+    expect(parsed).toEqual({
+      apps: [expect.objectContaining({ id: "app_expenses" })],
+      skipped: 0,
+      nextCursor: undefined,
+      expiringSoonDays: 7,
+    });
+  });
+
+  it("keeps the resource's expiring-soon rule with the apps and answers it with each app", async () => {
+    const rule = (days: number | undefined) =>
+      days === undefined ? {} : { expiringSoonDays: days };
+    const stored = async () => (await storedCatalog()).appsExpiringSoonDays;
+    const answered = async () =>
+      (await listVisibleApps(owner)).items.map((item) => item.expiringSoonDays);
+    const read = async (...days: Array<number | undefined>) => {
+      served.appPages = days.map((value, index) => ({
+        ...page(
+          [app({ id: `app_${index}` })],
+          index < days.length - 1 ? String(index + 1) : undefined,
+        ),
+        ...rule(value),
+      }));
+      await expect(refresh()).resolves.toBe("succeeded");
+    };
+
+    await read(30, 30);
+    expect(await stored()).toBe(30);
+    expect(await answered()).toEqual([30, 30]);
+
+    // Pages that disagree, as while the resource is being deployed, give no rule; the apps are
+    // stored all the same.
+    await read(30, 14);
+    expect(await stored()).toBeNull();
+    expect(await answered()).toEqual([null, null]);
+    await read(14, 14, undefined);
+    expect(await stored()).toBeNull();
+
+    // A failed read keeps the last copy's rule with the last copy's apps.
+    await read(14);
+    served.appStatus = 503;
+    await expect(refresh()).resolves.toBe("apps_failed");
+    expect(await stored()).toBe(14);
+    expect(await answered()).toEqual([14]);
+
+    // A resource that names none (it predates the field) has none.
+    served.appStatus = 200;
+    await read(undefined);
+    expect(await stored()).toBeNull();
+
+    // Switched off, the rule goes with the apps.
+    await read(14);
+    await switches({ appDiscoveryEnabled: false });
+    served.skillsEndpoint = true;
+    await switches({ skillDiscoveryEnabled: true });
+    await expect(refresh()).resolves.toBe("succeeded");
+    expect(await stored()).toBeNull();
+  });
+
+  it("flags a review as due soon only within the resource's rule", () => {
+    const now = new Date("2026-12-01T12:00:00.000Z");
+    const due = (expiresAt: string, expiringSoonDays: number | null) =>
+      reviewDueSoon({ expiresAt, expiringSoonDays }, now);
+    expect(due("2026-12-15T12:00:00.000Z", 14)).toBe(true);
+    expect(due("2026-12-15T12:00:00.001Z", 14)).toBe(false);
+    expect(due("2026-12-01T12:00:00.001Z", 14)).toBe(true);
+    // Past the date it is due, not due soon.
+    expect(due("2026-12-01T12:00:00.000Z", 14)).toBe(false);
+    expect(due("2026-12-02T12:00:00.000Z", null)).toBe(false);
+  });
+
   it("parses a page strictly and each app on its own", () => {
     const extended = parseAppCatalogPage(
       page([app({ labels: ["new"], repository: { ...app().repository, branch: "main" } })]),
       resourceIdentifier,
     );
     expect(extended.skipped).toBe(0);
+    expect(extended.expiringSoonDays).toBeUndefined();
     expect(extended.apps[0]).not.toHaveProperty("labels");
+    for (const days of [1, 14, 365])
+      expect(
+        parseAppCatalogPage({ ...page([]), expiringSoonDays: days }, resourceIdentifier),
+      ).toMatchObject({ expiringSoonDays: days });
     expect(extended.apps[0]!.repository).toEqual(app().repository);
     // URLs are stored as parsed.
     expect(
@@ -888,7 +994,11 @@ describe("app discovery", () => {
       ).toMatchObject({ skipped: 1, apps: [{ id: "app_ok" }] });
     for (const broken of [
       { ...page([]), schemaVersion: 2 },
-      { ...page([]), extra: true },
+      { ...page([]), expiringSoonDays: 0 },
+      { ...page([]), expiringSoonDays: 366 },
+      { ...page([]), expiringSoonDays: 1.5 },
+      { ...page([]), expiringSoonDays: "14" },
+      { ...page([]), expiringSoonDays: null },
       { ...page([]), apps: "none" },
       { ...page([]), apps: Array.from({ length: 501 }, () => app()) },
       { schemaVersion: 1, resource: resourceIdentifier, agents: [] },

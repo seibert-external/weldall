@@ -61,12 +61,38 @@ const publishedAppSchema = z.object({
 });
 export type PublishedApp = z.output<typeof publishedAppSchema>;
 
-export const appCatalog = pagedCatalog({
+/**
+ * The bounds of `expiringSoonDays`: whole days, at least one, at most a year. A page with another
+ * value is malformed as a whole, like a page with any other malformed field of its envelope.
+ */
+export const EXPIRING_SOON_DAYS = { minimum: 1, maximum: 365 } as const;
+
+/** Fields of a page besides the apps; optional, so a resource that predates them still passes. */
+interface AppPageFields extends Record<string, unknown> {
+  /**
+   * Within this many days before an app's `expiresAt` the resource counts it as expiring soon, so
+   * Weldall's pages and clients can flag it by the resource's own rule.
+   */
+  expiringSoonDays: number;
+}
+
+export const appCatalog = pagedCatalog<"apps", PublishedApp, AppPageFields>({
   kind: "apps",
   metadataKey: APP_CATALOG_METADATA_KEY,
   assertionType: APP_ASSERTION_TYPE,
   assertionPurpose: APP_ASSERTION_PURPOSE,
   item: publishedAppSchema,
+  // Unlike the agent catalog, a page may carry fields Weldall does not know yet: they are ignored,
+  // so a resource can add one (as `expiringSoonDays` was added) without Weldall being deployed
+  // first. The fields below are still checked, and a malformed one fails the page.
+  unknownPageFields: "ignore",
+  pageFields: {
+    expiringSoonDays: z
+      .number()
+      .int()
+      .min(EXPIRING_SOON_DAYS.minimum)
+      .max(EXPIRING_SOON_DAYS.maximum),
+  },
 });
 
 /**
@@ -76,15 +102,26 @@ export const appCatalog = pagedCatalog({
 export function parseAppCatalogPage(
   value: unknown,
   expectedResource: string,
-): { apps: PublishedApp[]; skipped: number; nextCursor: string | undefined } {
-  const { items, ...page } = appCatalog.parsePage(value, expectedResource);
-  return { apps: items, ...page };
+): {
+  apps: PublishedApp[];
+  skipped: number;
+  nextCursor: string | undefined;
+  expiringSoonDays: number | undefined;
+} {
+  const { items, fields, ...page } = appCatalog.parsePage(value, expectedResource);
+  return { apps: items, ...page, expiringSoonDays: fields.expiringSoonDays };
 }
 
-/** The app side of a refresh; it takes nothing from the metadata besides its endpoint. */
-export const appSide: CatalogSide<"apps", PublishedApp> = {
+/**
+ * The app side of a refresh; it takes nothing from the metadata besides its endpoint. It keeps the
+ * resource's `expiringSoonDays` with the apps (`appsExpiringSoonDays`): none when the resource
+ * sent none, or its pages disagreed.
+ */
+export const appSide: CatalogSide<"apps", PublishedApp, AppPageFields> = {
   kind: "apps",
   catalog: appCatalog,
+  pageColumns: (fields) => ({ appsExpiringSoonDays: fields.expiringSoonDays ?? null }),
+  clearedMetadata: { appsExpiringSoonDays: null },
   remove: (tx, catalogId) => tx.discoveredApp.deleteMany({ where: { catalogId } }),
   insert: (tx, catalogId, resourceKey, apps) =>
     tx.discoveredApp.createMany({

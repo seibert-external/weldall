@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { isAdminEmail } from "@/server/admin/service";
 import { agentsOffered } from "@/server/agents/service";
-import { appsOffered, listVisibleApps, ownerLabel } from "@/server/apps/service";
+import { appsOffered, listVisibleApps, ownerLabel, reviewDueSoon } from "@/server/apps/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { refreshDueCatalogs } from "@/server/skills/catalogs";
@@ -60,6 +60,7 @@ export default async function AppsPage() {
             running: app.url !== null,
             updatedAt: app.updatedAt,
             expired: app.expired,
+            dueSoon: reviewDueSoon(app),
           }))}
         />
       </main>

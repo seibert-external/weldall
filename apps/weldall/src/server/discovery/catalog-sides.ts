@@ -1,6 +1,6 @@
 import { db, type Prisma } from "@weldall/db";
 import { effectiveScopesFor } from "../policy/resources";
-import type { PagedCatalog, PagedCatalogKind } from "./paged-catalog";
+import type { PageFields, PagedCatalog, PagedCatalogKind } from "./paged-catalog";
 
 /**
  * The sides of a resource's catalog besides its skills: shared agents and apps. Each is switched on
@@ -269,16 +269,25 @@ type CatalogUpdate = Prisma.DiscoveredSkillCatalogUpdateManyMutationInput;
  * What a refresh needs to know about one side. Method syntax keeps a side of any item type usable
  * where the refresh handles all sides alike.
  */
-export interface CatalogSide<K extends CatalogSideKind, Item> {
+export interface CatalogSide<
+  K extends CatalogSideKind,
+  Item,
+  Page extends PageFields = Record<never, never>,
+> {
   kind: K;
-  catalog: PagedCatalog<K, Item>;
+  catalog: PagedCatalog<K, Item, Page>;
   /**
    * Anything else the side takes from the metadata, as catalog columns stored when the side was
    * read; throws when it is malformed, which fails the side as metadata without its endpoint does.
    * `endpoint` checks a URL the metadata names as Weldall checks the side's endpoint.
    */
   metadata?(metadata: Record<string, unknown>, endpoint: (value: string) => string): CatalogUpdate;
-  /** What `metadata` stores, cleared while the side is switched off. */
+  /**
+   * The catalog columns that store the page fields of a read (`pageFields` of the catalog), written
+   * with its items; a field the read gave no value for is stored as none.
+   */
+  pageColumns?(fields: Partial<Page>): CatalogUpdate;
+  /** What `metadata` and `pageColumns` store, cleared while the side is switched off. */
   clearedMetadata?: CatalogUpdate;
   /** Removes every stored item of the catalog. */
   remove(tx: Prisma.TransactionClient, catalogId: string): Promise<unknown>;

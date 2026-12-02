@@ -26,6 +26,11 @@ export interface AppSummary {
   updatedAt: string;
   expiresAt: string;
   expired: boolean;
+  /**
+   * Within this many days before `expiresAt` the app's resource counts it as expiring soon. Null
+   * when the resource names no rule; absent from servers that predate it.
+   */
+  expiringSoonDays?: number | null;
   source: { type: string; key: string; name: string };
 }
 export interface AppWarning {
@@ -59,6 +64,9 @@ const isAppSummary = (value: unknown): value is AppSummary =>
   typeof value.updatedAt === "string" &&
   typeof value.expiresAt === "string" &&
   typeof value.expired === "boolean" &&
+  (value.expiringSoonDays === undefined ||
+    value.expiringSoonDays === null ||
+    (Number.isInteger(value.expiringSoonDays) && (value.expiringSoonDays as number) > 0)) &&
   isRecord(value.source) &&
   typeof value.source.type === "string" &&
   typeof value.source.key === "string" &&

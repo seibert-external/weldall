@@ -14,7 +14,10 @@ import { signWeldallJwt } from "../oauth/jwt";
  * upper bound. The envelope of a page is checked strictly, each item on its own: an item that fails
  * validation is left out and counted (`skipped`), so one broken item does not hold back the others;
  * a page that is broken as a whole fails this kind's side of the refresh, and so does a catalog in
- * which every item failed validation (`<kind>_all_invalid`).
+ * which every item failed validation (`<kind>_all_invalid`). A kind may name optional fields of a
+ * page besides its items (`pageFields`); they belong to the envelope and are checked as strictly.
+ * Whether a field of a page Weldall does not know fails the page is the kind's choice
+ * (`unknownPageFields`).
  *
  * The assertion's `purpose` (`agents:read`, `apps:read`) is a JWT claim, not an OAuth scope: it
  * has no `weldall:` prefix because it is never granted, requested or consented to.
@@ -79,7 +82,14 @@ export const itemFields = {
   dateTime: z.iso.datetime().transform((value) => new Date(value)),
 };
 
-export interface PagedCatalog<K extends PagedCatalogKind, Item> {
+/** The fields of a page besides the envelope and the items, by name (`pageFields`). */
+export type PageFields = Record<string, unknown>;
+
+export interface PagedCatalog<
+  K extends PagedCatalogKind,
+  Item,
+  Page extends PageFields = Record<never, never>,
+> {
   kind: K;
   /** The key of the endpoint in the resource's protected resource metadata. */
   metadataKey: string;
@@ -92,10 +102,13 @@ export interface PagedCatalog<K extends PagedCatalogKind, Item> {
   parsePage(
     value: unknown,
     expectedResource: string,
-  ): { items: Item[]; skipped: number; nextCursor: string | undefined };
+  ): { items: Item[]; skipped: number; nextCursor: string | undefined; fields: Partial<Page> };
   /**
    * Reads every page. A failure of a request or of a page as a whole discards all pages (it throws
    * a `PagedCatalogError`); items that fail validation are only counted, unless none passed.
+   * `fields` holds a page field only when every page carried the same value: pages that disagree
+   * (one without it included), as while the resource is being deployed, give no value, so neither
+   * page wins by the order it was read in.
    */
   fetch(input: {
     resourceIdentifier: string;
@@ -109,10 +122,14 @@ export interface PagedCatalog<K extends PagedCatalogKind, Item> {
      * (`skills/catalogs.ts`), so the time the sides take cannot grow with their number.
      */
     signal: AbortSignal;
-  }): Promise<{ items: Item[]; skipped: number }>;
+  }): Promise<{ items: Item[]; skipped: number; fields: Partial<Page> }>;
 }
 
-export function pagedCatalog<K extends PagedCatalogKind, Item extends { id: string }>(spec: {
+export function pagedCatalog<
+  K extends PagedCatalogKind,
+  Item extends { id: string },
+  Page extends PageFields = Record<never, never>,
+>(spec: {
   kind: K;
   metadataKey: string;
   assertionType: string;
@@ -122,21 +139,37 @@ export function pagedCatalog<K extends PagedCatalogKind, Item extends { id: stri
    * a resource can add fields without its items being left out.
    */
   item: z.ZodType<Item>;
-}): PagedCatalog<K, Item> {
+  /**
+   * Optional fields of a page besides the items, added to version 1 of the format: a resource that
+   * predates one leaves it out. Part of the envelope: a malformed value fails the page.
+   */
+  pageFields?: { [F in keyof Page]: z.ZodType<Page[F]> };
+  /**
+   * What a top-level field of a page that Weldall does not know does: `refuse` fails the page,
+   * `ignore` drops it (not stored, not passed on), so the resource can add one before Weldall
+   * knows it. Known fields are checked the same way in both.
+   */
+  unknownPageFields: "refuse" | "ignore";
+}): PagedCatalog<K, Item, Page> {
   const { kind, item } = spec;
-  const pageSchema = z.strictObject({
+  const fieldSchemas: Record<string, z.ZodType> = spec.pageFields ?? {};
+  const fieldNames = Object.keys(fieldSchemas);
+  const envelope = spec.unknownPageFields === "ignore" ? z.object : z.strictObject;
+  const pageSchema = envelope({
     schemaVersion: z.literal(PAGED_CATALOG_SCHEMA_VERSION),
     resource: z.string(),
     [kind]: z.array(z.unknown()).max(MAX_PAGE_ITEMS),
     nextCursor: z.string().min(1).max(200).optional(),
+    ...Object.fromEntries(fieldNames.map((name) => [name, fieldSchemas[name]!.optional()])),
   });
   const fail = (category: PagedCatalogFailureCategory<K>) => new PagedCatalogError<K>(category);
 
-  const parsePage: PagedCatalog<K, Item>["parsePage"] = (value, expectedResource) => {
+  const parsePage: PagedCatalog<K, Item, Page>["parsePage"] = (value, expectedResource) => {
     const page = pageSchema.parse(value) as {
       resource: string;
       nextCursor?: string;
-    } & Record<K, unknown[]>;
+    } & Record<K, unknown[]> &
+      Record<string, unknown>;
     if (page.resource !== expectedResource)
       throw new TypeError(`${kind} catalog resource mismatch`);
     const items: Item[] = [];
@@ -146,7 +179,10 @@ export function pagedCatalog<K extends PagedCatalogKind, Item extends { id: stri
       if (parsed.success) items.push(parsed.data);
       else skipped += 1;
     }
-    return { items, skipped, nextCursor: page.nextCursor };
+    const fields = Object.fromEntries(
+      fieldNames.filter((name) => page[name] !== undefined).map((name) => [name, page[name]]),
+    ) as Partial<Page>;
+    return { items, skipped, nextCursor: page.nextCursor, fields };
   };
 
   return {
@@ -162,6 +198,7 @@ export function pagedCatalog<K extends PagedCatalogKind, Item extends { id: stri
       let cursor: string | undefined;
       let bytes = 0;
       let skipped = 0;
+      let fields: Partial<Page> | undefined;
       for (let pageNumber = 0; pageNumber < MAX_PAGES; pageNumber += 1) {
         // One assertion per page: the resource accepts each only once.
         const assertion = await signWeldallJwt(
@@ -200,6 +237,14 @@ export function pagedCatalog<K extends PagedCatalogKind, Item extends { id: stri
           throw fail(`${kind}_invalid`);
         }
         skipped += page.skipped;
+        if (fields === undefined) fields = page.fields;
+        else
+          for (const name of fieldNames)
+            if (
+              JSON.stringify(fields[name as keyof Page]) !==
+              JSON.stringify(page.fields[name as keyof Page])
+            )
+              delete fields[name as keyof Page];
         for (const entry of page.items) {
           if (items.has(entry.id)) throw fail(`${kind}_invalid`);
           items.set(entry.id, entry);
@@ -207,7 +252,7 @@ export function pagedCatalog<K extends PagedCatalogKind, Item extends { id: stri
         if (items.size > MAX_ITEMS || bytes > MAX_TOTAL_BYTES) throw fail(`${kind}_invalid`);
         if (page.nextCursor === undefined) {
           if (items.size === 0 && skipped > 0) throw fail(`${kind}_all_invalid`);
-          return { items: [...items.values()], skipped };
+          return { items: [...items.values()], skipped, fields };
         }
         // A cursor that repeats would loop until the page limit.
         if (cursors.has(page.nextCursor)) throw fail(`${kind}_invalid`);

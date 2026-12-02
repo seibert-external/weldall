@@ -27,6 +27,8 @@ export interface DirectoryApp {
   running: boolean;
   updatedAt: string;
   expired: boolean;
+  /** The review date is near, by the resource's own rule (`reviewDueSoon`). */
+  dueSoon: boolean;
 }
 
 const SHARES = ["all", "mine", "others"] as const;
@@ -235,7 +237,11 @@ function AppCard({ app, animationOrder }: { app: DirectoryApp; animationOrder: n
           </span>
           {app.repository ? <span>{app.repository}</span> : null}
           {app.running ? null : <span>no link</span>}
-          {app.expired ? <span>review due</span> : null}
+          {app.expired ? (
+            <span>review due</span>
+          ) : app.dueSoon ? (
+            <span>review due soon</span>
+          ) : null}
         </div>
       </div>
     </article>

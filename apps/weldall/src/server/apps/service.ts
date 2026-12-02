@@ -47,8 +47,29 @@ export interface VisibleApp {
    * listed and its link shown as before, and nothing says why it is due.
    */
   expired: boolean;
+  /**
+   * Within this many days before `expiresAt` the app's resource counts it as expiring soon
+   * (`reviewDueSoon`); null when the resource does not say. The resource's rule, so it is the same
+   * for every app of one `source`.
+   */
+  expiringSoonDays: number | null;
   source: { type: "resource"; key: string; name: string };
 }
+
+const DAY_MS = 24 * 60 * 60 * 1_000;
+
+/**
+ * True when the app's review date is ahead and within the resource's `expiringSoonDays` (its last
+ * day included, as the resource counts it); never without that rule.
+ */
+export const reviewDueSoon = (
+  app: Pick<VisibleApp, "expiresAt" | "expiringSoonDays">,
+  now: Date = new Date(),
+): boolean => {
+  if (app.expiringSoonDays === null) return false;
+  const left = new Date(app.expiresAt).getTime() - now.getTime();
+  return left > 0 && left <= app.expiringSoonDays * DAY_MS;
+};
 
 /** Shown to administrators only. */
 export type AppWarning = CatalogSideWarning<"apps">;
@@ -102,6 +123,7 @@ export async function listVisibleApps(user: {
       discoveredCatalog: {
         select: {
           ...appCatalogStatusSelect,
+          appsExpiringSoonDays: true,
           apps: {
             where: { OR: [{ ownerId: user.id }, { scopes: { hasSome: opening } }] },
             orderBy: [{ name: "asc" }, { canonicalId: "asc" }],
@@ -150,6 +172,7 @@ export async function listVisibleApps(user: {
         updatedAt: app.sourceUpdatedAt.toISOString(),
         expiresAt: app.expiresAt.toISOString(),
         expired: app.expiresAt <= now,
+        expiringSoonDays: resource.discoveredCatalog?.appsExpiringSoonDays ?? null,
         source: { type: "resource", key: resource.key, name: resource.name },
       }))
       .sort(

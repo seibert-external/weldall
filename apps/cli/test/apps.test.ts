@@ -67,9 +67,14 @@ const app = {
   updatedAt: "2026-11-20T10:00:00.000Z",
   expiresAt: "2027-02-18T10:00:00.000Z",
   expired: false,
+  expiringSoonDays: 14,
   source: { type: "resource", key: "registry", name: "Registry" },
 };
+/** What a server answers that predates `expiringSoonDays`. */
+const { expiringSoonDays: _, ...appWithoutRule } = app;
 const empty = { items: [], warnings: [] };
+/** Months before the fixture's review date, so its line does not change with the day it runs. */
+const listedAt = new Date("2026-11-20T10:00:00.000Z");
 
 describe("app list", () => {
   it("accepts what GET /api/me/apps serves", () => {
@@ -78,6 +83,8 @@ describe("app list", () => {
         app,
         { ...app, own: true, ownerName: null },
         { ...app, hasOwner: false, ownerName: null, repository: null, url: null },
+        { ...app, expiringSoonDays: null },
+        appWithoutRule,
       ],
       warnings: [{ source: "registry", code: "apps_skipped", count: 2 }],
     };
@@ -97,6 +104,8 @@ describe("app list", () => {
     ["an app without a url key", { ...empty, items: [{ ...app, url: undefined }] }],
     ["a non-string url", { ...empty, items: [{ ...app, url: 1 }] }],
     ["an app without expiresAt", { ...empty, items: [{ ...app, expiresAt: null }] }],
+    ["an expiring-soon rule as text", { ...empty, items: [{ ...app, expiringSoonDays: "14" }] }],
+    ["an expiring-soon rule of zero days", { ...empty, items: [{ ...app, expiringSoonDays: 0 }] }],
     ["a source without a key", { ...empty, items: [{ ...app, source: { type: "resource" } }] }],
     ["a malformed warning", { ...empty, warnings: ["catalog_expired"] }],
     ["no warnings", { items: [] }],
@@ -112,6 +121,15 @@ describe("app list request", () => {
 
     await expect(listApps(config)).resolves.toEqual(body);
     expect(fetch).toHaveBeenCalledWith(`${issuer}/api/me/apps`, expect.anything());
+  });
+
+  it("passes an answer without expiringSoonDays through unchanged, as a server that predates it sends", async () => {
+    const body = { items: [appWithoutRule], warnings: [] };
+    serve(() => Response.json(body));
+
+    const list = await listApps(config);
+    expect(list).toEqual(body);
+    expect(list.items[0]).not.toHaveProperty("expiringSoonDays");
   });
 
   it.each([
@@ -140,13 +158,30 @@ describe("app list request", () => {
 
 describe("app list output", () => {
   it("shows link, owner, repository, purpose, and the created and review dates", () => {
-    expect(formatAppEntry(app)).toBe(
+    expect(formatAppEntry(app, listedAt)).toBe(
       [
         "registry.app_1  ·  Expense tracker  ·  https://expenses.example.com/  ·  owner Olivia Owner" +
           "  ·  repository finance/expenses  ·  shared with finance:user" +
           "  ·  created 2026-11-19 09:30 UTC  ·  review by 2027-02-18 10:00 UTC",
         "  Tracks travel expenses",
       ].join("\n"),
+    );
+  });
+
+  it("marks an app due soon by its resource's rule, and only with one", () => {
+    const now = new Date("2027-02-10T10:00:00.000Z");
+    const review = (entry: typeof app | typeof appWithoutRule) =>
+      formatAppEntry(entry, now).split("\n")[0]!.split("  ·  ").at(-1);
+    expect(review(app)).toBe("review due soon, by 2027-02-18 10:00 UTC");
+    expect(review({ ...app, expiringSoonDays: 7 })).toBe("review by 2027-02-18 10:00 UTC");
+    expect(review({ ...app, expiringSoonDays: null })).toBe("review by 2027-02-18 10:00 UTC");
+    // A server without the field: the line is the same as before it.
+    expect(review(appWithoutRule)).toBe("review by 2027-02-18 10:00 UTC");
+    expect(formatAppEntry(appWithoutRule, now)).toBe(
+      formatAppEntry({ ...app, expiringSoonDays: null }, now),
+    );
+    expect(review({ ...app, expired: true, expiresAt: "2027-02-01T10:00:00.000Z" })).toBe(
+      "review due since 2027-02-01 10:00 UTC",
     );
   });
 
@@ -172,17 +207,20 @@ describe("app list output", () => {
   it("neutralizes control characters in everything the server sent", () => {
     const esc = "\u001b";
     const bel = "\u0007";
-    const output = formatAppEntry({
-      ...app,
-      id: `registry.app_1${esc}[2J`,
-      name: `Tracker${esc}]8;;https://attacker.example.com${bel}click${esc}]8;;${bel}`,
-      url: `https://expenses.example.com/${esc}[31m`,
-      ownerName: `Olivia${esc}[31m Owner`,
-      repository: { name: `finance/${esc}[1mexpenses`, url: "https://git.example.com" },
-      scopes: [`finance:user${"\u009b"}0m`],
-      createdAt: `not a date${esc}[H`,
-      description: `Line one\nline two\t${esc}]52;c;cGF5bG9hZA==${bel}red${"\u007f"}`,
-    });
+    const output = formatAppEntry(
+      {
+        ...app,
+        id: `registry.app_1${esc}[2J`,
+        name: `Tracker${esc}]8;;https://attacker.example.com${bel}click${esc}]8;;${bel}`,
+        url: `https://expenses.example.com/${esc}[31m`,
+        ownerName: `Olivia${esc}[31m Owner`,
+        repository: { name: `finance/${esc}[1mexpenses`, url: "https://git.example.com" },
+        scopes: [`finance:user${"\u009b"}0m`],
+        createdAt: `not a date${esc}[H`,
+        description: `Line one\nline two\t${esc}]52;c;cGF5bG9hZA==${bel}red${"\u007f"}`,
+      },
+      listedAt,
+    );
 
     expect(output).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
     expect(output).toBe(

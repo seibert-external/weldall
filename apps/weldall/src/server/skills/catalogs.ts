@@ -284,6 +284,7 @@ type SideRead =
       ok: true;
       items: unknown[];
       skipped: number;
+      /** Catalog columns stored with the items: from the metadata and from the pages. */
       metadata: Prisma.DiscoveredSkillCatalogUpdateManyMutationInput;
     }
   | { ok: false; category: SideRefreshFailureCategory; error?: unknown };
@@ -315,7 +316,12 @@ const readSide = async (
       signal: deadline,
     })
     .then(
-      ({ items, skipped }): SideRead => ({ ok: true, items, skipped, metadata: target.metadata }),
+      ({ items, skipped, fields }): SideRead => ({
+        ok: true,
+        items,
+        skipped,
+        metadata: { ...target.metadata, ...side.pageColumns?.(fields) },
+      }),
       (error: unknown): SideRead =>
         // A body cut off by the deadline is not a malformed page.
         deadline.aborted

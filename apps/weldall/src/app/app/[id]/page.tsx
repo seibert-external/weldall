@@ -10,7 +10,7 @@ import { SkillNoiseBadge } from "../../_components/skill-noise-badge";
 import { isAdminEmail } from "@/server/admin/service";
 import { agentsOffered } from "@/server/agents/service";
 import { httpsHref } from "@/server/apps/href";
-import { appsOffered, getVisibleApp, ownerLabel } from "@/server/apps/service";
+import { appsOffered, getVisibleApp, ownerLabel, reviewDueSoon } from "@/server/apps/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { refreshDueCatalogs } from "@/server/skills/catalogs";
@@ -135,7 +135,10 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
                 </div>
                 <div>
                   <dt>{app.expired ? "Review due since" : "Review by"}</dt>
-                  <dd>{app.expiresAt.slice(0, 10)}</dd>
+                  <dd>
+                    {app.expiresAt.slice(0, 10)}
+                    {reviewDueSoon(app) ? " (due soon)" : null}
+                  </dd>
                 </div>
                 <div>
                   <dt>App ID</dt>
