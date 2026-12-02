@@ -151,7 +151,7 @@ Limits:
 
 - **Same tenant as the login provider.** Weldall matches people by email address. Point the group provider at the tenant your employees sign in with, otherwise an address could belong to a different person there.
 - **Email address.** Weldall finds the person by the `mail` attribute, the same address the login uses.
-- **Members only.** Guests and disabled accounts receive no group scopes; only scopes assigned to their email address apply.
+- **Members only.** Guests, invited (B2B) accounts and disabled accounts receive no group scopes, even when an invited account has the user type Member; only scopes assigned to their email address apply.
 - **Client secrets only.** Certificates and federated credentials are not supported yet.
 - At most 10,000 groups per person.
 

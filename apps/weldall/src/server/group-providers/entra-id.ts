@@ -33,6 +33,7 @@ const graphUserSchema = z.object({
   mail: z.string().email().max(320),
   accountEnabled: z.boolean().nullable().optional(),
   userType: z.string().nullable().optional(),
+  creationType: z.string().nullable().optional(),
 });
 const page = <T extends z.ZodTypeAny>(item: T) =>
   z.object({
@@ -115,7 +116,7 @@ export class EntraIdAdapter implements GroupProviderAdapter {
     const normalizedEmail = normalizeEmail(email);
     const params = new URLSearchParams({
       $filter: `mail eq '${normalizedEmail.replaceAll("'", "''")}'`,
-      $select: "id,mail,accountEnabled,userType",
+      $select: "id,mail,accountEnabled,userType,creationType",
       $top: "2",
     });
     const result = page(graphUserSchema).parse(await this.graph(`/users?${params}`));
@@ -131,7 +132,7 @@ export class EntraIdAdapter implements GroupProviderAdapter {
     if (!id) throw new GroupProviderRequestError("http_404");
     const user = mapUser(
       graphUserSchema.parse(
-        await this.graph(`/users/${id}?$select=id,mail,accountEnabled,userType`),
+        await this.graph(`/users/${id}?$select=id,mail,accountEnabled,userType,creationType`),
       ),
     );
     // Transitive membership resolves nested groups; the cast drops directory roles and units.
@@ -253,8 +254,12 @@ function mapUser(user: z.infer<typeof graphUserSchema>): GroupProviderUserSummar
   return {
     id: user.id,
     email: normalizeEmail(user.mail),
-    // Guests are refused at Entra sign-in; they must not gain scopes through groups either.
-    active: user.accountEnabled === true && user.userType === "Member",
+    // Entra sign-in refuses B2B accounts, and invited accounts can carry userType Member, so
+    // both checks are needed for groups to grant nothing that sign-in would refuse.
+    active:
+      user.accountEnabled === true &&
+      user.userType === "Member" &&
+      user.creationType !== "Invitation",
   };
 }
 

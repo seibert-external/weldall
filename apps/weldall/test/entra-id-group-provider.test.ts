@@ -103,6 +103,15 @@ describe("entra-id group provider adapter", () => {
       disabled: [
         { id: alice, mail: "disabled@example.com", accountEnabled: false, userType: "Member" },
       ],
+      invited: [
+        {
+          id: alice,
+          mail: "invited@example.com",
+          accountEnabled: true,
+          userType: "Member",
+          creationType: "Invitation",
+        },
+      ],
       twice: [
         { id: alice, mail: "twice@example.com", accountEnabled: true, userType: "Member" },
         { id: finance, mail: "twice@example.com", accountEnabled: true, userType: "Member" },
@@ -116,6 +125,7 @@ describe("entra-id group provider adapter", () => {
 
     expect((await adapter.findUserByEmail("guest@example.com"))?.active).toBe(false);
     expect((await adapter.findUserByEmail("disabled@example.com"))?.active).toBe(false);
+    expect((await adapter.findUserByEmail("invited@example.com"))?.active).toBe(false);
     await expect(adapter.findUserByEmail("none@example.com")).resolves.toBeNull();
     await expect(adapter.findUserByEmail("twice@example.com")).rejects.toMatchObject({
       category: "ambiguous_user",

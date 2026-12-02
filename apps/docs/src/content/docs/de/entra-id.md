@@ -151,7 +151,7 @@ Grenzen:
 
 - **Derselbe Tenant wie beim Login-Provider.** Weldall ordnet Personen über die E-Mail-Adresse zu. Richte den Gruppen-Provider auf den Tenant, mit dem sich deine Mitarbeitenden anmelden, sonst könnte eine Adresse dort zu einer anderen Person gehören.
 - **E-Mail-Adresse.** Weldall sucht die Person über das Attribut `mail`, dieselbe Adresse, die der Login verwendet.
-- **Nur Mitglieder.** Gäste und deaktivierte Konten erhalten keine Gruppen-Scopes; es gelten nur Scopes, die ihrer E-Mail-Adresse direkt zugewiesen sind.
+- **Nur Mitglieder.** Gäste, eingeladene (B2B-)Konten und deaktivierte Konten erhalten keine Gruppen-Scopes, auch wenn ein eingeladenes Konto den Benutzertyp Member hat; es gelten nur Scopes, die ihrer E-Mail-Adresse direkt zugewiesen sind.
 - **Nur Client-Secrets.** Zertifikate und Federated Credentials werden noch nicht unterstützt.
 - Höchstens 10.000 Gruppen pro Person.
 
