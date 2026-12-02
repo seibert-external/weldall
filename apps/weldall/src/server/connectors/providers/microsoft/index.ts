@@ -198,7 +198,8 @@ export const microsoftProvider = {
   /** Only the adapter adds provider authorization; method overrides are removed. */
   buildUpstreamRequest({ credentials, request, signal }) {
     const headers = new Headers(request.headers);
-    headers.delete("x-http-method-override");
+    for (const name of ["x-http-method-override", "x-http-method", "x-method-override"])
+      headers.delete(name);
     headers.set("authorization", `Bearer ${credentialsSchema.parse(credentials).accessToken}`);
     return {
       method: request.method,

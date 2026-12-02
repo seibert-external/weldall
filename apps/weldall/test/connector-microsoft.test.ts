@@ -432,10 +432,13 @@ describe("Microsoft request boundary", () => {
     ])("allows %s %s", (method, raw) => {
       expect(resolveWrite(raw, method).href).toBe(raw);
     });
-    it("rejects DELETE", () => {
-      expect(() =>
-        resolveWrite("https://graph.microsoft.com/v1.0/me/drive/items/1", "DELETE"),
-      ).toThrow("DELETE is not supported");
+    it.each([
+      ["DELETE", "https://graph.microsoft.com/v1.0/me/drive/items/1"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/drive/items/1/permanentDelete"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/microsoft.graph.permanentDelete"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/%70ermanentDelete"],
+    ])("rejects %s %s", (method, raw) => {
+      expect(() => resolveWrite(raw, method)).toThrow("DELETE is not supported");
     });
     it("tells the agent how to write safely", () => {
       const usage = provider.describeConnection({
@@ -460,6 +463,8 @@ describe("Microsoft request boundary", () => {
           input: new Headers({
             authorization: "Bearer caller",
             "x-http-method-override": "DELETE",
+            "x-http-method": "DELETE",
+            "x-method-override": "DELETE",
             consistencylevel: "eventual",
           }),
         }),

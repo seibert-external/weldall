@@ -24,11 +24,15 @@ export function resolveMicrosoftUpstreamUrl({
       "invalid_target",
       "Graph subscriptions and batches are not supported.",
     );
-  // Deletion is out of scope for now; ReadWrite permissions would otherwise allow it.
-  if (method === "DELETE")
+  // Deletion is out of scope for now; ReadWrite permissions would otherwise allow it, also
+  // through the permanentDelete actions, which skip the recycle bin.
+  if (
+    method === "DELETE" ||
+    /[/.]permanentDelete(?=[/(:]|$)/i.test(decodeURIComponent(url.pathname))
+  )
     throw new ConnectorError("invalid_method", "DELETE is not supported for Microsoft 365.");
-  // Under Sites.Selected the site role, not the token, decides writes, so read-only connectors
-  // stay read-only here. Search is a read that Graph only offers as POST.
+  // Graph permissions do not separate reading from writing for every resource, so a connector
+  // without a write permission is held to reads. Search is a read that Graph only offers as POST.
   if (
     !canWrite &&
     method !== "GET" &&
