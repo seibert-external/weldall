@@ -250,8 +250,10 @@ const appStartCommand = define({
   run: ({ values }) =>
     runAppJsonCommand(
       values.json,
-      async () =>
-        startApp({
+      async () => {
+        const helper = ownGitCredentialHelper();
+        return startApp({
+          ...(helper ? { credentialHelper: helper } : {}),
           directory: values.dir,
           registries: directOpenRegistry(await appConfig()),
           app: {
@@ -262,7 +264,8 @@ const appStartCommand = define({
             ...(values.share === undefined ? {} : { scopes: values.share }),
             ...(values.url === undefined ? {} : { url: values.url }),
           },
-        }),
+        });
+      },
       printStartResult,
     ),
 });

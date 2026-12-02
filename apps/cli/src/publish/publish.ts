@@ -163,7 +163,10 @@ export interface PublishResult {
  */
 export interface StartOptions
   extends
-    Pick<PublishOptions, "registries" | "git" | "environment" | "privateGitRoot">,
+    Pick<
+      PublishOptions,
+      "registries" | "git" | "environment" | "privateGitRoot" | "credentialHelper"
+    >,
     RegistryApiOptions {
   /** The new folder: it must not exist yet, or be empty. */
   directory: string;
