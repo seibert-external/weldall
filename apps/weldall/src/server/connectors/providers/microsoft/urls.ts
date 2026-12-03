@@ -31,7 +31,7 @@ export function resolveMicrosoftUpstreamUrl({
   if (
     method === "DELETE" ||
     /[/.]permanentDelete(?=[/(:]|$)/i.test(path) ||
-    /\/(messages|mailFolders)(\/[^/]+|\([^)]*\))\/(microsoft\.graph\.)?move(?=[/(]|$)/i.test(path)
+    (method === "POST" && /[/.]move(?=[/(]|$)/i.test(path))
   )
     throw new ConnectorError(
       "invalid_method",
@@ -41,9 +41,7 @@ export function resolveMicrosoftUpstreamUrl({
   // Weldall requires a permission the administrator chose for sending.
   if (
     method === "POST" &&
-    /\/(messages|events|instances|calendarView)(\/[^/]+|\([^)]*\))\/(microsoft\.graph\.)?forward(?=[/(]|$)/i.test(
-      path,
-    ) &&
+    /[/.]forward(?=[/(]|$)/i.test(path) &&
     !scopes.some((scope) => scope === "Mail.Send" || scope === "Calendars.ReadWrite")
   )
     throw new ConnectorError(

@@ -467,6 +467,7 @@ describe("Microsoft request boundary", () => {
       ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/microsoft.graph.move"],
       ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/move/"],
       ["POST", "https://graph.microsoft.com/v1.0/me/messages('1')/move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/1/childFolders/2/move"],
     ])("rejects %s %s", (method, raw) => {
       expect(() => resolveWrite(raw, method)).toThrow("Deleting is not supported");
     });
@@ -475,6 +476,8 @@ describe("Microsoft request boundary", () => {
       "https://graph.microsoft.com/v1.0/me/events/1/instances/2/microsoft.graph.forward",
       "https://graph.microsoft.com/v1.0/me/messages/1/forward",
       "https://graph.microsoft.com/v1.0/me/calendarView/1/forward/",
+      "https://graph.microsoft.com/v1.0/me/events/1/exceptionOccurrences/2/forward",
+      "https://graph.microsoft.com/v1.0/me/messages/1/microsoft.graph.eventMessage/event/forward",
     ])("rejects forwarding without a sending permission: %s", (raw) => {
       expect(() => resolveWrite(raw, "POST")).toThrow("Forwarding needs");
     });
