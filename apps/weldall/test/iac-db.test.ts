@@ -1906,7 +1906,7 @@ describe("IaC database transaction contracts", () => {
       operationId: randomUUID(),
     };
     const name = `serialization_failure_${runId}`;
-    // The first four attempts fail like a concurrent SERIALIZABLE transaction would.
+    // Four failures: three attempts exhaust the first apply, the rerun succeeds on its second attempt.
     await db.$executeRawUnsafe(`CREATE SEQUENCE "${name}"`);
     await db.$executeRawUnsafe(`
       CREATE FUNCTION "${name}"() RETURNS trigger AS $$
