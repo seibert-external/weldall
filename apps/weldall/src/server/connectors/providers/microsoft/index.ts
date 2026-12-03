@@ -68,7 +68,7 @@ export const microsoftProvider = {
             ? [
                 "Writes are limited to 10 MB per request. DELETE is not supported.",
                 ...(grantedScopes.some(
-                  (scope) => scope.startsWith("Files.") || scope === "Sites.Selected",
+                  (scope) => scope.startsWith("Files.ReadWrite") || scope === "Sites.Selected",
                 )
                   ? [
                       "Upload new files with PUT .../items/{parent-id}:/{name}:/content?@microsoft.graph.conflictBehavior=fail so nothing is overwritten.",

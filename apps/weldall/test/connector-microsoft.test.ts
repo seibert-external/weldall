@@ -540,8 +540,8 @@ describe("Microsoft request boundary", () => {
         }),
       ).toThrow("Sharing calendars");
     });
-    it("gives a send-only connection no file or draft hints", () => {
-      const scopes = canonicalizeScopes([...requiredScopes, "Mail.Send"]);
+    it("gives a read-and-send connection no file or draft hints", () => {
+      const scopes = canonicalizeScopes([...requiredScopes, "Files.Read", "Mail.Send"]);
       const text = provider
         .describeConnection({ selection: { scopes }, grant: provider.parseGrant({ scopes }) })
         .usage.instructions.join(" ");
