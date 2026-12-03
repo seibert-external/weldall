@@ -39,7 +39,7 @@ describe("app host contract", () => {
   it("lets an app host report exactly the audit events Weldall records for it", () => {
     expect([...APP_HOST_AUDIT_EVENT_TYPES].sort()).toEqual(Object.keys(gitMetadataSchemas).sort());
     const migration = source(
-      "../../../packages/db/prisma/migrations/0026_app_host_audit_events/migration.sql",
+      "../../../packages/db/prisma/migrations/0027_app_host_audit_events/migration.sql",
     );
     for (const type of APP_HOST_AUDIT_EVENT_TYPES) {
       expect(AUDIT_EVENT_TYPES).toContain(type);

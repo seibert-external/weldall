@@ -1,6 +1,11 @@
 import { skillMcpDependenciesSchema } from "@weldall/sdk/mcp";
 import { initTRPC, TRPCError } from "@trpc/server";
-import { SKILL_TAG_LENGTH_LIMIT, SKILL_TAG_LIMIT } from "@weldall/sdk";
+import {
+  clientPolicySchema,
+  defaultClientPolicySchema,
+  SKILL_TAG_LENGTH_LIMIT,
+  SKILL_TAG_LIMIT,
+} from "@weldall/sdk";
 import { z } from "zod";
 import {
   createSharedConnection,
@@ -69,6 +74,12 @@ import {
   updateGroupProvider,
 } from "../group-providers/service";
 import { listDiscoveredAgents } from "../agents/service";
+import {
+  getDefaultClientPolicy,
+  listGroupClientPolicies,
+  updateDefaultClientPolicy,
+  updateGroupClientPolicy,
+} from "../client-policies/service";
 import { listDiscoveredApps } from "../apps/service";
 import { refreshResourceCatalog } from "../skills/catalogs";
 import { errorForLog, logger } from "../observability/logger";
@@ -397,6 +408,35 @@ export const appRouter = trpc.router({
         )
         .mutation(({ input, ctx }) =>
           mapDomainErrors(() => updateCliSettings(input, ctx.adminActor)),
+        ),
+    }),
+    clientPolicies: trpc.router({
+      getDefault: adminProcedure.query(() => mapDomainErrors(getDefaultClientPolicy)),
+      listGroups: adminProcedure.query(() => mapDomainErrors(listGroupClientPolicies)),
+      updateDefault: adminProcedure
+        .input(
+          z
+            .object({
+              policy: defaultClientPolicySchema.nullable(),
+              expectedVersion: z.number().int().positive(),
+            })
+            .strict(),
+        )
+        .mutation(({ input, ctx }) =>
+          mapDomainErrors(() => updateDefaultClientPolicy(input, ctx.adminActor)),
+        ),
+      updateGroup: adminProcedure
+        .input(
+          z
+            .object({
+              id: z.string().min(1).max(191),
+              policy: clientPolicySchema.nullable(),
+              expectedVersion: z.number().int().positive(),
+            })
+            .strict(),
+        )
+        .mutation(({ input, ctx }) =>
+          mapDomainErrors(() => updateGroupClientPolicy(input, ctx.adminActor)),
         ),
     }),
     machineClients: trpc.router({

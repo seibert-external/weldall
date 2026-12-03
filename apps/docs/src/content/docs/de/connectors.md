@@ -97,6 +97,7 @@ Lege im [Microsoft Entra Admin Center](https://entra.microsoft.com) eine App-Reg
 
 - immer: `openid`, `profile`, `offline_access` und `User.Read`
 - zum Lesen nach Bedarf: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` oder `Calendars.Read`
+- zum Lesen von Teams nach Bedarf: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` oder `ChannelMessage.Read.All`
 - zum Schreiben nach Bedarf: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite`
 
 Unterstützt wird nur die globale Microsoft-Cloud.
@@ -139,8 +140,33 @@ Mails und Dateien können Anweisungen an den Agenten enthalten. Setze für jede 
 Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `/content` mit einer Weiterleitung auf einen anderen Host, und Weldall folgt Weiterleitungen des Providers nicht.
 :::
 
+### Teams
+
+Ein Connector mit den Teams-Berechtigungen liest die Teams, Kanäle, Chats und Kanalnachrichten der Person und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. `ChannelMessage.Read.All` braucht immer Admin-Consent; ohne ihn bittet die Anmeldung um Freigabe durch einen Administrator.
+
+Microsoft drosselt das Lesen von Teams-Nachrichten je App-Registrierung und je Chat oder Kanal, siehe [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
+
 :::note[Verbindung entfernen]
 `weldall connections disconnect my-microsoft` entfernt die Verbindung aus Weldall. Um den Microsoft-Zugriff zu widerrufen, öffne [My Apps](https://myapps.microsoft.com) und wähle **Anwendung verwalten**; vom Administrator erteilte Berechtigungen kann nur ein Administrator entfernen. Beides kann weitere Verbindungen derselben App betreffen.
+:::
+
+## Dateien im Desktop-Client
+
+In einem Desktop-Client mit der Weldall-Extension kann der Agent mit Dateien arbeiten. Eine Mitarbeiterin bittet um eine Zusammenfassung eines Word-Berichts in OneDrive, und der Agent öffnet die Datei. Ein Mitarbeiter zieht ein unterschriebenes PDF in den Chat und bittet den Agenten, es in einem SharePoint-Ordner abzulegen, und der Agent lädt es hoch.
+
+**Dateien öffnen.** Der Agent kann Word-, Excel-, PowerPoint- und PDF-Dateien aus einer Verbindung öffnen. Die Extension speichert eine Kopie im Arbeitsordner des Chats, prüft, ob die Datei wie der angeforderte Typ beginnt, und gibt dem Agenten den Pfad zum Lesen. Kopien, die der Agent nicht verändert hat, entfernt die Extension, wenn sie beendet wird.
+
+**Dateien hochladen.** Der Agent kann nur Dateien hochladen, die die Person dem Chat angehängt hat, per Drag-and-drop oder über die Büroklammer. Andere Dateien vom Rechner kann er nicht auswählen. Fragt der Client die Änderung zur Bestätigung an, listet die Bestätigung die Dateien auf. Uploads funktionieren mit einer Verbindung oder einer [Ressource](../service-configuration/), etwa um ein PDF an einen Datensatz in deinem eigenen Service anzuhängen.
+
+Administratoren schalten diese Funktionen nicht eigens frei. Die Person braucht eine Verbindung, deren Berechtigungen den Vorgang erlauben: eine Leseberechtigung wie Microsoft `Files.Read` zum Öffnen und eine Schreibberechtigung wie `Files.ReadWrite` zum Hochladen (siehe [Schreiben](#schreiben)). Ein Upload an eine Ressource braucht den Weldall-Scope, den ihr Skill nennt.
+
+:::note[Grenzen]
+
+- Über eine Verbindung überträgt Weldall höchstens 10 MB pro Anfrage, in beide Richtungen.
+- Der Agent kann höchstens 25 MB pro Datei und 100 MB pro Chat-Sitzung öffnen. Andere Dateitypen werden nicht unterstützt.
+- Ein Upload darf höchstens 100 MB pro Datei groß sein.
+- Ein Client, der der Extension die angehängten Dateien nicht meldet, kann keine Datei hochladen.
+
 :::
 
 ## Anfragelimits

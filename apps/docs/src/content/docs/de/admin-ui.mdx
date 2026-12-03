@@ -1,0 +1,114 @@
+---
+title: Die Administrationsoberfläche
+description: Ressourcen, Berechtigungen, Skills, Connectors und Login-Provider einer Weldall-Instanz im Browser verwalten.
+sidebar:
+  label: Administrationsoberfläche
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Die Administrationsoberfläche ist die Browser-Ansicht einer Weldall-Instanz für Administratoren. Sie umfasst dieselben Objekte wie [Infrastructure as Code](../infrastructure-as-code/): Ressourcen, Scopes, Zuweisungen, Machine Clients, Skills, Client-Policies, Connectors und Login-Provider. Administratoren ohne IaC verwalten hier alles bis auf die wenigen Aktionen unter [Nur über IaC verfügbar](#nur-über-iac-verfügbar). Teams mit IaC brauchen sie weiterhin für Secrets, etwa Client Secrets von Connectors und Tokens von Providern, und um nachzusehen, worauf eine Person zugreifen kann.
+
+## Oberfläche öffnen
+
+Melde dich im Browser bei deiner Weldall-Instanz an, zum Beispiel unter `https://weldall.example.com`. Hast du den Scope `weldall:administer`, über eine E-Mail- oder eine Gruppenzuweisung, zeigt die Navigation den Eintrag **Administration**. Er öffnet die Seite **Resources**. Ohne den Scope zeigt Weldall eine Seite mit verweigertem Zugriff.
+
+Die Seitenleiste listet die Bereiche in der Reihenfolge dieser Seite. Die Oberfläche ist englischsprachig, deshalb stehen Bezeichnungen aus ihr hier auf Englisch.
+
+## Mit IaC verwaltete Objekte
+
+Ein Objekt, das ein IaC-Workspace verwaltet, trägt ein **IaC**-Badge mit Schloss. Sein Tooltip nennt den Workspace und die Adresse des Objekts darin. Du kannst das Objekt in der Oberfläche weiterhin bearbeiten, aber die Änderung erscheint im nächsten `weldall plan` als Drift, und das nächste `weldall up` stellt den Stand aus YAML wieder her. Ändere verwaltete Objekte deshalb im Repository.
+
+Das Badge erscheint bei Ressourcen, Scopes, E-Mail- und Gruppenzuweisungen, Group Providern, Machine Clients, Skills, Gruppen-Policies, Managed Connections und Login-Providern. Connectors zeigen ein einfaches **IaC**-Badge ohne Tooltip. Die CLI-Seite zeigt kein Badge, auch wenn der `cli`-Block in YAML verwaltet wird.
+
+## Resources
+
+Eine Ressource ist ein Dienst, für den Weldall Tokens ausstellt. **Create resource** registriert Schlüssel, Namen, Resource Identifier, Authorization Server, Downstream Client ID, Request-Präfixe und unterstützte Scopes. [How to: Service integrieren](../service-configuration/#2-resource-registrieren) erklärt die Felder.
+
+Drei Schalter legen fest, ob Weldall der Ressource vertraut, Skills, geteilte Agenten und Apps zu veröffentlichen. Die Schaltfläche **Reload** lädt sie sofort neu. Eine deaktivierte Ressource ist in der CLI unsichtbar und wird beim Token Exchange abgelehnt. Wer eine Ressource löscht, entfernt auch ihre Request-Präfixe und alles, was sie veröffentlicht hat.
+
+## Scopes
+
+Ein Scope ist eine Berechtigung, zum Beispiel `expenses:read`. Lege ihn mit Schlüssel und Beschreibung an. Der Schlüssel lässt sich später nicht ändern, weil Zuweisungen und Dienste auf ihn verweisen. Wer einen Scope löscht, entfernt ihn in einem Schritt aus allen Zuweisungen. Das lässt sich nicht rückgängig machen.
+
+Scopes mit dem Badge **System**, etwa `weldall:administer` und `weldall:login`, gehören zu Weldall und lassen sich nicht bearbeiten.
+
+## Email assignments
+
+Eine E-Mail-Zuweisung gibt einer Person, erkannt an ihrer E-Mail-Adresse, eine Reihe von Scopes. Suche nach der Adresse, öffne den Eintrag und wähle Scopes aus oder ab. Wer die Zuweisung löscht, entzieht alle ihre Scopes.
+
+Weldall lehnt jede Änderung ab, die den letzten Administrator entfernen würde. Weise `weldall:login` vor dem ersten CLI-Login einer Person zu, denn Weldall vergibt diesen Scope nie automatisch.
+
+## Group providers
+
+Ein Group Provider teilt Weldall mit, zu welchen Gruppen eine Person gehört. Weldall spricht ihn über die [HTTP-Schnittstelle für Group Provider](../group-provider-http-interface/) an. Gib Schlüssel, Namen, HTTPS-Basis-URL und Token ein und prüfe mit **Test connection** Erreichbarkeit und Anzahl der Gruppen.
+
+Das Token ist nur schreibbar: Lass das Feld beim Bearbeiten leer, um es zu behalten. Ein deaktivierter Provider vergibt keine Gruppenberechtigungen, und das Speichern eines Tokens aktiviert ihn nicht. Ein Provider, an dem noch Gruppenzuweisungen hängen, lässt sich nicht löschen.
+
+## Group assignments
+
+Eine Gruppenzuweisung gibt allen Mitgliedern einer Gruppe eine Reihe von Scopes. Wähle den Provider, gib die Gruppen-ID so ein, wie der Provider sie liefert, und wähle die Scopes. Provider und Gruppen-ID stehen nach dem Anlegen fest. Die Detailseite verlinkt die Client-Policy der Gruppe. Wer die Zuweisung löscht, entzieht die Scopes, die Mitglieder über diese Gruppe erhalten haben.
+
+## Users
+
+Die Liste zeigt alle, die sich mindestens einmal bei dieser Instanz angemeldet haben. Die Seite einer Person zeigt ihre wirksamen Scopes, die Ressourcen und Skills, die diese Scopes öffnen, und woher jeder Scope stammt: aus einer direkten E-Mail-Zuweisung oder aus einer Gruppe. Sie zeigt außerdem die zusammengeführte Client-Policy, dasselbe Ergebnis wie `weldall policy --json`, und die Audit-Aktivität der Person.
+
+Zugriffe lassen sich auf dieser Seite nicht ändern. Ändere dafür die E-Mail- oder Gruppenzuweisung. Ist ein Group Provider nicht erreichbar, nennt die Seite die Zugriffe, die sich nicht auflösen ließen, und Weldall liefert der Person keine Client-Policy, bis die Abfrage wieder gelingt.
+
+## Machine clients
+
+Ein Machine Client ist ein Backend-Dienst, der andere Dienste mit einer eigenen Weldall-Identität aufruft. [Machine Authentication](../machine-authentication/) erklärt den Ablauf. **Register machine** nimmt Client ID, Namen, einen ersten ES256 Public Key sowie die Ressourcen und Scopes entgegen, die die Maschine anfordern darf.
+
+Für eine Schlüsselrotation registrierst du den neuen Schlüssel, stellst alle Aufrufer um und widerrufst dann den alten. Eine deaktivierte Maschine erhält sofort keine neuen Tokens mehr; bereits ausgestellte Tokens laufen innerhalb von fünf Minuten ab.
+
+## Skill registry
+
+Die Registry listet alle Skills: die von Administratoren angelegten (Quelle **Manual**) und die von Ressourcen veröffentlichten. Filtere nach Quelle und prüfe den Katalogstatus veröffentlichter Skills.
+
+**Create skill** nimmt ID, Titel, Markdown-Anweisungen, benötigte Scopes, Sichtbarkeit, Tags, einen Owner und ein Icon entgegen. **Hidden if unallowed** blendet den Skill für Personen ohne seine Scopes aus. Von einer Ressource veröffentlichte Skills sind hier schreibgeschützt. Ein manueller Skill mit derselben ID überschreibt einen solchen Skill, und die Liste markiert ihn als **Overridden**. [Was ist ein Skill?](../skill-classification/) beschreibt, was in einen Skill gehört.
+
+## Shared agents
+
+Diese schreibgeschützte Liste zeigt Agenten, die Personen über eine Ressource mit aktivierter Agent Discovery geteilt haben. Jede Zeile zeigt Owner, die Scopes, die den Agenten öffnen, die Ressource und den Katalogstatus. **Expired** markiert einen Agenten, dessen Ablaufdatum überschritten ist. Filtere die Liste nach Ressource.
+
+## Apps
+
+Diese schreibgeschützte Liste zeigt Apps, die Ressourcen mit aktivierter App Discovery melden, zum Beispiel Repositories in einem Git-Host. Jede Zeile zeigt Owner, die Scopes, die die App öffnen, Repository und Link sowie das Prüfdatum, das die Ressource gesetzt hat. **Due** markiert eine App nach diesem Datum. Eine App ohne Owner sehen alle, die einen ihrer Scopes haben; eine App ohne Owner und ohne Scopes sehen nur Administratoren.
+
+## Audit logs
+
+Das Audit-Log erfasst ausgestellte und abgelehnte Tokens, Connector-Aufrufe sowie Konfigurationsänderungen aus der Oberfläche oder über IaC. Filtere nach Zeitraum, Ereignistyp, Ergebnis und E-Mail-Adresse und öffne ein Ereignis für die Details. Dasselbe Log, gefiltert auf eine Person, steht auf ihrer Seite unter **Users**.
+
+## Client policies
+
+Eine Client-Policy steuert, wie sich der Desktop-Client für Mitarbeitende verhält: Freigabemodus, Shell, Sandbox, Extensions, Modelle, Home Skills und Anweisungen. Bearbeite die Policy **Default** oder gib einer Gruppenzuweisung über **Add a policy for a group** eine eigene Policy. Jedes Feld ist unter [Client-Policy](../infrastructure-as-code/#client-policy) beschrieben, ebenso wie Weldall die Default-Policy mit Gruppen-Policies zusammenführt.
+
+## CLI
+
+Diese Seite legt das Firmenlogo für hellen und dunklen Modus und den CLI-Anhang fest. `weldall` gibt den Anhang aus, wenn es ohne Unterbefehl läuft, sodass Agenten ihn als Anweisungen der Organisation lesen. Gruppenanweisungen aus Client-Policies werden an ihn angehängt.
+
+## Connectors
+
+Ein Connector erlaubt Weldall, Google Workspace, Atlassian Cloud oder Microsoft 365 im Namen der angemeldeten Person aufzurufen. Zusätzlich gibt es einen **Atlassian MCP**-Connector; dessen OAuth-Client registriert Weldall automatisch, sobald sich die erste Person verbindet. [Connectors](../connectors/) beschreibt die Einrichtung je Provider und die Wahl des Envelope Providers.
+
+Client Secrets sind nur schreibbar und nie Teil von IaC. Das Speichern eines Secrets aktiviert keinen Connector. Wer einen Connector löscht, löscht alle seine Verbindungen und gespeicherten Zugangsdaten, widerruft den Zugriff beim Provider aber nicht.
+
+## Managed connections
+
+Diese Seite listet alle Verbindungen: persönliche Verbindungen der Mitarbeitenden und geteilte Verbindungen. Filtere nach Zugriff (**Access**), Status und Connector und öffne eine Verbindung für ihre Scopes, Berechtigungen und Nutzung.
+
+**Add shared connection** legt eine Verbindung mit dem API-Key eines Atlassian-Servicekontos auf einem Atlassian-MCP-Connector an. Sie braucht mindestens einen Weldall-Use-Scope. Lege sie deaktiviert an, hinterlege den API-Key und aktiviere sie dann. Wer eine Verbindung löscht, entfernt sie nur aus Weldall; widerrufe Key oder Zugriff zusätzlich beim Provider.
+
+## Login providers
+
+Ein Login-Provider ist der OIDC-Identity-Provider, über den sich Mitarbeitende anmelden. **Add login provider** zeigt zuerst die Callback-URL, die du bei deinem Provider registrierst. [How to: Mit Microsoft Entra ID anmelden](../entra-id/) zeigt ein Beispiel Schritt für Schritt.
+
+**Test login (new tab)** prüft die Werte, bevor du sie speicherst; erlaube dafür Pop-ups. Jedes Speichern eines aktivierten Providers verlangt deine Bestätigung, dass du ihm die Angabe von E-Mail-Identitäten anvertraust. Wer den letzten aktivierten Provider deaktiviert, muss das gesondert bestätigen, weil danach womöglich keine neue Anmeldung mehr gelingt. Der Issuer lässt sich nach dem Setzen nicht mehr ändern.
+
+## Nur über IaC verfügbar
+
+<Aside title="Machine Clients und Login-Provider löschen">
+  Die Oberfläche bietet keine Löschaktion für Machine Clients und Login-Provider. Deaktiviere sie in
+  der Oberfläche oder lösche sie mit [Infrastructure as Code](../infrastructure-as-code/). Den
+  letzten aktiven Login-Provider kann auch IaC nicht löschen.
+</Aside>

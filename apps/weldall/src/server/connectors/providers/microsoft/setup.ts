@@ -96,6 +96,35 @@ export const scopeCatalog: ScopeDescriptor[] = [
     group: "Outlook",
     required: false,
   },
+  {
+    id: "Team.ReadBasic.All",
+    label: "View your teams",
+    description: "Read the names and descriptions of the teams you belong to.",
+    group: "Teams",
+    required: false,
+  },
+  {
+    id: "Channel.ReadBasic.All",
+    label: "View channels",
+    description: "Read the names and descriptions of the channels in your teams.",
+    group: "Teams",
+    required: false,
+  },
+  {
+    id: "Chat.Read",
+    label: "Read your chats",
+    description: "Read your 1:1, group and meeting chats and their messages.",
+    group: "Teams",
+    required: false,
+  },
+  {
+    id: "ChannelMessage.Read.All",
+    label: "Read channel messages",
+    description:
+      "Read messages and replies in the channels you can access. Requires admin consent.",
+    group: "Teams",
+    required: false,
+  },
 ];
 /** Scopes that let Graph accept changes; any of them makes a connector a write connector. */
 export const writeScopes = [

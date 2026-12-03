@@ -80,7 +80,7 @@ docker run -d --name weldall \
 Jeder Start durchläuft drei Schritte in dieser Reihenfolge:
 
 1. `prisma migrate deploy` wendet alle Datenbankmigrationen an, die der Datenbank noch fehlen. Eine leere Datenbank erhält alle, ein Upgrade nur die neuen. Prisma vermerkt angewendete Migrationen in der Tabelle `_prisma_migrations`.
-2. Die Deployment-Initialisierung legt die nötigen Standardeinträge an und aktualisiert die veröffentlichten Skill-Kataloge.
+2. Die Deployment-Initialisierung legt die nötigen Standardeinträge an und aktualisiert die veröffentlichten Skill-Kataloge. Sind die Variablen `WELDALL_INSTALL_*` gesetzt, schließt sie außerdem eine offene Installation ab, siehe [Ohne Browser installieren](../installer/#ohne-browser-installieren).
 3. Der Server startet und antwortet auf Port 3000.
 
 Scheitert Schritt 1 oder 2, beendet sich der Container mit einem Fehlercode, und der Server startet nicht. Typische Ursachen sind eine nicht erreichbare Datenbank (Prisma-Fehler `P1001`), ein Nutzer ohne Rechte am Schema oder eine Datenbank, die bereits kollidierende Tabellen enthält (`P3005`, `P3018`). Das Log nennt die fehlgeschlagene Migration. Behebe die Ursache und starte den Container erneut; Prisma setzt mit den noch fehlenden Migrationen fort.

@@ -1,0 +1,114 @@
+---
+title: The administration interface
+description: Manage resources, permissions, skills, connectors and login providers of a Weldall instance in the browser.
+sidebar:
+  label: Administration interface
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+The administration interface is the browser view of a Weldall instance for administrators. It covers the same objects as [infrastructure as code](../infrastructure-as-code/): resources, scopes, assignments, machine clients, skills, client policies, connectors and login providers. Administrators who do not use IaC manage everything here, apart from the few actions listed under [Only available through IaC](#only-available-through-iac). Teams that use IaC still need it for secrets, such as connector client secrets and provider tokens, and for looking up what a person can access.
+
+## Open the interface
+
+Sign in to your Weldall instance in the browser, for example `https://weldall.example.com`. If you hold the `weldall:administer` scope, through an email assignment or a group assignment, the navigation shows **Administration**. It opens the **Resources** page. Without the scope, Weldall shows an access-denied page.
+
+The sidebar lists the sections in the order of this page.
+
+## Objects managed with IaC
+
+An object that an IaC workspace manages shows an **IaC** badge with a lock. Its tooltip names the workspace and the object's address in it. You can still edit the object in the interface, but the change appears as drift in the next `weldall plan`, and the next `weldall up` restores the YAML state. Change managed objects in the repository instead.
+
+The badge appears on resources, scopes, email and group assignments, group providers, machine clients, skills, group client policies, managed connections and login providers. Connectors show a plain **IaC** badge without a tooltip. The CLI page shows no badge, even when the `cli` block is managed in YAML.
+
+## Resources
+
+A resource is a service that Weldall issues tokens for. **Create resource** registers its key, name, resource identifier, authorization server, downstream client ID, request prefixes and supported scopes. [How to: Integrate a service](../service-configuration/#2-register-the-resource) explains each field.
+
+Three switches decide whether Weldall trusts the resource to publish skills, shared agents and apps. The **Reload** button fetches them again immediately. A disabled resource is hidden from the CLI and rejected during token exchange. Deleting a resource also removes its request prefixes and everything it published.
+
+## Scopes
+
+A scope is a permission, for example `expenses:read`. Create it with a key and a description. The key cannot change later, because assignments and services refer to it. Deleting a scope removes it from every assignment at once and cannot be undone.
+
+Scopes with the **System** badge, such as `weldall:administer` and `weldall:login`, belong to Weldall and cannot be edited.
+
+## Email assignments
+
+An email assignment gives one person, identified by email address, a set of scopes. Search by email, open an entry and select or clear scopes. Deleting the assignment removes all of its scopes.
+
+Weldall rejects any change that would remove the last administrator. Assign `weldall:login` before a person's first CLI login, because Weldall never grants it automatically.
+
+## Group providers
+
+A group provider tells Weldall which groups a person belongs to. Weldall connects to it through the [group provider HTTP interface](../group-provider-http-interface/). Enter a key, a name, the HTTPS base URL and a token, then use **Test connection** to check reachability and the group count.
+
+The token is write-only: leave it empty when editing to keep it. A disabled provider grants no group permissions, and saving a token does not enable it. A provider that still has group assignments cannot be deleted.
+
+## Group assignments
+
+A group assignment gives every member of one group a set of scopes. Choose the provider, enter the group ID as the provider reports it, and select scopes. Provider and group ID are fixed after creation. The detail page links to the group's client policy. Deleting the assignment removes the scopes its members received through the group.
+
+## Users
+
+The list shows everyone who has signed in to this instance at least once. A person's page shows their effective scopes, the resources and skills those scopes open, and where each scope comes from: a direct email assignment or a group. It also shows the merged client policy, the same result as `weldall policy --json`, and the person's audit activity.
+
+Access cannot be changed on this page. Change the email or group assignment instead. When a group provider cannot be reached, the page says which access could not be resolved, and Weldall serves the person no client policy until the lookup succeeds.
+
+## Machine clients
+
+A machine client is a backend service that calls other services with its own Weldall identity. [Machine authentication](../machine-authentication/) explains the flow. **Register machine** takes a client ID, a name, an initial ES256 public key and the resources and scopes the machine may request.
+
+To rotate a key, register the new one, switch every caller, then revoke the old one. Disabling a machine blocks new tokens immediately; issued tokens expire within five minutes.
+
+## Skill registry
+
+The registry lists every skill: those created by administrators (source **Manual**) and those published by resources. Filter by source and check the catalog status of published skills.
+
+**Create skill** takes an ID, a title, Markdown instructions, required scopes, visibility, tags, an owner and an icon. **Hidden if unallowed** hides the skill from people who lack its scopes. Skills published by a resource are read-only here. A manual skill with the same ID overrides one, and the list marks it **Overridden**. [What is a skill?](../skill-classification/) describes what belongs in a skill.
+
+## Shared agents
+
+This read-only list shows agents that people shared through a resource with agent discovery turned on. Each row shows the owner, the scopes that open the agent, the resource and the catalog status. **Expired** marks an agent whose expiry date has passed. Filter the list by resource.
+
+## Apps
+
+This read-only list shows apps that resources with app discovery report, for example repositories in a Git host. Each row shows the owner, the scopes that open the app, the repository and link, and the review date the resource set. **Due** marks an app past that date. An app without an owner is visible to the holders of its scopes; an app with neither owner nor scopes is visible to administrators only.
+
+## Audit logs
+
+The audit log records issued and denied tokens, connector requests, and configuration changes made in the interface or through IaC. Filter by period, event type, outcome and user email, and open an event for its details. The same log, filtered to one person, appears on their user page.
+
+## Client policies
+
+A client policy controls how the desktop client behaves for an employee: approval mode, shell, sandbox, extensions, models, home skills and instructions. Edit the **Default** policy, or use **Add a policy for a group** to give a group assignment its own policy. Each field is described under [Client policy](../infrastructure-as-code/#client-policy), including how Weldall merges the default with group policies.
+
+## CLI
+
+This page sets the company logo for light and dark mode and the CLI appendix. `weldall` prints the appendix when it runs without a subcommand, so agents read it as organization instructions. Group instructions from client policies are appended to it.
+
+## Connectors
+
+A connector lets Weldall call Google Workspace, Atlassian Cloud or Microsoft 365 in the name of the signed-in person. An **Atlassian MCP** connector is also available; Weldall registers its OAuth client automatically when the first person connects. [Connectors](../connectors/) covers the setup per provider and the choice of envelope provider.
+
+Client secrets are write-only and never part of IaC. Saving a secret does not enable a connector. Deleting a connector deletes all of its connections and stored credentials, but does not revoke access at the provider.
+
+## Managed connections
+
+This page lists every connection: personal connections that employees created, and shared connections. Filter by access, status and connector, and open a connection for its scopes, permissions and usage.
+
+**Add shared connection** creates a connection with an Atlassian service account API key on an Atlassian MCP connector. It requires at least one Weldall use scope. Create it disabled, provision the API key, then enable it. Deleting a connection removes it from Weldall only; revoke the key or access at the provider as well.
+
+## Login providers
+
+A login provider is the OIDC identity provider employees sign in with. **Add login provider** shows the callback URL to register with your provider first. [How to: Sign in with Microsoft Entra ID](../entra-id/) walks through one example.
+
+**Test login (new tab)** checks the values before you save them; allow pop-ups for it. Every save of an enabled provider requires you to confirm that you trust it to assert email identities. Disabling the last enabled provider requires an extra confirmation, because new sign-ins may become impossible. The issuer cannot change once set.
+
+## Only available through IaC
+
+<Aside title="Deleting machine clients and login providers">
+  The interface has no delete action for machine clients and login providers. Disable them in the
+  interface, or delete them with [infrastructure as code](../infrastructure-as-code/). IaC cannot
+  delete the last active login provider.
+</Aside>

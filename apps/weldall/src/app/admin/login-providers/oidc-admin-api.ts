@@ -1,5 +1,6 @@
 import type { AnyFieldApi } from "@tanstack/react-form";
-import { parseDomains, parseScopes } from "@/app/setup/setup-form-schema";
+import { parseScopes } from "@/app/setup/setup-form-schema";
+import { parseDomains } from "@/server/auth/oidc-config";
 
 export type Draft = { providerId: string; callbackUrl: string; expectedVersion: number };
 

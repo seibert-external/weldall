@@ -6,6 +6,7 @@ import { callbackUrl, installationCompleted } from "../auth/login-service";
 import { LoginError, providerConfigSchema } from "../auth/oidc-config";
 import { unseal } from "../auth/oidc-credentials";
 import {
+  assertEnvironmentManagedUnchanged,
   prepareLoginProviderConfiguration,
   saveLoginProviderConfiguration,
 } from "../domain/login-provider-configuration";
@@ -44,6 +45,7 @@ export function loginProviderDto(
     scopes: row.scopes,
     allowedEmailDomains: row.allowedEmailDomains,
     enabled: row.enabled,
+    environmentManaged: row.environmentManaged,
     version: row.version,
     hasClientSecret: Boolean(row.encryptedClientSecret),
     validatedAt: row.validatedAt?.toISOString() ?? null,
@@ -82,6 +84,8 @@ export async function resolveLoginProviderInput(input: LoginProviderInput) {
         ? unseal("provider", row.id, row.encryptedClientSecret)
         : undefined),
   });
+  // A test login would send the stored secret to whatever discovery the draft names.
+  assertEnvironmentManagedUnchanged(row, config, input.config.clientSecret);
   return { row, config };
 }
 export async function saveLoginProvider(

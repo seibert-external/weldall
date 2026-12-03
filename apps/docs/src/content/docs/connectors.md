@@ -97,6 +97,7 @@ Create a **Single tenant only** app registration and a client secret in the [Mic
 
 - always: `openid`, `profile`, `offline_access` and `User.Read`
 - to read, as needed: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` or `Calendars.Read`
+- to read Teams, as needed: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` or `ChannelMessage.Read.All`
 - to write, as needed: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite`
 
 Only the global Microsoft cloud is supported.
@@ -139,8 +140,33 @@ Mails and files can contain instructions aimed at the agent. Give every group wh
 Download files with `/contentStream` instead of `/content`: Graph answers `/content` with a redirect to another host, and Weldall does not follow provider redirects.
 :::
 
+### Teams
+
+A connector with the Teams permissions reads the user's teams, channels, chats and channel messages, and searches Teams messages. It cannot send, change or delete messages. `ChannelMessage.Read.All` always needs admin consent; without it, sign-in asks for administrator approval.
+
+Microsoft throttles reading Teams messages per app registration and per chat or channel, see [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
+
 :::note[Disconnect]
 `weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.
+:::
+
+## Files in the desktop client
+
+In a desktop client with the Weldall extension, the agent can work with files. An employee asks for a summary of a Word report in OneDrive, and the agent opens the file. Another employee drags a signed PDF into the chat and asks the agent to store it in a SharePoint folder, and the agent uploads it.
+
+**Opening files.** The agent can open Word, Excel, PowerPoint and PDF files from a connection. The extension saves a copy in the chat's working folder, checks that the file starts like the requested type and gives the agent its path to read. The extension removes copies the agent has not changed when it stops.
+
+**Uploading files.** The agent can upload only files the employee attached to the chat, by dragging them in or with the paperclip. It cannot pick other files from the computer. When the client asks to confirm the change, the confirmation lists the files. Uploads work with a connection or a [resource](../service-configuration/), for example to attach a PDF to a record in your own service.
+
+Administrators do not switch these features on separately. The employee needs a connection whose permissions allow the operation: a read permission such as Microsoft `Files.Read` to open files, and a write permission such as `Files.ReadWrite` to upload them (see [Writing](#writing)). An upload to a resource needs the Weldall scope its skill names.
+
+:::note[Limits]
+
+- Through a connection, Weldall transfers at most 10 MB per request, in both directions.
+- The agent can open at most 25 MB per file and 100 MB per chat session. Other file types are not supported.
+- An upload can be at most 100 MB per file.
+- A client that does not report the attached files to the extension cannot upload any file.
+
 :::
 
 ## Request limits

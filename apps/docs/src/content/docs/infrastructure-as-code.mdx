@@ -8,7 +8,7 @@ sidebar:
 
 import { Aside, FileTree, Steps } from "@astrojs/starlight/components";
 
-All administrative features of the Weldall server can be managed through its user interface. The most important building blocks – scopes, resources, machine clients, administrator-managed skills, and assignments – can also be described in YAML files. This turns the configuration into infrastructure as code (IaC).
+Administrators manage the Weldall server in its [admin UI](../admin-ui/). The most important building blocks – scopes, resources, machine clients, administrator-managed skills, and assignments – can also be described in YAML files. This turns the configuration into infrastructure as code (IaC).
 
 <Aside type="tip" title="Why IaC?">
   Every change remains traceable in a version-controlled Git repository. Pull requests provide a
@@ -216,7 +216,7 @@ cli:
 
 ### Client policy
 
-A client policy sets how a desktop client with the Weldall extension behaves for an employee: the approval mode, which extensions are forced on or off, whether the shell is available, whether a chat's shell commands and file tools stay inside the chat's project folder (the sandbox), and which models the employee may pick. Set a default on the `cli` block and a policy per group assignment:
+A client policy sets how a desktop client with the Weldall extension behaves for an employee: the approval mode, which extensions are forced on or off, whether the shell is available, whether a chat's shell commands and file tools stay inside the chat's project folder (the sandbox), and which models the employee may pick. Set a default on the `cli` block and a policy per group assignment. Administrators without IaC set the same fields in the admin UI, on the Client policies page: the default and the policy of each group assignment. A person's page shows their merged policy, the same result as `weldall policy --json`. On a managed group assignment, a UI change to the policy appears as drift.
 
 ```yaml
 cli:
@@ -261,7 +261,7 @@ Every policy has `version: 1` plus any of `approvalMode` (`auto`, `smart_approve
 
 A policy can turn an extension that ships with the client on or off, and any other extension only off. The client applies this rule, so Weldall accepts `true` for any extension name.
 
-A client whose build offers the sandbox applies `sandbox: true` on macOS; on Windows and Linux it turns the shell off instead and does not confine the file tools. Any other client ignores the field.
+A client whose build offers the sandbox applies `sandbox: true` on macOS, and on Windows where a system check passes (Windows 11 does). Where that check fails, Windows 10 for one, it turns the shell off instead and keeps the file tools in the project folder; on Linux it turns the shell off and does not confine the file tools. Any other client ignores the field.
 
 `homeSkills` lists up to 50 skill slugs the client pins on its home screen, in order. The merged list holds every group's pins in provider-key and group-id order, then the default's, each slug at its first position. Weldall does not check that the slugs exist, and the client skips any the employee does not have. An empty list means no pins.
 
@@ -269,7 +269,7 @@ A client whose build offers the sandbox applies `sandbox: true` on macOS; on Win
 
 Leaving out `cli.policy` keeps the current default and `null` removes it. A group assignment without `policy` has no policy. A group assignment needs at least one scope, so a group that only needs a policy still lists one scope. Because `logoUrl` is required in the `cli` block, restate the current logo when you set a default policy.
 
-Every change to a default or group policy writes a `client_policy.updated` audit event with the changed field names and SHA-256 digests of the old and new policy. The event never carries the policy content; the IaC repository is its history.
+Every change to a default or group policy writes a `client_policy.updated` audit event with the changed field names and SHA-256 digests of the old and new policy. The event never carries the policy content; for a policy kept in IaC, the repository is its history.
 
 Administrator-managed skills use inline Markdown and explicitly declare every configurable field:
 

@@ -1,0 +1,124 @@
+---
+title: MCP-Tools über Weldall
+sidebar:
+  label: MCP
+description: Wie Agenten MCP-Tools über Weldall finden und aufrufen und was Administratoren und Service-Verantwortliche einrichten.
+---
+
+Ein Mitarbeiter fragt seinen Agenten: „Welche Jira-Issues sind mir zugewiesen?“ Der Agent braucht dafür ein Tool vom MCP-Server von Atlassian und die Atlassian-Verbindung des Mitarbeiters. Eine andere Mitarbeiterin fragt nach offenen Spesen, und das Tool läuft auf einem internen Spesen-Service. In beiden Fällen entscheidet Weldall, welche MCP-Server die Person verwenden darf, findet deren Tools und führt jeden Aufruf mit ihren Berechtigungen aus. Der Agent erhält kein Provider-Token.
+
+## Zwei Arten von MCP-Quellen
+
+- **MCP-Connectors** binden den Remote-MCP-Server eines Providers an. Weldall speichert die Zugangsdaten verschlüsselt und ruft den Server selbst auf. Verfügbar ist der Connector-Typ Atlassian MCP (`https://mcp.atlassian.com/v2/mcp`).
+- **Natives MCP** läuft auf einem Unternehmensservice, der das Weldall SDK verwendet. Der Service stellt seine Tools neben seiner HTTP-API bereit. Die CLI ruft den Service direkt auf, mit einem kurzlebigen Token für genau diese Resource, wie bei `weldall request`.
+
+Beide nutzen dieselbe Weldall-Anmeldung. Scopes bestimmen, was ein Mitarbeiter sieht und aufrufen darf.
+
+:::note[Vorschau]
+Native MCP-Discovery, `weldall discover` und MCP Apps sind eine Vorschau. Sie benötigen CLI 0.22.0 oder neuer und einen Weldall-Server mit MCP-Discovery. MCP-Connectors und die `weldall mcp`-Befehle für Verbindungen funktionieren auch ohne sie.
+:::
+
+## Wie ein Agent Tools findet
+
+`weldall discover` löst registrierte Resources, Connector-Typen oder Skills in die Tools und MCP-Ressourcen auf, die der Mitarbeiter verwenden darf:
+
+```sh
+weldall discover --query "expenses" --json
+weldall discover --resource expenses --connector-type atlassian-mcp --json
+weldall discover --skill expenses.review --json
+weldall discover --resource expenses --catalog-only --json
+```
+
+Eine Suche liefert nur Resources und Katalogeinträge, für die der Mitarbeiter berechtigt ist. `--catalog-only` liefert Beschreibungen ohne Tool-Schemas und holt kein Token. Jede Quelle meldet ihr eigenes Ergebnis, etwa `resolved`, `selection_required` oder `unavailable`. Eine fehlerhafte Quelle verdeckt die anderen also nicht.
+
+Hat ein Mitarbeiter mehrere Konten für einen Connector, wählt Weldall keines davon aus. Das Ergebnis bietet die Konten an, und der Agent wiederholt den Aufruf mit dem gewählten:
+
+```sh
+weldall discover --connector-type atlassian-mcp \
+  --selection '{"connectorKey":"atlassian-mcp","connection":"<offered-id>"}' --json
+```
+
+Ein Terminalbefehl fügt einem laufenden Chat keine Tools hinzu. Die Weldall-Erweiterung für Goose nutzt dieselbe Discovery über ihr Tool `discover_integrations` und stellt die gefundenen Tools in der aktuellen Chat-Sitzung bereit.
+
+## Tools auf einer Verbindung aufrufen
+
+Connector-Tools laufen auf einer Verbindung: dem eigenen Konto des Mitarbeiters oder einer geteilten Verbindung. Verwende die gefundenen Tool-Namen und Argumente:
+
+```sh
+weldall mcp list
+weldall mcp tools atlassian-mcp --connection my-atlassian-mcp
+weldall mcp call atlassian-mcp TOOL_NAME --connection my-atlassian-mcp --arguments '{}'
+weldall mcp resources atlassian-mcp --connection my-atlassian-mcp
+weldall mcp read-resource atlassian-mcp --connection my-atlassian-mcp --uri 'RESOURCE_URI'
+```
+
+Weldall prüft bei jedem Aufruf erneut die Scopes des Aufrufers, die Verbindung und den Connector. Mit `--json` erhältst du die vollständige Protokollantwort.
+
+## Tools auf einer nativen Resource aufrufen
+
+Native Tools werden über den Key der registrierten Resource angesprochen, nicht über eine URL:
+
+```sh
+weldall mcp native tools expenses --json
+weldall mcp native call expenses list_expenses --arguments '{}' --json
+weldall mcp native resources expenses --json
+weldall mcp native read-resource expenses --uri expenses://current --json
+```
+
+Der Service legt fest, welche Scopes das Auflisten seines Katalogs und jedes einzelne Tool erfordern. Die CLI holt diese Scopes vor jedem Aufruf ein. Fehlt dem Mitarbeiter einer davon, wird das Tool nicht aufgerufen.
+
+:::caution[Keine automatischen Wiederholungen]
+Weder `weldall mcp call` noch `weldall mcp native call` wiederholt einen fehlgeschlagenen Aufruf. Ein Aufruf mit Zeitüberschreitung kann Daten bereits geändert haben. Der Agent prüft deshalb den Zustand, bevor er es erneut versucht.
+:::
+
+## Atlassian MCP einrichten
+
+### 1. Connector anlegen
+
+Lege unter **Administration → Connectors** einen **Atlassian MCP**-Connector an. Der Endpunkt ist fest hinterlegt. Weldall registriert seinen OAuth-Client bei Atlassian automatisch, sobald sich der erste Mitarbeiter verbindet. Eine Client-ID oder ein Secret gibst du nicht ein.
+
+Wähle die angebotenen Berechtigungen, etwa `read:jira:agent-interface`, `search:jira:agent-interface` oder `read:confluence:agent-interface`, und welche davon standardmäßig ausgewählt sind. **Required Weldall scopes** schränken ein, wer den Connector verwenden darf. Bleibt die Liste leer, darf ihn jeder Mitarbeiter verwenden, der sich bei Weldall anmelden kann. Du kannst den Connector auch per [IaC](../infrastructure-as-code/) deklarieren.
+
+### 2. Persönliches Konto verbinden
+
+```sh
+weldall connections connect atlassian-mcp --name my-atlassian-mcp
+weldall connections show my-atlassian-mcp
+```
+
+Der Mitarbeiter bestätigt die ausgewählten Berechtigungen bei Atlassian. Weldall fordert zusätzlich `read:me`, `read:account` und `offline_access` an. Jede Verbindung ist an eine Atlassian-Site gebunden. `weldall connections disconnect` entfernt die Verbindung nur aus Weldall. Den Zugriff widerrufst du in den [Atlassian-Kontoeinstellungen](https://id.atlassian.com/manage-profile/apps).
+
+### 3. Geteilte Verbindung mit Service-Account-Key anlegen
+
+Eine geteilte Verbindung nutzt einen API-Key eines Atlassian-Service-Accounts für alle, die ihre Use-Scopes besitzen. Unter **Administration → Managed connections → Add shared connection**:
+
+1. Wähle den Atlassian-MCP-Connector.
+2. Gib eine Verbindungskennung ein, zum Beispiel `atlassian-bot`. Aufrufer verwenden sie als `--connection atlassian-bot`. Sie ist nicht das Token.
+3. Wähle mindestens einen Use-Scope. Ein Aufrufer braucht jeden Use-Scope und jeden erforderlichen Scope des Connectors. Das gilt auch für Administratoren.
+4. Hinterlege das Atlassian-API-Token und aktiviere danach die Verbindung.
+
+Atlassian verwaltet, was der Key darf. Weldall prüft dessen Berechtigungen nicht. Einige Atlassian-Tools erfordern OAuth, und Aufrufe mit API-Key brauchen eventuell ein ausdrückliches `cloudId`-Argument. Deaktivieren oder Löschen der Verbindung sperrt den Zugriff über Weldall. Den Key widerrufst du in der Atlassian-Administration.
+
+Machine Clients können geteilte Verbindungen ohne Person aufrufen. Weise dem Machine Client `weldall:mcp` und die Use-Scopes zu und verwende `createWeldallMcpClient` aus dem [TypeScript SDK](https://github.com/seibert-external/weldall/blob/main/packages/sdk/README.md#call-shared-mcp-connections-as-a-machine). [Machine-Authentifizierung](../machine-authentication/) beschreibt Machine Clients und Schlüssel. Geteilte Verbindungen lassen sich auch per [IaC](../infrastructure-as-code/#öffentliche-konfiguration-secrets-nur-in-der-ui) verwalten. Den API-Key hinterlegst du nur in der UI.
+
+## Natives MCP in einem Service bereitstellen
+
+Die Verantwortlichen eines Service ergänzen die bestehende `initWeldall`-Konfiguration des [TypeScript SDK](https://github.com/seibert-external/weldall/blob/main/packages/sdk/README.md#native-mcp-development-preview) um einen `mcp`-Provider. Er deklariert die Tools, die Scopes für das Auflisten des Katalogs und die Scopes jedes Tools. Jeder Tool-Handler erhält den geprüften Aufrufer und prüft den Zugriff auf einzelne Datensätze weiterhin selbst.
+
+Administratoren registrieren die Resource wie gewohnt. Eine eigene MCP-Einstellung gibt es nicht. Weldall liest die Tool-Ankündigung aus den Protected-Resource-Metadaten der Resource. Der MCP-Endpunkt muss auf demselben Origin wie die Weldall-Metadaten des Service liegen und unter die freigegebenen Request-Präfixe der Resource fallen. Sonst lehnt die CLI ihn ab.
+
+## Eine MCP App anzeigen
+
+Ein natives Tool kann auf eine HTML-Ansicht verweisen, eine sogenannte MCP App. Ein Host mit MCP-Apps-Unterstützung, etwa Goose mit der Weldall-Erweiterung, zeigt die Ansicht in einem abgeschotteten Frame neben dem Tool-Ergebnis. Andere Hosts erhalten das normale Text-Ergebnis.
+
+Die Ansicht ist eine MCP-Ressource desselben Service. Der Host liest sie über denselben authentifizierten Endpunkt wie die Tools. Der Service deklariert:
+
+- **`scopes`**: alle Scopes, die zum Lesen der Ansicht nötig sind.
+- **`resourceOrigin`**: den einen Origin, der öffentliche CSS-Dateien, Bilder, Schriften und JavaScript-Module für die Ansicht ausliefern darf.
+- **`connectDomains`**: Origins, die die Ansicht per `fetch`, XHR oder WebSocket kontaktieren darf. Ohne diese Angabe ist direkter Netzwerkzugriff gesperrt.
+- **`allowedTools`**: Tools desselben Service, die die Ansicht aufrufen darf. Standardmäßig keine.
+- **`displayModes`**: `inline`, dazu `fullscreen` oder `pip`, wenn der Host diese anbieten soll.
+
+Weldall entfernt Inline-Skripte, Event-Handler und Formulare aus dem HTML und setzt eine strikte Content Security Policy. Nur native Resources können MCP Apps bereitstellen. Ansichten von MCP-Connectors werden nicht angezeigt. Die Ansicht erhält nie Provider-Zugangsdaten. Eine Chat-Nachricht aus der Ansicht kann das Modell dazu bringen, jedes Tool des Chats zu verwenden, nicht nur die `allowedTools`. In Goose kann eine Ansicht Tools nur im Auto-Modus aufrufen.
+
+Die [SDK-Seite](../sdks/#netzwerkzugriff-aus-einer-mcp-app-erlauben) beschreibt `connectDomains`. [Sicherheit](../oauth-security/) erklärt Tokens und DPoP-Proofs. [Connectors](../connectors/) behandelt REST-Connectors für Google, Atlassian Cloud und Microsoft 365.

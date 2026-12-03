@@ -31,7 +31,9 @@ import {
   PrimitiveMutationError,
   type MutationActor,
 } from "../domain/primitive-mutations";
+import { withoutInstructions, type ClientPolicyWithoutInstructions } from "../policy/client-policy";
 import {
+  effectivePolicyFor,
   effectiveScopeAccessFor,
   hasEffectiveSystemScopeFor,
   type EffectiveScopeGrant,
@@ -123,6 +125,11 @@ export interface UserAccessDto {
   effectiveScopes: EffectiveScopeGrant[];
   resources: UserResourceAccessDto[];
   skills: UserSkillAccessDto[];
+  /**
+   * The merged client policy, as `weldall policy --json` serves it: `null` while a group lookup
+   * fails, because then the client receives none and keeps its last one.
+   */
+  clientPolicy: ClientPolicyWithoutInstructions | null;
   unavailableGroupProviders: { id: string; key: string; name: string }[];
 }
 
@@ -368,7 +375,7 @@ async function getUserIdentity(id: string): Promise<UserDto> {
 async function userAccess(email: string): Promise<UserAccessDto> {
   const scopeAccess = await effectiveScopeAccessFor(email);
   const granted = new Set<string>(scopeAccess.effectiveScopes.map(({ key }) => key));
-  const [resourceRows, visibleSkills] = await Promise.all([
+  const [resourceRows, visibleSkills, effectivePolicy] = await Promise.all([
     db.downstreamResource.findMany({
       where: {
         enabled: true,
@@ -383,6 +390,7 @@ async function userAccess(email: string): Promise<UserAccessDto> {
       },
     }),
     listVisibleSkillsForScopes([...granted]),
+    effectivePolicyFor(email),
   ]);
   const resources = resourceRows
     .map((resource) => ({
@@ -408,6 +416,9 @@ async function userAccess(email: string): Promise<UserAccessDto> {
     effectiveScopes: scopeAccess.effectiveScopes,
     resources,
     skills,
+    clientPolicy: effectivePolicy.unavailableGroupProviders.length
+      ? null
+      : withoutInstructions(effectivePolicy.policy),
     unavailableGroupProviders: scopeAccess.unavailableGroupProviders,
   };
 }
