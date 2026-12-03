@@ -31,7 +31,7 @@ export function resolveMicrosoftUpstreamUrl({
   if (
     method === "DELETE" ||
     /[/.]permanentDelete(?=[/(:]|$)/i.test(path) ||
-    /\/(messages|mailFolders)\/[^/]+\/(microsoft\.graph\.)?move$/i.test(path)
+    /\/(messages|mailFolders)(\/[^/]+|\([^)]*\))\/(microsoft\.graph\.)?move(?=[/(]|$)/i.test(path)
   )
     throw new ConnectorError(
       "invalid_method",
@@ -40,13 +40,19 @@ export function resolveMicrosoftUpstreamUrl({
   // Graph lets Calendars.Read forward a meeting invitation to anyone. Forwarding sends mail, so
   // Weldall requires a permission the administrator chose for sending.
   if (
-    /[/.]forward(?=[/(:]|$)/i.test(path) &&
+    method === "POST" &&
+    /\/(messages|events|instances|calendarView)(\/[^/]+|\([^)]*\))\/(microsoft\.graph\.)?forward(?=[/(]|$)/i.test(
+      path,
+    ) &&
     !scopes.some((scope) => scope === "Mail.Send" || scope === "Calendars.ReadWrite")
   )
     throw new ConnectorError(
       "invalid_method",
       "Forwarding needs the Mail.Send or Calendars.ReadWrite permission.",
     );
+  // Calendars.ReadWrite would also let the agent share a whole calendar with anyone.
+  if (method !== "GET" && method !== "HEAD" && /\/calendarPermissions(?=[/(]|$)/i.test(path))
+    throw new ConnectorError("invalid_method", "Sharing calendars is not supported.");
   // Defense in depth on top of Graph's own scope checks: a connector without a write permission
   // is held to reads. Search is a read that Graph only offers as POST.
   if (

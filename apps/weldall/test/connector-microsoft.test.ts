@@ -405,6 +405,7 @@ describe("Microsoft request boundary", () => {
     ["GET", "https://graph.microsoft.com/v1.0/me/drive/root/children"],
     ["HEAD", "https://graph.microsoft.com/v1.0/me"],
     ["POST", "https://graph.microsoft.com/v1.0/search/query"],
+    ["GET", "https://graph.microsoft.com/v1.0/me/drive/root:/forward/a.docx:/contentStream"],
     [
       "GET",
       "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
@@ -464,6 +465,8 @@ describe("Microsoft request boundary", () => {
       ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/1/move"],
       ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/1/move"],
       ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/microsoft.graph.move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/move/"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages('1')/move"],
     ])("rejects %s %s", (method, raw) => {
       expect(() => resolveWrite(raw, method)).toThrow("Deleting is not supported");
     });
@@ -471,6 +474,7 @@ describe("Microsoft request boundary", () => {
       "https://graph.microsoft.com/v1.0/me/events/1/forward",
       "https://graph.microsoft.com/v1.0/me/events/1/instances/2/microsoft.graph.forward",
       "https://graph.microsoft.com/v1.0/me/messages/1/forward",
+      "https://graph.microsoft.com/v1.0/me/calendarView/1/forward/",
     ])("rejects forwarding without a sending permission: %s", (raw) => {
       expect(() => resolveWrite(raw, "POST")).toThrow("Forwarding needs");
     });
@@ -522,6 +526,24 @@ describe("Microsoft request boundary", () => {
       expect(() =>
         provider.resolveUpstreamUrl({ ...context, requestedUrl: parseCanonicalHttps(raw), method }),
       ).toThrow("Deleting is not supported");
+    });
+    it("rejects sharing a calendar", () => {
+      const raw = "https://graph.microsoft.com/v1.0/me/calendar/calendarPermissions";
+      expect(() =>
+        provider.resolveUpstreamUrl({
+          ...context,
+          requestedUrl: parseCanonicalHttps(raw),
+          method: "POST",
+        }),
+      ).toThrow("Sharing calendars");
+    });
+    it("gives a send-only connection no file or draft hints", () => {
+      const scopes = canonicalizeScopes([...requiredScopes, "Mail.Send"]);
+      const text = provider
+        .describeConnection({ selection: { scopes }, grant: provider.parseGrant({ scopes }) })
+        .usage.instructions.join(" ");
+      expect(text).toContain("POST /me/sendMail");
+      expect(text).not.toMatch(/If-Match|createReply|\/me\/events/);
     });
     it("tells the agent how to send and change events", () => {
       const text = provider.describeConnection(context).usage.instructions.join(" ");

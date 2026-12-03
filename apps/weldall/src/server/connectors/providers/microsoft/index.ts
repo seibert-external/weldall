@@ -67,16 +67,26 @@ export const microsoftProvider = {
           ...(grantedScopes.some((scope) => writeScopes.includes(scope))
             ? [
                 "Writes are limited to 10 MB per request. DELETE is not supported.",
-                "Upload new files with PUT .../items/{parent-id}:/{name}:/content?@microsoft.graph.conflictBehavior=fail so nothing is overwritten.",
-                "Replace a file only with an If-Match header carrying the eTag you read before.",
-                "Create mail drafts with POST /me/messages or POST /me/messages/{id}/createReply.",
+                ...(grantedScopes.some(
+                  (scope) => scope.startsWith("Files.") || scope === "Sites.Selected",
+                )
+                  ? [
+                      "Upload new files with PUT .../items/{parent-id}:/{name}:/content?@microsoft.graph.conflictBehavior=fail so nothing is overwritten.",
+                      "Replace a file only with an If-Match header carrying the eTag you read before.",
+                    ]
+                  : []),
+                ...(grantedScopes.includes("Mail.ReadWrite")
+                  ? [
+                      "Create mail drafts with POST /me/messages or POST /me/messages/{id}/createReply.",
+                    ]
+                  : []),
                 grantedScopes.includes("Mail.Send")
-                  ? "Send mail with POST /me/sendMail, a draft with POST /me/messages/{id}/send, or reply with POST /me/messages/{id}/reply; recipients get it right away."
+                  ? "Send mail with POST /me/sendMail or a draft with POST /me/messages/{id}/send; answer with POST /me/messages/{id}/reply, /replyAll or /forward. Recipients get it right away."
                   : "Sending mail is not supported.",
                 ...(grantedScopes.includes("Calendars.ReadWrite")
                   ? [
                       "Create events with POST /me/events and change them with PATCH /me/events/{id}; attendees get invitations and updates right away.",
-                      "Cancel an event you organize with POST /me/events/{id}/cancel; decline other events with POST /me/events/{id}/decline.",
+                      "Cancel an event you organize with POST /me/events/{id}/cancel; answer invitations with POST /me/events/{id}/accept, /tentativelyAccept or /decline.",
                     ]
                   : []),
               ]
