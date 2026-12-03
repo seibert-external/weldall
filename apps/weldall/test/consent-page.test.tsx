@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../src/app/consent/consent-options", () => ({ ConsentOptions: () => null }));
 import Consent from "../src/app/consent/page";
 
-describe("CLI consent page", () => {
+describe("Consent page", () => {
   it("keeps a visible login heading, its accessible panel label and the anti-phishing warning", () => {
     const html = renderToStaticMarkup(<Consent />);
     expect(html).toMatch(/<h1\b[^>]*id="consent-heading"[^>]*>Sign in to Weldall<\/h1>/);
