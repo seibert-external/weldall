@@ -90,9 +90,24 @@ export const scopeCatalog: ScopeDescriptor[] = [
     required: false,
   },
   {
+    id: "Mail.Send",
+    label: "Send mail",
+    description: "Send mail, replies and forwards as you. Recipients get them right away.",
+    group: "Outlook",
+    required: false,
+  },
+  {
     id: "Calendars.Read",
     label: "View your calendars",
     description: "Read your calendars and their events.",
+    group: "Outlook",
+    required: false,
+  },
+  {
+    id: "Calendars.ReadWrite",
+    label: "Read and edit events",
+    description:
+      "Read your calendars, and create, change and cancel events. Attendees get invitations and updates right away.",
     group: "Outlook",
     required: false,
   },
@@ -132,6 +147,8 @@ export const writeScopes = [
   "Files.ReadWrite.All",
   "Sites.Selected",
   "Mail.ReadWrite",
+  "Mail.Send",
+  "Calendars.ReadWrite",
 ];
 export const requiredScopes = scopeCatalog.filter((s) => s.required).map((s) => s.id);
 /** Canonicalizes scope sets without aliases or inferred permissions. */

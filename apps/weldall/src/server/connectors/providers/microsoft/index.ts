@@ -69,7 +69,16 @@ export const microsoftProvider = {
                 "Writes are limited to 10 MB per request. DELETE is not supported.",
                 "Upload new files with PUT .../items/{parent-id}:/{name}:/content?@microsoft.graph.conflictBehavior=fail so nothing is overwritten.",
                 "Replace a file only with an If-Match header carrying the eTag you read before.",
-                "Create mail drafts with POST /me/messages or POST /me/messages/{id}/createReply; sending is not supported.",
+                "Create mail drafts with POST /me/messages or POST /me/messages/{id}/createReply.",
+                grantedScopes.includes("Mail.Send")
+                  ? "Send mail with POST /me/sendMail, a draft with POST /me/messages/{id}/send, or reply with POST /me/messages/{id}/reply; recipients get it right away."
+                  : "Sending mail is not supported.",
+                ...(grantedScopes.includes("Calendars.ReadWrite")
+                  ? [
+                      "Create events with POST /me/events and change them with PATCH /me/events/{id}; attendees get invitations and updates right away.",
+                      "Cancel an event you organize with POST /me/events/{id}/cancel; decline other events with POST /me/events/{id}/decline.",
+                    ]
+                  : []),
               ]
             : ["This connection is read-only: only GET, HEAD and POST /v1.0/search/query."]),
           ...(scopeCatalog.some(({ id, group }) => group === "Teams" && grantedScopes.includes(id))
@@ -199,7 +208,7 @@ export const microsoftProvider = {
     return resolveMicrosoftUpstreamUrl({
       requestedUrl,
       method,
-      canWrite: requested.some((scope) => writeScopes.includes(scope)),
+      scopes: requested,
     });
   },
   /** Only the adapter adds provider authorization; method overrides are removed. */
