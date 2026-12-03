@@ -11,6 +11,29 @@ import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { MAX_FILE_BYTES, REQUEST_TIMEOUT, type CliRunner } from "./cli.js";
 import type { FileType } from "./files.js";
 import { ExtensionError, safeError } from "./errors.js";
+import {
+  confirmApp,
+  confirmAppDescription,
+  confirmAppSchema,
+  listApps,
+  listAppsDescription,
+  listAppsSchema,
+  publishApp,
+  publishDescription,
+  publishSchema,
+  listSharePermissions,
+  readAppStatus,
+  sharePermissionsDescription,
+  sharePermissionsSchema,
+  startApp,
+  startDescription,
+  startSchema,
+  statusDescription,
+  statusSchema,
+  syncApp,
+  syncDescription,
+  syncSchema,
+} from "./publish.js";
 
 const text = z.string().max(16_000);
 const identifier = z
@@ -280,7 +303,58 @@ const definitions = [
       'Use instead of shell for a skill\'s weldall request --method/-X POST, PUT, PATCH or DELETE. For an operation with side effects, proceed only when the loaded skill explicitly supports that write and the user authorized it; a read/search/list/lookup/review skill never authorizes a write. A skill may explicitly document POST as a read-only, repeatable transport such as a query or batch of inner reads; that does not require write confirmation. For a managed connection, pass the exact provider permissions from the skill as requiredScopes; the extension checks the live READY connection and its grantedScopes before the request. Preserve URL and method. Map --connection to connection or --scope/-s to scope (exactly one), --header/-H to headers, --json/-j to a JSON value in json, --data/-d to text, --upload-file/-T to file and repeated --form/-F to form (at most one body). Only a file the user attached to this chat can be uploaded; never guess or ask for another path, and relay a refusal in plain language. Set responseMode to "text" only for a documented textual response whose content type is not handled automatically, including multipart/mixed. Binary downloads and saving responses to files are not supported by send. This tool is never automatically retried, including after timeout, cancellation or ambiguous failure.',
     schema: sendSchema,
   },
+  {
+    name: "start_app",
+    title: "Start a new app",
+    description: startDescription,
+    schema: startSchema,
+  },
+  {
+    name: "publish_app",
+    title: "Publish an app",
+    description: publishDescription,
+    schema: publishSchema,
+  },
+  {
+    name: "sync_app",
+    title: "Update an app folder",
+    description: syncDescription,
+    schema: syncSchema,
+  },
+  {
+    name: "app_status",
+    title: "App publishing status",
+    description: statusDescription,
+    schema: statusSchema,
+  },
+  {
+    name: "list_apps",
+    title: "List my apps",
+    description: listAppsDescription,
+    schema: listAppsSchema,
+  },
+  {
+    name: "list_share_permissions",
+    title: "Permissions to share an app with",
+    description: sharePermissionsDescription,
+    schema: sharePermissionsSchema,
+  },
+  {
+    name: "confirm_app",
+    title: "Confirm an app is still needed",
+    description: confirmAppDescription,
+    schema: confirmAppSchema,
+  },
 ] as const;
+
+/** Tools that change something outside this extension; never retried automatically. */
+const WRITE_TOOLS = new Set<string>([
+  "send",
+  "start_app",
+  "publish_app",
+  "sync_app",
+  "confirm_app",
+]);
 
 export const tools: Tool[] = definitions.map(({ name, title, description, schema }) => ({
   name,
@@ -291,9 +365,9 @@ export const tools: Tool[] = definitions.map(({ name, title, description, schema
       ? sendInputSchema
       : (z.toJSONSchema(schema, { io: "input" }) as Tool["inputSchema"]),
   annotations: {
-    readOnlyHint: name !== "send",
-    destructiveHint: name === "send",
-    idempotentHint: name !== "send",
+    readOnlyHint: !WRITE_TOOLS.has(name),
+    destructiveHint: WRITE_TOOLS.has(name),
+    idempotentHint: !WRITE_TOOLS.has(name),
     openWorldHint: true,
   },
 }));
@@ -467,7 +541,13 @@ export async function callTool(
     const definition = definitions.find((tool) => tool.name === name);
     if (!definition) throw new ExtensionError("invalid_request");
     const validation = definition.schema.safeParse(input ?? {});
-    if (!validation.success) throw new ExtensionError("invalid_request");
+    if (!validation.success)
+      throw new ExtensionError(
+        (name === "start_app" || name === "publish_app") &&
+          validation.error.issues.some((issue) => issue.path[0] === "name")
+          ? "invalid_app_name"
+          : "invalid_request",
+      );
     if (name === "get") {
       const args = getSchema.parse(input);
       const argv = requestArguments(args);
@@ -495,6 +575,14 @@ export async function callTool(
       const body = await cli.run(argv, signal, REQUEST_TIMEOUT);
       return result({ body }, body);
     }
+    if (name === "start_app") return await startApp(cli, startSchema.parse(input), signal);
+    if (name === "publish_app") return await publishApp(cli, publishSchema.parse(input), signal);
+    if (name === "sync_app") return await syncApp(cli, syncSchema.parse(input), signal);
+    if (name === "app_status") return await readAppStatus(cli, statusSchema.parse(input), signal);
+    if (name === "list_apps") return await listApps(cli, listAppsSchema.parse(input), signal);
+    if (name === "confirm_app") return await confirmApp(cli, confirmAppSchema.parse(input), signal);
+    if (name === "list_share_permissions")
+      return await listSharePermissions(cli, sharePermissionsSchema.parse(input), signal);
     if (name === "read_skill_document") {
       const args = z.object({ slug }).parse(input);
       const skill = parsed(detail, await cli.run(["skills", "show", args.slug, "--json"], signal));

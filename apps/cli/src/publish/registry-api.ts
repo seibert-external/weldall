@@ -109,6 +109,12 @@ const appStatus = z.object({
       reviews: z.array(
         z.object({
           author: z.string(),
+          /**
+           * The author is an automated account, e.g. a workflow that approves every pull request:
+           * no person reviewed. False for a person, null when the Git host does not say (a
+           * deleted account). Older registries leave it out: then nothing is said about bots.
+           */
+          bot: z.boolean().nullable().optional(),
           state: z.enum(["approved", "changes_requested", "commented", "dismissed"]),
           body: z.string(),
           submittedAt: z.string().nullable(),
@@ -121,6 +127,27 @@ const appStatus = z.object({
           detailsUrl: z.string().nullable(),
         }),
       ),
+      /**
+       * Reviewers the pull request still waits for (a requested team stays listed until one of
+       * its members reviewed). Older registries leave it out.
+       */
+      requestedReviewers: z
+        .object({ users: z.array(z.string()).max(100), teams: z.array(z.string()).max(100) })
+        .optional(),
+      /**
+       * Each reviewer's latest decision among every review the registry read, not only those in
+       * `reviews`; `complete` is false when it could not read them all. Older registries leave it
+       * out.
+       */
+      reviewSummary: z
+        .object({
+          approvedByPeople: z.number().int().nonnegative(),
+          approvedByBots: z.number().int().nonnegative(),
+          approvedByUnknown: z.number().int().nonnegative(),
+          changesRequested: z.number().int().nonnegative(),
+          complete: z.boolean(),
+        })
+        .optional(),
     })
     .nullable(),
   links: z.object({ preview: z.string().nullable(), live: z.string().nullable() }),

@@ -2,7 +2,7 @@ import { CliError } from "../errors.js";
 import { info, printFields, success, terminalText, warning } from "../output.js";
 import type { ConflictChoice } from "./conflicts.js";
 import { PublishError } from "./errors.js";
-import type { PublishResult } from "./publish.js";
+import type { PublishResult, StartResult } from "./publish.js";
 import type {
   AdminAppListReport,
   AppConfirmReport,
@@ -36,6 +36,23 @@ export function parseDecisions(
   return decisions;
 }
 
+/** `--decide-at <position>=<folder|local|repo>`, repeatable: the file's 1-based position in `conflict.files`. */
+export function parsePositionDecisions(
+  values: readonly string[] | undefined,
+): Record<number, ConflictChoice> {
+  const decisions: Record<number, ConflictChoice> = {};
+  for (const value of values ?? []) {
+    const match = /^([1-9][0-9]{0,3})=(folder|local|repo)$/.exec(value);
+    if (!match)
+      throw new CliError(`Invalid --decide-at ${value}`, {
+        exitCode: 2,
+        hint: "Use --decide-at <position>=folder|local|repo, the file's position in conflict.files starting at 1.",
+      });
+    decisions[Number(match[1])] = match[2] as ConflictChoice;
+  }
+  return decisions;
+}
+
 const list = (paths: readonly string[], limit = 20) =>
   [
     ...paths.slice(0, limit).map((path) => `  ${terminalText(path)}`),
@@ -46,6 +63,7 @@ const list = (paths: readonly string[], limit = 20) =>
 export function publishJson(
   value:
     | PublishResult
+    | StartResult
     | AppStatusReport
     | AppListReport
     | AdminAppListReport
@@ -64,12 +82,35 @@ export function publishJson(
           message: value.message,
           ...(value.hint ? { hint: value.hint } : {}),
           ...(value instanceof PublishError && value.details ? { details: value.details } : {}),
+          ...(value instanceof PublishError && value.registries
+            ? { registries: value.registries }
+            : {}),
+          ...(value instanceof PublishError && value.problems ? { problems: value.problems } : {}),
+          ...(value instanceof PublishError && value.scopes ? { scopes: value.scopes } : {}),
         },
       },
       null,
       2,
     );
   return JSON.stringify(value, null, 2);
+}
+
+export function printStartResult(result: StartResult) {
+  success(
+    `${result.app.created ? "Created" : "Continued"} the app ${terminalText(result.app.name)} from the template ${terminalText(result.template.name)}; its folder is ${terminalText(result.folder)}.`,
+  );
+  const fields: Array<[string, string]> = [
+    ["App", `${terminalText(result.app.name)} (${result.app.id})`],
+    ["Folder", terminalText(result.folder)],
+    ["Files", String(result.files)],
+  ];
+  if (result.links.live) fields.push(["Live", result.links.live]);
+  printFields({ fields, title: "App" });
+  info(
+    "Build the app in this folder, then run `weldall app publish` in it to send your changes for review.",
+  );
+  for (const item of result.warnings)
+    warning({ message: `Registry: ${terminalText(item.message)}` });
 }
 
 export function printPublishResult(result: PublishResult) {
@@ -141,13 +182,18 @@ export function printAppStatus(status: AppStatusReport) {
     const pending = pull.checks.filter(({ state }) => state === "pending").length;
     if (pull.checks.length)
       fields.push(["Checks", `${pull.checks.length} (${failed} failed, ${pending} pending)`]);
+    const waiting = [
+      ...(pull.requestedReviewers?.teams ?? []).map((team) => `team ${team}`),
+      ...(pull.requestedReviewers?.users ?? []),
+    ];
+    if (waiting.length) fields.push(["Waiting for", terminalText(waiting.join(", "))]);
   } else fields.push(["Pull request", "none"]);
   if (status.links.preview) fields.push(["Preview", status.links.preview]);
   if (status.links.live) fields.push(["Live", status.links.live]);
   printFields({ fields, title: "App status" });
   for (const review of pull?.reviews ?? [])
     info(
-      `Review by ${terminalText(review.author)} (${REVIEW_STATE[review.state]})${
+      `Review by ${terminalText(review.author)} (${REVIEW_STATE[review.state]}${review.bot === true ? ", automatic: no person reviewed" : review.bot === null ? ", author unknown" : ""})${
         review.body ? `:\n${terminalText(review.body)}` : ""
       }`,
     );

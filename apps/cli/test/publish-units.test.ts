@@ -362,6 +362,50 @@ describe("publish interface", () => {
     await expect(api.readStatus("app1")).rejects.toMatchObject({ code: "registry_unsupported" });
   });
 
+  it("passes on which reviews came from bots and who is still requested, and adds nothing an older registry did not send", async () => {
+    const older = {
+      number: 7,
+      webUrl: "https://github.example/acme/app/pull/7",
+      state: "open",
+      headBranch: "weldall/publish-1",
+      headCommit: "a".repeat(40),
+      reviews: [{ author: "github-actions[bot]", state: "approved", body: "", submittedAt: null }],
+      checks: [],
+    };
+    const newer = {
+      ...older,
+      reviews: [
+        { ...older.reviews[0], bot: true },
+        { author: "ghost", state: "approved", body: "", submittedAt: null, bot: null },
+      ],
+      requestedReviewers: { users: [], teams: ["app-reviewers"] },
+      reviewSummary: {
+        approvedByPeople: 1,
+        approvedByBots: 1,
+        approvedByUnknown: 1,
+        changesRequested: 0,
+        complete: false,
+      },
+    };
+    const answer = (pullRequest: unknown) => ({
+      status: 200,
+      body: {
+        app: { id: "app1", name: "x" },
+        pullRequest,
+        links: { preview: null, live: null },
+        publish: { protectedPaths: [], commitIdentity: null },
+      },
+    });
+    const answers = [answer(newer), answer(older)];
+    const api = registryApi(async () => answers.shift()!);
+    expect((await api.readStatus("app1")).pullRequest).toEqual(newer);
+    const fromOlder = (await api.readStatus("app1")).pullRequest!;
+    expect(fromOlder).toEqual(older);
+    expect(fromOlder.reviews[0]).not.toHaveProperty("bot");
+    expect(fromOlder).not.toHaveProperty("requestedReviewers");
+    expect(fromOlder).not.toHaveProperty("reviewSummary");
+  });
+
   it("accepts only clean relative protected paths: `.` would replace the whole local side", async () => {
     const statusWith = (protectedPaths: unknown) => ({
       status: 200,

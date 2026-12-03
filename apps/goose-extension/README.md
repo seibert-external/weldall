@@ -9,7 +9,7 @@ Use Weldall skills and connected services in Goose through a local stdio MCP ext
 
 ## Setup
 
-Add a **Command-Line Extension** in Goose with a 300-second timeout:
+Add a **Command-Line Extension** in Goose with a 660-second timeout (longer than the ten minutes starting or publishing an app may take):
 
 ```sh
 npx -y @weldall/goose@0.1.0
@@ -97,6 +97,85 @@ their existing bridge. See the SDK README for capability negotiation and host-sp
 See [the Expenses demo](../expenses/README.md#show-the-demo-ui-in-goose) for the first UI.
 Restart the branch extension after rebuilding. The MCP integration tests cover metadata and HTML
 transport; actual iframe rendering in an installed Goose remains a separate acceptance check.
+
+## Starting and publishing apps (development branch)
+
+Seven tools let the agent start, publish and look after the person's own apps through the
+organization's app registry. Each runs the installed CLI's `weldall app …` command (or, for
+`list_share_permissions`, `weldall scopes`) with `--json`
+and adds nothing of its own: choosing the registry, creating the app, merging, pushing through the
+registry's git route and credentials stay in the CLI (see "Publishing an app" in the CLI README).
+
+| Tool                     | CLI command   | Inputs                                                                                                                                               |
+| ------------------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start_app`              | `app start`   | `folder` (new or empty), `template`, `name`, `description`, `share?`, `url?`, `registry?`                                                            |
+| `publish_app`            | `app publish` | `folder`; for a folder without an app `name`, `description`, `share?`, `url?`, `template?`; `registry?`, `title?`, `body?`, `resolve?`, `decisions?` |
+| `sync_app`               | `app sync`    | `folder`, `resolve?`, `decisions?`                                                                                                                   |
+| `app_status`             | `app status`  | `folder`, or `appId` with `registry?`                                                                                                                |
+| `list_apps`              | `app list`    | `registry?`                                                                                                                                          |
+| `confirm_app`            | `app confirm` | `appId` with `registry?`, or `folder`                                                                                                                |
+| `list_share_permissions` | `scopes`      | none                                                                                                                                                 |
+
+A new app starts with `start_app`: the registry hands out a template's content only as a new
+app's repository, so the app is created at the start and its repository is fetched into the new
+folder, which then records its template and app. The agent builds there and later calls
+`publish_app` with the folder alone. The registry has no list of its templates, so the agent asks
+the person (an unknown name is answered with `unknown_template`, whose message names the available
+ones).
+
+Who sees an app is the list `scopes` in the folder's `weldall-app.yml` (or `share` when the app is
+created). `list_share_permissions` lists the permissions the person holds that an app can be shared
+with; the tool texts tell the agent to propose one from it, let the person choose, never make up a
+permission name, and publish a change of who sees the app only after the person confirmed it.
+When a publish changes the file, `weldall app publish` checks the change under the registry's rules
+before it sends anything and stops with `app_file_invalid` (`data.problems`, per field),
+`app_file_removed`, `app_file_scope_not_held` (`data.scopes.notHeld` and `data.scopes.held`) or
+`app_file_scope_unverifiable`. `app_status` passes on `reviews[].bot` (true, false, or null for an
+author the Git host does not identify), `requestedReviewers` and `reviewSummary` when the registry
+reports them. Its summary never counts an approval by a bot or an unknown author as a person's,
+relies on `reviewSummary` rather than the 30 reviews shown, and makes no statement about who has
+not approved when reviews are missing; against a registry without these fields it says nothing about
+bots.
+
+Every value is passed as one `--option=value` argument without a shell (an app id is a positional
+argument whose pattern never starts with `-`); folders must be absolute paths, decision paths
+relative to the folder. Results carry `outcome`, `summary` and `nextSteps` built from fixed text,
+counts and states, plus `data` with everything that comes from the repository, the registry, the
+organization's Git or other people: file paths, conflict details, notices, warnings, links, review
+texts, reviewer and check names, app names, and the CLI's message and hint. `data` is bounded (at
+most 200 entries per list with an `omitted` count, length-limited texts), stripped of control,
+bidirectional and zero-width characters, and links other than HTTPS are dropped.
+
+On `conflict` and `refused` nothing is published and the result is not an error: `nextSteps` names
+the way forward (`resolve`, then one decision per file in `data.conflict.files`, which the person
+makes; remove a refused file or add it to `.gitignore`). Each conflicted file carries its
+`position`, its allowed `choices`, `markers` (edit them away before choosing `folder`) and
+`pathAltered`; a decision names the file by `path` or by `position` (passed as `--decide-at`),
+the latter required when cleaning changed the shown path. `pull_request_not_opened` means the change was sent but its pull
+request is missing (`published: false`, `sent: true`); publishing again opens it without pushing
+again. A CLI error returns `error.cliCode` (only codes the tool knows; any other, such as a registry's own,
+is `other` with the code in `error.data.code`) with fixed `nextSteps` for known codes (`login`,
+`publishing_not_set_up`, `scope_missing`, `template_missing`, `app_details_missing`,
+`reviewer_team_access_missing`, …) and the CLI's message and hint under `error.data`. When Weldall
+lists several registries, the CLI never picks one: `registry_ambiguous` returns
+`error.data.registries` with each registry's `key`, `name`, `origin` and `state` (`usable`,
+`permission_missing` with the `permission`, `not_publishing`, `has_app`, `not_used`), and the agent
+asks the person, then calls again with `registry`. The registry's warnings (for example a reviewer
+team that could not be requested) are in `data.warnings` with a fixed next step.
+
+`name`, `description`, `share` and `url` only count when the app is created; a later publish
+reports them as unused, and the app's name, description, sharing and link change through
+`weldall-app.yml` in a pull request. An app name starting with `-` is refused before the CLI runs
+(`invalid_app_name`). A result too large for the host after a publish succeeded keeps its outcome
+and shortens its lists, saying so; the app commands may print up to 12 MB.
+
+Starting or publishing may take up to ten minutes (creating the app, then a push of up to about
+five minutes), so the Goose extension timeout must be longer: 660 seconds, as in Setup. A timeout,
+cancellation or oversized output is reported as `publish_interrupted` or `start_interrupted`: these
+tools are never retried automatically, and the same call continues where the interrupted one
+stopped. A CLI without `weldall app` (or without one of its commands or options) yields
+`cli_outdated` with a request to update the CLI; the other tools keep working. A Weldall server that
+lists no registries yields `publishing_not_set_up`.
 
 ## Textual response content types
 

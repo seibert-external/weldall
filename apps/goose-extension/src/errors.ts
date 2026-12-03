@@ -40,6 +40,24 @@ export const messages = {
     'Not uploaded. Tell the user: "Only a single file can be uploaded, not a folder."',
   upload_too_large:
     'Not uploaded. Tell the user: "The file is larger than 100 MB, the upload limit."',
+  cli_outdated:
+    "The local Weldall CLI is too old for this: it cannot start, publish or look after apps (weldall app). Ask the person to update the Weldall CLI, then try again. The other tools keep working.",
+  folder_invalid:
+    "folder must be the absolute path of an existing folder on this computer: the app's top folder (for start_app, a new folder inside an existing one).",
+  publish_interrupted:
+    "Publishing was interrupted (timeout or cancellation) and may have stopped partway; nothing is lost. Do not publish again automatically: call app_status to see what reached the pull request, tell the person, and publish again only when they ask. A new publish continues where this one stopped.",
+  start_interrupted:
+    "Starting the app was interrupted (timeout or cancellation). The app may already exist at the registry without its folder. Do not call start_app again automatically: tell the person, and call it again with exactly the same values only when they ask; it continues with that app.",
+  invalid_app_name:
+    "The app name is not usable: it must be one line of at most 100 characters, must not start with a hyphen, and needs at least one Latin letter or digit. Ask the person for another name.",
+  publish_stopped:
+    "Publishing stopped and nothing new was published. Follow nextSteps. Do not publish another way.",
+  start_stopped:
+    "Starting the app stopped; its folder was not created. Follow nextSteps. Do not create the folder another way.",
+  sync_stopped: "Syncing stopped. Follow nextSteps. Do not fetch the repository another way.",
+  status_unavailable: "The app's status could not be read. Follow nextSteps.",
+  registry_unavailable: "The person's apps could not be listed. Follow nextSteps.",
+  confirm_failed: "The app was not confirmed. Follow nextSteps.",
 } as const;
 export type ErrorCode = keyof typeof messages;
 export class ExtensionError extends Error {

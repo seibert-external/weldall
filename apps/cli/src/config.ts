@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline/promises";
-import { ConfigurationError, errorMessage } from "./errors.js";
+import { ConfigurationError, errorMessage, UnreachableError } from "./errors.js";
 import { phaseTiming, timingNow } from "./timing.js";
 import { weldallConfigCache, type WeldallConfigCache } from "./storage/config-cache.js";
 import { issuerPreferences, type IssuerPreferences } from "./storage/preferences.js";
@@ -106,7 +106,7 @@ async function fetchMetadata(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    throw new ConfigurationError(`Unable to reach ${new URL(url).origin}`, {
+    throw new UnreachableError(`Unable to reach ${new URL(url).origin}`, {
       cause: error,
       hint: errorMessage(error),
     });

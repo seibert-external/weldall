@@ -304,7 +304,14 @@ describe("weldall app list and confirm", () => {
     };
     expect(JSON.parse(await run(["app", "confirm", "app_1", "--json"]))).toMatchObject({
       outcome: "error",
-      error: { code: "registry_ambiguous", details: { registries: "first, second" } },
+      error: {
+        code: "registry_ambiguous",
+        details: { registries: "first, second" },
+        registries: [
+          { key: "first", origin: FIRST, state: "has_app" },
+          { key: "second", origin: SECOND, state: "has_app" },
+        ],
+      },
     });
     expect(mocks.requests.some(({ method }) => method === "POST")).toBe(false);
   });

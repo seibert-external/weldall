@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { publishApp, type PublishOptions } from "../src/publish/publish.js";
+import { publishApp, startApp, type PublishOptions } from "../src/publish/publish.js";
 import { readAppStatus } from "../src/publish/status.js";
-import type { PublishError } from "../src/publish/errors.js";
+import { PublishError } from "../src/publish/errors.js";
 import { publishJson } from "../src/publish/report.js";
 import {
   BOT_IDENTITY,
@@ -68,7 +68,6 @@ describe.skipIf(reason !== null)(
         git: GIT,
         environment: fake.publishEnvironment(),
         privateGitRoot: join(fake.root, "private-git"),
-        app: { name: options.app?.name ?? "unused", description: "Tests publishing" },
         ...options,
       });
     /** A new folder from the template, published once (PR #n with `changes`). */
@@ -289,6 +288,231 @@ describe.skipIf(reason !== null)(
       });
     });
 
+    describe("weldall-app.yml", () => {
+      const appFile = (name: string, ...extra: string[]) => ({
+        "weldall-app.yml": `${["version: 1", `name: ${name}`, "description: Tests", ...extra].join("\n")}\n`,
+      });
+      const shared = (...scopes: string[]) => ["scopes:", ...scopes.map((scope) => `  - ${scope}`)];
+      const head = (bare: string, branch: string) => fake.must(["rev-parse", branch], bare);
+      const stopped = (promise: Promise<unknown>) =>
+        promise.then(
+          () => expect.unreachable("publish went through"),
+          (caught: unknown) => caught as PublishError,
+        );
+      /** A published app whose repository's main branch has `file` (merged). */
+      async function withFile(...extra: string[]) {
+        const app = await published();
+        await writeTree(app.folder, appFile(app.name, ...extra));
+        const sent = await publish(app.folder, { heldScopes: async () => ["registry:team-sales"] });
+        expect(sent.outcome).toBe("published");
+        await fake.squashMerge(sent.pullRequest!.number);
+        return { ...app, branch: sent.pullRequest!.branch };
+      }
+
+      it("publishes nothing while a changed file breaks the registry's rules, then publishes the fix", async () => {
+        const { folder, name, first, bare } = await published();
+        const branch = first.pullRequest!.branch;
+        const before = await head(bare, branch);
+        let asked = 0;
+        const heldScopes = async () => {
+          asked += 1;
+          return ["registry:team-sales", "weldall:login"];
+        };
+        await writeTree(folder, {
+          "weldall-app.yml": `version: 1\nname: ${name}\ndescription: It shows free meeting rooms\nshare:\n  - sales:member\n`,
+        });
+        const error = await stopped(publish(folder, { heldScopes }));
+        expect(error).toMatchObject({
+          code: "app_file_invalid",
+          message: expect.stringContaining("Nothing was published"),
+          hint: expect.stringContaining("only as they decide"),
+          problems: [{ field: "share", message: expect.stringContaining('"scopes"') }],
+        });
+        expect(JSON.parse(publishJson(error)).error.problems).toEqual(error.problems);
+        expect(await head(bare, branch)).toBe(before);
+        expect(asked).toBe(0);
+
+        await writeTree(folder, appFile(name, ...shared("registry:team-sales")));
+        const fixed = await publish(folder, { heldScopes });
+        expect(fixed.outcome).toBe("published");
+        expect(fixed.files).toEqual([{ path: "weldall-app.yml", change: "added" }]);
+        expect(asked).toBe(1);
+      });
+
+      it("publishes nothing when the change shares the app with a permission the person does not hold", async () => {
+        const { folder, name, first, bare } = await published();
+        const branch = first.pullRequest!.branch;
+        const before = await head(bare, branch);
+        await writeTree(folder, appFile(name, ...shared("sales:member", "registry:team-sales")));
+        const error = await stopped(
+          publish(folder, {
+            heldScopes: async () => [
+              "weldall:login",
+              "registry:team-sales",
+              "intranet:user",
+              "Odd",
+            ],
+          }),
+        );
+        expect(error).toMatchObject({
+          code: "app_file_scope_not_held",
+          message: expect.stringContaining("sales:member"),
+          hint: expect.stringContaining("The person decides who sees the app"),
+          scopes: { notHeld: ["sales:member"], held: ["intranet:user", "registry:team-sales"] },
+        });
+        expect(JSON.parse(publishJson(error)).error.scopes).toEqual({
+          notHeld: ["sales:member"],
+          held: ["intranet:user", "registry:team-sales"],
+        });
+        expect(await head(bare, branch)).toBe(before);
+      });
+
+      it("does not judge an unchanged file, and checks only the permissions a change adds", async () => {
+        const { folder, name } = await withFile(...shared("registry:team-sales"));
+        const lost = async (): Promise<string[]> => [];
+        // The person lost the permission: an unrelated change still goes out, nobody is asked.
+        let asked = 0;
+        await writeTree(folder, { "src/app.ts": "export const app = 7;\n" });
+        const unrelated = await publish(folder, {
+          heldScopes: async () => {
+            asked += 1;
+            return lost();
+          },
+        });
+        expect(unrelated.outcome).toBe("published");
+        expect(unrelated.files).toEqual([{ path: "src/app.ts", change: "modified" }]);
+        expect(asked).toBe(0);
+
+        // Adding a permission checks only the added one.
+        await writeTree(folder, appFile(name, ...shared("registry:team-sales", "intranet:user")));
+        const added = await publish(folder, {
+          heldScopes: async () => {
+            asked += 1;
+            return ["intranet:user"];
+          },
+        });
+        expect(added.outcome).toBe("published");
+        expect(asked).toBe(1);
+      });
+
+      it("stops with its own code when Weldall cannot say which permissions the person holds", async () => {
+        const { folder, name } = await withFile();
+        await writeTree(folder, appFile(name, ...shared("registry:team-sales")));
+        const unverifiable = await stopped(
+          publish(folder, {
+            heldScopes: async () => {
+              throw new Error("Weldall grants request failed with HTTP 503");
+            },
+          }),
+        );
+        expect(unverifiable).toMatchObject({
+          code: "app_file_scope_unverifiable",
+          message: expect.stringMatching(/Nothing was published.*could not be checked/),
+        });
+        const unreachable = await stopped(
+          publish(folder, {
+            heldScopes: async () => {
+              throw new PublishError("network", "Weldall is unreachable.");
+            },
+          }),
+        );
+        expect(unreachable).toMatchObject({ code: "network" });
+      });
+
+      it("refuses to remove the file, or to replace it with a directory or a link", async () => {
+        const { folder, name, bare, branch } = await withFile();
+        const before = await head(bare, branch);
+        await rm(join(folder, "weldall-app.yml"));
+        expect(await stopped(publish(folder))).toMatchObject({
+          code: "app_file_removed",
+          message: expect.stringContaining("must stay"),
+        });
+        await mkdir(join(folder, "weldall-app.yml"));
+        await writeFile(join(folder, "weldall-app.yml", "inside.txt"), "x\n");
+        expect(await stopped(publish(folder))).toMatchObject({ code: "app_file_removed" });
+        await rm(join(folder, "weldall-app.yml"), { recursive: true });
+        await writeTree(folder, { "other.yml": appFile(name)["weldall-app.yml"] });
+        await symlink("other.yml", join(folder, "weldall-app.yml"));
+        expect(await stopped(publish(folder))).toMatchObject({ code: "app_file_removed" });
+        expect(await head(bare, branch)).toBe(before);
+      });
+
+      it("refuses a new file that is a link or too large", async () => {
+        const { folder, name } = await published();
+        await writeTree(folder, { "other.yml": appFile(name)["weldall-app.yml"] });
+        await symlink("other.yml", join(folder, "weldall-app.yml"));
+        expect(await stopped(publish(folder))).toMatchObject({
+          code: "app_file_invalid",
+          problems: [{ field: "file", message: expect.stringContaining("symbolic link") }],
+        });
+        await rm(join(folder, "weldall-app.yml"));
+        await writeTree(folder, {
+          "weldall-app.yml": `${appFile(name)["weldall-app.yml"]}# ${"x".repeat(17_000)}\n`,
+        });
+        expect(await stopped(publish(folder))).toMatchObject({
+          code: "app_file_invalid",
+          problems: [{ field: "file", message: "the file is larger than 16384 bytes" }],
+        });
+      });
+
+      it("opens the pull request for a pushed branch without judging the file again", async () => {
+        const { folder, name, first } = await published();
+        await fake.squashMerge(first.pullRequest!.number);
+        await writeTree(folder, appFile(name, ...shared("registry:team-sales")));
+        fake.failNextPullRequest();
+        const failure = await stopped(
+          publish(folder, { heldScopes: async () => ["registry:team-sales"] }),
+        );
+        expect(failure).toMatchObject({ code: "pull_request_not_opened" });
+        let asked = 0;
+        const retry = await publish(folder, {
+          heldScopes: async () => {
+            asked += 1;
+            return [];
+          },
+        });
+        expect(retry).toMatchObject({ outcome: "published", commit: null });
+        expect(retry.pullRequest?.created).toBe(true);
+        expect(asked).toBe(0);
+      });
+
+      it("judges the file a conflict decision would publish", async () => {
+        const { folder, name, bare } = await withFile();
+        await fake.commitFiles(
+          bare,
+          "main",
+          appFile(name, "url: https://rooms.example.com"),
+          "Theirs",
+        );
+        await writeTree(folder, appFile(name, "url: https://mine.example.com"));
+        const conflict = await publish(folder, { resolve: true });
+        expect(conflict.outcome).toBe("conflict");
+        expect(conflict.conflict?.files.map(({ path }) => path)).toEqual(["weldall-app.yml"]);
+        await writeTree(folder, appFile(name, "share:", "  - sales:member"));
+        expect(
+          await stopped(publish(folder, { decisions: { "weldall-app.yml": "folder" } })),
+        ).toMatchObject({ code: "app_file_invalid", problems: [{ field: "share" }] });
+        // The decision was taken over; once the file is fixed, a plain publish sends it.
+        await writeTree(folder, appFile(name, "url: https://rooms.example.com/new"));
+        const decided = await publish(folder);
+        expect(decided.outcome).toBe("published");
+        expect(await show(bare, `${decided.pullRequest!.branch}:weldall-app.yml`)).toContain(
+          "url: https://rooms.example.com/new",
+        );
+      });
+
+      it("does not ask Weldall when the file shares the app with nobody, and syncs whatever the file says", async () => {
+        const { folder, name } = await published();
+        await writeTree(folder, appFile(name));
+        const heldScopes = async (): Promise<string[]> => {
+          throw new Error("not asked");
+        };
+        expect((await publish(folder, { heldScopes })).outcome).toBe("published");
+        await writeTree(folder, { "weldall-app.yml": "version: 2\n" });
+        expect((await publish(folder, { syncOnly: true, heldScopes })).outcome).toBe("synced");
+      });
+    });
+
     it("waits once when the git route is rate-limited, and says to wait when it stays so", async () => {
       const { folder } = await published();
       await writeTree(folder, { "src/a.ts": "a again\n" });
@@ -486,8 +710,16 @@ describe.skipIf(reason !== null)(
         publish(folder, { decisions: { "logo.png": "folder", "src/legacy.ts": "repo" } }),
       ).rejects.toMatchObject({ code: "invalid_decision" });
 
+      // By position in conflict.files, for paths an agent cannot repeat exactly.
+      await expect(publish(folder, { decisionsAt: { 3: "repo" } })).rejects.toMatchObject({
+        code: "invalid_decision",
+      });
+      await expect(
+        publish(folder, { decisions: { "logo.png": "local" }, decisionsAt: { 1: "repo" } }),
+      ).rejects.toMatchObject({ code: "invalid_decision" });
       const resolved = await publish(folder, {
-        decisions: { "logo.png": "repo", "src/legacy.ts": "local" },
+        decisions: { "logo.png": "repo" },
+        decisionsAt: { 2: "local" },
       });
       expect(resolved.outcome).toBe("published");
       const branch = resolved.pullRequest!.branch;
@@ -1466,5 +1698,213 @@ describe.skipIf(reason !== null)(
         expect(await readFile(join(folder, "src/notes.ts"), "utf8")).toContain("foreign 9");
       },
     );
+    describe("starting an app folder", () => {
+      const start = (directory: string, app: Record<string, string | string[]>) =>
+        startApp({
+          directory,
+          registries: fake.registries,
+          git: GIT,
+          environment: fake.publishEnvironment(),
+          privateGitRoot: join(fake.root, "private-git"),
+          app,
+        });
+
+      it("creates the app, fetches its repository into a new folder and publishes from there", async () => {
+        counter += 1;
+        const name = `app${counter}`;
+        const folder = join(fake.root, "started", name);
+        await mkdir(join(fake.root, "started"), { recursive: true });
+
+        fake.addMarkerFile(true);
+        const started = await start(folder, {
+          name,
+          description: "Tests starting",
+          template: "react",
+          scopes: ["sales:member"],
+        }).finally(() => fake.addMarkerFile(false));
+
+        expect(started).toMatchObject({
+          outcome: "started",
+          app: { name, created: true },
+          folder,
+          template: { name: "react", commit: expect.stringMatching(/^[0-9a-f]{40}$/) },
+        });
+        expect(fake.created.at(-1)).toMatchObject({
+          template: "react",
+          name,
+          description: "Tests starting",
+          scopes: ["sales:member"],
+        });
+        const app = fake.apps.get(started.app.id)!;
+        // The folder holds the repository's state: the template plus the registry's marker file.
+        expect(await readFile(join(folder, "src/app.ts"), "utf8")).toBe(TEMPLATE["src/app.ts"]);
+        expect(existsSync(join(folder, "weldall-app.yml"))).toBe(true);
+        expect(started.files).toBe(Object.keys(TEMPLATE).length + 1);
+        expect(await status(folder)).toBe("");
+        expect(await inFolder(folder, ["rev-parse", "HEAD"])).toBe(
+          await fake.branchHead(app.bare, "main"),
+        );
+        expect(await inFolder(folder, ["rev-list", "--max-parents=0", "HEAD"])).toBe(
+          started.template.commit,
+        );
+        expect(await inFolder(folder, ["config", "weldall.templateCommit"])).toBe(
+          started.template.commit,
+        );
+        expect(await inFolder(folder, ["config", "weldall.appId"])).toBe(started.app.id);
+        expect(await inFolder(folder, ["rev-parse", "refs/weldall/base"])).toBe(
+          await fake.branchHead(app.bare, "main"),
+        );
+        // No hidden work folder is left next to it.
+        expect(
+          (await readdir(join(fake.root, "started"))).filter((entry) => entry.startsWith(".")),
+        ).toEqual([]);
+
+        // The next publish sends only the person's change, in a new pull request.
+        await writeTree(folder, { "src/app.ts": "export const app = 2;\n" });
+        const created = fake.created.length;
+        const published = await publish(folder);
+        expect(published).toMatchObject({
+          outcome: "published",
+          app: { id: started.app.id, created: false },
+          pullRequest: { created: true },
+          files: [{ path: "src/app.ts", change: "modified" }],
+        });
+        expect(fake.created.length).toBe(created);
+
+        // Options that only count when the app is created are named as unused, not dropped silently.
+        await writeTree(folder, { "src/app.ts": "export const app = 3;\n" });
+        const later = await publish(folder, {
+          app: { name: "Renamed", scopes: ["sales:lead"], url: "https://new.example.com/" },
+        });
+        expect(later.outcome).toBe("published");
+        expect(later.notices).toEqual([
+          expect.objectContaining({
+            code: "first_publish_options_ignored",
+            message: expect.stringContaining("--name, --share, --url"),
+          }),
+        ]);
+        expect(fake.created.length).toBe(created);
+      });
+
+      it("refuses a folder with content and leaves it as it was; a missing detail creates nothing", async () => {
+        counter += 1;
+        const folder = join(fake.root, "started", `busy${counter}`);
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, "notes.txt"), "mine\n");
+        const created = fake.created.length;
+        await expect(
+          start(folder, { name: `busy${counter}`, description: "Tests", template: "react" }),
+        ).rejects.toMatchObject({ code: "folder_not_empty" });
+        expect(await readdir(folder)).toEqual(["notes.txt"]);
+        await expect(
+          start(join(fake.root, "started", `x${counter}`), { name: "x", description: "Tests" }),
+        ).rejects.toMatchObject({
+          code: "app_details_missing",
+          message: expect.stringContaining("--template"),
+        });
+        expect(fake.created.length).toBe(created);
+      });
+
+      it("continues a repeated start with the same app, refuses an older or different app of the same name", async () => {
+        counter += 1;
+        const name = `app${counter}`;
+        await mkdir(join(fake.root, "started"), { recursive: true });
+        const request = { name, description: "Tests", template: "react" };
+        const first = await start(join(fake.root, "started", `${name}-a`), request);
+        expect(first.app.created).toBe(true);
+        // As after a start that stopped once the app existed: the same request continues.
+        const again = await start(join(fake.root, "started", `${name}-b`), request);
+        expect(again.app).toMatchObject({ id: first.app.id, created: false });
+
+        // Another template, description or sharing: an older app that only shares the name.
+        await fake.addTemplate("other", { "index.html": "<p>other</p>\n" });
+        for (const changed of [
+          { ...request, template: "other" },
+          { ...request, description: "Something else" },
+          { ...request, scopes: ["sales:member"] },
+          { ...request, name: `${name.toUpperCase()}!` },
+        ]) {
+          const folder = join(fake.root, "started", `${name}-x`);
+          await expect(start(folder, changed)).rejects.toMatchObject({
+            code: "app_exists",
+            message: expect.stringContaining(first.app.id),
+          });
+          expect(existsSync(folder)).toBe(false);
+        }
+
+        // The same request, but the app was published to meanwhile: not continued either.
+        await writeTree(join(fake.root, "started", `${name}-a`), { "src/app.ts": "changed\n" });
+        expect((await publish(join(fake.root, "started", `${name}-a`))).outcome).toBe("published");
+        await expect(start(join(fake.root, "started", `${name}-c`), request)).rejects.toMatchObject(
+          {
+            code: "app_exists",
+          },
+        );
+        expect(existsSync(join(fake.root, "started", `${name}-c`))).toBe(false);
+        expect(
+          (await readdir(join(fake.root, "started"))).filter((entry) => entry.startsWith(".")),
+        ).toEqual([]);
+      });
+
+      it("refuses a name the folder cannot record before asking the registry", async () => {
+        const created = fake.created.length;
+        await expect(
+          start(join(fake.root, "started", "dash"), {
+            name: "-Budget",
+            description: "Tests",
+            template: "react",
+          }),
+        ).rejects.toMatchObject({ code: "state_value_refused" });
+        expect(fake.created.length).toBe(created);
+      });
+
+      it("fills an existing empty folder in place and removes work folders of killed starts", async () => {
+        counter += 1;
+        const name = `app${counter}`;
+        const parent = join(fake.root, "started");
+        const folder = join(parent, name);
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, ".DS_Store"), "");
+        const before = (await stat(folder)).ino;
+        // Left by a start that was killed: its process is gone. A look-alike without marker stays.
+        const stale = join(parent, `.${name}.weldall-start-0badc0de`);
+        await mkdir(join(stale, ".git"), { recursive: true });
+        await writeFile(
+          join(stale, ".git", "weldall-start.json"),
+          JSON.stringify({ pid: 2 ** 22 + 12345, startedAt: Date.now() }),
+        );
+        const foreign = join(parent, `.${name}.weldall-start-12345678`);
+        await mkdir(foreign);
+
+        const started = await start(folder, { name, description: "Tests", template: "react" });
+
+        expect(started.folder).toBe(folder);
+        expect((await stat(folder)).ino).toBe(before);
+        expect(existsSync(join(folder, ".git"))).toBe(true);
+        expect(existsSync(join(folder, ".git", "weldall-start.json"))).toBe(false);
+        expect(existsSync(stale)).toBe(false);
+        expect(existsSync(foreign)).toBe(true);
+        await rm(foreign, { recursive: true });
+        // .DS_Store stays local: never part of what is published.
+        expect(await status(folder)).toBe("");
+      });
+
+      it("an empty folder is used; an unknown template leaves no folder behind", async () => {
+        counter += 1;
+        const name = `app${counter}`;
+        const empty = join(fake.root, "started", name);
+        await mkdir(empty, { recursive: true });
+        await expect(
+          start(empty, { name, description: "Tests", template: "nope" }),
+        ).rejects.toMatchObject({ code: "unknown_template" });
+        expect(await readdir(empty)).toEqual([]);
+        expect(
+          (await readdir(join(fake.root, "started"))).filter((entry) => entry.startsWith(".")),
+        ).toEqual([]);
+        const started = await start(empty, { name, description: "Tests", template: "react" });
+        expect(started.folder).toBe(empty);
+        expect(existsSync(join(empty, ".git"))).toBe(true);
+      });
+    });
   },
 );
