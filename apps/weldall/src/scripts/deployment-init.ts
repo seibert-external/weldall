@@ -1,5 +1,9 @@
 import { db } from "@weldall/db";
-import { completeInstallationFromEnvironment } from "../server/auth/login-service";
+import {
+  completeInstallationFromEnvironment,
+  ENVIRONMENT_ACTOR,
+} from "../server/auth/login-service";
+import { seedInstallationConnectors } from "../server/connectors/installation";
 import { installationVariablesSet } from "../server/auth/installation-environment";
 import { readConnectorCallbackEnvironment } from "../server/connectors/core/callback";
 import { prepareProductionDatabase } from "../server/deployment";
@@ -7,7 +11,9 @@ import { errorForLog, logger } from "../server/observability/logger";
 import { refreshDueCatalogs } from "../server/skills/catalogs";
 
 async function installFromEnvironment() {
-  const outcome = await completeInstallationFromEnvironment();
+  const outcome = await completeInstallationFromEnvironment((tx) =>
+    seedInstallationConnectors(tx, ENVIRONMENT_ACTOR),
+  );
   if (outcome === "completed")
     logger.info(
       { event: "login.installation.environment_completed" },

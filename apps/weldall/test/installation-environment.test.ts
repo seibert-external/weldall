@@ -3,6 +3,7 @@ import {
   InstallationEnvironmentError,
   readInstallationEnvironment,
 } from "../src/server/auth/installation-environment";
+import { readInstallationConnectors } from "../src/server/connectors/installation";
 
 const complete = {
   WELDALL_INSTALL_ADMIN_EMAIL: " Admin@Example.com ",
@@ -47,7 +48,6 @@ describe("readInstallationEnvironment", () => {
         scopes: ["openid", "profile", "email"],
         allowedEmailDomains: ["example.com", "example.org"],
       },
-      connectors: [],
     });
   });
   it("names every missing or invalid variable and never its value", () => {
@@ -101,10 +101,7 @@ describe("readInstallationEnvironment", () => {
     it("parses connectors with their write-only secrets", () => {
       const { secrets, ...config } = google;
       expect(
-        readInstallationEnvironment({
-          ...complete,
-          WELDALL_INSTALL_CONNECTORS: JSON.stringify([google]),
-        })?.connectors,
+        readInstallationConnectors({ WELDALL_INSTALL_CONNECTORS: JSON.stringify([google]) }),
       ).toEqual([{ config, secrets }]);
     });
     it.each([
@@ -120,8 +117,15 @@ describe("readInstallationEnvironment", () => {
         ]),
       ],
     ])("names the variable for %s and never its value", (_case, value) => {
-      const error = failure({ ...complete, WELDALL_INSTALL_CONNECTORS: value });
-      expect(error.variables).toEqual(["WELDALL_INSTALL_CONNECTORS"]);
+      let error: InstallationEnvironmentError | undefined;
+      try {
+        readInstallationConnectors({ WELDALL_INSTALL_CONNECTORS: value });
+      } catch (caught) {
+        error = caught as InstallationEnvironmentError;
+      }
+      expect(error).toBeInstanceOf(InstallationEnvironmentError);
+      expect(error!.message).not.toMatch(/central|super-secret/);
+      expect(error!.variables).toEqual(["WELDALL_INSTALL_CONNECTORS"]);
       expect(error.message).not.toMatch(/central|super-secret/);
     });
     it("only seeds together with the installation", () => {

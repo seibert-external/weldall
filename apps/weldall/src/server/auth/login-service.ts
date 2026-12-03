@@ -6,12 +6,7 @@ import { WELDALL_ISSUER } from "../oauth/constants";
 import { emailSchema, LoginError, providerConfigSchema, type ProviderConfig } from "./oidc-config";
 import { digest, requireSetupToken, seal, unseal } from "./oidc-credentials";
 import type { VerifiedIdentity } from "./oidc-identity";
-import {
-  installationVariablesSet,
-  readInstallationEnvironment,
-  type InstallationConnector,
-} from "./installation-environment";
-import { saveConnectorConfiguration } from "../connectors/configuration";
+import { installationVariablesSet, readInstallationEnvironment } from "./installation-environment";
 import { authorizationUrl, discover, verifyCallback } from "./oidc-runtime";
 
 /** Builds a provider callback from the configured Weldall origin, never the request Host. */
@@ -348,7 +343,7 @@ export async function completeVerifiedAttempt(
     return { user, returnTo: "/" };
   });
 }
-const ENVIRONMENT_ACTOR = "environment-installation";
+export const ENVIRONMENT_ACTOR = "environment-installation";
 /**
  * Writes the installed state shared by /setup and the environment installation: the first provider,
  * system scopes, the admin's email grants, the audit event and the closed installation.
@@ -419,12 +414,13 @@ async function commitInstallation(
  * account; the first login through the provider proves the email and links the identity.
  * Returns "absent" without variables and "ignored" once installed, so later starts never reconcile.
  */
-export async function completeInstallationFromEnvironment(): Promise<
-  "absent" | "ignored" | "completed"
-> {
+export async function completeInstallationFromEnvironment(
+  /** Further writes in the installation transaction, e.g. seeded connectors. */
+  seed?: (tx: Prisma.TransactionClient) => Promise<void>,
+): Promise<"absent" | "ignored" | "completed"> {
   if (!installationVariablesSet().length) return "absent";
   if (await installationCompleted()) return "ignored";
-  const { adminEmail, config, connectors } = readInstallationEnvironment()!;
+  const { adminEmail, config } = readInstallationEnvironment()!;
   await discover(config);
   return db.$transaction(async (tx) => {
     // Replicas starting together serialize here; only the first one installs.
@@ -440,26 +436,9 @@ export async function completeInstallationFromEnvironment(): Promise<
         data: { id: randomUUID(), email: adminEmail, name: adminEmail, emailVerified: true },
       }));
     await commitInstallation(tx, config, admin, { type: "machine", id: ENVIRONMENT_ACTOR });
-    await seedConnectors(tx, connectors);
+    await seed?.(tx);
     return "completed";
   });
-}
-/**
- * Saves `WELDALL_INSTALL_CONNECTORS` through the admin write path and locks their OAuth client and
- * secret, which hosts may share across instances.
- */
-async function seedConnectors(tx: Prisma.TransactionClient, connectors: InstallationConnector[]) {
-  for (const { config, secrets } of connectors) {
-    const row = await saveConnectorConfiguration({
-      tx,
-      value: config,
-      id: undefined,
-      expectedVersion: null,
-      actor: { id: ENVIRONMENT_ACTOR, type: "machine", requestId: randomUUID() },
-      providerSecrets: secrets,
-    });
-    await tx.connector.update({ where: { id: row.id }, data: { environmentManaged: true } });
-  }
 }
 /**
  * Verifies the complete callback query against a previously consumed attempt through the OIDC adapter.

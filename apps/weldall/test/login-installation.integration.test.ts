@@ -93,6 +93,7 @@ import {
   saveConnectorConfiguration,
   saveConnectorSecrets,
 } from "../src/server/connectors/configuration";
+import { seedInstallationConnectors } from "../src/server/connectors/installation";
 
 const server = process.env.OIDC_TEST_SERVER_URL;
 if (process.env.CI && process.env.CI !== "false" && !server)
@@ -2017,7 +2018,11 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
             ]),
           },
           async () => {
-            expect(await completeInstallationFromEnvironment()).toBe("completed");
+            expect(
+              await completeInstallationFromEnvironment((tx) =>
+                seedInstallationConnectors(tx, "environment-installation"),
+              ),
+            ).toBe("completed");
           },
         );
         const row = await fixture.prisma.connector.findUniqueOrThrow({ where: { key: "google" } });
@@ -2067,7 +2072,11 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
             ]),
           },
           async () => {
-            expect(await completeInstallationFromEnvironment()).toBe("ignored");
+            expect(
+              await completeInstallationFromEnvironment((tx) =>
+                seedInstallationConnectors(tx, "environment-installation"),
+              ),
+            ).toBe("ignored");
           },
         );
         expect(await fixture.prisma.connector.count()).toBe(1);
