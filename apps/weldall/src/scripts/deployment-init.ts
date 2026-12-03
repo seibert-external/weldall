@@ -1,6 +1,7 @@
 import { db } from "@weldall/db";
 import { completeInstallationFromEnvironment } from "../server/auth/login-service";
 import { installationVariablesSet } from "../server/auth/installation-environment";
+import { readConnectorCallbackEnvironment } from "../server/connectors/core/callback";
 import { prepareProductionDatabase } from "../server/deployment";
 import { errorForLog, logger } from "../server/observability/logger";
 import { refreshDueCatalogs } from "../server/skills/catalogs";
@@ -21,6 +22,8 @@ async function installFromEnvironment() {
 
 logger.info({ event: "deployment_init.started" }, "Deployment initialization started");
 try {
+  // A half-configured relay would only fail at the first connector callback; stop the start instead.
+  readConnectorCallbackEnvironment();
   if (process.env.WELDALL_DEPLOYMENT_MODE === "production") {
     await prepareProductionDatabase();
     await installFromEnvironment();

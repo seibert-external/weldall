@@ -169,6 +169,17 @@ Administratoren schalten diese Funktionen nicht eigens frei. Die Person braucht 
 
 :::
 
+## Ein OAuth-Client für viele Instanzen
+
+Ein Provider wie Google akzeptiert nur exakt eingetragene Redirect-URIs. Ein Host, der viele Instanzen mit einem OAuth-Client betreibt, kann alle Callbacks über eine feste URL leiten, die den Browser an die richtige Instanz weiterleitet:
+
+```sh
+WELDALL_CONNECTOR_CALLBACK_BASE=https://relay.example.com/oauth
+WELDALL_CONNECTOR_STATE_PREFIX=acme
+```
+
+Connectoren für Google, Microsoft 365 und Atlassian Cloud verwenden dann `<base>/<provider>/callback` als Redirect-URI, zum Beispiel `https://relay.example.com/oauth/google/callback`; trage diese statt der Instanz-URL beim Provider ein. Jeder OAuth-State beginnt mit dem Präfix und einem Punkt, damit das Relay die Instanz kennt. Das Relay darf nur `code`, `state` und `error` an `/api/connectors/<provider>/callback` der Instanz weiterleiten; die Instanz prüft weiter State, angemeldeten Besitzer, PKCE und Nonce. Das Präfix hat 1 bis 40 Zeichen `a-z`, `0-9` und `-`. Setze beide Variablen oder keine, sonst bricht der Start ab. Atlassian Rovo MCP behält die Instanz-URL, weil seine Client-Registrierung daran gebunden ist.
+
 ## Anfragelimits
 
 Weldall erlaubt **60 Anfragen pro Verbindung innerhalb eines 60-Sekunden-Zeitfensters**. Ist das Limit erreicht, antwortet Weldall mit HTTP `429`, bevor OpenBao oder der Provider kontaktiert werden. Anfragen, die diese Prüfung passieren, zählen auch dann, wenn sie später fehlschlagen. Das ist ein Limit von Weldall; die API-Limits des Providers gelten zusätzlich.

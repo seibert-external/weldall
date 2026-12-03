@@ -169,6 +169,17 @@ Administrators do not switch these features on separately. The employee needs a 
 
 :::
 
+## Shared OAuth client for many instances
+
+A provider such as Google accepts only exactly registered redirect URIs. A host that runs many instances with one OAuth client can route all callbacks through one fixed URL that forwards the browser to the right instance:
+
+```sh
+WELDALL_CONNECTOR_CALLBACK_BASE=https://relay.example.com/oauth
+WELDALL_CONNECTOR_STATE_PREFIX=acme
+```
+
+Google, Microsoft 365 and Atlassian Cloud connectors then use `<base>/<provider>/callback` as redirect URI, for example `https://relay.example.com/oauth/google/callback`, and register it in the provider instead of the instance URL. Each OAuth state starts with the prefix and a dot, so the relay knows the instance. The relay must forward only `code`, `state` and `error` to the instance's own `/api/connectors/<provider>/callback`; the instance still checks the state, the signed-in owner, PKCE and the nonce. The prefix is 1 to 40 characters `a-z`, `0-9` and `-`. Set both variables or none; otherwise the start fails. Atlassian Rovo MCP keeps the instance URL because its client registration is bound to it.
+
 ## Request limits
 
 Weldall allows **60 requests per connection in each 60-second window**. Once that limit is reached, it returns HTTP `429` before contacting OpenBao or the provider. Requests that pass this check still count if they later fail. This is Weldall's limit; the provider's API limits apply separately.

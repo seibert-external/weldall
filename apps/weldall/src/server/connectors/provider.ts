@@ -58,14 +58,15 @@ export interface ConnectorProvider {
   validateSetupInput(input: { config: unknown; value: unknown }): object;
   /** Creates the initial selection, retaining only still-offered previous choices. */
   buildInitialSelection(input: { config: unknown; previousSelection?: unknown }): object;
-  /** Creates provider redirect and opaque attempt data; core binds the returned state to its owner. */
+  /** Creates provider redirect and opaque attempt data for the core-generated state core binds to its owner. */
   beginAuthorization(
     input: ProviderContext & {
       secrets: unknown;
       callbackUrl: string;
+      state: string;
       registration?: { clientId: string } | undefined;
     },
-  ): Promise<{ url: string; state: string; attempt: object }>;
+  ): Promise<{ url: string; attempt: object }>;
   /** Verifies identity and provider-specific consent before returning executable credentials and a branded grant. */
   completeAuthorization(
     input: ProviderContext & {

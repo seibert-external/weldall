@@ -87,6 +87,20 @@ Weldall prüft die Werte mit denselben Regeln wie das Formular, liest die Provid
 - Für Entra ID muss der Issuer tenant-gebunden v2.0 sein, und die App-Registrierung braucht die optionalen Claims aus [How to: Entra ID](../entra-id/). Ohne sie scheitert die erste Anmeldung.
 - Die Variablen wirken nur einmal. Nach der Installation ignoriert Weldall sie und warnt im Log, solange eine davon gesetzt ist. Entferne sie, vor allem das Client Secret.
 
+### Connectors mitliefern
+
+`WELDALL_INSTALL_CONNECTORS` legt optional in derselben Installation [Connectors](../connectors/) an. Der Wert ist ein JSON-Array; jeder Eintrag hat die Felder, die die Administrationsoberfläche speichert, und unter `secrets` das Client Secret, das nur geschrieben wird:
+
+```sh
+WELDALL_INSTALL_CONNECTORS='[{"key":"google","name":"Google","type":"google","enabled":true,
+  "envelopeProvider":"LOCAL_ENV","requiredScopes":["weldall:login"],
+  "provider":{"clientId":"123.apps.googleusercontent.com",
+    "allowedScopes":["https://www.googleapis.com/auth/gmail.readonly"],"defaultScopes":[]},
+  "secrets":{"clientSecret":"..."}}]'
+```
+
+Sie wirkt nur zusammen mit den Variablen oben. Ist sie ungültig, bricht der Start ab, und das Log nennt die Variable, nicht ihren Wert. OAuth-Client-ID und Client Secret eines so angelegten Connectors bleiben wie angelegt, in der Oberfläche und per IaC, weil Hosts diesen Client mit mehreren Instanzen teilen können; die übrigen Felder bleiben änderbar. Entferne die Variable nach dem ersten Start.
+
 :::caution[Administrator-Adresse prüfen]
 Auf diesem Weg gibt es keine Testanmeldung. Eine falsche Administrator-Adresse sperrt die Instanz: Niemand kann sich als Administrator anmelden, und die Installation lässt sich nicht zurücksetzen. Erzeuge die Instanz mit einer neuen Datenbank neu.
 :::

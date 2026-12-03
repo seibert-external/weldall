@@ -25,7 +25,7 @@ import { resolveGoogleUpstreamUrl } from "./urls";
 const attemptSchema = z
   .object({ verifier: z.string().min(32), nonce: z.string().min(32) })
   .strict();
-/** Generates unpredictable OAuth state, nonce, or PKCE verifier material. */
+/** Generates unpredictable nonce or PKCE verifier material; core generates the state. */
 const generateRandomToken = () => randomBytes(32).toString("base64url");
 
 /** Google owns policy and token shapes; core receives only opaque validated values. */
@@ -85,18 +85,16 @@ export const googleProvider = {
     };
   },
   /** Binds consent to fresh state, nonce, and PKCE; incremental Google grants are disabled. */
-  async beginAuthorization({ config, selection, secrets, callbackUrl }) {
+  async beginAuthorization({ config, selection, secrets, callbackUrl, state }) {
     const parsed = parseGoogleConfiguration(config);
     googleSecretsSchema.parse(secrets);
     const scopes = validateSelectedScopes({
       config: parsed,
       selected: selectionSchema.parse(selection).scopes,
     });
-    const state = generateRandomToken(),
-      verifier = generateRandomToken(),
+    const verifier = generateRandomToken(),
       nonce = generateRandomToken();
     return {
-      state,
       attempt: { verifier, nonce },
       url: buildGoogleAuthorizationUrl({
         clientId: parsed.clientId,

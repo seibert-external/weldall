@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RejectedProviderCredentials } from "../src/server/connectors/errors";
@@ -177,5 +178,56 @@ describe("Google identity verification and cleanup", () => {
     expect(error).toMatchObject({ code: "authorization_lost" });
     expect(error).not.toHaveProperty("credentials");
     expect(fetcher).toHaveBeenCalledOnce();
+  });
+});
+
+// With a central client all instances share client ID and redirect URI, so a code issued for one
+// instance's attempt can reach another. Google binds the code to the PKCE challenge, and the ID token
+// carries the first attempt's nonce; neither matches the other instance's attempt.
+describe("Google cross-instance code replay", () => {
+  const relayCallback = "https://try.example.com/oauth/google/callback";
+  const begin = (state: string) =>
+    provider.beginAuthorization({
+      config,
+      secrets,
+      selection: { scopes },
+      callbackUrl: relayCallback,
+      state,
+    });
+  const completeOn = (attempt: object) =>
+    provider.completeAuthorization({
+      config,
+      secrets,
+      selection: { scopes },
+      callback: new URLSearchParams({ code: "code-for-instance-a" }),
+      attempt,
+      callbackUrl: relayCallback,
+    });
+
+  it("fails PKCE when another instance redeems the code", async () => {
+    const a = await begin("instance-a.state");
+    const b = await begin("instance-b.state");
+    const challenge = new URL(a.url).searchParams.get("code_challenge");
+    fetcher.mockImplementation(async (target, init) => {
+      if (String(target) !== "https://oauth2.googleapis.com/token")
+        throw new Error("Unexpected network request in Google OAuth test");
+      // Google's check: the verifier must hash to the challenge the code was issued for.
+      const verifier = (init?.body as URLSearchParams).get("code_verifier")!;
+      return createHash("sha256").update(verifier).digest("base64url") === challenge
+        ? Response.json(tokenResponse)
+        : Response.json({ error: "invalid_grant" }, { status: 400 });
+    });
+    await expect(completeOn(b.attempt)).rejects.toMatchObject({ code: "authorization_lost" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects the other attempt's nonce even if tokens were issued", async () => {
+    const a = await begin("instance-a.state");
+    const b = await begin("instance-b.state");
+    tokenResponse.id_token = await identityToken({
+      nonce: (a.attempt as { nonce: string }).nonce,
+    });
+    const error = await completeOn(b.attempt).catch((error: unknown) => error);
+    expect(error).toMatchObject({ code: "identity_unverified" });
   });
 });

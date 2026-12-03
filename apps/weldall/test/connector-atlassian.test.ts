@@ -263,13 +263,13 @@ describe("Atlassian policy and provider boundary", () => {
       secrets,
       selection,
       callbackUrl: "https://weldall.example.com/callback",
+      state: "core-state",
     });
     const url = new URL(result.url);
     expect(url.origin).toBe("https://auth.atlassian.com");
     expect(url.searchParams.get("scope")).toBe(scopes.join(" "));
     expect(url.searchParams.get("audience")).toBe("api.atlassian.com");
-    expect(url.searchParams.get("state")).toBe(result.state);
-    expect(result.state.length).toBeGreaterThan(32);
+    expect(url.searchParams.get("state")).toBe("core-state");
     expect(fetcher).not.toHaveBeenCalled();
   });
 });

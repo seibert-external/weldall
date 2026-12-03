@@ -47,6 +47,7 @@ describe("readInstallationEnvironment", () => {
         scopes: ["openid", "profile", "email"],
         allowedEmailDomains: ["example.com", "example.org"],
       },
+      connectors: [],
     });
   });
   it("names every missing or invalid variable and never its value", () => {
@@ -78,5 +79,55 @@ describe("readInstallationEnvironment", () => {
     expect(failure({ ...complete, WELDALL_INSTALL_OIDC_ISSUER: issuer }).variables).toEqual([
       "WELDALL_INSTALL_OIDC_ISSUER",
     ]);
+  });
+  describe("WELDALL_INSTALL_CONNECTORS", () => {
+    const google = {
+      key: "google",
+      name: "Google",
+      type: "google",
+      enabled: true,
+      envelopeProvider: "LOCAL_ENV",
+      requiredScopes: ["weldall:login"],
+      provider: {
+        clientId: "central.apps.googleusercontent.com",
+        allowedScopes: [
+          "https://www.googleapis.com/auth/drive.readonly",
+          "https://www.googleapis.com/auth/gmail.readonly",
+        ],
+        defaultScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+      },
+      secrets: { clientSecret: "central-secret-value" },
+    };
+    it("parses connectors with their write-only secrets", () => {
+      const { secrets, ...config } = google;
+      expect(
+        readInstallationEnvironment({
+          ...complete,
+          WELDALL_INSTALL_CONNECTORS: JSON.stringify([google]),
+        })?.connectors,
+      ).toEqual([{ config, secrets }]);
+    });
+    it.each([
+      ["malformed JSON", "[{"],
+      ["a missing secret", JSON.stringify([{ ...google, secrets: undefined }])],
+      ["an unknown field", JSON.stringify([{ ...google, extra: true }])],
+      ["an unknown provider", JSON.stringify([{ ...google, type: "other" }])],
+      ["a duplicate key", JSON.stringify([google, google])],
+      [
+        "a scope outside the catalog",
+        JSON.stringify([
+          { ...google, provider: { ...google.provider, allowedScopes: ["https://evil"] } },
+        ]),
+      ],
+    ])("names the variable for %s and never its value", (_case, value) => {
+      const error = failure({ ...complete, WELDALL_INSTALL_CONNECTORS: value });
+      expect(error.variables).toEqual(["WELDALL_INSTALL_CONNECTORS"]);
+      expect(error.message).not.toMatch(/central|super-secret/);
+    });
+    it("only seeds together with the installation", () => {
+      expect(failure({ WELDALL_INSTALL_CONNECTORS: JSON.stringify([google]) }).variables).toContain(
+        "WELDALL_INSTALL_ADMIN_EMAIL",
+      );
+    });
   });
 });

@@ -87,6 +87,20 @@ Weldall checks the values with the same rules as the form, reads the provider co
 - For Entra ID the issuer must be tenant-bound v2.0, and the app registration needs the optional claims from [How to: Entra ID](../entra-id/). Without them the first login fails.
 - The variables act only once. After the installation Weldall ignores them and logs a warning while any of them is still set. Remove them, above all the client secret.
 
+### Seed connectors
+
+`WELDALL_INSTALL_CONNECTORS` optionally adds [connectors](../connectors/) in the same installation. It holds a JSON array; each entry has the fields the administration interface saves and the write-only client secret under `secrets`:
+
+```sh
+WELDALL_INSTALL_CONNECTORS='[{"key":"google","name":"Google","type":"google","enabled":true,
+  "envelopeProvider":"LOCAL_ENV","requiredScopes":["weldall:login"],
+  "provider":{"clientId":"123.apps.googleusercontent.com",
+    "allowedScopes":["https://www.googleapis.com/auth/gmail.readonly"],"defaultScopes":[]},
+  "secrets":{"clientSecret":"..."}}]'
+```
+
+It only acts together with the variables above. If it is invalid, the start fails and the log names the variable, not its value. The OAuth client ID and client secret of a seeded connector stay as seeded, in the interface and through IaC, because hosts may share that client between instances; the other fields remain editable. Remove the variable after the first start.
+
 :::caution[Check the administrator email]
 There is no test login on this path. A wrong administrator email locks the instance: no one can sign in as administrator, and the installation cannot be reset. Recreate the instance with a fresh database.
 :::

@@ -205,11 +205,12 @@ describe("managed provider boundaries", () => {
       selection,
       secrets: { clientSecret: "secret" },
       callbackUrl: "https://weldall.example.com/callback",
+      state: "core-state",
     });
     const url = new URL(result.url);
     expect(url.searchParams.get("scope")?.split(" ")).toEqual(scopes);
     expect(url.searchParams.get("include_granted_scopes")).toBe("false");
-    expect(url.searchParams.get("state")).toBe(result.state);
+    expect(url.searchParams.get("state")).toBe("core-state");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(result.url).not.toContain("secret");
   });

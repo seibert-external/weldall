@@ -520,6 +520,8 @@ model Connector {
   providerConfig           Json
   envelopeProvider         EnvelopeProvider
   encryptedProviderSecrets String?
+  /// Seeded from WELDALL_INSTALL_CONNECTORS; OAuth client and client secret stay as seeded.
+  environmentManaged       Boolean                   @default(false)
   version                  Int                       @default(1)
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt

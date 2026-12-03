@@ -138,6 +138,8 @@ export async function saveConnectorConfiguration({
     provider.getConfigurationIdentity(current.providerConfig) !==
       provider.getConfigurationIdentity(providerConfig),
   );
+  if (current?.environmentManaged && (clientIdChanged || providerSecrets !== undefined))
+    throw environmentManagedError();
   if (
     current &&
     clientIdChanged &&
@@ -230,6 +232,17 @@ export async function saveConnectorConfiguration({
   return row;
 }
 
+/**
+ * A connector seeded from WELDALL_INSTALL_CONNECTORS may share its OAuth client secret with other
+ * instances, so neither the admin UI nor IaC may swap the client or the secret.
+ */
+const environmentManagedError = () =>
+  new ConnectorError(
+    "environment_managed_connector",
+    "The OAuth client of this connector is set by the deployment and cannot change.",
+    409,
+  );
+
 function encryptProviderSecrets({ id, secrets }: { id: string; secrets: object }): string {
   try {
     return seal("connector-provider-secrets", id, JSON.stringify(secrets));
@@ -257,6 +270,7 @@ export async function saveConnectorSecrets({
   return runConnectorTransaction(async (tx) => {
     const connector = await tx.connector.findUniqueOrThrow({ where: { id } });
     assertConfigurationVersion({ current: connector, expected: expectedVersion });
+    if (connector.environmentManaged) throw environmentManagedError();
     const encryptedProviderSecrets = encryptProviderSecrets({
       id,
       secrets: getConnectorProvider(connector.providerType).parseSecrets(secrets),
@@ -346,6 +360,7 @@ export async function listManagedConnectorConfiguration() {
       capabilities: connectorCapabilities(getConnectorProvider(row.providerType)),
       staticProvisioning: Boolean(getConnectorProvider(row.providerType).staticConnection),
       managed: Boolean(row.iacBinding),
+      environmentManaged: row.environmentManaged,
       secretConfigured: Boolean(row.encryptedProviderSecrets),
     })),
   };

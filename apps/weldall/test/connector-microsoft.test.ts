@@ -185,6 +185,7 @@ describe("Microsoft authorization", () => {
       selection,
       secrets,
       callbackUrl: "https://weldall.example.com/callback",
+      state: "core-state",
     });
     const url = new URL(result.url);
     expect(url.origin + url.pathname).toBe(`${authority}/oauth2/v2.0/authorize`);
@@ -195,7 +196,7 @@ describe("Microsoft authorization", () => {
       response_mode: "query",
       prompt: "select_account",
       scope: scopes.join(" "),
-      state: result.state,
+      state: "core-state",
       code_challenge_method: "S256",
     });
     const attempt = result.attempt as { nonce: string; verifier: string };
@@ -495,5 +496,55 @@ describe("Microsoft request boundary", () => {
       authorization: "Bearer private-access",
       consistencylevel: "eventual",
     });
+  });
+});
+
+// A central multi-tenant client shares client ID and redirect URI across instances. The code is
+// bound to the first attempt's PKCE challenge and its ID token to that attempt's nonce.
+describe("Microsoft cross-instance code replay", () => {
+  const relayCallback = "https://try.example.com/oauth/microsoft/callback";
+  const begin = (state: string) =>
+    provider.beginAuthorization({
+      config,
+      secrets,
+      selection,
+      callbackUrl: relayCallback,
+      state,
+    });
+  const completeOn = (attempt: object) =>
+    provider.completeAuthorization({
+      config,
+      secrets,
+      selection,
+      callback: new URLSearchParams({ code: "code-for-instance-a" }),
+      attempt,
+      callbackUrl: relayCallback,
+    });
+
+  it("fails PKCE when another instance redeems the code", async () => {
+    const a = await begin("instance-a.state");
+    const b = await begin("instance-b.state");
+    const challenge = new URL(a.url).searchParams.get("code_challenge");
+    fetcher.mockImplementation(async (target, init) => {
+      if (String(target) !== tokenUrl) throw new Error("Unexpected network request");
+      // Entra's check: the verifier must hash to the challenge the code was issued for.
+      const verifier = new URLSearchParams(String(init?.body)).get("code_verifier")!;
+      return createHash("sha256").update(verifier).digest("base64url") === challenge
+        ? Response.json(tokenResponse)
+        : Response.json({ error: "invalid_grant" }, { status: 400 });
+    });
+    const error: unknown = await completeOn(b.attempt).catch((error: unknown) => error);
+    expect(error).not.toBeInstanceOf(RejectedProviderCredentials);
+    expect(error).toMatchObject({ status: 502 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects the other attempt's nonce even if tokens were issued", async () => {
+    const a = await begin("instance-a.state");
+    const b = await begin("instance-b.state");
+    tokenResponse.id_token = await identityToken({
+      nonce: (a.attempt as { nonce: string }).nonce,
+    });
+    await expectRejected(() => completeOn(b.attempt), "identity_unverified");
   });
 });

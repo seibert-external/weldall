@@ -38,6 +38,7 @@ import {
   liveConnectorActor,
 } from "./connection-access";
 import { ensureConnectorRegistration } from "./registration";
+import { connectorCallbackUrl, createConnectorState } from "./callback";
 import { managementBindingInclude, managementMetadata } from "../../domain/configuration";
 
 type Tx = Prisma.TransactionClient;
@@ -84,9 +85,9 @@ async function readSecret({
     context,
   });
 }
-/** Callback routing is fixed by the reviewed provider discriminator, never caller input. */
+/** One value for authorize and token exchange; providers must receive the identical redirect URI. */
 const buildCallbackUrl = (connector: Connector) =>
-  `${WELDALL_ISSUER}/api/connectors/${getConnectorProvider(connector.providerType).type}/callback`;
+  connectorCallbackUrl(getConnectorProvider(connector.providerType));
 /** Serializes opaque provider objects without teaching persistence their internal shape. */
 const serializeProviderJson = (value: object): Prisma.InputJsonObject =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonObject;
@@ -509,12 +510,15 @@ export async function submitScopeSelection({
     config: a.connector.providerConfig,
     value: selection,
   });
+  const callbackUrl = buildCallbackUrl(a.connector);
+  const state = createConnectorState();
   const authorization = await provider.beginAuthorization({
     config: a.connector.providerConfig,
     secrets: readConnectorSecrets(a.connector),
     selection: validated,
-    callbackUrl: buildCallbackUrl(a.connector),
-    registration: await ensureConnectorRegistration(a.connector, buildCallbackUrl(a.connector)),
+    callbackUrl,
+    state,
+    registration: await ensureConnectorRegistration(a.connector, callbackUrl),
   });
   const envelope = await prepareSecretEnvelope({
     provider: a.connector.envelopeProvider,
@@ -529,7 +533,7 @@ export async function submitScopeSelection({
       where: { id, status: "SETUP" },
       data: {
         providerSelection: serializeProviderJson(validated),
-        stateHash: hashValue(authorization.state),
+        stateHash: hashValue(state),
         payloadId: payload.id,
         status: "AUTHORIZING",
       },

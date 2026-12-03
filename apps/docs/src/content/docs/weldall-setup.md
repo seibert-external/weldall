@@ -62,6 +62,7 @@ Optional, to install without the browser form ([details](../installer/#install-w
 | `WELDALL_INSTALL_OIDC_CLIENT_ID`             | Client ID of the OIDC client.                  |
 | `WELDALL_INSTALL_OIDC_CLIENT_SECRET`         | Client secret of the OIDC client.              |
 | `WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS` | Optional. Comma-separated exact email domains. |
+| `WELDALL_INSTALL_CONNECTORS`                 | Optional. JSON array of connectors to seed.    |
 
 Set all four required variables or none. They act only on an instance that is not installed yet.
 

@@ -118,7 +118,7 @@ export const atlassianMcpProvider: ConnectorProvider = {
     serviceSelectionSchema.safeParse(value).success
       ? serviceSelectionSchema.parse(value)
       : validateSelection(config, value),
-  async beginAuthorization({ config, selection, callbackUrl, registration }) {
+  async beginAuthorization({ config, selection, callbackUrl, registration, state }) {
     if (!registration)
       throw new ConnectorError(
         "registration_required",
@@ -128,6 +128,7 @@ export const atlassianMcpProvider: ConnectorProvider = {
     return beginAtlassianMcpAuthorization({
       clientId: registration.clientId,
       callbackUrl,
+      state,
       scopes: validateSelection(config, selection).scopes,
     });
   },

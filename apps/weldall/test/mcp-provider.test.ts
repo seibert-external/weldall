@@ -98,28 +98,28 @@ describe("Atlassian MCP public-client provider (no live requests)", () => {
       code: "registration_failed",
     });
   });
-  it("binds public-client PKCE to the reviewed resource, redirect and random state", async () => {
+  it("binds public-client PKCE to the reviewed resource, redirect and core state", async () => {
     const { fetcher } = fixture();
     const first = await beginAtlassianMcpAuthorization(
-      { clientId: "public-client", callbackUrl, scopes },
+      { clientId: "public-client", callbackUrl, state: "core-state", scopes },
       fetcher,
     );
     const second = await beginAtlassianMcpAuthorization(
-      { clientId: "public-client", callbackUrl, scopes },
+      { clientId: "public-client", callbackUrl, state: "core-state", scopes },
       fetcher,
     );
     const url = new URL(first.url);
     expect(url.origin + url.pathname).toBe(target.authorization);
     expect(url.searchParams.get("resource")).toBe(target.resource);
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(url.searchParams.get("state")).toBe(first.state);
-    expect(first.state).not.toBe(second.state);
+    expect(url.searchParams.get("state")).toBe("core-state");
+    expect(first.attempt.codeVerifier).not.toBe(second.attempt.codeVerifier);
     expect(first.attempt.codeVerifier.length).toBeGreaterThanOrEqual(43);
   });
   it("exchanges without a client secret and preserves the site-bound system-account identity", async () => {
     const { fetcher } = fixture();
     const attempt = await beginAtlassianMcpAuthorization(
-      { clientId: "public-client", callbackUrl, scopes },
+      { clientId: "public-client", callbackUrl, state: "core-state", scopes },
       fetcher,
     );
     const result = await exchangeAtlassianMcpTokens(
@@ -149,7 +149,7 @@ describe("Atlassian MCP public-client provider (no live requests)", () => {
       const grantedScopes = scopes.filter((scope) => scope !== "search:jira:agent-interface");
       state.token.scope = grantedScopes.join(" ");
       const attempt = await beginAtlassianMcpAuthorization(
-        { clientId: "public-client", callbackUrl, scopes },
+        { clientId: "public-client", callbackUrl, state: "core-state", scopes },
         fetcher,
       );
       const previous = {
@@ -299,7 +299,10 @@ describe("Atlassian MCP public-client provider (no live requests)", () => {
     ).rejects.toMatchObject({ code: "grant_mismatch" });
     state.metadata.token_endpoint = "https://attacker.example/token";
     await expect(
-      beginAtlassianMcpAuthorization({ clientId: "public-client", callbackUrl, scopes }, fetcher),
+      beginAtlassianMcpAuthorization(
+        { clientId: "public-client", callbackUrl, state: "core-state", scopes },
+        fetcher,
+      ),
     ).rejects.toThrow();
     expect(fetcher.mock.calls.some(([url]) => String(url).includes("attacker"))).toBe(false);
   });

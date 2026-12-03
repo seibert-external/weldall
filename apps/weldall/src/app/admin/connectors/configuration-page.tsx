@@ -180,6 +180,9 @@ export function ManagedConfiguration() {
               variant={getValue<boolean>() ? "success" : "neutral"}
             />
             {row.original.managed ? <Badge label="IaC" variant="purple" /> : null}
+            {row.original.environmentManaged ? (
+              <Badge label="Environment" variant="purple" />
+            ) : null}
           </div>
         ),
       },
@@ -499,6 +502,7 @@ export function GoogleConnectorDialog({
                   {(field) => (
                     <TextInput
                       isRequired
+                      isDisabled={Boolean(connector?.environmentManaged)}
                       label="OAuth client ID"
                       onBlur={field.handleBlur}
                       onChange={field.handleChange}
@@ -530,7 +534,12 @@ export function GoogleConnectorDialog({
                         {(field) => (
                           <TextInput
                             isRequired={requiresSecret}
-                            description="Optional for disabled drafts. Provisioning does not enable the connector; IaC manages public configuration only."
+                            isDisabled={Boolean(connector?.environmentManaged)}
+                            description={
+                              connector?.environmentManaged
+                                ? "Set by the deployment environment; OAuth client ID and secret cannot change."
+                                : "Optional for disabled drafts. Provisioning does not enable the connector; IaC manages public configuration only."
+                            }
                             label="Client secret"
                             type="password"
                             placeholder={

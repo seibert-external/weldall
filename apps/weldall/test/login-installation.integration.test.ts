@@ -87,6 +87,12 @@ import {
   prepareLoginProviderConfiguration,
 } from "../src/server/domain/login-provider-configuration";
 import { lockSkillScopeChanges } from "../src/server/domain/configuration";
+import {
+  readConnectorSecrets,
+  runConnectorTransaction,
+  saveConnectorConfiguration,
+  saveConnectorSecrets,
+} from "../src/server/connectors/configuration";
 
 const server = process.env.OIDC_TEST_SERVER_URL;
 if (process.env.CI && process.env.CI !== "false" && !server)
@@ -1078,21 +1084,12 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
           emailVerified: true,
         },
       });
-      const connector = await upgrade.connector.create({
-        data: {
-          id: connectorId,
-          key: "migration",
-          name: "Migration",
-          providerType: "google",
-          enabled: true,
-          providerConfig: {},
-          envelopeProvider: "LOCAL_ENV",
-          encryptedProviderSecrets: "unchanged-connector-ciphertext",
-          version: 7,
-          createdBy: "test",
-          updatedBy: "test",
-        },
-      });
+      // The generated client already has environmentManaged; raw SQL targets the prior schema.
+      await upgrade.$executeRaw`INSERT INTO "Connector" ("id", "key", "name", "providerType", "enabled", "providerConfig", "envelopeProvider", "encryptedProviderSecrets", "version", "createdBy", "updatedBy", "updatedAt")
+        VALUES (${connectorId}, 'migration', 'Migration', 'google', true, '{}'::jsonb, 'LOCAL_ENV'::"EnvelopeProvider", 'unchanged-connector-ciphertext', 7, 'test', 'test', NOW())`;
+      const [connector] = await upgrade.$queryRaw<
+        Array<Record<string, unknown>>
+      >`SELECT * FROM "Connector" WHERE "id" = ${connectorId}`;
       const group = await upgrade.groupProvider.create({
         data: {
           key: "migration",
@@ -1135,9 +1132,10 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       const credentials = await upgrade.encryptedValue.findMany({ orderBy: { id: "asc" } });
       deployMigrations(databaseUrl);
       deployMigrations(databaseUrl);
-      expect(await upgrade.connector.findUniqueOrThrow({ where: { id: connector.id } })).toEqual(
-        connector,
-      );
+      expect(await upgrade.connector.findUniqueOrThrow({ where: { id: connectorId } })).toEqual({
+        ...connector,
+        environmentManaged: false,
+      });
       expect(await upgrade.groupProvider.findUniqueOrThrow({ where: { id: group.id } })).toEqual(
         group,
       );
@@ -1992,6 +1990,91 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
         environmentManaged: true,
       });
     });
+  });
+  it("seeds WELDALL_INSTALL_CONNECTORS once and locks their OAuth client and secret", async () => {
+    const google = {
+      key: "google",
+      name: "Google",
+      type: "google",
+      enabled: true,
+      envelopeProvider: "LOCAL_ENV",
+      requiredScopes: [LOGIN_SCOPE_KEY],
+      provider: {
+        clientId: "central.apps.googleusercontent.com",
+        allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+        defaultScopes: [],
+      },
+    } as const;
+    const kek = process.env.WELDALL_CONNECTOR_KEK;
+    vi.stubEnv("WELDALL_CONNECTOR_KEK", Buffer.alloc(32, 7).toString("base64"));
+    try {
+      await freshInstallation(async () => {
+        await withInstallEnvironment(
+          {
+            ...installEnvironment,
+            WELDALL_INSTALL_CONNECTORS: JSON.stringify([
+              { ...google, secrets: { clientSecret: "central-secret" } },
+            ]),
+          },
+          async () => {
+            expect(await completeInstallationFromEnvironment()).toBe("completed");
+          },
+        );
+        const row = await fixture.prisma.connector.findUniqueOrThrow({ where: { key: "google" } });
+        expect(row).toMatchObject({ environmentManaged: true, enabled: true, version: 1 });
+        expect(row.encryptedProviderSecrets).not.toContain("central-secret");
+        expect(readConnectorSecrets(row)).toEqual({ clientSecret: "central-secret" });
+        const actor = { id: "admin", requestId: randomUUID() };
+        const save = (value: object, providerSecrets?: object) =>
+          runConnectorTransaction((tx) =>
+            saveConnectorConfiguration({
+              tx,
+              value,
+              id: row.id,
+              expectedVersion: row.version,
+              actor,
+              ...(providerSecrets ? { providerSecrets } : {}),
+            }),
+          );
+        // Swapping the client or the secret would hand the shared client to the instance admin.
+        for (const attempt of [
+          () => save({ ...google, provider: { ...google.provider, clientId: "admin-client" } }),
+          () => save(google, { clientSecret: "admin-secret" }),
+          () =>
+            saveConnectorSecrets({
+              id: row.id,
+              secrets: { clientSecret: "admin-secret" },
+              expectedVersion: row.version,
+              actor,
+            }),
+        ])
+          await expect(attempt()).rejects.toMatchObject({ code: "environment_managed_connector" });
+        expect(
+          readConnectorSecrets(
+            await fixture.prisma.connector.findUniqueOrThrow({ where: { id: row.id } }),
+          ),
+        ).toEqual({
+          clientSecret: "central-secret",
+        });
+        // Policy within the client stays the admin's choice.
+        const narrowed = await save({ ...google, enabled: false });
+        expect(narrowed).toMatchObject({ enabled: false, environmentManaged: true, version: 2 });
+        await withInstallEnvironment(
+          {
+            ...installEnvironment,
+            WELDALL_INSTALL_CONNECTORS: JSON.stringify([
+              { ...google, key: "other", secrets: { clientSecret: "x" } },
+            ]),
+          },
+          async () => {
+            expect(await completeInstallationFromEnvironment()).toBe("ignored");
+          },
+        );
+        expect(await fixture.prisma.connector.count()).toBe(1);
+      });
+    } finally {
+      vi.stubEnv("WELDALL_CONNECTOR_KEK", kek);
+    }
   });
   it("environment installation runs once and ignores changed variables after completion", async () => {
     await freshInstallation(async () => {

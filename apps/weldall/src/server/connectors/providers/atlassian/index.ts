@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ConnectorError, RejectedProviderCredentials } from "../../errors";
 import type { ConnectorProvider } from "../../provider";
@@ -83,11 +82,10 @@ export const atlassianProvider = {
     };
   },
   validateSetupInput: ({ config, value }) => validateSelection(config, value),
-  async beginAuthorization({ config, secrets, selection, callbackUrl }) {
+  async beginAuthorization({ config, secrets, selection, callbackUrl, state }) {
     const policy = atlassianConfigSchema.parse(config);
     atlassianSecretsSchema.parse(secrets);
     const selected = validateSelection(policy, selection);
-    const state = randomBytes(32).toString("base64url");
     const url = new URL("https://auth.atlassian.com/authorize");
     url.search = new URLSearchParams({
       audience: "api.atlassian.com",
@@ -98,7 +96,7 @@ export const atlassianProvider = {
       response_type: "code",
       prompt: "consent",
     }).toString();
-    return { state, url: url.toString(), attempt: {} };
+    return { url: url.toString(), attempt: {} };
   },
   async completeAuthorization({ config, secrets, selection, callback, callbackUrl }) {
     const policy = atlassianConfigSchema.parse(config);

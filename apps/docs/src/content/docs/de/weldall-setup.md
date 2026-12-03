@@ -62,6 +62,7 @@ Optional, um ohne das Formular im Browser zu installieren ([Details](../installe
 | `WELDALL_INSTALL_OIDC_CLIENT_ID`             | Client-ID des OIDC-Clients.                             |
 | `WELDALL_INSTALL_OIDC_CLIENT_SECRET`         | Client Secret des OIDC-Clients.                         |
 | `WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS` | Optional. Exakte E-Mail-Domains, durch Kommas getrennt. |
+| `WELDALL_INSTALL_CONNECTORS`                 | Optional. JSON-Array der mitgelieferten Connectors.     |
 
 Setze alle vier Pflichtvariablen oder keine. Sie wirken nur auf einer noch nicht installierten Instanz.
 

@@ -9,6 +9,8 @@ import { logger } from "../src/server/observability/logger";
 import { writeConnectorAuditLog } from "../src/server/connectors/audit";
 import { executeConnectionRequest } from "../src/server/connectors/core/execution";
 import { RejectedProviderCredentials } from "../src/server/connectors/errors";
+import { createConnectorState } from "../src/server/connectors/core/callback";
+import { WELDALL_ISSUER } from "../src/server/oauth/constants";
 import {
   submitScopeSelection,
   completeConnection,
@@ -28,6 +30,10 @@ vi.mock("../src/server/policy/resources", () => ({
     expect(inTransaction).toBe(false);
     return async () => ["weldall:login"];
   }),
+}));
+vi.mock("../src/server/connectors/core/callback", async (original) => ({
+  ...(await original<typeof import("../src/server/connectors/core/callback")>()),
+  createConnectorState: vi.fn(() => "private-state"),
 }));
 vi.mock("../src/server/connectors/audit", async (original) => ({
   ...(await original<typeof import("../src/server/connectors/audit")>()),
@@ -274,7 +280,6 @@ beforeEach(() => {
     return { count: where.id.in.length };
   }) as never);
   vi.spyOn(googleProvider, "beginAuthorization").mockResolvedValue({
-    state,
     url: "https://accounts.google.com/consent",
     attempt: { nonce: "private-nonce", verifier: "private-verifier" },
   });
@@ -323,6 +328,42 @@ async function ready(expired = false) {
   }
   fetcher.mockClear();
 }
+
+describe("connector callback relay", () => {
+  it("keeps the instance callback and an unprefixed state without relay variables", async () => {
+    const actual = await vi.importActual<typeof import("../src/server/connectors/core/callback")>(
+      "../src/server/connectors/core/callback",
+    );
+    vi.mocked(createConnectorState).mockImplementationOnce(actual.createConnectorState);
+    await setup();
+    const begin = vi.mocked(googleProvider.beginAuthorization).mock.calls[0]![0];
+    expect(begin.callbackUrl).toBe(`${WELDALL_ISSUER}/api/connectors/google/callback`);
+    expect(begin.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+  it("uses one relay callback for authorize and token exchange and round-trips the prefixed state", async () => {
+    vi.stubEnv("WELDALL_CONNECTOR_CALLBACK_BASE", "https://try.example.com/oauth/");
+    vi.stubEnv("WELDALL_CONNECTOR_STATE_PREFIX", "acme");
+    const actual = await vi.importActual<typeof import("../src/server/connectors/core/callback")>(
+      "../src/server/connectors/core/callback",
+    );
+    vi.mocked(createConnectorState).mockImplementationOnce(actual.createConnectorState);
+    await setup();
+    const begin = vi.mocked(googleProvider.beginAuthorization).mock.calls[0]![0];
+    expect(begin.callbackUrl).toBe("https://try.example.com/oauth/google/callback");
+    expect(begin.state).toMatch(/^acme\.[A-Za-z0-9_-]{43}$/);
+    expect(begin.state.length).toBeLessThanOrEqual(200);
+    expect(attempt.stateHash).toBe(createHash("sha256").update(begin.state).digest("hex"));
+    await expect(
+      completeConnection({ browser: actor, state: begin.state, code: "code", cancelled: false }),
+    ).resolves.toBe("success");
+    const exchange = vi.mocked(googleProvider.completeAuthorization).mock.calls[0]![0];
+    expect(exchange.callbackUrl).toBe(begin.callbackUrl);
+    // Single use: the same state cannot complete twice.
+    await expect(
+      completeConnection({ browser: actor, state: begin.state, code: "code", cancelled: false }),
+    ).rejects.toMatchObject({ code: "stale_attempt" });
+  });
+});
 
 describe("OpenBao lifecycle transaction boundaries", () => {
   it("keeps failed setup retryable and persists only ciphertext after recovery", async () => {

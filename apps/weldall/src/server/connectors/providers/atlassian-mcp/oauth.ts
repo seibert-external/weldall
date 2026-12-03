@@ -1,4 +1,4 @@
-import { randomBytes, createHash } from "node:crypto";
+import { createHash } from "node:crypto";
 import { decodeJwt } from "jose";
 import { z } from "zod";
 import {
@@ -139,22 +139,20 @@ export const registrationBinding = (callbackUrl: string) =>
     .digest("hex");
 
 export async function beginAtlassianMcpAuthorization(
-  input: { clientId: string; callbackUrl: string; scopes: string[] },
+  input: { clientId: string; callbackUrl: string; state: string; scopes: string[] },
   fetchFn = createAtlassianOAuthFetch(),
 ) {
   try {
     const metadata = await discover(fetchFn, input.scopes);
-    const state = randomBytes(32).toString("base64url");
     const { authorizationUrl, codeVerifier } = await startAuthorization(target.issuer, {
       metadata,
       clientInformation: client(input.clientId),
       redirectUrl: input.callbackUrl,
       scope: input.scopes.join(" "),
-      state,
+      state: input.state,
       resource: new URL(target.resource),
     });
     return {
-      state,
       url: authorizationUrl.href,
       attempt: { clientId: input.clientId, codeVerifier, callbackUrl: input.callbackUrl },
     };
