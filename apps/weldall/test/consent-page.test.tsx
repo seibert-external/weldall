@@ -4,13 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../src/app/consent/consent-options", () => ({ ConsentOptions: () => null }));
 import Consent from "../src/app/consent/page";
 
-describe("CLI consent page", () => {
+describe("Consent page", () => {
   it("keeps a visible login heading, its accessible panel label and the anti-phishing warning", () => {
     const html = renderToStaticMarkup(<Consent />);
-    expect(html).toMatch(/<h1\b[^>]*id="consent-heading"[^>]*>Login to Weldall CLI<\/h1>/);
+    expect(html).toMatch(/<h1\b[^>]*id="consent-heading"[^>]*>Sign in to Weldall<\/h1>/);
     expect(html).toContain('aria-labelledby="consent-heading"');
     expect(html).toContain(
-      "Only approve if you started this login from the Weldall CLI on this device.",
+      "Approve only if you just started this sign-in yourself on this device, in the Weldall app, the desktop client or the CLI.",
     );
     expect(html).toContain('alt="Weldall"');
   });
