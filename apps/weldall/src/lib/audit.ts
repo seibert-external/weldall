@@ -63,6 +63,8 @@ export const AUDIT_EVENT_TYPES = [
   "git_host.checked",
   "app_confirmation.succeeded",
   "app_confirmation.denied",
+  "model_credential.issued",
+  "model_credential.denied",
 ] as const;
 
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];

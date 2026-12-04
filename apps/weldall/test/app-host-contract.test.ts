@@ -9,6 +9,7 @@ import {
   appHostAuditEventRequestSchema,
 } from "../src/server/app-host/contract";
 import { gitMetadataSchemas } from "../src/server/audit/git-metadata";
+import { modelMetadataSchemas } from "../src/server/audit/model-metadata";
 import { redactCredentials, REDACTION_PLACEHOLDER } from "../src/server/observability/redaction";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -37,9 +38,11 @@ describe("app host contract", () => {
   });
 
   it("lets an app host report exactly the audit events Weldall records for it", () => {
-    expect([...APP_HOST_AUDIT_EVENT_TYPES].sort()).toEqual(Object.keys(gitMetadataSchemas).sort());
+    expect([...APP_HOST_AUDIT_EVENT_TYPES].sort()).toEqual(
+      Object.keys({ ...gitMetadataSchemas, ...modelMetadataSchemas }).sort(),
+    );
     const migration = source(
-      "../../../packages/db/prisma/migrations/0027_app_host_audit_events/migration.sql",
+      "../../../packages/db/prisma/migrations/0029_model_credential_audit_events/migration.sql",
     );
     for (const type of APP_HOST_AUDIT_EVENT_TYPES) {
       expect(AUDIT_EVENT_TYPES).toContain(type);
@@ -54,6 +57,55 @@ describe("app host contract", () => {
     expect(appHostAuditEventRequestSchema.safeParse({ ...fixture, appId: null }).success).toBe(
       false,
     );
+  });
+
+  it("accepts a model credential event without app or repository", () => {
+    const resource = "https://models.example.com/api";
+    const eventId = "event-0123456789abcdef";
+    const issued = {
+      resource,
+      eventId,
+      eventType: "model_credential.issued",
+      subject: "user-1",
+      details: {
+        credentialId: "cred-1",
+        expiresAt: "2026-12-04T10:00:00.000Z",
+        models: ["openai/gpt-4o", "anthropic/claude-sonnet"],
+      },
+    };
+    expect(appHostAuditEventRequestSchema.parse(issued)).toEqual(issued);
+    const denied = {
+      resource,
+      eventId,
+      eventType: "model_credential.denied",
+      subject: null,
+      reason: "No model is allowed.",
+      reasonCode: "invalid_grant",
+      details: {},
+    };
+    expect(appHostAuditEventRequestSchema.parse(denied)).toEqual(denied);
+    expect(appHostAuditEventRequestSchema.safeParse({ ...issued, subject: null }).success).toBe(
+      false,
+    );
+    expect(
+      appHostAuditEventRequestSchema.safeParse({ ...denied, reasonCode: undefined }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a model credential event with more than 200 models", () => {
+    const body = (count: number) => ({
+      resource: "https://models.example.com/api",
+      eventId: "event-0123456789abcdef",
+      eventType: "model_credential.issued",
+      subject: "user-1",
+      details: {
+        credentialId: "cred-1",
+        expiresAt: "2026-12-04T10:00:00.000Z",
+        models: Array.from({ length: count }, (_, index) => `openai/model-${index}`),
+      },
+    });
+    expect(appHostAuditEventRequestSchema.safeParse(body(200)).success).toBe(true);
+    expect(appHostAuditEventRequestSchema.safeParse(body(201)).success).toBe(false);
   });
 
   it("names the machine-only system scope the server enforces", () => {

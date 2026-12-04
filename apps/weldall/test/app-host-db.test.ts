@@ -496,6 +496,47 @@ describe.skipIf(!approvedTarget)(
       });
     });
 
+    it("records a model credential report without app or repository fields", async () => {
+      const details = {
+        credentialId: `${prefix}-model-credential`,
+        expiresAt: "2027-03-01T00:00:00.000Z",
+        models: ["openai/gpt-4o", "anthropic/claude-sonnet"],
+      };
+      const issued = await report({
+        eventType: "model_credential.issued",
+        subject: alice.id,
+        details,
+      });
+      expect(issued.status).toBe(201);
+      const entry = await stored(issued.json.auditEventId);
+      expect(entry).toMatchObject({
+        eventType: "model_credential.issued",
+        actorId: alice.id,
+        outcome: "success",
+        subjectType: "resource",
+        subjectId: gitResourceId,
+        metadata: { resourceId: gitResourceId, ...details },
+      });
+      expect(Object.keys(entry.metadata as object).sort()).toEqual(
+        ["credentialId", "expiresAt", "models", "resourceId"].sort(),
+      );
+
+      const refused = await report({
+        eventType: "model_credential.denied",
+        subject: null,
+        reason: "No model is allowed.",
+        reasonCode: "invalid_grant",
+        details: {},
+      });
+      expect(await stored(refused.json.auditEventId)).toMatchObject({
+        eventType: "model_credential.denied",
+        actorType: "machine",
+        outcome: "denied",
+        reasonCode: "invalid_grant",
+        metadata: { resourceId: gitResourceId, reason: "No model is allowed." },
+      });
+    });
+
     it("refuses reports that do not fit the contract or name a resource the client may not use", async () => {
       expect(
         await report(

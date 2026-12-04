@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { db } from "@weldall/db";
 import { prismaAuditWriter } from "../src/server/audit/service";
 import { gitMetadataSchemas, type GitAuditEventType } from "../src/server/audit/git-metadata";
+import { modelMetadataSchemas } from "../src/server/audit/model-metadata";
 
 const target = "postgresql://postgres@localhost:5433/postgres";
 // Use the operator-approved local database or CI's existing disposable test service; never reset either here.
@@ -42,8 +43,18 @@ const refUpdates = {
   refUpdateCount: 1,
 };
 
-/** Valid metadata for every Git event type an app host reports. */
-const metadata: Record<GitAuditEventType, Record<string, unknown>> = {
+/** Valid metadata for every event type an app host reports. */
+const metadata: Record<
+  GitAuditEventType | keyof typeof modelMetadataSchemas,
+  Record<string, unknown>
+> = {
+  "model_credential.issued": {
+    resourceId: reported.resourceId,
+    credentialId: transfer.credentialId,
+    expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    models: ["openai/gpt-4o"],
+  },
+  "model_credential.denied": { resourceId: reported.resourceId, reason: "refused for the test" },
   "git_repository.created": {
     ...reported,
     repositoryId: "1",
@@ -125,9 +136,11 @@ describe.skipIf(!approvedTarget)("git audit events on disposable PostgreSQL", ()
     await db.auditEvent.deleteMany({ where: { actorId } });
   });
 
-  it("stores every git event type under the database's event type constraint", async () => {
+  it("stores every app host event type under the database's event type constraint", async () => {
     if (!approvedTarget) throw new Error("Unsafe database target");
-    const types = Object.keys(gitMetadataSchemas) as GitAuditEventType[];
+    const types = Object.keys({ ...gitMetadataSchemas, ...modelMetadataSchemas }) as Array<
+      keyof typeof metadata
+    >;
     for (const eventType of types) {
       const outcome = eventType.endsWith(".denied")
         ? "denied"

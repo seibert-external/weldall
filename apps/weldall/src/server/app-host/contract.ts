@@ -1,3 +1,4 @@
+import { modelAppModelIdSchema } from "@weldall/sdk";
 import { z } from "zod";
 
 /**
@@ -233,6 +234,19 @@ export const appHostAuditDetailsSchemas = {
    * report names neither an app nor a repository; the requested id is in the reason.
    */
   "app_confirmation.denied": z.object({}).strict(),
+  /**
+   * The model app issued a model credential to the person (`subject`); never the credential
+   * itself. `models` are the `provider/model` ids it was issued for.
+   */
+  "model_credential.issued": z
+    .object({
+      credentialId: auditId,
+      expiresAt: z.string().datetime(),
+      models: z.array(modelAppModelIdSchema).max(200),
+    })
+    .strict(),
+  /** A model credential was refused; the person may not be known. */
+  "model_credential.denied": z.object({}).strict(),
 } as const;
 export type AppHostAuditEventType = keyof typeof appHostAuditDetailsSchemas;
 export const APP_HOST_AUDIT_EVENT_TYPES = Object.keys(
@@ -313,6 +327,25 @@ export const appHostAuditEventRequestSchema = z
     rejection("git_credential.failed"),
     success("app_confirmation.succeeded"),
     rejection("app_confirmation.denied"),
+    /** The model app names neither an app nor a repository. */
+    z
+      .object({
+        ...envelope,
+        eventType: z.literal("model_credential.issued"),
+        subject: weldallSubjectSchema,
+        details: appHostAuditDetailsSchemas["model_credential.issued"],
+      })
+      .strict(),
+    z
+      .object({
+        ...envelope,
+        eventType: z.literal("model_credential.denied"),
+        subject: weldallSubjectSchema.nullable(),
+        reason: freeText,
+        reasonCode: z.enum(APP_HOST_AUDIT_REASON_CODES).optional(),
+        details: appHostAuditDetailsSchemas["model_credential.denied"],
+      })
+      .strict(),
     z
       .object({
         ...envelope,

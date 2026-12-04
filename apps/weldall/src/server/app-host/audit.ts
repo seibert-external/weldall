@@ -99,22 +99,22 @@ async function auditEntry(
   identifiers: ReturnType<typeof auditRequestIdentifiers>,
 ): Promise<AuditEventInput & { deduplicationKey: string }> {
   const person = report.subject === null ? null : await appHostSubject(report.subject);
-  const repository = report.repository;
-  const target = {
-    resourceId: resource.id,
-    repositoryOwner: repository?.owner ?? null,
-    repositoryName: repository?.name ?? null,
-  };
   const rejected = "reason" in report;
   const metadata =
-    report.eventType === "git_host.checked"
-      ? { ...target, ...report.details }
-      : {
-          ...target,
-          appId: report.appId,
+    report.eventType === "model_credential.issued" || report.eventType === "model_credential.denied"
+      ? {
+          resourceId: resource.id,
           ...(rejected ? { reason: report.reason } : {}),
           ...report.details,
-        };
+        }
+      : report.eventType === "git_host.checked"
+        ? { ...gitTarget(resource, report.repository), ...report.details }
+        : {
+            ...gitTarget(resource, report.repository),
+            appId: report.appId,
+            ...(rejected ? { reason: report.reason } : {}),
+            ...report.details,
+          };
   const outcome = report.eventType.endsWith(".denied")
     ? "denied"
     : report.eventType.endsWith(".failed")
@@ -139,6 +139,14 @@ async function auditEntry(
     subjectType: "resource",
     subjectId: resource.id,
     metadata,
+  };
+}
+
+function gitTarget(resource: AppHostResource, repository: { owner: string; name: string } | null) {
+  return {
+    resourceId: resource.id,
+    repositoryOwner: repository?.owner ?? null,
+    repositoryName: repository?.name ?? null,
   };
 }
 

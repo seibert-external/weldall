@@ -12,6 +12,7 @@ import {
 import { requestIdentifiers } from "../observability/http";
 import { CLIENT_POLICY_FIELDS } from "../policy/client-policy";
 import { gitMetadataSchemas } from "./git-metadata";
+import { modelMetadataSchemas } from "./model-metadata";
 
 export { AUDIT_EVENT_TYPES } from "../../lib/audit";
 export type { AuditEventDto, AuditEventType } from "../../lib/audit";
@@ -379,6 +380,7 @@ const metadataSchemas = {
   "iac.object.unmanaged": iacMetadata,
   "iac.state.moved": iacMetadata,
   ...gitMetadataSchemas,
+  ...modelMetadataSchemas,
 } satisfies Record<AuditEventType, z.ZodType>;
 
 const auditInputSchema = z
