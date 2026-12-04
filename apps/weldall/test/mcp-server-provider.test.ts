@@ -73,7 +73,10 @@ describe("generic MCP server OAuth (no live requests)", () => {
     const body = JSON.parse(
       String(fetchFn.mock.calls.find(([url]) => String(url) === `${issuer}/register`)![1]!.body),
     );
-    expect(body).toMatchObject({ token_endpoint_auth_method: "none", redirect_uris: [callbackUrl] });
+    expect(body).toMatchObject({
+      token_endpoint_auth_method: "none",
+      redirect_uris: [callbackUrl],
+    });
   });
 
   it("tells the administrator to enter a client ID when the server offers no registration", async () => {

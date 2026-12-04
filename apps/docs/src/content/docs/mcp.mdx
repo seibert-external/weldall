@@ -9,7 +9,7 @@ An employee asks their agent: "Which Jira issues are assigned to me?" The agent 
 
 ## Two kinds of MCP sources
 
-- **MCP connectors** connect a provider's remote MCP server. Weldall stores the credentials encrypted and calls the server itself. Atlassian MCP (`https://mcp.atlassian.com/v2/mcp`) is the available MCP connector type.
+- **MCP connectors** connect a provider's remote MCP server. Weldall stores the credentials encrypted and calls the server itself. Any remote MCP server that signs users in with OAuth as the MCP authorization specification describes can be connected. Atlassian MCP (`https://mcp.atlassian.com/v2/mcp`) also has its own connector type with a reviewed permission list and shared service-account connections.
 - **Native MCP** runs on a company service that uses the Weldall SDK. The service serves its tools next to its HTTP API. The CLI calls the service directly with a short-lived token for exactly that resource, as with `weldall request`.
 
 Both use the same Weldall login. Scopes decide what an employee sees and may call.
@@ -70,6 +70,29 @@ The service declares which scopes listing its catalog and each tool require. The
 :::caution[No automatic retries]
 Neither `weldall mcp call` nor `weldall mcp native call` repeats a failed call. A call that timed out may already have changed data, so the agent checks the state before it tries again.
 :::
+
+## Connect any MCP server
+
+### 1. Add the connector
+
+Under **Administration → Connectors**, choose **Other MCP server** and enter:
+
+- **Server URL**: the server's MCP endpoint, for example `https://mcp.example.com/mcp`. It must use HTTPS on the default port and Streamable HTTP.
+- **OAuth scopes**: the scopes every connection requests, separated by spaces. Leave the field empty to let the server choose.
+- **OAuth client ID** and **Client secret**: leave both empty if the server supports dynamic client registration; Weldall then registers itself when the first employee connects. Otherwise create an OAuth app at the provider with the redirect URI `https://<your Weldall>/api/connectors/mcp/callback` and enter its client ID, plus its secret for a confidential app. The secret is stored encrypted and never shown again.
+
+Weldall finds the authorization server from the server's OAuth metadata, as the MCP authorization specification describes, and always uses PKCE. A server that offers no OAuth metadata or no PKCE cannot be connected. **Required Weldall scopes** limit who may use the connector. You can also declare the connector in [IaC](../infrastructure-as-code/); the client secret is entered in the UI only.
+
+Changing the server URL or the client ID later requires deleting the connector's connections first. If the first connection fails because the server offers no registration, enter a client ID; saving it resets the registration.
+
+### 2. Connect a personal account
+
+```sh
+weldall connections connect my-mcp-server --name my-mcp
+weldall mcp tools my-mcp-server --connection my-mcp
+```
+
+The employee signs in at the provider and approves the scopes. Weldall stores the tokens encrypted and refreshes them when the server issued a refresh token; otherwise the employee connects again once the token expires. Weldall cannot see which upstream account was used and cannot revoke the grant there; `weldall connections disconnect` removes it from Weldall only. Shared service-account connections are available for Atlassian MCP only.
 
 ## Set up Atlassian MCP
 

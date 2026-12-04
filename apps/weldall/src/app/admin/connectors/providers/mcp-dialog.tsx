@@ -143,9 +143,7 @@ export function McpServerConnectorDialog({
                   value={secret}
                   onChange={setSecret}
                   placeholder={
-                    connector?.secretConfigured
-                      ? "Leave empty to keep existing secret"
-                      : "Optional"
+                    connector?.secretConfigured ? "Leave empty to keep existing secret" : "Optional"
                   }
                   width="100%"
                 />

@@ -967,7 +967,11 @@ describe.skipIf(!approved)(
       );
       const callback = "https://weldall.example.com/api/connectors/mcp/callback";
       vi.mocked(registerMcpClient).mockRejectedValueOnce(
-        new ConnectorError("registration_failed", "An administrator must enter an OAuth client ID.", 503),
+        new ConnectorError(
+          "registration_failed",
+          "An administrator must enter an OAuth client ID.",
+          503,
+        ),
       );
       await expect(ensureConnectorRegistration(connector, callback)).rejects.toMatchObject({
         message: "An administrator must enter an OAuth client ID.",

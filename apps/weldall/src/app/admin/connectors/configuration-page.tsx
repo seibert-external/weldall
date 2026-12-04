@@ -157,8 +157,7 @@ export function ManagedConfiguration() {
             label={
               getValue<boolean>()
                 ? "Configured"
-                : row.original.config.type === "atlassian-mcp" ||
-                    row.original.config.type === "mcp"
+                : row.original.config.type === "atlassian-mcp" || row.original.config.type === "mcp"
                   ? "Not required"
                   : "Missing"
             }

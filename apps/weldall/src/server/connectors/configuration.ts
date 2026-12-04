@@ -215,7 +215,8 @@ export async function saveConnectorConfiguration({
         include: connectorScopeInclude,
       });
   // A new server or OAuth client needs a new registration. No connection or attempt uses the old one.
-  if (clientIdChanged) await tx.connectorRegistration.deleteMany({ where: { connectorId: row.id } });
+  if (clientIdChanged)
+    await tx.connectorRegistration.deleteMany({ where: { connectorId: row.id } });
   await writeConnectorAuditLog({
     tx,
     actor,
