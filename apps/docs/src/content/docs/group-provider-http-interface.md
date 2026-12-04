@@ -7,7 +7,7 @@ sidebar:
 
 To support a broad range of Active Directory and LDAP environments, Weldall reads groups and current memberships through a small HTTP interface. The supporting web service implements the REST paths described below and returns the shown JSON responses.
 
-Administrators configure the HTTPS origin and a token under **Group providers**.
+Administrators configure the HTTPS origin and a token under **Group providers**. Microsoft Entra ID needs no such service: Weldall reads it directly, see [How to: Entra ID](../entra-id/#grant-scopes-to-entra-id-groups).
 
 :::note[Active Directory and LDAP]
 The HTTP interface is intentionally small so it can sit in front of different Active Directory and LDAP variants. If the directory does not expose these REST paths itself, an additional proxy translates between the interface and LDAP.
