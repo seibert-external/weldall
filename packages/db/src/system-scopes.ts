@@ -5,6 +5,7 @@ export const LOGIN_SCOPE_KEY = "weldall:login";
 export const MCP_SCOPE_KEY = "weldall:mcp";
 export const IAC_SCOPE_KEY = "weldall:iac";
 export const SUBJECT_SCOPES_CHECK_SCOPE_KEY = "weldall:subject-scopes-check";
+export const MODEL_APP_MODELS_READ_SCOPE_KEY = "weldall:model-app-models-read";
 export const STATISTICS_SCOPE_KEY = "weldall:statistics";
 /**
  * Lets an app host (a separate service registered as a resource, such as the registry) report the
@@ -17,6 +18,7 @@ export const MACHINE_ONLY_SYSTEM_SCOPE_KEYS = [
   IAC_SCOPE_KEY,
   MCP_SCOPE_KEY,
   SUBJECT_SCOPES_CHECK_SCOPE_KEY,
+  MODEL_APP_MODELS_READ_SCOPE_KEY,
   APP_HOST_SCOPE_KEY,
 ] as const;
 
@@ -49,6 +51,11 @@ export const SYSTEM_SCOPE_DEFINITIONS = [
     id: "scope-weldall-subject-scopes-check",
     key: SUBJECT_SCOPES_CHECK_SCOPE_KEY,
     description: "Check user scopes supported by an allowed downstream resource.",
+  },
+  {
+    id: "scope-weldall-model-app-models-read",
+    key: MODEL_APP_MODELS_READ_SCOPE_KEY,
+    description: "Read which model app models a user may use.",
   },
   {
     id: "scope-weldall-statistics",

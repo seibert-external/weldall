@@ -2,6 +2,7 @@ import {
   APP_HOST_SCOPE_KEY,
   db,
   LOGIN_SCOPE_KEY,
+  MODEL_APP_MODELS_READ_SCOPE_KEY,
   Prisma,
   SUBJECT_SCOPES_CHECK_SCOPE_KEY,
 } from "@weldall/db";
@@ -374,6 +375,43 @@ export async function checkSubjectScopesForMachine(input: {
     }
     return { granted, missing };
   });
+}
+
+/**
+ * The model app models a person may use: the union of their groups' models, else the default's,
+ * else `null` (no policy lists models). A machine needs the `weldall:model-app-models-read` scope.
+ */
+export async function modelAppModelsForMachine(input: {
+  clientId: string;
+  keyId: string;
+  keyThumbprint: string;
+  subject: string;
+}): Promise<{ models: string[] | null }> {
+  const machine = await db.machineClient.findFirst({
+    where: {
+      clientId: input.clientId,
+      enabled: true,
+      deactivatedAt: null,
+      keys: {
+        some: { kid: input.keyId, thumbprint: input.keyThumbprint, revokedAt: null },
+      },
+      allowedScopes: { some: { scope: { key: MODEL_APP_MODELS_READ_SCOPE_KEY } } },
+    },
+    select: { id: true },
+  });
+  if (!machine) throw new SubjectScopeCheckError("FORBIDDEN");
+
+  const user = await db.user.findUnique({
+    where: { id: input.subject },
+    select: { email: true, emailVerified: true },
+  });
+  if (!user?.emailVerified) throw new SubjectScopeCheckError("NOT_FOUND");
+
+  const { policy, unavailableGroupProviders } = await effectivePolicyFor(user.email);
+  if (unavailableGroupProviders.length) {
+    throw new SubjectScopeCheckError("TEMPORARILY_UNAVAILABLE");
+  }
+  return { models: policy.modelApp?.models ?? null };
 }
 
 export async function resourceRegistryFor(email: string): Promise<ResourceRegistryEntry[]> {

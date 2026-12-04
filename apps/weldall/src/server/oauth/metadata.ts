@@ -1,4 +1,8 @@
-import { IAC_SCOPE_KEY, SUBJECT_SCOPES_CHECK_SCOPE_KEY } from "@weldall/db";
+import {
+  IAC_SCOPE_KEY,
+  MODEL_APP_MODELS_READ_SCOPE_KEY,
+  SUBJECT_SCOPES_CHECK_SCOPE_KEY,
+} from "@weldall/db";
 import { WELDALL_ISSUER } from "./constants";
 
 // The provider advertises these even though Weldall does not expose the endpoints.
@@ -40,10 +44,15 @@ export function extendOAuthMetadata(
     scopes_supported: append(metadata.scopes_supported, [
       IAC_SCOPE_KEY,
       SUBJECT_SCOPES_CHECK_SCOPE_KEY,
+      MODEL_APP_MODELS_READ_SCOPE_KEY,
     ]),
     weldall_subject_scope_check: {
       endpoint: `${WELDALL_ISSUER}/api/authorization/v1/check-scopes`,
       scope: SUBJECT_SCOPES_CHECK_SCOPE_KEY,
+    },
+    weldall_model_app_models: {
+      endpoint: `${WELDALL_ISSUER}/api/authorization/v1/model-app-models`,
+      scope: MODEL_APP_MODELS_READ_SCOPE_KEY,
     },
     weldall_iac: {
       endpoint: `${WELDALL_ISSUER}/api/iac/v1`,

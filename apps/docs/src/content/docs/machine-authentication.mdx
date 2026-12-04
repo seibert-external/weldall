@@ -107,6 +107,33 @@ const response = await fetch(endpoint, {
 
 A successful response contains sorted `granted` and `missing` arrays plus `evaluatedAt`. Responses are marked `no-store`; a caller may apply its own short cache. Weldall returns `503 temporarily_unavailable` rather than reporting an authoritative missing scope when a relevant group provider cannot be evaluated.
 
+## Read a user's model app models
+
+A model app asks Weldall which models a person may use. The backend requests the machine-only `weldall:model-app-models-read` scope for the Weldall API; assign that system scope to its machine client. No allowed resource is needed.
+
+Use the opaque `sub` from a previously verified Weldall user token, never an email address, and send the same DPoP-bound request as for the scope check:
+
+```ts
+const endpoint = `${issuer}/api/authorization/v1/model-app-models`;
+const response = await fetch(endpoint, {
+  method: "POST",
+  headers: {
+    authorization: `DPoP ${token.accessToken}`,
+    dpop: proof,
+    "content-type": "application/json",
+  },
+  body: JSON.stringify({ subject }),
+});
+```
+
+A successful response is `{ "models": ["provider/model", ...], "evaluatedAt": "..." }`. The models are the union of the person's groups' models, or the default's models when no group lists any. `models` is `null` when no policy lists models, which means the person is not limited. Responses are marked `no-store`; a caller may apply its own short cache.
+
+| Status | Error                     | Meaning                                                                                                         |
+| ------ | ------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 404    | `not_found`               | The subject is unknown or has no verified email.                                                                |
+| 403    | `insufficient_scope`      | The machine does not hold `weldall:model-app-models-read`.                                                      |
+| 503    | `temporarily_unavailable` | A group provider cannot be evaluated. Retry after the `retry-after: 30` header; the answer carries no `models`. |
+
 ## Report audit events for a resource
 
 Some resources act on people's behalf in other systems. An app host, for example a registry that creates apps as repositories at your organisation's Git host and forwards people's pushes there, does so with its own long-lived Git host credential. So that Weldall's audit log still shows who did what, such a resource reports these actions to Weldall with its machine client.

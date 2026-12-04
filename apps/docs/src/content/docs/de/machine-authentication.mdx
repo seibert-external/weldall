@@ -107,6 +107,33 @@ const response = await fetch(endpoint, {
 
 Eine erfolgreiche Antwort enthält sortierte Arrays `granted` und `missing` sowie `evaluatedAt`. Die Antwort ist mit `no-store` markiert; der Aufrufer kann selbst kurzzeitig cachen. Wenn ein relevanter Gruppen-Provider nicht ausgewertet werden kann, liefert Weldall `503 temporarily_unavailable`, statt einen Scope fälschlich als sicher fehlend zu melden.
 
+## Modelle einer Person für die Model-App lesen
+
+Eine Model-App fragt Weldall, welche Modelle eine Person nutzen darf. Das Backend fordert dafür für die Weldall API den Machine-only-Scope `weldall:model-app-models-read` an; dieser System-Scope wird dem Machine Client zugewiesen. Eine freigegebene Ressource ist nicht nötig.
+
+Als Benutzerkennung wird der opake `sub` aus einem zuvor verifizierten Weldall-Benutzertoken verwendet, niemals eine E-Mail-Adresse. Die Anfrage ist dieselbe DPoP-gebundene Anfrage wie bei der Scope-Prüfung:
+
+```ts
+const endpoint = `${issuer}/api/authorization/v1/model-app-models`;
+const response = await fetch(endpoint, {
+  method: "POST",
+  headers: {
+    authorization: `DPoP ${token.accessToken}`,
+    dpop: proof,
+    "content-type": "application/json",
+  },
+  body: JSON.stringify({ subject }),
+});
+```
+
+Eine erfolgreiche Antwort lautet `{ "models": ["provider/model", ...], "evaluatedAt": "..." }`. Die Modelle sind die Vereinigung der Modelle der Gruppen der Person, oder die Modelle des Standards, wenn keine Gruppe welche nennt. `models` ist `null`, wenn keine Richtlinie Modelle nennt; die Person ist dann nicht eingeschränkt. Die Antwort ist mit `no-store` markiert; der Aufrufer kann selbst kurzzeitig cachen.
+
+| Status | Fehler                    | Bedeutung                                                                                                                                  |
+| ------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 404    | `not_found`               | Die Benutzerkennung ist unbekannt oder hat keine verifizierte E-Mail-Adresse.                                                              |
+| 403    | `insufficient_scope`      | Der Machine Client hält `weldall:model-app-models-read` nicht.                                                                             |
+| 503    | `temporarily_unavailable` | Ein Gruppen-Provider kann nicht ausgewertet werden. Nach dem Header `retry-after: 30` erneut versuchen; die Antwort enthält kein `models`. |
+
 ## Audit-Ereignisse einer Ressource melden
 
 Manche Ressourcen handeln im Auftrag von Personen in anderen Systemen. Ein App-Host, zum Beispiel eine Registry, die Apps als Repositories beim Git-Host der Organisation anlegt und Pushes dorthin weiterleitet, tut das mit einer eigenen, langlebigen Git-Host-Berechtigung. Damit das Audit-Log von Weldall trotzdem zeigt, wer was getan hat, meldet eine solche Ressource diese Aktionen mit ihrem Machine Client an Weldall.
