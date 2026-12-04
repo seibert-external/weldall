@@ -343,7 +343,12 @@ export async function connectAccount({
     config,
     path: "connections",
     method: "POST",
-    body: { connector, name, ...(reconnect ? { reconnect } : {}), ...(site ? { site } : {}) },
+    body: {
+      connector,
+      name,
+      ...(reconnect ? { reconnect } : {}),
+      ...(site === undefined ? {} : { site }),
+    },
   });
   if (!isRecord(attempt) || typeof attempt.id !== "string" || typeof attempt.setupUrl !== "string")
     throw new CliError("Invalid connection setup response");
@@ -381,9 +386,11 @@ export async function connectAccount({
           : `Authorization status: ${status.status}`,
         {
           hint:
-            status.status === "NEEDS_REVOCATION"
-              ? `Run weldall connections cancel ${attempt.id} to revoke the unused grant. Depending on the provider, revocation may affect other connections for the same account and application.`
-              : "Start a new connection attempt.",
+            isFailure(status.failure) && status.failure.code === "site_ambiguous"
+              ? `Run weldall connections cancel ${attempt.id}, then connect again with --site company.atlassian.net.`
+              : status.status === "NEEDS_REVOCATION"
+                ? `Run weldall connections cancel ${attempt.id} to revoke the unused grant. Depending on the provider, revocation may affect other connections for the same account and application.`
+                : "Start a new connection attempt.",
         },
       );
     await new Promise((resolve) => setTimeout(resolve, 2000));

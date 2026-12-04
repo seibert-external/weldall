@@ -234,6 +234,28 @@ describe("managed connection CLI", () => {
       site: "company.atlassian.net",
     });
   });
+  it("tells the owner to name the site when Atlassian lists several", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ id: "attempt", setupUrl: `${config.issuer}/connections/setup/attempt` }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            status: "NEEDS_REVOCATION",
+            failure: { code: "site_ambiguous", message: "Name the site." },
+          }),
+        ),
+    );
+    await expect(
+      connectAccount({ config, connector: "example", name: "work" }),
+    ).rejects.toMatchObject({
+      hint: "Run weldall connections cancel attempt, then connect again with --site company.atlassian.net.",
+    });
+  });
   it.each(["LOCAL_ENV", "OPENBAO"])(
     "round-trips %s and rejects removed fields, secrets and unsupported types",
     (envelopeProvider) => {
