@@ -121,7 +121,10 @@ describe("generic MCP server OAuth (no live requests)", () => {
     pkce.state.metadata.code_challenge_methods_supported = ["plain"];
     const other = fixture();
     other.state.resource.resource = "https://elsewhere.example.com/mcp";
-    for (const { server } of [pkce, other])
+    // Metadata served by one host that claims another issuer would defeat the issuer pin.
+    const spoofed = fixture();
+    spoofed.state.metadata.issuer = "https://trusted.example.com";
+    for (const { server } of [pkce, other, spoofed])
       await expect(
         beginMcpAuthorization(server, { client: { clientId: "c" }, callbackUrl, scopes: [] }),
       ).rejects.toMatchObject({ code: "provider_unavailable" });

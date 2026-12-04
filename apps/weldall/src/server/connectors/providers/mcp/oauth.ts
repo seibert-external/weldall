@@ -80,6 +80,8 @@ async function discoverMcpAuthorizationServer(server: McpOAuthServer, scopes: st
   const resourceMetadata = info.resourceMetadata;
   if (
     !metadata ||
+    // RFC 8414: the issuer must be the server the metadata came from, or the issuer pin means nothing.
+    new URL(metadata.issuer).href !== new URL(info.authorizationServerUrl).href ||
     new URL(metadata.authorization_endpoint).protocol !== "https:" ||
     !metadata.code_challenge_methods_supported?.includes("S256") ||
     (resourceMetadata &&

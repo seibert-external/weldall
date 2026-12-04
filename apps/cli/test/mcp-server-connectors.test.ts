@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadWorkspace } from "../src/iac/manifest.js";
+import { loadWorkspace, newLock, serverManifest } from "../src/iac/manifest.js";
 
 describe("MCP server connector manifests", () => {
   it.each([
@@ -32,8 +32,15 @@ describe("MCP server connector manifests", () => {
           },
         }),
       );
-      if (valid) await expect(loadWorkspace(root)).resolves.toBeDefined();
-      else await expect(loadWorkspace(root)).rejects.toThrow();
+      if (!valid) {
+        await expect(loadWorkspace(root)).rejects.toThrow();
+        return;
+      }
+      const loaded = await loadWorkspace(root);
+      // The server parses the provider strictly, so the CLI sends exactly the public fields.
+      expect(
+        serverManifest(loaded.manifest, newLock(loaded.manifest)).connectors.crm.provider,
+      ).toEqual(provider);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

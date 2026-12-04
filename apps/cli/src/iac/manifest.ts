@@ -687,15 +687,18 @@ export function canonicalServerManifest(manifest: Record<string, any>) {
           connectors: canonicalRecords("connectors", (value) => ({
             ...value,
             requiredScopes: canonicalSet(value.requiredScopes),
-            provider: {
-              ...(value.type === "atlassian"
-                ? canonicalAtlassianConfiguration(value.provider)
-                : value.provider),
-              allowedScopes: canonicalSet(value.provider.allowedScopes),
-              ...(value.provider.defaultScopes && {
-                defaultScopes: canonicalSet(value.provider.defaultScopes),
-              }),
-            },
+            provider:
+              value.type === "mcp"
+                ? mcpServerConfigSchema.parse(value.provider)
+                : {
+                    ...(value.type === "atlassian"
+                      ? canonicalAtlassianConfiguration(value.provider)
+                      : value.provider),
+                    allowedScopes: canonicalSet(value.provider.allowedScopes),
+                    ...(value.provider.defaultScopes && {
+                      defaultScopes: canonicalSet(value.provider.defaultScopes),
+                    }),
+                  },
           })),
         }
       : {}),

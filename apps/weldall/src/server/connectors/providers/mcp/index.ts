@@ -42,6 +42,9 @@ const server = (config: unknown): McpOAuthServer => ({
   resource: parseConfig(config).url,
   fetchFn: createMcpOAuthFetch(),
 });
+/** A registered public client has no secret, even if one was saved without a client ID. */
+const clientSecret = (config: unknown, secrets: unknown) =>
+  parseConfig(config).clientId ? secretsSchema.parse(secrets).clientSecret : undefined;
 /** The admin-approved scopes are the whole selection; owners cannot widen or narrow them. */
 function validateSelection(config: unknown, value: unknown) {
   const selection = selectionSchema.parse(value);
@@ -131,7 +134,7 @@ export const mcpServerProvider: ConnectorProvider = {
     return beginMcpAuthorization(server(config), {
       client: {
         clientId: registration.clientId,
-        clientSecret: secretsSchema.parse(secrets).clientSecret,
+        clientSecret: clientSecret(config, secrets),
       },
       callbackUrl,
       scopes: validateSelection(config, selection).scopes,
@@ -140,7 +143,7 @@ export const mcpServerProvider: ConnectorProvider = {
   async completeAuthorization({ config, secrets, selection, callback, callbackUrl, attempt }) {
     const result = await exchangeMcpTokens(server(config), {
       scopes: validateSelection(config, selection).scopes,
-      clientSecret: secretsSchema.parse(secrets).clientSecret,
+      clientSecret: clientSecret(config, secrets),
       code: callback.get("code") ?? "",
       callbackUrl,
       attempt,
@@ -166,7 +169,7 @@ export const mcpServerProvider: ConnectorProvider = {
     if (!previous.refreshToken) throw new ProviderTokenError({ authorizationLost: true });
     const result = await exchangeMcpTokens(server(config), {
       scopes: validateSelection(config, selection).scopes,
-      clientSecret: secretsSchema.parse(secrets).clientSecret,
+      clientSecret: clientSecret(config, secrets),
       previous: { ...previous, refreshToken: previous.refreshToken },
       toCredentials,
       toGrant: (next) => {
