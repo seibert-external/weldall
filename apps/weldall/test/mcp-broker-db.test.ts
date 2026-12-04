@@ -1001,5 +1001,84 @@ describe.skipIf(!approved)(
         clientId: "manual-client",
       });
     });
+    it("runs tools of a generic MCP server connection with that connection's token", async () => {
+      const key = `${prefix}-generic-tools`;
+      const url = "https://mcp.example.com/mcp";
+      const connector = await transaction((tx) =>
+        saveConnectorConfiguration({
+          tx,
+          value: {
+            key,
+            name: "Any MCP server",
+            type: "mcp",
+            enabled: true,
+            envelopeProvider: "LOCAL_ENV",
+            requiredScopes: [],
+            provider: { url, scopes: [] },
+          },
+          id: undefined,
+          expectedVersion: null,
+          actor,
+        }),
+      );
+      const id = randomUUID();
+      const issuer = "https://auth.example.com";
+      const generic = {
+        kind: "oauth",
+        accessToken: "generic-access-token",
+        clientId: "client",
+        issuer,
+        grantedScopes: [],
+      };
+      const encrypted = await db.encryptedValue.create({
+        data: await encrypt({
+          provider: "LOCAL_ENV",
+          connectorId: connector.id,
+          context: `connection:${id}:credentials`,
+          plaintext: JSON.stringify(generic),
+        }),
+      });
+      encryptedIds.push(encrypted.id);
+      await db.connection.create({
+        data: {
+          id,
+          ownerId: actor.id,
+          connectorId: connector.id,
+          name: key,
+          accountId: issuer,
+          accountName: "mcp.example.com",
+          status: "READY",
+          providerSelection: { scopes: [] },
+          providerGrant: { kind: "oauth", resource: url, issuer, scopes: [] },
+          credentialId: encrypted.id,
+        },
+      });
+      const previous = network.fetch.getMockImplementation()!;
+      network.fetch.mockImplementation((target, init) => {
+        expect(String(target)).toBe(url);
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer generic-access-token");
+        const headers = new Headers(init?.headers);
+        headers.set("authorization", FIXTURE_AUTHORIZATION);
+        return fetch(upstream.endpoint, { ...init, headers });
+      });
+      try {
+        const call = (operation: "tools" | "call", extra: object = {}) =>
+          executeMcpOperation({
+            actor,
+            connectorKey: key,
+            operation,
+            body: { connection: id, ...extra },
+            signal: AbortSignal.timeout(5000),
+          });
+        expect(await call("tools")).toMatchObject({
+          tools: [{ name: "fixture.read" }, { name: "fixture.write" }],
+        });
+        expect(
+          await call("call", { name: "fixture.read", arguments: { key: "generic" } }),
+        ).toMatchObject({ structuredContent: { key: "generic" } });
+      } finally {
+        network.fetch.mockImplementation(previous);
+      }
+    });
   },
 );
