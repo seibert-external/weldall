@@ -122,6 +122,18 @@ describe("bounded MCP contracts", () => {
     }
   });
 
+  it("accepts tool schemas nested as deeply as real servers send and rejects deeper ones", () => {
+    // Each level adds "properties" and "a": the deepest value sits at 4 + 2 * levels.
+    const nested = (levels: number): object =>
+      levels ? { type: "object", properties: { a: nested(levels - 1) } } : { type: "string" };
+    const page = (levels: number) => ({
+      tools: [{ ...fixtureTools[0], inputSchema: nested(levels) }],
+    });
+    // Depth 24 passes (a public MCP server measured 22); depth 34 is beyond the limit.
+    expect(() => parseMcpResponse(mcpToolsPageSchema, page(10))).not.toThrow();
+    expect(() => parseMcpResponse(mcpToolsPageSchema, page(15))).toThrow(McpBoundaryError);
+  });
+
   it("enforces byte budgets before discarding unknown metadata", () => {
     expect(() =>
       parseMcpResponse(mcpToolsPageSchema, { tools: [], _meta: { ignored: "x".repeat(100) } }, 50),
@@ -132,7 +144,7 @@ describe("bounded MCP contracts", () => {
 
   it("rejects deep, huge, cyclic, prototype-bearing and non-JSON data before recursive schema validation", () => {
     let deep: unknown = {};
-    for (let index = 0; index < 20; index++) deep = { value: deep };
+    for (let index = 0; index <= MCP_LIMITS.jsonDepth; index++) deep = { value: deep };
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     for (const value of [

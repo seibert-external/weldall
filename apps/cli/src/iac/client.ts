@@ -98,6 +98,15 @@ export class IacClient {
         "This Weldall server does not support MCP connectors or skill dependencies. Upgrade the server before applying MCP configuration.",
       );
     if (
+      Object.values(manifest.connectors ?? {}).some(
+        (connector) => (connector as { type?: string }).type === "mcp",
+      ) &&
+      !discovery.weldall_iac.features?.includes("mcp-server-v1")
+    )
+      throw new CliError(
+        "This Weldall server does not support MCP server connectors. Upgrade the server before applying this configuration.",
+      );
+    if (
       Object.values(manifest.skills ?? {}).some((skill) =>
         skillMcpDependenciesSchema
           .parse((skill as { mcpDependencies?: unknown }).mcpDependencies ?? [])

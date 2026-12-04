@@ -12,7 +12,10 @@ import {
   saveConnectorConfiguration,
   deleteConnectorConfiguration,
   buildConnectorState,
+  readConnectorSecrets,
 } from "../src/server/connectors/configuration";
+import { ConnectorError } from "../src/server/connectors/errors";
+import { registerMcpClient } from "../src/server/connectors/providers/mcp/oauth";
 import { ensureConnectorRegistration } from "../src/server/connectors/core/registration";
 import { resolvePublicIpv4 } from "../src/server/connectors/core/secure-fetch";
 import { encrypt } from "../src/server/connectors/encryption";
@@ -41,6 +44,10 @@ vi.mock("../src/server/connectors/core/secure-fetch", () => ({
 vi.mock("../src/server/connectors/providers/atlassian-mcp/oauth", async (original) => ({
   ...(await original<object>()),
   registerAtlassianMcpClient: vi.fn(async () => ({ clientId: "fixture-public-client" })),
+}));
+vi.mock("../src/server/connectors/providers/mcp/oauth", async (original) => ({
+  ...(await original<object>()),
+  registerMcpClient: vi.fn(),
 }));
 const approved =
   /^postgresql:\/\/postgres@localhost:5433\/weldall_connector_test_[a-f0-9]{32}$/.test(
@@ -942,6 +949,143 @@ describe.skipIf(!approved)(
         ).rejects.toMatchObject({ code: "in_use" });
       } finally {
         await db.skill.delete({ where: { id: skill.id } });
+      }
+    });
+    it("lets an administrator recover a generic MCP connector without registration by entering a client", async () => {
+      const key = `${prefix}-generic`;
+      const value = {
+        key,
+        name: "Any MCP server",
+        type: "mcp",
+        enabled: true,
+        envelopeProvider: "LOCAL_ENV",
+        requiredScopes: [],
+        provider: { url: "https://mcp.example.com/mcp", scopes: [] },
+      };
+      const connector = await transaction((tx) =>
+        saveConnectorConfiguration({ tx, value, id: undefined, expectedVersion: null, actor }),
+      );
+      const callback = "https://weldall.example.com/api/connectors/mcp/callback";
+      vi.mocked(registerMcpClient).mockRejectedValueOnce(
+        new ConnectorError(
+          "registration_failed",
+          "An administrator must enter an OAuth client ID.",
+          503,
+        ),
+      );
+      await expect(ensureConnectorRegistration(connector, callback)).rejects.toMatchObject({
+        message: "An administrator must enter an OAuth client ID.",
+      });
+      await expect(ensureConnectorRegistration(connector, callback)).rejects.toMatchObject({
+        code: "registration_unavailable",
+      });
+      expect(readConnectorSecrets(connector)).toEqual({});
+      const updated = await transaction((tx) =>
+        saveConnectorConfiguration({
+          tx,
+          value: {
+            ...value,
+            provider: {
+              ...value.provider,
+              clientId: "manual-client",
+              authorizationServer: "https://auth.example.com/",
+            },
+          },
+          id: connector.id,
+          expectedVersion: connector.version,
+          actor,
+          providerSecrets: { clientSecret: "admin-entered-secret" },
+        }),
+      );
+      await expect(ensureConnectorRegistration(updated, callback)).resolves.toEqual({
+        clientId: "manual-client",
+      });
+      expect(readConnectorSecrets(updated)).toEqual({ clientSecret: "admin-entered-secret" });
+      expect(registerMcpClient).toHaveBeenCalledOnce();
+      expect(buildConnectorState(updated).provider).toEqual({
+        url: "https://mcp.example.com/mcp",
+        scopes: [],
+        clientId: "manual-client",
+        authorizationServer: "https://auth.example.com/",
+      });
+    });
+    it("runs tools of a generic MCP server connection with that connection's token", async () => {
+      const key = `${prefix}-generic-tools`;
+      const url = "https://mcp.example.com/mcp";
+      const connector = await transaction((tx) =>
+        saveConnectorConfiguration({
+          tx,
+          value: {
+            key,
+            name: "Any MCP server",
+            type: "mcp",
+            enabled: true,
+            envelopeProvider: "LOCAL_ENV",
+            requiredScopes: [],
+            provider: { url, scopes: [] },
+          },
+          id: undefined,
+          expectedVersion: null,
+          actor,
+        }),
+      );
+      const id = randomUUID();
+      const issuer = "https://auth.example.com";
+      const generic = {
+        kind: "oauth",
+        accessToken: "generic-access-token",
+        clientId: "client",
+        issuer,
+        grantedScopes: [],
+      };
+      const encrypted = await db.encryptedValue.create({
+        data: await encrypt({
+          provider: "LOCAL_ENV",
+          connectorId: connector.id,
+          context: `connection:${id}:credentials`,
+          plaintext: JSON.stringify(generic),
+        }),
+      });
+      encryptedIds.push(encrypted.id);
+      await db.connection.create({
+        data: {
+          id,
+          ownerId: actor.id,
+          connectorId: connector.id,
+          name: key,
+          accountId: issuer,
+          accountName: "mcp.example.com",
+          status: "READY",
+          providerSelection: { scopes: [] },
+          providerGrant: { kind: "oauth", resource: url, issuer, scopes: [] },
+          credentialId: encrypted.id,
+        },
+      });
+      const previous = network.fetch.getMockImplementation()!;
+      network.fetch.mockImplementation((target, init) => {
+        expect(String(target)).toBe(url);
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer generic-access-token");
+        const headers = new Headers(init?.headers);
+        headers.set("authorization", FIXTURE_AUTHORIZATION);
+        return fetch(upstream.endpoint, { ...init, headers });
+      });
+      try {
+        const call = (operation: "tools" | "call", extra: object = {}) =>
+          executeMcpOperation({
+            actor,
+            connectorKey: key,
+            operation,
+            body: { connection: id, ...extra },
+            signal: AbortSignal.timeout(5000),
+          });
+        expect(await call("tools")).toMatchObject({
+          tools: [{ name: "fixture.read" }, { name: "fixture.write" }],
+        });
+        expect(
+          await call("call", { name: "fixture.read", arguments: { key: "generic" } }),
+        ).toMatchObject({ structuredContent: { key: "generic" } });
+      } finally {
+        network.fetch.mockImplementation(previous);
       }
     });
   },

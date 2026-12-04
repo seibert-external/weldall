@@ -9,7 +9,7 @@ Ein Mitarbeiter fragt seinen Agenten: „Welche Jira-Issues sind mir zugewiesen?
 
 ## Zwei Arten von MCP-Quellen
 
-- **MCP-Connectors** binden den Remote-MCP-Server eines Providers an. Weldall speichert die Zugangsdaten verschlüsselt und ruft den Server selbst auf. Verfügbar ist der Connector-Typ Atlassian MCP (`https://mcp.atlassian.com/v2/mcp`).
+- **MCP-Connectors** binden den Remote-MCP-Server eines Providers an. Weldall speichert die Zugangsdaten verschlüsselt und ruft den Server selbst auf. Jeder Remote-MCP-Server, der Nutzer per OAuth nach der MCP-Autorisierungsspezifikation anmeldet, lässt sich anbinden. Atlassian MCP (`https://mcp.atlassian.com/v2/mcp`) hat zusätzlich einen eigenen Connector-Typ mit geprüfter Berechtigungsliste und geteilten Service-Account-Verbindungen.
 - **Natives MCP** läuft auf einem Unternehmensservice, der das Weldall SDK verwendet. Der Service stellt seine Tools neben seiner HTTP-API bereit. Die CLI ruft den Service direkt auf, mit einem kurzlebigen Token für genau diese Resource, wie bei `weldall request`.
 
 Beide nutzen dieselbe Weldall-Anmeldung. Scopes bestimmen, was ein Mitarbeiter sieht und aufrufen darf.
@@ -70,6 +70,30 @@ Der Service legt fest, welche Scopes das Auflisten seines Katalogs und jedes ein
 :::caution[Keine automatischen Wiederholungen]
 Weder `weldall mcp call` noch `weldall mcp native call` wiederholt einen fehlgeschlagenen Aufruf. Ein Aufruf mit Zeitüberschreitung kann Daten bereits geändert haben. Der Agent prüft deshalb den Zustand, bevor er es erneut versucht.
 :::
+
+## Beliebigen MCP-Server anbinden
+
+### 1. Connector anlegen
+
+Wähle unter **Administration → Connectors** den Eintrag **Other MCP server** und gib ein:
+
+- **Server URL**: den MCP-Endpunkt des Servers, zum Beispiel `https://mcp.example.com/mcp`. Er muss HTTPS auf dem Standardport und Streamable HTTP verwenden.
+- **OAuth scopes**: die Scopes, die jede Verbindung anfordert, durch Leerzeichen getrennt. Bleibt das Feld leer, wählt der Server.
+- **OAuth client ID** und **Client secret**: Beide bleiben leer, wenn der Server dynamische Client-Registrierung unterstützt. Weldall registriert sich dann, sobald sich der erste Mitarbeiter verbindet. Sonst legst du beim Provider eine OAuth-App mit der Redirect-URI `https://<dein Weldall>/api/connectors/mcp/callback` an und trägst ihre Client-ID ein, bei einer vertraulichen App auch ihr Secret. Das Secret wird verschlüsselt gespeichert und nie wieder angezeigt.
+- **Authorization server**: Pflicht zusammen mit einer Client-ID. Trag die Issuer-URL des Autorisierungsservers ein, bei dem die OAuth-App angelegt ist. Weldall meldet Nutzer dann nur dort an, tauscht Codes und erneuert Tokens nur dort und ignoriert, welchen Autorisierungsserver der MCP-Server nennt. So lässt sich das Client-Secret nicht umleiten.
+
+Ohne Client-ID ermittelt Weldall den Autorisierungsserver aus den OAuth-Metadaten des Servers, wie es die MCP-Autorisierungsspezifikation beschreibt, und verwendet immer PKCE. Ein Server ohne OAuth-Metadaten oder ohne PKCE lässt sich nicht anbinden. **Required Weldall scopes** schränken ein, wer den Connector verwenden darf. Du kannst den Connector auch per [IaC](../infrastructure-as-code/) deklarieren. Das Client-Secret gibst du nur in der UI ein.
+
+Wer später die Server-URL, die Client-ID oder den Autorisierungsserver ändert, muss vorher die Verbindungen des Connectors löschen. Scheitert die erste Verbindung, weil der Server keine Registrierung anbietet, trag eine Client-ID und ihren Autorisierungsserver ein. Das Speichern setzt die Registrierung zurück.
+
+### 2. Persönliches Konto verbinden
+
+```sh
+weldall connections connect my-mcp-server --name my-mcp
+weldall mcp tools my-mcp-server --connection my-mcp
+```
+
+Der Mitarbeiter meldet sich beim Provider an und bestätigt die Scopes. Weldall speichert die Tokens verschlüsselt und erneuert sie, wenn der Server ein Refresh-Token ausgestellt hat. Sonst verbindet sich der Mitarbeiter neu, sobald das Token abläuft. Weldall sieht nicht, welches Konto beim Provider verwendet wurde, und kann die Freigabe dort nicht widerrufen. `weldall connections disconnect` entfernt sie nur aus Weldall. Geteilte Service-Account-Verbindungen gibt es nur für Atlassian MCP.
 
 ## Atlassian MCP einrichten
 
