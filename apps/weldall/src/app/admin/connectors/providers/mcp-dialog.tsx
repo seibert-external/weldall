@@ -47,7 +47,8 @@ export function McpServerConnectorDialog({
   const close = () => {
     if (!save.isPending) onClose();
   };
-  const callbackUrl = `${window.location.origin}/api/connectors/mcp/callback`;
+  const origin = typeof window === "undefined" ? "https://<weldall>" : window.location.origin;
+  const callbackUrl = `${origin}/api/connectors/mcp/callback`;
   return (
     <Dialog
       isOpen
