@@ -57,7 +57,12 @@ export interface ConnectorProvider {
   /** Validates untrusted owner selection against current policy. */
   validateSetupInput(input: { config: unknown; value: unknown }): object;
   /** Creates the initial selection, retaining only still-offered previous choices. */
-  buildInitialSelection(input: { config: unknown; previousSelection?: unknown }): object;
+  buildInitialSelection(input: {
+    config: unknown;
+    previousSelection?: unknown;
+    /** A site the owner named; providers with sites keep it as `site` in the selection. */
+    site?: string | undefined;
+  }): object;
   /** Creates provider redirect and opaque attempt data; core binds the returned state to its owner. */
   beginAuthorization(
     input: ProviderContext & {

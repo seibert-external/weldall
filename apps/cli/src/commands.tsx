@@ -982,7 +982,8 @@ const printConnectionAttempt = (attempt: ConnectionAttempt) => {
     ["Expires", formatShortTimestamp(attempt.expiresAt)],
     ["Selected scopes", attempt.selection.scopes.join(", ") || "—"],
   ];
-  if (attempt.failureReason) fields.push(["Reason", attempt.failureReason]);
+  if (attempt.failure)
+    fields.push(["Reason", `${attempt.failure.message} (${attempt.failure.code})`]);
   if (attempt.connection)
     fields.push(["Connection", `${attempt.connection.name} (${attempt.connection.id})`]);
   printFields({ fields, title: "Connection setup" });
@@ -1111,11 +1112,15 @@ const connectCommand = define({
       description: "Connector key from `weldall connectors`",
     },
     name: { type: "string", required: true, description: "Name for this connection" },
+    site: {
+      type: "string",
+      description: "Atlassian site to connect, such as company.atlassian.net",
+    },
     json: jsonArgument,
     agentic: agenticArgument,
   },
   examples:
-    "weldall connections connect google --name my-google\nweldall connections connect google --name my-google --json\nweldall connections connect google --name my-google --agentic",
+    "weldall connections connect google --name my-google\nweldall connections connect jira --name my-jira --site company.atlassian.net\nweldall connections connect google --name my-google --json\nweldall connections connect google --name my-google --agentic",
   run: async ({ values }) => {
     assertExclusiveOutputFlags({ json: values.json, agentic: values.agentic });
     const config = await resolveWeldallConfig();
@@ -1123,6 +1128,7 @@ const connectCommand = define({
       config,
       connector: values.connector,
       name: values.name,
+      site: values.site,
     });
     if (values.agentic)
       process.stdout.write(encodeConnectionDetailToon({ connection, issuer: config.issuer }));

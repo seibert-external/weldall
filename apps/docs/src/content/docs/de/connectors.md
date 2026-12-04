@@ -81,7 +81,7 @@ weldall request --connection my-jira \
   https://api.atlassian.com/ex/jira/CLOUD_ID/rest/api/3/myself
 ```
 
-Wähle auf Atlassians Freigabeseite eine Site. Weldall prüft sie gegen die Allowlist. Jede weitere Site benötigt eine eigene Verbindung: Atlassian merkt sich jede Site, die du für die App freigegeben hast, daher bindet Weldall eine neue Verbindung an die eine erlaubte Site, die du noch nicht verbunden hast. `weldall connections show my-jira` zeigt die Site-ID, fertige Request-Beispiele und Hinweise zur Paginierung. Mit `--agentic` erhältst du die Ausgabe für Agenten.
+Wähle auf Atlassians Freigabeseite eine Site. Weldall prüft sie gegen die Allowlist. Jede weitere Site benötigt eine eigene Verbindung. Atlassian merkt sich jede Site, die du für die App freigegeben hast. Haben mehrere davon noch keine Verbindung, nenne die gewünschte: `weldall connections connect jira --name my-jira --site company.atlassian.net`. `weldall connections show my-jira` zeigt die Site-ID, fertige Request-Beispiele und Hinweise zur Paginierung. Mit `--agentic` erhältst du die Ausgabe für Agenten.
 
 Requests verwenden `api.atlassian.com`, nicht die Domain der Site. Für Confluence-Seiten lautet der Pfad `/ex/confluence/CLOUD_ID/wiki/api/v2/pages`.
 

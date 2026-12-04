@@ -3,6 +3,7 @@ import { logger } from "../../../observability/logger";
 import { ConnectorError } from "../../errors";
 import type { ProviderGrant, ProviderUpstreamUrl } from "../../provider";
 import {
+  type AtlassianConfig,
   atlassianConfigSchema,
   canonicalScopes,
   cloudIdSchema,
@@ -28,6 +29,53 @@ type Grant = z.infer<typeof grantSchema>;
 export const parseGrant = (value: unknown) => grantSchema.parse(value) as ProviderGrant<Grant>;
 const equalScopes = (a: string[], b: string[]) =>
   JSON.stringify(canonicalScopes(a)) === JSON.stringify(canonicalScopes(b));
+/**
+ * Consent is per account and app, so the token lists every site this account ever approved for the app,
+ * and Atlassian does not say which one was just chosen. A new connection binds to the site the owner
+ * named, or else to the only site that has no connection yet. resolveUpstream refuses all other sites.
+ */
+function chooseSite({
+  policy,
+  resources,
+  site,
+  connectedCloudIds,
+}: {
+  policy: AtlassianConfig;
+  resources: Resource[];
+  site: string | undefined;
+  connectedCloudIds: string[];
+}) {
+  const ids = [...new Set(resources.map(({ id }) => id))];
+  const candidates =
+    site === undefined
+      ? ids.filter((id) => !connectedCloudIds.includes(id))
+      : ids.filter((id) => resources.some((r) => r.id === id && new URL(r.url).host === site));
+  if (site === undefined && candidates.length > 1)
+    throw new ConnectorError(
+      "site_ambiguous",
+      "Atlassian lists several sites for your account. Connect again and name the site, for example --site company.atlassian.net.",
+    );
+  const cloudId = candidates[0];
+  if (cloudId === undefined)
+    throw site === undefined && ids.length
+      ? siteAlreadyConnected()
+      : new ConnectorError(
+          "site_not_approved",
+          "Approve the site on Atlassian's consent screen, then connect again.",
+        );
+  if (!policy.allowedCloudIds.includes(cloudId))
+    throw new ConnectorError(
+      "site_not_allowed",
+      "This Atlassian site is not allowed for this connector. Ask your Weldall administrator to allow it.",
+    );
+  if (connectedCloudIds.includes(cloudId)) throw siteAlreadyConnected();
+  return cloudId;
+}
+const siteAlreadyConnected = () =>
+  new ConnectorError(
+    "site_already_connected",
+    "You already have a connection for this Atlassian site on this connector. Reconnect that connection instead.",
+  );
 export function validateResources({
   config,
   selection,
@@ -48,25 +96,14 @@ export function validateResources({
   const policy = atlassianConfigSchema.parse(config);
   const selected = validateSelection(policy, selection);
   const tokens = credentialsSchema.parse(credentials);
-  // Consent is per account and app, so the token lists every site this account approved for the app.
-  // The connection stays bound to one of them; resolveUpstream refuses the others.
-  const allowed = [...new Set(resources.map((resource) => resource.id))].filter((id) =>
-    policy.allowedCloudIds.includes(id),
-  );
-  const open = allowed.filter((id) => !connectedCloudIds.includes(id));
-  const cloudId = expectedCloudId ?? (open.length === 1 ? open[0] : undefined);
-  if (cloudId === undefined || !allowed.includes(cloudId))
+  const cloudId =
+    expectedCloudId === undefined
+      ? chooseSite({ policy, resources, site: selected.site, connectedCloudIds })
+      : expectedCloudId;
+  if (!policy.allowedCloudIds.includes(cloudId) || !resources.some(({ id }) => id === cloudId))
     throw new ConnectorError(
       "grant_mismatch",
-      expectedCloudId !== undefined
-        ? "This connection's Atlassian site is no longer approved for this connector or no longer authorized. A connection cannot switch sites."
-        : open.length > 1
-          ? "Your Atlassian account approved several sites for this connector that are not connected yet, so Weldall cannot tell which one you chose. Removing the app at https://id.atlassian.com/manage-profile/apps resets this, but also disconnects your other Atlassian connections for it until you reconnect them one site at a time."
-          : resources.some((resource) => !policy.allowedCloudIds.includes(resource.id))
-            ? "The Atlassian site you approved is not allowed for this connector. Ask your Weldall administrator to allow it."
-            : allowed.length
-              ? "You already have a connection for this Atlassian site on this connector. Reconnect that connection instead."
-              : "Approve an Atlassian site during authorization.",
+      "This connection's Atlassian site is no longer approved for this connector or no longer authorized. A connection cannot switch sites.",
     );
   if (!equalScopes(tokens.grantedScopes, selected.scopes))
     throw new ConnectorError(

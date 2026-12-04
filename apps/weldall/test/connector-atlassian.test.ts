@@ -59,14 +59,13 @@ const complete = (
   existing: Pick<
     Parameters<ConnectorProvider["completeAuthorization"]>[0],
     "connections" | "previousGrant"
-  > = {
-    connections: [],
-  },
+  > = { connections: [] },
+  chosen: object = selection,
 ) =>
   provider.completeAuthorization({
     config,
     secrets,
-    selection,
+    selection: chosen,
     callback: new URLSearchParams({ code: "private-code" }),
     attempt: {},
     callbackUrl: "https://weldall.example.com/api/connectors/atlassian/callback",
@@ -320,21 +319,69 @@ describe("Atlassian authorization and rotation", () => {
     await expect(complete()).rejects.toBeInstanceOf(RejectedProviderCredentials);
   });
   describe("tokens covering several sites", () => {
-    const otherResource = { ...resource, id: otherSite, name: "Other" };
+    const otherResource = {
+      ...resource,
+      id: otherSite,
+      name: "Other",
+      url: "https://other.atlassian.net",
+    };
+    const disallowed = { ...resource, id: cloudId, url: "https://outside.atlassian.net" };
     const connectedTo = (cloudId: string, accountId = "account") => ({
       connections: [{ accountId, grant: { ...grant(), cloudId } as ReturnType<typeof grant> }],
     });
-    const reason = (existing: Parameters<typeof complete>[0]) =>
-      complete(existing).catch((error: RejectedProviderCredentials) => {
-        expect(error).toBeInstanceOf(RejectedProviderCredentials);
-        return error.message;
-      });
-    it("binds the one approved site this account has not connected yet", async () => {
+    const named = (site: string) => provider.buildInitialSelection({ config, site });
+    const failure = (existing: Parameters<typeof complete>[0], chosen?: object) =>
+      complete(existing, chosen).then(
+        () => expect.fail("authorization succeeded"),
+        (error: RejectedProviderCredentials) => {
+          expect(error).toBeInstanceOf(RejectedProviderCredentials);
+          return error.code;
+        },
+      );
+    it("binds the only site this account has not connected yet", async () => {
       resources = [resource, otherResource];
       expect((await complete(connectedTo(site))).grant).toMatchObject({
         cloudId: otherSite,
         siteName: "Other",
       });
+    });
+    it("binds the site the owner named, given as a host or URL", async () => {
+      resources = [resource, otherResource];
+      for (const host of ["other.atlassian.net", "https://Other.atlassian.net/jira/"])
+        expect((await complete({ connections: [] }, named(host))).grant).toMatchObject({
+          cloudId: otherSite,
+        });
+      expect(
+        provider.validateSetupInput({ config, value: named("https://other.atlassian.net") }),
+      ).toEqual({ scopes, site: "other.atlassian.net" });
+      expect(() => named("http://other.atlassian.net")).toThrow();
+      expect(() => named("other.atlassian.net:8443")).toThrow();
+    });
+    it("asks for the site when several sites have no connection yet", async () => {
+      resources = [resource, otherResource];
+      expect(await failure({ connections: [] })).toBe("site_ambiguous");
+      // An earlier-approved site no longer binds silently when the owner picked another one.
+      resources = [resource, otherResource, disallowed];
+      expect(await failure(connectedTo(site))).toBe("site_ambiguous");
+      expect(await failure(connectedTo(site, "other-account"))).toBe("site_ambiguous");
+    });
+    it("explains why a site cannot be connected", async () => {
+      resources = [resource, disallowed];
+      expect(await failure(connectedTo(site))).toBe("site_not_allowed");
+      expect(await failure({ connections: [] }, named("outside.atlassian.net"))).toBe(
+        "site_not_allowed",
+      );
+      expect(await failure(connectedTo(site))).toBe("site_not_allowed");
+      resources = [resource];
+      expect(await failure(connectedTo(site))).toBe("site_already_connected");
+      expect(await failure(connectedTo(site), named("company.atlassian.net"))).toBe(
+        "site_already_connected",
+      );
+      expect(await failure({ connections: [] }, named("other.atlassian.net"))).toBe(
+        "site_not_approved",
+      );
+      resources = [];
+      expect(await failure({ connections: [] })).toBe("site_not_approved");
     });
     it("merges product entries of the bound site next to another site", async () => {
       resources = [{ ...otherResource, scopes: [] }, resource, otherResource];
@@ -351,17 +398,6 @@ describe("Atlassian authorization and rotation", () => {
       resources = [resource, { ...otherResource, scopes: [] }];
       await expect(complete(connectedTo(site))).rejects.toBeInstanceOf(RejectedProviderCredentials);
     });
-    it("explains a site that is not allowed for the connector", async () => {
-      resources = [resource, { ...resource, id: cloudId }];
-      expect(await reason(connectedTo(site))).toMatch(/not allowed for this connector/);
-    });
-    it("explains a site that is already connected", async () => {
-      expect(await reason(connectedTo(site))).toMatch(/already have a connection/);
-    });
-    it("cannot tell several unconnected sites apart, even if another account connected one", async () => {
-      resources = [resource, otherResource];
-      expect(await reason(connectedTo(site, "other-account"))).toMatch(/several sites/);
-    });
     it("keeps a reconnected connection on its site", async () => {
       resources = [resource, otherResource];
       const previousGrant = { ...grant(), cloudId: otherSite } as ReturnType<typeof grant>;
@@ -369,7 +405,7 @@ describe("Atlassian authorization and rotation", () => {
         cloudId: otherSite,
       });
       resources = [resource];
-      expect(await reason({ connections: [], previousGrant })).toMatch(/cannot switch sites/);
+      expect(await failure({ connections: [], previousGrant })).toBe("grant_mismatch");
     });
     it("keeps an existing connection working when its token gains a site", async () => {
       resources = [otherResource, resource];

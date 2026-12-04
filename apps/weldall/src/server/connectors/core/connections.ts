@@ -346,13 +346,23 @@ export async function cleanupAttempts() {
         await tx.encryptedValue.delete({ where: { id: a.payloadId } });
     });
 }
+const idList = (rows: { id: string }[]) =>
+  rows
+    .map(({ id }) => id)
+    .sort()
+    .join();
 /** Starts an owner-scoped connection attempt and returns the short-lived browser setup URL. */
 export async function startConnection({
   actor,
   input,
 }: {
   actor: AuthorizedConnectorActor;
-  input: { connector: string; name: string; reconnect?: string | undefined };
+  input: {
+    connector: string;
+    name: string;
+    reconnect?: string | undefined;
+    site?: string | undefined;
+  };
 }) {
   await cleanupAttempts();
   return runConnectorTransaction(async (tx) => {
@@ -400,6 +410,13 @@ export async function startConnection({
         "Too many authorization attempts. Cancel an attempt or wait for expiry.",
         429,
       );
+    const selection = getConnectorProvider(connector.providerType).buildInitialSelection({
+      config: connector.providerConfig,
+      ...(prior ? { previousSelection: prior.providerSelection } : {}),
+      site: input.site,
+    });
+    if (input.site !== undefined && !("site" in selection))
+      throw new ConnectorError("site_unsupported", "This connector has no sites to choose from.");
     const attempt = await tx.connectionAuthorization.create({
       data: {
         ownerId: actor.id,
@@ -408,12 +425,7 @@ export async function startConnection({
         connectionId: prior?.id ?? null,
         connectionVersion: prior?.version ?? null,
         name,
-        providerSelection: serializeProviderJson(
-          getConnectorProvider(connector.providerType).buildInitialSelection({
-            config: connector.providerConfig,
-            ...(prior ? { previousSelection: prior.providerSelection } : {}),
-          }),
-        ),
+        providerSelection: serializeProviderJson(selection),
         expiresAt: new Date(Date.now() + 10 * 60_000),
       },
     });
@@ -467,7 +479,8 @@ export async function getAuthorizationAttempt({
       previousSelection: a.providerSelection,
     }),
     expiresAt: a.expiresAt,
-    failureReason: a.failureReason,
+    // Clients key on failure.code; the message is fixed text for people.
+    failure: a.failureCode ? { code: a.failureCode, message: a.failureReason } : null,
     connection:
       a.status === "COMPLETED" && a.connection
         ? buildConnectionMetadata({ row: a.connection, connector: a.connector })
@@ -683,12 +696,14 @@ export async function completeConnection({
     }
   };
   let result: Awaited<ReturnType<typeof provider.completeAuthorization>>;
+  let connectionIds = "";
   try {
     if (!code) throw new ConnectorError("invalid_callback", "Authorization code missing.");
     const connections = await db.connection.findMany({
       where: { ownerId: a.ownerId, connectorId: a.connectorId, accessMode: "OWNER_ONLY" },
       select: { id: true, accountId: true, providerGrant: true },
     });
+    connectionIds = idList(connections);
     const previous = connections.find((connection) => connection.id === a.connectionId);
     result = await provider.completeAuthorization({
       config: a.connector.providerConfig,
@@ -734,8 +749,9 @@ export async function completeConnection({
         },
         data: {
           status: error instanceof RejectedProviderCredentials ? "NEEDS_REVOCATION" : "FAILED",
-          // ConnectorError messages are fixed text, safe to show the owner.
-          failureReason: error instanceof ConnectorError ? error.message : null,
+          ...(error instanceof ConnectorError
+            ? { failureCode: error.code, failureReason: error.message }
+            : {}),
         },
       });
       // Administrative deletion wins over late provider results, including rejected credentials.
@@ -812,6 +828,17 @@ export async function completeConnection({
       });
       // CompleteAuthorization checked exact consent against this pinned configuration revision.
       const grant = provider.parseGrant(result.grant);
+      // The provider chose against this list; a connection added meanwhile could now duplicate it.
+      const current = await tx.connection.findMany({
+        where: { ownerId: fresh.ownerId, connectorId: fresh.connectorId, accessMode: "OWNER_ONLY" },
+        select: { id: true },
+      });
+      if (idList(current) !== connectionIds)
+        throw new ConnectorError(
+          "conflict",
+          "Your connections changed during authorization. Connect again.",
+          409,
+        );
       const prior = fresh.connectionId
         ? await tx.connection.findUniqueOrThrow({ where: { id: fresh.connectionId } })
         : null;
@@ -903,7 +930,7 @@ export async function completeConnection({
     if (error instanceof ConnectorError)
       await db.connectionAuthorization.updateMany({
         where: { id: a.id, status: "NEEDS_REVOCATION" },
-        data: { failureReason: error.message },
+        data: { failureCode: error.code, failureReason: error.message },
       });
     await writeConnectorAuditLog({
       tx: db,

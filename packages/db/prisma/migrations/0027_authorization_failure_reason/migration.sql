@@ -1,2 +1,3 @@
--- Fixed, user-facing text explaining why an authorization attempt failed, shown by the CLI.
-ALTER TABLE "ConnectionAuthorization" ADD COLUMN "failureReason" TEXT;
+-- Why an authorization attempt failed: a stable code for clients and fixed text for people.
+ALTER TABLE "ConnectionAuthorization" ADD COLUMN "failureCode" TEXT,
+ADD COLUMN "failureReason" TEXT;

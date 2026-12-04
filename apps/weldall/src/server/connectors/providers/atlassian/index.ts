@@ -9,6 +9,7 @@ import {
   requiredScopes,
   scopeCatalog,
   selectionSchema,
+  siteHostSchema,
   validateSelection,
 } from "./config";
 import { credentialsSchema, exchangeToken, getAtlassianJson, getResources } from "./oauth";
@@ -69,7 +70,7 @@ export const atlassianProvider = {
       ],
     };
   },
-  buildInitialSelection({ config, previousSelection }) {
+  buildInitialSelection({ config, previousSelection, site }) {
     const policy = atlassianConfigSchema.parse(config);
     const prior =
       previousSelection === undefined ? undefined : selectionSchema.parse(previousSelection);
@@ -80,6 +81,7 @@ export const atlassianProvider = {
           ? prior.scopes.filter((scope) => policy.allowedScopes.includes(scope))
           : policy.defaultScopes),
       ]),
+      ...(site === undefined ? {} : { site: siteHostSchema.parse(site) }),
     };
   },
   validateSetupInput: ({ config, value }) => validateSelection(config, value),
@@ -139,7 +141,7 @@ export const atlassianProvider = {
     } catch (error) {
       throw new RejectedProviderCredentials({
         credentials,
-        ...(error instanceof ConnectorError ? { message: error.message } : {}),
+        ...(error instanceof ConnectorError ? { failure: error } : {}),
       });
     }
   },

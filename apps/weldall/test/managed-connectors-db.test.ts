@@ -819,7 +819,7 @@ describe.skipIf(!approvedTarget)(
         expect(await completeConnection({ state, code: "code", cancelled: false })).toBe("failed");
         expect(await getAuthorizationAttempt({ actor, id: attempt.id })).toMatchObject({
           status: "NEEDS_REVOCATION",
-          failureReason: "Provider grant differs from the request.",
+          failure: { code: "grant_mismatch", message: "Provider grant differs from the request." },
         });
         expect(
           await db.connection.findFirst({ where: { connectorId: f.connector.id } }),
@@ -848,7 +848,10 @@ describe.skipIf(!approvedTarget)(
       expect((await db.connection.findUniqueOrThrow({ where: { id: f.id } })).status).toBe("READY");
       expect(await getAuthorizationAttempt({ actor, id: next.attempt.id })).toMatchObject({
         status: "NEEDS_REVOCATION",
-        failureReason: "Connection changed or a different provider account was selected.",
+        failure: {
+          code: "stale_connection",
+          message: "Connection changed or a different provider account was selected.",
+        },
       });
       const successful = await authorize({ key: f.key, name: f.key, reconnect: f.id });
       vi.mocked(completeGoogle).mockResolvedValueOnce({
@@ -865,6 +868,42 @@ describe.skipIf(!approvedTarget)(
       await expect(
         completeConnection({ state: successful.state, code: "code", cancelled: false }),
       ).rejects.toThrow("already used");
+    });
+    it("rejects a site for a connector without sites", async () => {
+      const f = await fixture();
+      await expect(
+        startConnection({
+          actor,
+          input: { connector: f.key, name: f.key, site: "company.atlassian.net" },
+        }),
+      ).rejects.toMatchObject({ code: "site_unsupported" });
+    });
+    it("fails a completion whose owner gained a connection meanwhile", async () => {
+      const f = await fixture();
+      const { attempt, state } = await authorize({ key: f.key, name: f.key });
+      vi.mocked(completeGoogle).mockImplementationOnce(async () => {
+        await db.connection.create({
+          data: {
+            ownerId: actor.id,
+            connectorId: f.connector.id,
+            name: `${f.key}-parallel`,
+            accountId: "google-account",
+            accountName: "google@example.com",
+            providerSelection: { scopes: selected },
+            providerGrant: { scopes: selected },
+          },
+        });
+        return {
+          accountId: "google-account",
+          accountName: "google@example.com",
+          credentials: credentials(),
+        };
+      });
+      expect(await completeConnection({ state, code: "code", cancelled: false })).toBe("failed");
+      expect(await getAuthorizationAttempt({ actor, id: attempt.id })).toMatchObject({
+        status: "NEEDS_REVOCATION",
+        failure: { code: "conflict" },
+      });
     });
     it("owner disconnect deletes local state even when Google revocation is unconfirmed", async () => {
       const f = await ready();

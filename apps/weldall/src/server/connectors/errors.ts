@@ -1,4 +1,5 @@
-/** Safe, fixed-message domain errors; provider payloads must never be attached as causes. */
+/** Safe, fixed-message domain errors; provider payloads must never be attached as causes.
+ * Owners see the code and message of a failed authorization, so both stay fixed text. */
 export class ConnectorError extends Error {
   constructor(
     readonly code: string,
@@ -15,16 +16,16 @@ export class RejectedProviderCredentials extends ConnectorError {
   constructor({
     credentials,
     reason = "grant_mismatch",
-    message,
+    failure,
   }: {
     credentials: object;
     reason?: "grant_mismatch" | "identity_unverified";
-    /** A fixed, user-facing explanation that replaces the generic one. */
-    message?: string;
+    /** The provider's own fixed explanation, shown to the owner instead of the generic one. */
+    failure?: ConnectorError;
   }) {
     super(
-      reason,
-      message ??
+      failure?.code ?? reason,
+      failure?.message ??
         (reason === "identity_unverified"
           ? "Provider identity could not be verified. The issued grant requires cleanup."
           : "Provider grant differs from the request."),

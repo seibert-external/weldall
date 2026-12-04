@@ -72,8 +72,8 @@ export interface ConnectionAttempt {
   scopes: ConnectorScopeSummary[];
   selection: { scopes: string[] };
   expiresAt: string;
-  /** Absent on servers that predate it. */
-  failureReason?: string | null;
+  /** Absent on servers that predate it. Clients key on `code`. */
+  failure?: { code: string; message: string } | null;
   connection: ConnectionSummary | null;
 }
 
@@ -176,6 +176,8 @@ const isConnectorSummary = (value: unknown): value is ConnectorSummary =>
   value.scopes.every(isConnectorScopeSummary) &&
   isStringArray(value.defaultScopes);
 
+const isFailure = (value: unknown): value is { code: string; message: string } =>
+  isRecord(value) && typeof value.code === "string" && typeof value.message === "string";
 /** Validates authorization-attempt state before CLI recovery output. */
 const isConnectionAttempt = (value: unknown): value is ConnectionAttempt =>
   isRecord(value) &&
@@ -190,7 +192,7 @@ const isConnectionAttempt = (value: unknown): value is ConnectionAttempt =>
   isRecord(value.selection) &&
   isStringArray(value.selection.scopes) &&
   typeof value.expiresAt === "string" &&
-  (value.failureReason == null || typeof value.failureReason === "string") &&
+  (value.failure == null || isFailure(value.failure)) &&
   (value.connection === null || isConnectionSummary(value.connection));
 
 /**
@@ -329,17 +331,19 @@ export async function connectAccount({
   connector,
   name,
   reconnect,
+  site,
 }: {
   config: WeldallConfig;
   connector: string;
   name: string;
   reconnect?: string;
+  site?: string | undefined;
 }): Promise<ConnectionSummary> {
   const attempt = await requestConnectionApi({
     config,
     path: "connections",
     method: "POST",
-    body: { connector, name, ...(reconnect ? { reconnect } : {}) },
+    body: { connector, name, ...(reconnect ? { reconnect } : {}), ...(site ? { site } : {}) },
   });
   if (!isRecord(attempt) || typeof attempt.id !== "string" || typeof attempt.setupUrl !== "string")
     throw new CliError("Invalid connection setup response");
@@ -372,8 +376,8 @@ export async function connectAccount({
     }
     if (!["SETUP", "AUTHORIZING", "PROCESSING"].includes(status.status))
       throw new CliError(
-        typeof status.failureReason === "string"
-          ? `Authorization failed: ${status.failureReason}`
+        isFailure(status.failure)
+          ? `Authorization failed: ${status.failure.message} (${status.failure.code})`
           : `Authorization status: ${status.status}`,
         {
           hint:

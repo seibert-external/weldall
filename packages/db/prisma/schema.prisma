@@ -620,6 +620,7 @@ model ConnectionAuthorization {
   connectorVersion  Int
   name              String
   status            String          @default("SETUP")
+  failureCode       String?
   failureReason     String?
   providerSelection Json
   stateHash         String?         @unique
