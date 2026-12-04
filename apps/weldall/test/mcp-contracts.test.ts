@@ -123,13 +123,13 @@ describe("bounded MCP contracts", () => {
   });
 
   it("accepts tool schemas nested as deeply as real servers send and rejects deeper ones", () => {
-    // Each level adds "properties" and "a": the page depth is 3 + 2 * levels.
+    // Each level adds "properties" and "a": the deepest value sits at 4 + 2 * levels.
     const nested = (levels: number): object =>
       levels ? { type: "object", properties: { a: nested(levels - 1) } } : { type: "string" };
     const page = (levels: number) => ({
       tools: [{ ...fixtureTools[0], inputSchema: nested(levels) }],
     });
-    // 22 levels deep, as measured on a public MCP server's tools/list.
+    // Depth 24 passes (a public MCP server measured 22); depth 34 is beyond the limit.
     expect(() => parseMcpResponse(mcpToolsPageSchema, page(10))).not.toThrow();
     expect(() => parseMcpResponse(mcpToolsPageSchema, page(15))).toThrow(McpBoundaryError);
   });
