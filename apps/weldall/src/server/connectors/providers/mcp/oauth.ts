@@ -38,7 +38,7 @@ export interface McpOAuthServer {
     scopes: string[];
   }): boolean;
 }
-export interface McpOAuthClient {
+interface McpOAuthClient {
   clientId: string;
   clientSecret?: string | undefined;
 }
@@ -47,7 +47,7 @@ export const oauthTokenSchema = z
   .min(1)
   .max(32768)
   .regex(/^[\x21-\x7e]+$/);
-export const mcpAttemptSchema = z.strictObject({
+const mcpAttemptSchema = z.strictObject({
   clientId: z.string().min(1).max(2048),
   codeVerifier: z.string().min(43).max(128),
   callbackUrl: z.string().url(),
@@ -74,7 +74,7 @@ export function createMcpOAuthFetch(
   });
 }
 
-export async function discoverMcpAuthorizationServer(server: McpOAuthServer, scopes: string[]) {
+async function discoverMcpAuthorizationServer(server: McpOAuthServer, scopes: string[]) {
   const info = await discoverOAuthServerInfo(server.resource, { fetchFn: server.fetchFn });
   const metadata = info.authorizationServerMetadata;
   const resourceMetadata = info.resourceMetadata;
@@ -183,7 +183,7 @@ export async function beginMcpAuthorization(
 /** Exchanges a code or refresh token. `toCredentials` builds the provider's stored shape;
  * `toGrant` checks identity and may advance the logged phase. Never logs thrown objects.
  */
-export async function exchangeMcpTokens<Credentials, Grant>(
+export async function exchangeMcpTokens<Credentials extends { grantedScopes: string[] }, Grant>(
   server: McpOAuthServer,
   input: {
     scopes: string[];
@@ -263,7 +263,7 @@ export async function exchangeMcpTokens<Credentials, Grant>(
         })
       : undefined;
     if (credentials === undefined) throw new RejectedProviderCredentials({ credentials: value });
-    const grantedScopes = (credentials as { grantedScopes: string[] }).grantedScopes;
+    const { grantedScopes } = credentials;
     try {
       phase = "scope_validation";
       // Without configured scopes the server chooses them; with them, nothing beyond is accepted.
@@ -291,7 +291,7 @@ export async function exchangeMcpTokens<Credentials, Grant>(
         );
       return { credentials, grant };
     } catch {
-      throw new RejectedProviderCredentials({ credentials: credentials as object });
+      throw new RejectedProviderCredentials({ credentials });
     }
   } catch (error) {
     logger.error(

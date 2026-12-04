@@ -40,10 +40,7 @@ const parseConfig = (value: unknown) => mcpServerConfigSchema.parse(value);
 const server = (config: unknown): McpOAuthServer => ({
   provider: "mcp",
   resource: parseConfig(config).url,
-  fetchFn: createMcpOAuthFetch((_url, method) => {
-    if (method !== "GET" && method !== "POST")
-      throw new ConnectorError("provider_unavailable", "Unsupported OAuth request.", 502);
-  }),
+  fetchFn: createMcpOAuthFetch(),
 });
 /** The admin-approved scopes are the whole selection; owners cannot widen or narrow them. */
 function validateSelection(config: unknown, value: unknown) {
@@ -180,12 +177,9 @@ export const mcpServerProvider: ConnectorProvider = {
     return { ...result, grant: result.grant as ProviderGrant<typeof result.grant> };
   },
   async ensureGrantCurrent({ config, selection, credentials, previousGrant }) {
-    const { scopes } = validateSelection(config, selection);
+    validateSelection(config, selection);
     const current = grantFor(config, credentialsSchema.parse(credentials));
-    if (
-      (scopes.length && current.scopes.some((scope) => !scopes.includes(scope))) ||
-      !isDeepStrictEqual(current, grantSchema.parse(previousGrant))
-    )
+    if (!isDeepStrictEqual(current, grantSchema.parse(previousGrant)))
       throw new ConnectorError("grant_mismatch", "MCP grant no longer matches the connection.");
     return current as ProviderGrant<typeof current>;
   },

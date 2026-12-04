@@ -24,4 +24,3 @@ export const mcpServerConfigSchema = z.strictObject({
     .transform(canonicalScopes),
   clientId: z.string().trim().min(1).max(2048).optional(),
 });
-export type McpServerConfig = z.output<typeof mcpServerConfigSchema>;
