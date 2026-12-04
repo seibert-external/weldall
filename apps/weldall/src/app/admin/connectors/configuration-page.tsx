@@ -113,7 +113,10 @@ export function ManagedConfiguration() {
       },
       {
         id: "permissions",
-        accessorFn: (row) => row.config.provider.allowedScopes.length,
+        accessorFn: (row) =>
+          row.config.type === "mcp"
+            ? row.config.provider.scopes.length
+            : row.config.provider.allowedScopes.length,
         header: "Permissions",
         size: 150,
         minSize: 120,
@@ -152,14 +155,17 @@ export function ManagedConfiguration() {
         cell: ({ row, getValue }) => (
           <Badge
             label={
-              row.original.config.type === "atlassian-mcp"
-                ? "Not required"
-                : getValue<boolean>()
-                  ? "Configured"
+              getValue<boolean>()
+                ? "Configured"
+                : row.original.config.type === "atlassian-mcp" ||
+                    row.original.config.type === "mcp"
+                  ? "Not required"
                   : "Missing"
             }
             variant={
-              row.original.config.type === "atlassian-mcp" || getValue<boolean>()
+              row.original.config.type === "atlassian-mcp" ||
+              row.original.config.type === "mcp" ||
+              getValue<boolean>()
                 ? "neutral"
                 : "warning"
             }

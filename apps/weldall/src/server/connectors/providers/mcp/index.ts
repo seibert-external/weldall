@@ -1,0 +1,229 @@
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
+import { McpBoundaryError, canonicalScopes, mcpServerConfigSchema } from "@weldall/sdk/mcp";
+import { ConnectorError, ProviderTokenError } from "../../errors";
+import type { ConnectorProvider, ProviderGrant } from "../../provider";
+import {
+  beginMcpAuthorization,
+  createMcpOAuthFetch,
+  exchangeMcpTokens,
+  oauthTokenSchema,
+  registerMcpClient,
+  type McpOAuthServer,
+  type McpTokenSet,
+} from "./oauth";
+
+const secretsSchema = z.strictObject({
+  clientSecret: z.string().min(1).max(4096).optional(),
+});
+const scopesSchema = z.array(z.string().max(200)).max(40).transform(canonicalScopes);
+const selectionSchema = z.strictObject({ scopes: scopesSchema });
+const credentialsSchema = z.strictObject({
+  kind: z.literal("oauth"),
+  accessToken: oauthTokenSchema,
+  refreshToken: oauthTokenSchema.optional(),
+  expiresAt: z.number().finite().optional(),
+  clientId: z.string().min(1).max(2048),
+  issuer: z.string().url(),
+  grantedScopes: scopesSchema,
+});
+const grantSchema = z.strictObject({
+  kind: z.literal("oauth"),
+  resource: z.string().url(),
+  issuer: z.string().url(),
+  scopes: scopesSchema,
+});
+type Credentials = z.infer<typeof credentialsSchema>;
+
+const parseConfig = (value: unknown) => mcpServerConfigSchema.parse(value);
+const server = (config: unknown): McpOAuthServer => ({
+  provider: "mcp",
+  resource: parseConfig(config).url,
+  fetchFn: createMcpOAuthFetch((_url, method) => {
+    if (method !== "GET" && method !== "POST")
+      throw new ConnectorError("provider_unavailable", "Unsupported OAuth request.", 502);
+  }),
+});
+/** The admin-approved scopes are the whole selection; owners cannot widen or narrow them. */
+function validateSelection(config: unknown, value: unknown) {
+  const selection = selectionSchema.parse(value);
+  if (!isDeepStrictEqual(selection.scopes, parseConfig(config).scopes))
+    throw new ConnectorError("invalid_selection", "Select only offered MCP permissions.");
+  return selection;
+}
+const grantFor = (config: unknown, credentials: Credentials) =>
+  grantSchema.parse({
+    kind: "oauth",
+    resource: parseConfig(config).url,
+    issuer: credentials.issuer,
+    scopes: credentials.grantedScopes,
+  });
+function toCredentials(token: McpTokenSet) {
+  const parsed = credentialsSchema.safeParse({
+    kind: "oauth",
+    accessToken: token.accessToken,
+    ...(token.refreshToken ? { refreshToken: token.refreshToken } : {}),
+    ...(token.expiresIn ? { expiresAt: Date.now() + token.expiresIn * 1000 } : {}),
+    clientId: token.clientId,
+    issuer: token.issuer,
+    grantedScopes: token.grantedScopes,
+  });
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** Any remote MCP server (Streamable HTTP) with OAuth per the MCP authorization spec. Weldall
+ * cannot see which upstream account a user signs in with, so the connection identity is the
+ * authorization server, and Weldall stores no upstream profile data.
+ */
+export const mcpServerProvider: ConnectorProvider = {
+  type: "mcp",
+  registration: {
+    binding: ({ callbackUrl, config }) => {
+      const { url, clientId } = parseConfig(config);
+      return createHash("sha256")
+        .update(`${url}\n${clientId ?? "registered"}\n${callbackUrl}`)
+        .digest("hex");
+    },
+    register: async ({ callbackUrl, config }) => {
+      const { clientId } = parseConfig(config);
+      if (clientId) return { clientId };
+      return registerMcpClient(server(config), { callbackUrl, clientName: "Weldall" });
+    },
+  },
+  parseConfiguration: parseConfig,
+  parseSecrets: (value) => secretsSchema.parse(value),
+  getConfigurationIdentity: (value) => {
+    const { url, clientId } = parseConfig(value);
+    return `${url}\n${clientId ?? ""}`;
+  },
+  describeSetup({ config }) {
+    const { scopes } = parseConfig(config);
+    return {
+      scopes: scopes.map((id) => ({
+        id,
+        label: id,
+        description: "Set by your administrator.",
+        group: "MCP server",
+        required: true,
+      })),
+      defaultScopes: scopes,
+    };
+  },
+  describeConnection({ selection, grant }) {
+    const approved = grantSchema.parse(grant);
+    return {
+      selectedScopes: selectionSchema.parse(selection).scopes,
+      grantedScopes: approved.scopes,
+      scopeLabels: Object.fromEntries(approved.scopes.map((s) => [s, s])),
+      details: [
+        { label: "MCP server", value: approved.resource },
+        { label: "Authorization server", value: approved.issuer },
+      ],
+      usage: {
+        instructions: ["Use this connection with weldall mcp commands, not REST requests."],
+        examples: [],
+      },
+    };
+  },
+  buildInitialSelection: ({ config }) => ({ scopes: parseConfig(config).scopes }),
+  validateSetupInput: ({ config, value }) => validateSelection(config, value),
+  async beginAuthorization({ config, secrets, selection, callbackUrl, registration }) {
+    if (!registration)
+      throw new ConnectorError("registration_required", "MCP client is unavailable.", 503);
+    return beginMcpAuthorization(server(config), {
+      client: {
+        clientId: registration.clientId,
+        clientSecret: secretsSchema.parse(secrets).clientSecret,
+      },
+      callbackUrl,
+      scopes: validateSelection(config, selection).scopes,
+    });
+  },
+  async completeAuthorization({ config, secrets, selection, callback, callbackUrl, attempt }) {
+    const result = await exchangeMcpTokens(server(config), {
+      scopes: validateSelection(config, selection).scopes,
+      clientSecret: secretsSchema.parse(secrets).clientSecret,
+      code: callback.get("code") ?? "",
+      callbackUrl,
+      attempt,
+      toCredentials,
+      toGrant: (credentials) => grantFor(config, credentials),
+    });
+    return {
+      credentials: result.credentials,
+      grant: result.grant as ProviderGrant<typeof result.grant>,
+      accountId: result.grant.issuer,
+      accountName: new URL(result.grant.resource).hostname,
+    };
+  },
+  parseCredentials: (value) => credentialsSchema.parse(value),
+  parseGrant: (value) => grantSchema.parse(value) as ProviderGrant<z.infer<typeof grantSchema>>,
+  needsRefresh: (value) => {
+    const { expiresAt } = credentialsSchema.parse(value);
+    return expiresAt !== undefined && expiresAt <= Date.now() + 60_000;
+  },
+  async refreshCredentials({ config, selection, secrets, credentials }) {
+    const previous = credentialsSchema.parse(credentials);
+    // Without a refresh token the user has to sign in again once the access token expires.
+    if (!previous.refreshToken) throw new ProviderTokenError({ authorizationLost: true });
+    const result = await exchangeMcpTokens(server(config), {
+      scopes: validateSelection(config, selection).scopes,
+      clientSecret: secretsSchema.parse(secrets).clientSecret,
+      previous: { ...previous, refreshToken: previous.refreshToken },
+      toCredentials,
+      toGrant: (next) => {
+        if (next.issuer !== previous.issuer) throw new Error();
+        return grantFor(config, next);
+      },
+    });
+    return { ...result, grant: result.grant as ProviderGrant<typeof result.grant> };
+  },
+  async ensureGrantCurrent({ config, selection, credentials, previousGrant }) {
+    const { scopes } = validateSelection(config, selection);
+    const current = grantFor(config, credentialsSchema.parse(credentials));
+    if (
+      (scopes.length && current.scopes.some((scope) => !scopes.includes(scope))) ||
+      !isDeepStrictEqual(current, grantSchema.parse(previousGrant))
+    )
+      throw new ConnectorError("grant_mismatch", "MCP grant no longer matches the connection.");
+    return current as ProviderGrant<typeof current>;
+  },
+  async disconnectGrant() {
+    return { status: "unsupported" };
+  },
+  resolveUpstreamUrl() {
+    throw new ConnectorError("invalid_target", "Use MCP operations for this connection.");
+  },
+  buildUpstreamRequest() {
+    throw new ConnectorError("invalid_target", "Use MCP operations for this connection.");
+  },
+  mcp: {
+    getEndpoint: (config) => new URL(parseConfig(config).url),
+    validateEndpoint({ endpoint, config }) {
+      if (endpoint.href !== parseConfig(config).url)
+        throw new ConnectorError("invalid_target", "MCP endpoint does not match the connector.");
+    },
+    buildAuthenticatedRequest({ credentials, method, headers, body, signal }) {
+      const output = new Headers(headers);
+      output.set("authorization", `Bearer ${credentialsSchema.parse(credentials).accessToken}`);
+      return {
+        method,
+        headers: output,
+        ...(body === undefined ? {} : { body }),
+        signal,
+        redirect: "error",
+      };
+    },
+    assertSafeResult(value, credentials) {
+      const { accessToken, refreshToken } = credentialsSchema.parse(credentials);
+      const output = JSON.stringify(value);
+      if (
+        [accessToken, refreshToken].some(
+          (secret) => secret && output.includes(JSON.stringify(secret).slice(1, -1)),
+        )
+      )
+        throw new McpBoundaryError("upstream_protocol_error");
+    },
+  },
+};

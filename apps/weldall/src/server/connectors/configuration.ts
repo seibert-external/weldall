@@ -74,7 +74,9 @@ async function resolveRequiredScopes({
 /** Reads fixed application encryption, never the connector envelope provider. */
 export function readConnectorSecrets(connector: Connector) {
   const provider = getConnectorProvider(connector.providerType);
-  if (provider.registration) return provider.parseSecrets({});
+  // Registered public clients need no secret; an MCP server may still have an admin-entered one.
+  if (provider.registration && !connector.encryptedProviderSecrets)
+    return provider.parseSecrets({});
   if (!connector.encryptedProviderSecrets)
     throw new ConnectorError("unavailable", "Connector is not configured.", 503);
   try {
@@ -212,6 +214,8 @@ export async function saveConnectorConfiguration({
         },
         include: connectorScopeInclude,
       });
+  // A new server or OAuth client needs a new registration. No connection or attempt uses the old one.
+  if (clientIdChanged) await tx.connectorRegistration.deleteMany({ where: { connectorId: row.id } });
   await writeConnectorAuditLog({
     tx,
     actor,

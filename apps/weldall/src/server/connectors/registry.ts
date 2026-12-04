@@ -3,6 +3,7 @@ import { googleProvider } from "./providers/google";
 import { atlassianProvider } from "./providers/atlassian";
 import { atlassianMcpProvider } from "./providers/atlassian-mcp";
 import { microsoftProvider } from "./providers/microsoft";
+import { mcpServerProvider } from "./providers/mcp";
 import type { ConnectorProvider } from "./provider";
 
 export const connectorProviders: readonly ConnectorProvider[] = [
@@ -10,6 +11,7 @@ export const connectorProviders: readonly ConnectorProvider[] = [
   atlassianProvider,
   atlassianMcpProvider,
   microsoftProvider,
+  mcpServerProvider,
 ];
 
 /** Unknown persisted or caller-provided discriminators never fall back to another provider. */

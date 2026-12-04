@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { mcpConnectorKeySchema } from "@weldall/sdk/mcp";
+import { mcpConnectorKeySchema, mcpServerConfigSchema } from "@weldall/sdk/mcp";
 import { googleConfigSchema } from "./providers/google/config";
 import { atlassianConfigSchema } from "./providers/atlassian/config";
 import { atlassianMcpConfigSchema } from "./providers/atlassian-mcp/config";
@@ -26,6 +26,7 @@ export const connectorConfig = z.discriminatedUnion("type", [
   connectorBase.extend({ type: z.literal("atlassian"), provider: atlassianConfigSchema }),
   connectorBase.extend({ type: z.literal("atlassian-mcp"), provider: atlassianMcpConfigSchema }),
   connectorBase.extend({ type: z.literal("microsoft"), provider: microsoftConfigSchema }),
+  connectorBase.extend({ type: z.literal("mcp"), provider: mcpServerConfigSchema }),
 ]);
 export type ConnectorConfig = z.infer<typeof connectorConfig>;
 export type ConnectorConfigInput = z.input<typeof connectorConfig>;
