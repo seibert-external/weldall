@@ -36,6 +36,8 @@ const WHAT: Partial<Record<Field, string>> = {
     "Where the app fetches each person's own key for your model server, so nobody has to paste one. An https address; leave both fields empty for none.",
   modelKeyHosts:
     "Your model servers, one host per line. The app's AI tools may never ask them for the key. The URL's host must be one of them.",
+  modelAppUrl: "Where the desktop app gets models: the model app's address.",
+  modelAppModels: "Models from the model app this group may use, one per line, as provider/model.",
 };
 
 // How a group's value combines with the default and with a person's other groups.
@@ -48,6 +50,7 @@ const GROUP_RULE: Partial<Record<Field, string>> = {
   extensions:
     "Per extension, On in any of a person's groups wins; the default's other extensions stay.",
   models: "Allowed models from all of a person's groups are combined.",
+  modelAppModels: "Combined across groups; the default applies only if no group sets it.",
 };
 
 const INTRO: Record<ClientPolicyKind, string> = {
@@ -103,10 +106,12 @@ export function ClientPolicyFields({
       <TextArea label="Home skills" rows={4} {...common("homeSkills")} />
       <TextArea label="Extensions" rows={4} {...common("extensions")} />
       <TextArea label="Models" rows={6} {...common("models")} />
+      <TextArea label="Model app models" rows={4} {...common("modelAppModels")} />
       {kind === "group" ? (
         <TextArea label="Instructions" maxLength={100_000} rows={8} {...common("instructions")} />
       ) : (
         <>
+          <TextInput label="Model app URL" {...common("modelAppUrl")} />
           <TextInput label="Model key URL" {...common("modelKeyUrl")} />
           <TextArea label="Model key hosts" rows={3} {...common("modelKeyHosts")} />
         </>

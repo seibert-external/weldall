@@ -127,6 +127,46 @@ const cases: Record<string, [unknown, boolean, boolean]> = {
     false,
   ],
   "unknown model key field": [withModelKey({ header: "x-key" }), false, false],
+  "model app url and models": [
+    {
+      version: 1,
+      modelApp: { url: "https://model-app.example.com", models: ["vertex/google/test-model"] },
+    },
+    false,
+    true,
+  ],
+  "model app models only": [
+    { version: 1, modelApp: { models: ["vertex/anthropic/test-model@20250101"] } },
+    true,
+    false,
+  ],
+  "model app url without models": [
+    { version: 1, modelApp: { url: "https://model-app.example.com" } },
+    false,
+    true,
+  ],
+  "model app http url": [
+    { version: 1, modelApp: { url: "http://model-app.example.com" } },
+    false,
+    false,
+  ],
+  "model app url with path": [
+    { version: 1, modelApp: { url: "https://model-app.example.com/api" } },
+    false,
+    false,
+  ],
+  "model app id without provider": [
+    { version: 1, modelApp: { models: ["test-model"] } },
+    false,
+    false,
+  ],
+  "model app duplicate ids": [{ version: 1, modelApp: { models: ["a/b", "a/b"] } }, false, false],
+  "model app empty models": [{ version: 1, modelApp: { models: [] } }, false, false],
+  "model app and model key": [
+    { ...withModelKey({}), modelApp: { url: "https://model-app.example.com" } },
+    false,
+    false,
+  ],
 };
 
 describe("client policy schemas", () => {

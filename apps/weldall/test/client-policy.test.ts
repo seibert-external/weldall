@@ -107,6 +107,33 @@ describe("client policy", () => {
     expect(mergeClientPolicies(null, [{ version: 1 }])).not.toHaveProperty("modelKey");
   });
 
+  it("takes the model app url from the default only", () => {
+    const modelApp = { url: "https://model-app.example.com", models: ["a/x"] };
+    expect(mergeClientPolicies({ version: 1, modelApp }, [{ version: 1 }]).modelApp).toEqual(
+      modelApp,
+    );
+    expect(mergeClientPolicies(null, [{ version: 1 }])).not.toHaveProperty("modelApp");
+  });
+
+  it("combines the groups' model app models and ignores the default's", () => {
+    const merged = mergeClientPolicies(
+      { version: 1, modelApp: { url: "https://model-app.example.com", models: ["a/x"] } },
+      [
+        { version: 1, modelApp: { models: ["a/y", "b/z"] } },
+        { version: 1, modelApp: { models: ["b/z", "a/w"] } },
+      ],
+    );
+    expect(merged.modelApp).toEqual({
+      url: "https://model-app.example.com",
+      models: ["a/y", "b/z", "a/w"],
+    });
+  });
+
+  it("keeps the groups' model app models without a url", () => {
+    const merged = mergeClientPolicies(null, [{ version: 1, modelApp: { models: ["a/y"] } }]);
+    expect(merged.modelApp).toEqual({ models: ["a/y"] });
+  });
+
   it("rejects a model key in a group policy", () => {
     const modelKey = { url: "https://vllm.example.com/key", hosts: ["vllm.example.com"] };
     expect(clientPolicySchema.safeParse({ version: 1, modelKey }).success).toBe(false);

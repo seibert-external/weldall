@@ -68,7 +68,10 @@ export function ClientPolicyDetail({ target }: { target: string }) {
       if ("errors" in result) return;
       const expectedVersion = query.data.version;
       if (kind === "default")
-        await updateDefault.mutateAsync({ policy: result.policy, expectedVersion });
+        await updateDefault.mutateAsync({
+          policy: result.policy as Parameters<typeof updateDefault.mutateAsync>[0]["policy"],
+          expectedVersion,
+        });
       else
         await updateGroup.mutateAsync({
           id: target,

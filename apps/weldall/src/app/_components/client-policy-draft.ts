@@ -26,6 +26,9 @@ export interface ClientPolicyDraft {
   modelKeyUrl: string;
   /** One host per line. */
   modelKeyHosts: string;
+  modelAppUrl: string;
+  /** One model id (`provider/model`) per line. */
+  modelAppModels: string;
 }
 
 export type ClientPolicyDraftErrors = Partial<Record<keyof ClientPolicyDraft, string>>;
@@ -43,6 +46,7 @@ const DRAFT_FIELD: Record<PolicyField, keyof ClientPolicyDraft> = {
   models: "models",
   instructions: "instructions",
   modelKey: "modelKeyUrl",
+  modelApp: "modelAppUrl",
 };
 
 export function draftFromPolicy(
@@ -52,6 +56,7 @@ export function draftFromPolicy(
     value === undefined ? "unset" : value ? "on" : "off";
   const json = (value: unknown) => (value === undefined ? "" : JSON.stringify(value, null, 2));
   const modelKey = policy && "modelKey" in policy ? policy.modelKey : undefined;
+  const modelApp = policy?.modelApp;
   return {
     approvalMode: policy?.approvalMode ?? "unset",
     shell: toggle(policy?.shell),
@@ -62,6 +67,8 @@ export function draftFromPolicy(
     instructions: policy && "instructions" in policy ? (policy.instructions ?? "") : "",
     modelKeyUrl: modelKey?.url ?? "",
     modelKeyHosts: (modelKey?.hosts ?? []).join("\n"),
+    modelAppUrl: modelApp && "url" in modelApp ? (modelApp.url ?? "") : "",
+    modelAppModels: (modelApp?.models ?? []).join("\n"),
   };
 }
 
@@ -95,10 +102,22 @@ export function policyFromDraft(
   const hosts = lines(draft.modelKeyHosts);
   if (kind === "default" && (draft.modelKeyUrl.trim() || hosts.length))
     candidate.modelKey = { url: draft.modelKeyUrl.trim(), hosts };
+  const modelAppModels = lines(draft.modelAppModels);
+  const modelAppUrl = draft.modelAppUrl.trim();
+  if (kind === "group" ? modelAppModels.length : modelAppUrl || modelAppModels.length)
+    candidate.modelApp =
+      kind === "group"
+        ? { models: modelAppModels }
+        : { url: modelAppUrl, ...(modelAppModels.length ? { models: modelAppModels } : {}) };
   const storedDraft = draftFromPolicy(stored);
   const storedFields: Record<string, unknown> = stored ?? {};
   for (const [field, key] of Object.entries(DRAFT_FIELD)) {
-    const keys = field === "modelKey" ? (["modelKeyUrl", "modelKeyHosts"] as const) : [key];
+    const keys =
+      field === "modelKey"
+        ? (["modelKeyUrl", "modelKeyHosts"] as const)
+        : field === "modelApp"
+          ? (["modelAppUrl", "modelAppModels"] as const)
+          : [key];
     if (keys.some((name) => draft[name] !== storedDraft[name]) || !(field in storedFields))
       continue;
     candidate[field] = storedFields[field];
@@ -115,7 +134,9 @@ export function policyFromDraft(
     const key =
       field === "modelKey" && child === "hosts"
         ? "modelKeyHosts"
-        : DRAFT_FIELD[field as PolicyField];
+        : field === "modelApp" && child === "models"
+          ? "modelAppModels"
+          : DRAFT_FIELD[field as PolicyField];
     if (!key || errors[key]) continue;
     const where = issue.path.slice(1).join(".");
     errors[key] = where ? `${where}: ${issue.message}` : issue.message;

@@ -232,6 +232,9 @@ cli:
       url: https://models.example.com/key
       hosts:
         - models.example.com
+    # Instead of modelKey, point the client at a model app:
+    # modelApp:
+    #   url: https://model-app.example.com
 
 groupAssignments:
   developers:
@@ -251,13 +254,16 @@ groupAssignments:
           - name: example-large
             context_limit: 200000
             supports_vision: true
+      modelApp:
+        models:
+          - vertex/google/example-model
       homeSkills:
         - expenses.review
       instructions: |
         Run the test suite before you propose a commit.
 ```
 
-Every policy has `version: 1` plus any of `approvalMode` (`auto`, `smart_approve`, `approve` or `chat`), `extensions`, `shell`, `sandbox`, `models` and `homeSkills`. Group policies may also carry `instructions`, and only the default may carry `modelKey`. Weldall starts from the default, and a field that any of the employee's groups sets replaces the default's value. `homeSkills` is the exception, described below. In `extensions` each key counts on its own: a group that sets `developer` replaces only the default's `developer`, and the default's other keys stay. Where groups disagree, the most permissive value wins: the higher approval mode, an extension or the shell turned on, the sandbox turned off, and the union of the allowed models of one model provider. Group instructions are appended to the organization instructions the CLI serves. `weldall policy --json` prints the merged policy of the signed-in employee.
+Every policy has `version: 1` plus any of `approvalMode` (`auto`, `smart_approve`, `approve` or `chat`), `extensions`, `shell`, `sandbox`, `models`, `homeSkills` and `modelApp`. Group policies may also carry `instructions`, and only the default may carry `modelKey`. Weldall starts from the default, and a field that any of the employee's groups sets replaces the default's value. `homeSkills` is the exception, described below. In `extensions` each key counts on its own: a group that sets `developer` replaces only the default's `developer`, and the default's other keys stay. Where groups disagree, the most permissive value wins: the higher approval mode, an extension or the shell turned on, the sandbox turned off, and the union of the allowed models of one model provider. Group instructions are appended to the organization instructions the CLI serves. `weldall policy --json` prints the merged policy of the signed-in employee.
 
 A policy can turn an extension that ships with the client on or off, and any other extension only off. The client applies this rule, so Weldall accepts `true` for any extension name.
 
@@ -266,6 +272,8 @@ A client whose build offers the sandbox applies `sandbox: true` on macOS, and on
 `homeSkills` lists up to 50 skill slugs the client pins on its home screen, in order. The merged list holds every group's pins in provider-key and group-id order, then the default's, each slug at its first position. Weldall does not check that the slugs exist, and the client skips any the employee does not have. An empty list means no pins.
 
 `modelKey` tells the client where to fetch the employee's personal model key: `url` is an `https` URL whose host is one of `hosts`, written in lower case without scheme, port or path. It applies to the whole organization, so it is set on `cli.policy` only.
+
+`modelApp` points the client at your model app and chooses which of its models people may use. The default sets `url`, the model app's `https` origin without a path, and may list `models`; a group sets `models` only. Each model is written as `provider/model`: the model app's provider id, a `/`, then the model's id, for example `vertex/google/example-model`. Each list holds 1 to 200 unique ids. An employee's models are the union of the `models` of all their groups that set them, each id at its first position; only if no group sets any, the default's `models` apply, and if there are none, the model app offers all its models. A group can therefore only add models, never take one away. `modelApp` and `modelKey` exclude each other: a default policy that sets both is rejected.
 
 Leaving out `cli.policy` keeps the current default and `null` removes it. A group assignment without `policy` has no policy. A group assignment needs at least one scope, so a group that only needs a policy still lists one scope. Because `logoUrl` is required in the `cli` block, restate the current logo when you set a default policy.
 

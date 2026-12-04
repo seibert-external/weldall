@@ -17,7 +17,8 @@ export {
 } from "@weldall/sdk";
 
 /** A merged policy: group fields, group instructions and the default's `modelKey`. */
-export type MergedClientPolicy = ClientPolicy & Pick<DefaultClientPolicy, "modelKey">;
+export type MergedClientPolicy = Omit<ClientPolicy, "modelApp"> &
+  Pick<DefaultClientPolicy, "modelKey"> & { modelApp?: { url?: string; models?: string[] } };
 
 const permissiveness = (mode: ClientPolicyApprovalMode) =>
   CLIENT_POLICY_APPROVAL_MODES.indexOf(mode);
@@ -88,6 +89,18 @@ export function mergeClientPolicies(
   // Organization-wide: a group cannot set it.
   if (defaultPolicy?.modelKey) merged.modelKey = defaultPolicy.modelKey;
 
+  // Groups' models are combined; the default's apply only when no group sets any. The url is the
+  // default's alone.
+  const groupModels = set("modelApp").flatMap((entry) => entry.models);
+  const modelAppModels = groupModels.length
+    ? [...new Set(groupModels)]
+    : defaultPolicy?.modelApp?.models;
+  if (defaultPolicy?.modelApp?.url || modelAppModels) {
+    merged.modelApp = {};
+    if (defaultPolicy?.modelApp?.url) merged.modelApp.url = defaultPolicy.modelApp.url;
+    if (modelAppModels) merged.modelApp.models = modelAppModels;
+  }
+
   const instructions = set("instructions").filter(Boolean);
   if (instructions.length) merged.instructions = instructions.join("\n\n");
   return merged;
@@ -106,6 +119,7 @@ export const CLIENT_POLICY_FIELDS = [
   "extensions",
   "homeSkills",
   "instructions",
+  "modelApp",
   "modelKey",
   "models",
   "sandbox",

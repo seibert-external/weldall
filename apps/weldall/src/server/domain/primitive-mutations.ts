@@ -19,7 +19,6 @@ import {
   canonicalPolicyJson,
   clientPolicySchema,
   type ClientPolicy,
-  type MergedClientPolicy,
 } from "../policy/client-policy";
 import { scopeKeySchema } from "../policy/scope-key";
 
@@ -1373,13 +1372,13 @@ export async function clientPolicyAudit(
         assignment: { id: string; providerId: string; provider: { key: string }; groupId: string };
       }
     | { kind: "default" },
-  before: MergedClientPolicy | null,
-  after: MergedClientPolicy | null,
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null,
 ) {
   const beforeJson = canonicalPolicyJson(before);
   const afterJson = canonicalPolicyJson(after);
   if (beforeJson === afterJson) return;
-  const sha256 = (policy: ClientPolicy | null, json: string) =>
+  const sha256 = (policy: Record<string, unknown> | null, json: string) =>
     policy === null ? null : createHash("sha256").update(json).digest("hex");
   const metadata = {
     target: target.kind,

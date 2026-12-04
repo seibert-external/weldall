@@ -232,6 +232,9 @@ cli:
       url: https://models.example.com/key
       hosts:
         - models.example.com
+    # Instead of modelKey, point the client at a model app:
+    # modelApp:
+    #   url: https://model-app.example.com
 
 groupAssignments:
   developers:
@@ -251,13 +254,16 @@ groupAssignments:
           - name: example-large
             context_limit: 200000
             supports_vision: true
+      modelApp:
+        models:
+          - vertex/google/example-model
       homeSkills:
         - expenses.review
       instructions: |
         Run the test suite before you propose a commit.
 ```
 
-Jede Policy hat `version: 1` und beliebige der Felder `approvalMode` (`auto`, `smart_approve`, `approve` oder `chat`), `extensions`, `shell`, `sandbox`, `models` und `homeSkills`. Gruppen-Policies dürfen zusätzlich `instructions` enthalten, `modelKey` darf nur die Standard-Policy enthalten. Weldall beginnt mit der Standard-Policy; ein Feld, das eine Gruppe der angemeldeten Mitarbeitenden setzt, ersetzt den Standardwert. Eine Ausnahme ist `homeSkills`, siehe unten. In `extensions` zählt jeder Schlüssel einzeln: Setzt eine Gruppe `developer`, ersetzt das nur `developer` aus der Standard-Policy, die übrigen Schlüssel bleiben. Widersprechen sich Gruppen, gewinnt der freizügigste Wert: der höhere Freigabemodus, eine eingeschaltete Extension oder Shell, eine ausgeschaltete Sandbox und die Vereinigung der erlaubten Modelle eines Modell-Providers. Gruppen-Instructions werden an die Organisations-Instructions angehängt, die die CLI ausliefert. `weldall policy --json` gibt die zusammengeführte Policy der angemeldeten Mitarbeitenden aus.
+Jede Policy hat `version: 1` und beliebige der Felder `approvalMode` (`auto`, `smart_approve`, `approve` oder `chat`), `extensions`, `shell`, `sandbox`, `models`, `homeSkills` und `modelApp`. Gruppen-Policies dürfen zusätzlich `instructions` enthalten, `modelKey` darf nur die Standard-Policy enthalten. Weldall beginnt mit der Standard-Policy; ein Feld, das eine Gruppe der angemeldeten Mitarbeitenden setzt, ersetzt den Standardwert. Eine Ausnahme ist `homeSkills`, siehe unten. In `extensions` zählt jeder Schlüssel einzeln: Setzt eine Gruppe `developer`, ersetzt das nur `developer` aus der Standard-Policy, die übrigen Schlüssel bleiben. Widersprechen sich Gruppen, gewinnt der freizügigste Wert: der höhere Freigabemodus, eine eingeschaltete Extension oder Shell, eine ausgeschaltete Sandbox und die Vereinigung der erlaubten Modelle eines Modell-Providers. Gruppen-Instructions werden an die Organisations-Instructions angehängt, die die CLI ausliefert. `weldall policy --json` gibt die zusammengeführte Policy der angemeldeten Mitarbeitenden aus.
 
 Eine Extension, die mit dem Client ausgeliefert wird, kann eine Policy an- oder ausschalten, jede andere Extension nur ausschalten. Diese Regel setzt der Client um; Weldall akzeptiert `true` daher für jeden Extension-Namen.
 
@@ -266,6 +272,8 @@ Ein Client, dessen Build die Sandbox anbietet, wendet `sandbox: true` unter macO
 `homeSkills` nennt bis zu 50 Skill-Slugs, die der Client in dieser Reihenfolge auf seinem Startbildschirm anheftet. Die zusammengeführte Liste enthält zuerst die Slugs aller Gruppen in der Reihenfolge von Provider-Schlüssel und Gruppen-ID, dann die der Standard-Policy; jeder Slug steht an seiner ersten Position. Weldall prüft nicht, ob es die Skills gibt, und der Client überspringt Skills, die die Mitarbeitenden nicht haben. Eine leere Liste heftet nichts an.
 
 `modelKey` sagt dem Client, wo er den persönlichen Modellschlüssel der Mitarbeitenden abruft: `url` ist eine `https`-URL, deren Host in `hosts` steht; Hosts werden kleingeschrieben und ohne Schema, Port oder Pfad angegeben. Der Wert gilt für die ganze Organisation und wird deshalb nur in `cli.policy` gesetzt.
+
+`modelApp` verweist den Client auf Ihre Model-App und legt fest, welche ihrer Modelle genutzt werden dürfen. Die Standard-Policy setzt `url`, den `https`-Origin der Model-App ohne Pfad, und kann `models` angeben; eine Gruppe setzt nur `models`. Jedes Modell steht als `provider/model`: die Provider-ID der Model-App, ein `/` und die ID des Modells, zum Beispiel `vertex/google/example-model`. Jede Liste enthält 1 bis 200 eindeutige IDs. Die Modelle der Mitarbeitenden sind die Vereinigung der `models` aller ihrer Gruppen, die welche setzen, jede ID an ihrer ersten Position; nur wenn keine Gruppe welche setzt, gelten die `models` der Standard-Policy, und gibt es auch dort keine, bietet die Model-App alle ihre Modelle an. Eine Gruppe kann also nur Modelle hinzufügen, nie eines wegnehmen. `modelApp` und `modelKey` schließen sich aus: Eine Standard-Policy, die beide setzt, wird abgelehnt.
 
 Fehlt `cli.policy`, bleibt die aktuelle Standard-Policy erhalten; `null` entfernt sie. Eine Gruppenzuweisung ohne `policy` hat keine Policy. Eine Gruppenzuweisung braucht mindestens einen Scope, deshalb führt auch eine Gruppe, die nur eine Policy braucht, einen Scope auf. Da `logoUrl` im `cli`-Block Pflicht ist, muss beim Setzen einer Standard-Policy das aktuelle Logo mit angegeben werden.
 

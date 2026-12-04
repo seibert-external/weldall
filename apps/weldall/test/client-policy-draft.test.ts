@@ -28,6 +28,22 @@ describe("client policy draft", () => {
     expect(policyFromDraft("default", draft, policy)).toEqual({ policy });
   });
 
+  it("round-trips the model app url and models", () => {
+    const policy = {
+      version: 1 as const,
+      modelApp: { url: "https://model-app.example.com", models: ["a/x", "b/y"] },
+    };
+    const draft = draftFromPolicy(policy);
+    expect(draft).toMatchObject({
+      modelAppUrl: "https://model-app.example.com",
+      modelAppModels: "a/x\nb/y",
+    });
+    expect(policyFromDraft("default", draft, null)).toEqual({ policy });
+    expect(policyFromDraft("default", draft, policy)).toEqual({ policy });
+    const group = { version: 1 as const, modelApp: { models: ["a/x"] } };
+    expect(policyFromDraft("group", draftFromPolicy(group), null)).toEqual({ policy: group });
+  });
+
   it("clears the policy when no field is set", () => {
     const stored = { version: 1 as const, shell: true };
     const draft = { ...draftFromPolicy(stored), shell: "unset" as const };

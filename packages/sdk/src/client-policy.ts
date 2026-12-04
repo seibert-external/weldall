@@ -61,18 +61,58 @@ const modelKeySchema = z
       context.addIssue({ code: "custom", path: ["url"], message: "Host must be one of hosts." });
   });
 
+/** A model of the model app: `<provider>/<model>`, split at the first `/`. */
+export const modelAppModelIdSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,31}\/[A-Za-z0-9][A-Za-z0-9._:\/@-]{0,127}$/);
+
+const modelAppModels = z
+  .array(modelAppModelIdSchema)
+  .min(1)
+  .max(200)
+  .refine((ids) => new Set(ids).size === ids.length, "Duplicate model ids.");
+
+/** The model app's public origin: https, no path, query, fragment or credentials. */
+const modelAppUrl = z
+  .string()
+  .max(2000)
+  .refine(
+    (value) =>
+      URL.canParse(value) &&
+      new URL(value).protocol === "https:" &&
+      value === new URL(value).origin,
+    "Must be an https origin without a path.",
+  );
+
 /** A group's client policy. Only groups carry instructions. */
 export const clientPolicySchema = z
-  .object({ ...policyFields, instructions: z.string().max(100_000).optional() })
+  .object({
+    ...policyFields,
+    instructions: z.string().max(100_000).optional(),
+    modelApp: z.object({ models: modelAppModels }).strict().optional(),
+  })
   .strict();
 
 /** The organization's default client policy (the IaC `cli.policy` block). */
 export const defaultClientPolicySchema = z
-  .object({ ...policyFields, modelKey: modelKeySchema.optional() })
-  .strict();
+  .object({
+    ...policyFields,
+    modelKey: modelKeySchema.optional(),
+    modelApp: z.object({ url: modelAppUrl, models: modelAppModels.optional() }).strict().optional(),
+  })
+  .strict()
+  .superRefine((policy, context) => {
+    if (policy.modelApp && policy.modelKey)
+      context.addIssue({
+        code: "custom",
+        path: ["modelApp"],
+        message: "Set either modelApp or modelKey, not both.",
+      });
+  });
 
 export type ClientPolicy = z.infer<typeof clientPolicySchema>;
 export type DefaultClientPolicy = z.infer<typeof defaultClientPolicySchema>;
-/** The merged policy as served: group fields plus the default's organization-wide `modelKey`. */
-export type ClientPolicyWithoutInstructions = Omit<ClientPolicy, "instructions"> &
-  Pick<DefaultClientPolicy, "modelKey">;
+/** The merged policy as served: group fields plus the default's organization-wide `modelKey` and
+ * the model app's `url`. */
+export type ClientPolicyWithoutInstructions = Omit<ClientPolicy, "instructions" | "modelApp"> &
+  Pick<DefaultClientPolicy, "modelKey"> & { modelApp?: { url?: string; models?: string[] } };

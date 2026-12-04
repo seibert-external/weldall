@@ -145,6 +145,23 @@ describe("native YAML workspaces", () => {
     await expect(loadWorkspace(root)).rejects.toThrow(/groupAssignments.policy/);
   });
 
+  it("accepts a model app in the default policy but not together with a model key", async () => {
+    const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
+    const policy =
+      'cli:\n  logoUrl: ""\n  policy:\n    version: 1\n    modelApp:\n      url: https://model-app.example.com\n';
+    await workspace(root, policy);
+    const loaded = await loadWorkspace(root);
+    expect(serverManifest(loaded.manifest, newLock(loaded.manifest)).cli?.policy).toEqual({
+      version: 1,
+      modelApp: { url: "https://model-app.example.com" },
+    });
+    await workspace(
+      root,
+      `${policy}    modelKey:\n      url: https://vllm.example.com/key\n      hosts: [vllm.example.com]\n`,
+    );
+    await expect(loadWorkspace(root)).rejects.toThrow("Invalid cli.policy");
+  });
+
   it("declares the dark mode CLI logo in the manifest schema like the logo", async () => {
     const schema = JSON.parse(
       await readFile(
