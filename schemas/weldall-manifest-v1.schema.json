@@ -1230,6 +1230,12 @@
                     "minLength": 1,
                     "maxLength": 2048,
                     "description": "OAuth client ID. Omit to use dynamic client registration. A client secret is provisioned only in the admin UI."
+                  },
+                  "authorizationServer": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "pattern": "^https://",
+                    "description": "Issuer URL of the authorization server that issued clientId. Required together with clientId."
                   }
                 }
               }
@@ -1305,7 +1311,11 @@
             "then": {
               "properties": {
                 "provider": {
-                  "required": ["url", "scopes"]
+                  "required": ["url", "scopes"],
+                  "dependentRequired": {
+                    "clientId": ["authorizationServer"],
+                    "authorizationServer": ["clientId"]
+                  }
                 }
               }
             }

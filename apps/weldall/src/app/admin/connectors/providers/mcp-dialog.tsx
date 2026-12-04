@@ -41,6 +41,9 @@ export function McpServerConnectorDialog({
   );
   const [scopes, setScopes] = useState(value.provider.scopes.join(" "));
   const [clientId, setClientId] = useState(value.provider.clientId ?? "");
+  const [authorizationServer, setAuthorizationServer] = useState(
+    value.provider.authorizationServer ?? "",
+  );
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string>();
   const save = useMutation(trpc.admin.managed.saveConnector.mutationOptions());
@@ -80,6 +83,9 @@ export function McpServerConnectorDialog({
                   url: value.provider.url.trim(),
                   scopes: scopes.split(/[\s,]+/).filter(Boolean),
                   ...(clientId.trim() ? { clientId: clientId.trim() } : {}),
+                  ...(authorizationServer.trim()
+                    ? { authorizationServer: authorizationServer.trim() }
+                    : {}),
                 });
                 if (!parsed.success) {
                   setError(parsed.error.issues.map((issue) => issue.message).join(" "));
@@ -134,6 +140,14 @@ export function McpServerConnectorDialog({
                   description={`Leave empty if the server supports dynamic client registration. Otherwise create an OAuth app at the provider with the redirect URI ${callbackUrl}`}
                   value={clientId}
                   onChange={setClientId}
+                  width="100%"
+                />
+                <TextInput
+                  label="Authorization server"
+                  isRequired={Boolean(clientId.trim())}
+                  description="Issuer URL of the OAuth app's authorization server, required with a client ID. Weldall sends the client ID and secret only there."
+                  value={authorizationServer}
+                  onChange={setAuthorizationServer}
                   width="100%"
                 />
                 <TextInput

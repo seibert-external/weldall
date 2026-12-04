@@ -63,7 +63,13 @@ describe("connector dialog presentation", () => {
   it("configures any MCP server with URL, scopes and an optional OAuth client", () => {
     const html = renderToStaticMarkup(<McpServerConnectorDialog {...props} />);
     expect(html).toContain("Add MCP server connector");
-    for (const label of ["Server URL", "OAuth scopes", "OAuth client ID", "Client secret"])
+    for (const label of [
+      "Server URL",
+      "OAuth scopes",
+      "OAuth client ID",
+      "Authorization server",
+      "Client secret",
+    ])
       expect(html).toContain(label);
     expect(html).toContain("/api/connectors/mcp/callback");
     const password = html.match(/<input[^>]*type="password"[^>]*>/)?.[0];

@@ -80,10 +80,11 @@ Under **Administration → Connectors**, choose **Other MCP server** and enter:
 - **Server URL**: the server's MCP endpoint, for example `https://mcp.example.com/mcp`. It must use HTTPS on the default port and Streamable HTTP.
 - **OAuth scopes**: the scopes every connection requests, separated by spaces. Leave the field empty to let the server choose.
 - **OAuth client ID** and **Client secret**: leave both empty if the server supports dynamic client registration; Weldall then registers itself when the first employee connects. Otherwise create an OAuth app at the provider with the redirect URI `https://<your Weldall>/api/connectors/mcp/callback` and enter its client ID, plus its secret for a confidential app. The secret is stored encrypted and never shown again.
+- **Authorization server**: required together with a client ID. Enter the issuer URL of the authorization server that issued the OAuth app. Weldall then signs users in, exchanges codes and refreshes tokens only there and ignores which authorization server the MCP server names, so the client secret cannot be redirected.
 
-Weldall finds the authorization server from the server's OAuth metadata, as the MCP authorization specification describes, and always uses PKCE. A server that offers no OAuth metadata or no PKCE cannot be connected. **Required Weldall scopes** limit who may use the connector. You can also declare the connector in [IaC](../infrastructure-as-code/); the client secret is entered in the UI only.
+Without a client ID, Weldall finds the authorization server from the server's OAuth metadata, as the MCP authorization specification describes, and always uses PKCE. A server that offers no OAuth metadata or no PKCE cannot be connected. **Required Weldall scopes** limit who may use the connector. You can also declare the connector in [IaC](../infrastructure-as-code/); the client secret is entered in the UI only.
 
-Changing the server URL or the client ID later requires deleting the connector's connections first. If the first connection fails because the server offers no registration, enter a client ID; saving it resets the registration.
+Changing the server URL, the client ID or the authorization server later requires deleting the connector's connections first. If the first connection fails because the server offers no registration, enter a client ID and its authorization server; saving them resets the registration.
 
 ### 2. Connect a personal account
 

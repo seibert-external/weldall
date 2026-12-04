@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
+  discoverAuthorizationServerMetadata,
   discoverOAuthServerInfo,
   registerClient,
   startAuthorization,
@@ -32,6 +33,8 @@ export interface McpOAuthServer {
   provider: string;
   resource: string;
   fetchFn: FetchLike;
+  /** Fixed issuer for an admin-entered client; without it the MCP server's metadata names one. */
+  authorizationServer?: string | undefined;
   verify?(input: {
     resourceMetadata: OAuthProtectedResourceMetadata | undefined;
     metadata: AuthorizationServerMetadata;
@@ -75,7 +78,16 @@ export function createMcpOAuthFetch(
 }
 
 async function discoverMcpAuthorizationServer(server: McpOAuthServer, scopes: string[]) {
-  const info = await discoverOAuthServerInfo(server.resource, { fetchFn: server.fetchFn });
+  const info = server.authorizationServer
+    ? {
+        authorizationServerUrl: server.authorizationServer,
+        authorizationServerMetadata: await discoverAuthorizationServerMetadata(
+          server.authorizationServer,
+          { fetchFn: server.fetchFn },
+        ),
+        resourceMetadata: undefined,
+      }
+    : await discoverOAuthServerInfo(server.resource, { fetchFn: server.fetchFn });
   const metadata = info.authorizationServerMetadata;
   const resourceMetadata = info.resourceMetadata;
   if (

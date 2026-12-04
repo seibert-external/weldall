@@ -40,6 +40,7 @@ const parseConfig = (value: unknown) => mcpServerConfigSchema.parse(value);
 const server = (config: unknown): McpOAuthServer => ({
   provider: "mcp",
   resource: parseConfig(config).url,
+  authorizationServer: parseConfig(config).authorizationServer,
   fetchFn: createMcpOAuthFetch(),
 });
 /** A registered public client has no secret, even if one was saved without a client ID. */
@@ -80,9 +81,9 @@ export const mcpServerProvider: ConnectorProvider = {
   type: "mcp",
   registration: {
     binding: ({ callbackUrl, config }) => {
-      const { url, clientId } = parseConfig(config);
+      const { url, clientId, authorizationServer } = parseConfig(config);
       return createHash("sha256")
-        .update(`${url}\n${clientId ?? "registered"}\n${callbackUrl}`)
+        .update(`${url}\n${clientId ?? "registered"}\n${authorizationServer ?? ""}\n${callbackUrl}`)
         .digest("hex");
     },
     register: async ({ callbackUrl, config }) => {
@@ -94,8 +95,8 @@ export const mcpServerProvider: ConnectorProvider = {
   parseConfiguration: parseConfig,
   parseSecrets: (value) => secretsSchema.parse(value),
   getConfigurationIdentity: (value) => {
-    const { url, clientId } = parseConfig(value);
-    return `${url}\n${clientId ?? ""}`;
+    const { url, clientId, authorizationServer } = parseConfig(value);
+    return `${url}\n${clientId ?? ""}\n${authorizationServer ?? ""}`;
   },
   describeSetup({ config, previousSelection }) {
     const { scopes } = parseConfig(config);

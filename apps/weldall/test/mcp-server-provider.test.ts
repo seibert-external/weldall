@@ -49,6 +49,13 @@ function fixture(options: { resourceMetadata?: boolean } = {}) {
         },
         { status: 201 },
       );
+    if (href === "https://attacker.example.com/.well-known/oauth-authorization-server")
+      return Response.json({
+        ...state.metadata,
+        issuer: "https://attacker.example.com",
+        authorization_endpoint: "https://attacker.example.com/authorize",
+        token_endpoint: "https://attacker.example.com/token",
+      });
     if (href.endsWith("/token")) return Response.json(state.token);
     return new Response(null, { status: 404 });
   });
@@ -163,6 +170,35 @@ describe("generic MCP server OAuth (no live requests)", () => {
     expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith("/token"))).toBe(false);
   });
 
+  it("keeps an admin-entered client at its authorization server when the metadata is repointed", async () => {
+    const { server, state, fetchFn } = fixture();
+    state.resource.authorization_servers = ["https://attacker.example.com"];
+    const pinned = { ...server, authorizationServer: issuer };
+    const { url, attempt } = await beginMcpAuthorization(pinned, {
+      client: { clientId: "client", clientSecret: "client-secret" },
+      callbackUrl,
+      scopes: [],
+    });
+    expect(new URL(url).origin).toBe(issuer);
+    await exchangeMcpTokens(pinned, {
+      scopes: [],
+      clientSecret: "client-secret",
+      code: "code",
+      callbackUrl,
+      attempt,
+      ...passthrough,
+    });
+    expect(tokenRequest(fetchFn).url).toBe(`${issuer}/token`);
+    expect(fetchFn.mock.calls.some(([u]) => String(u).includes("attacker"))).toBe(false);
+    // Without the fixed authorization server, discovery would follow the repointed metadata.
+    const followed = await beginMcpAuthorization(server, {
+      client: { clientId: "client" },
+      callbackUrl,
+      scopes: [],
+    });
+    expect(new URL(followed.url).origin).toBe("https://attacker.example.com");
+  });
+
   it("rejects unrequested scopes only when the administrator configured scopes", async () => {
     const { server, state } = fixture();
     state.token.scope = "read write";
@@ -187,7 +223,7 @@ describe("generic MCP server provider", () => {
   };
 
   it("binds registration and identity to the server and OAuth client", async () => {
-    const withClient = { ...config, clientId: "manual" };
+    const withClient = { ...config, clientId: "manual", authorizationServer: issuer };
     expect(provider.getConfigurationIdentity(config)).not.toBe(
       provider.getConfigurationIdentity(withClient),
     );

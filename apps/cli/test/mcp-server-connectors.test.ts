@@ -7,7 +7,16 @@ import { loadWorkspace, newLock, serverManifest } from "../src/iac/manifest.js";
 describe("MCP server connector manifests", () => {
   it.each([
     [{ url: "https://mcp.example.com/mcp", scopes: [] }, true],
-    [{ url: "https://mcp.example.com/mcp", scopes: ["read"], clientId: "public-id" }, true],
+    [
+      {
+        url: "https://mcp.example.com/mcp",
+        scopes: ["read"],
+        clientId: "public-id",
+        authorizationServer: "https://auth.example.com/",
+      },
+      true,
+    ],
+    [{ url: "https://mcp.example.com/mcp", scopes: [], clientId: "public-id" }, false],
     [{ url: "http://mcp.example.com/mcp", scopes: [] }, false],
     [{ url: "https://mcp.example.com:8443/mcp", scopes: [] }, false],
     [{ url: "https://mcp.example.com/mcp", scopes: [], clientSecret: "never" }, false],

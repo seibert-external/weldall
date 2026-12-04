@@ -983,7 +983,14 @@ describe.skipIf(!approved)(
       const updated = await transaction((tx) =>
         saveConnectorConfiguration({
           tx,
-          value: { ...value, provider: { ...value.provider, clientId: "manual-client" } },
+          value: {
+            ...value,
+            provider: {
+              ...value.provider,
+              clientId: "manual-client",
+              authorizationServer: "https://auth.example.com/",
+            },
+          },
           id: connector.id,
           expectedVersion: connector.version,
           actor,
@@ -999,6 +1006,7 @@ describe.skipIf(!approved)(
         url: "https://mcp.example.com/mcp",
         scopes: [],
         clientId: "manual-client",
+        authorizationServer: "https://auth.example.com/",
       });
     });
     it("runs tools of a generic MCP server connection with that connection's token", async () => {
