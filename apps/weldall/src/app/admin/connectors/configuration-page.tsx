@@ -152,24 +152,16 @@ export function ManagedConfiguration() {
         size: 150,
         minSize: 120,
         maxSize: 200,
-        cell: ({ row, getValue }) => (
-          <Badge
-            label={
-              getValue<boolean>()
-                ? "Configured"
-                : row.original.config.type === "atlassian-mcp" || row.original.config.type === "mcp"
-                  ? "Not required"
-                  : "Missing"
-            }
-            variant={
-              row.original.config.type === "atlassian-mcp" ||
-              row.original.config.type === "mcp" ||
-              getValue<boolean>()
-                ? "neutral"
-                : "warning"
-            }
-          />
-        ),
+        cell: ({ row, getValue }) => {
+          // MCP clients are registered automatically or public; a secret is optional there.
+          const optional = ["atlassian-mcp", "mcp"].includes(row.original.config.type);
+          return (
+            <Badge
+              label={getValue<boolean>() ? "Configured" : optional ? "Not required" : "Missing"}
+              variant={optional || getValue<boolean>() ? "neutral" : "warning"}
+            />
+          );
+        },
       },
       {
         id: "enabled",
