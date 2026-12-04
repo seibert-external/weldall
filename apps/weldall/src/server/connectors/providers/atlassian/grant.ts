@@ -97,10 +97,11 @@ export function validateResources({
   const selected = validateSelection(policy, selection);
   const tokens = credentialsSchema.parse(credentials);
   const cloudId =
-    expectedCloudId === undefined
-      ? chooseSite({ policy, resources, site: selected.site, connectedCloudIds })
-      : expectedCloudId;
-  if (!policy.allowedCloudIds.includes(cloudId) || !resources.some(({ id }) => id === cloudId))
+    expectedCloudId ?? chooseSite({ policy, resources, site: selected.site, connectedCloudIds });
+  if (
+    expectedCloudId !== undefined &&
+    (!policy.allowedCloudIds.includes(cloudId) || !resources.some(({ id }) => id === cloudId))
+  )
     throw new ConnectorError(
       "grant_mismatch",
       "This connection's Atlassian site is no longer approved for this connector or no longer authorized. A connection cannot switch sites.",

@@ -621,7 +621,7 @@ model ConnectionAuthorization {
   name              String
   status            String          @default("SETUP")
   failureCode       String?
-  failureReason     String?
+  failureMessage    String?
   providerSelection Json
   stateHash         String?         @unique
   payloadId         String?         @unique

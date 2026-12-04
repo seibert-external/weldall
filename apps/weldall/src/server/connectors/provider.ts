@@ -31,6 +31,8 @@ export interface ConnectorProvider {
     binding(input: { callbackUrl: string; config: unknown }): string;
     register(input: { callbackUrl: string; config: unknown }): Promise<{ clientId: string }>;
   };
+  /** Set when an owner may name the site to connect, kept as `site` in the selection. */
+  readonly sites?: true;
   readonly mcp?: {
     getEndpoint(config: unknown): URL;
     validateEndpoint(input: { endpoint: URL; config: unknown }): void;
@@ -60,7 +62,6 @@ export interface ConnectorProvider {
   buildInitialSelection(input: {
     config: unknown;
     previousSelection?: unknown;
-    /** A site the owner named; providers with sites keep it as `site` in the selection. */
     site?: string | undefined;
   }): object;
   /** Creates provider redirect and opaque attempt data; core binds the returned state to its owner. */

@@ -354,13 +354,13 @@ describe("Atlassian authorization and rotation", () => {
       expect(
         provider.validateSetupInput({ config, value: named("https://other.atlassian.net") }),
       ).toEqual({ scopes, site: "other.atlassian.net" });
-      expect(() => named("http://other.atlassian.net")).toThrow();
-      expect(() => named("other.atlassian.net:8443")).toThrow();
+      for (const host of ["http://other.atlassian.net", "other.atlassian.net:8443", ""])
+        expect(() => named(host)).toThrow(expect.objectContaining({ code: "invalid_site" }));
     });
     it("asks for the site when several sites have no connection yet", async () => {
       resources = [resource, otherResource];
       expect(await failure({ connections: [] })).toBe("site_ambiguous");
-      // An earlier-approved site no longer binds silently when the owner picked another one.
+      // An earlier-approved site does not bind silently when the owner picked another one.
       resources = [resource, otherResource, disallowed];
       expect(await failure(connectedTo(site))).toBe("site_ambiguous");
       expect(await failure(connectedTo(site, "other-account"))).toBe("site_ambiguous");
@@ -371,7 +371,6 @@ describe("Atlassian authorization and rotation", () => {
       expect(await failure({ connections: [] }, named("outside.atlassian.net"))).toBe(
         "site_not_allowed",
       );
-      expect(await failure(connectedTo(site))).toBe("site_not_allowed");
       resources = [resource];
       expect(await failure(connectedTo(site))).toBe("site_already_connected");
       expect(await failure(connectedTo(site), named("company.atlassian.net"))).toBe(

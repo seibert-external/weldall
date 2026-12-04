@@ -16,8 +16,15 @@ import { credentialsSchema, exchangeToken, getAtlassianJson, getResources } from
 import { parseGrant, resolveUpstream, validateResources } from "./grant";
 import { describeAtlassianUsage } from "./usage";
 
+function parseSite(value: string) {
+  const site = siteHostSchema.safeParse(value);
+  if (!site.success)
+    throw new ConnectorError("invalid_site", "Name the site as company.atlassian.net.");
+  return site.data;
+}
 export const atlassianProvider = {
   type: "atlassian",
+  sites: true,
   parseConfiguration: (value) => atlassianConfigSchema.parse(value),
   parseSecrets: (value) => atlassianSecretsSchema.parse(value),
   getConfigurationIdentity: (value) => atlassianConfigSchema.parse(value).clientId,
@@ -81,7 +88,7 @@ export const atlassianProvider = {
           ? prior.scopes.filter((scope) => policy.allowedScopes.includes(scope))
           : policy.defaultScopes),
       ]),
-      ...(site === undefined ? {} : { site: siteHostSchema.parse(site) }),
+      ...(site === undefined ? {} : { site: parseSite(site) }),
     };
   },
   validateSetupInput: ({ config, value }) => validateSelection(config, value),

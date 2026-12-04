@@ -81,7 +81,7 @@ weldall request --connection my-jira \
   https://api.atlassian.com/ex/jira/CLOUD_ID/rest/api/3/myself
 ```
 
-Choose a site on Atlassian's consent screen. Weldall checks it against the allowlist. Each additional site needs a separate connection. Atlassian remembers every site you approved for the app, so when several of them have no connection yet, name the one you mean: `weldall connections connect jira --name my-jira --site company.atlassian.net`. `weldall connections show my-jira` shows the site ID, ready-to-use request examples, and pagination instructions. Use `--agentic` for agent-oriented output.
+Choose a site on Atlassian's consent screen. Weldall checks it against the allowlist. Each additional site needs a separate connection. Atlassian remembers every site you approved for the app, so when several of them have no connection yet, name the one you mean: `weldall connections connect jira --name my-jira --site company.atlassian.net`. When an authorization fails, `weldall connections status <attempt> --json` gives the reason as `failure.code` and `failure.message`; for Atlassian sites the codes are `site_ambiguous`, `site_not_approved`, `site_not_allowed` and `site_already_connected`. `weldall connections show my-jira` shows the site ID, ready-to-use request examples, and pagination instructions. Use `--agentic` for agent-oriented output.
 
 Requests use `api.atlassian.com`, not the site's own domain. For Confluence pages, use `/ex/confluence/CLOUD_ID/wiki/api/v2/pages`.
 
