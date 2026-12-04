@@ -34,32 +34,48 @@ export function validateResources({
   credentials,
   resources,
   expectedCloudId,
+  connectedCloudIds = [],
 }: {
   config: unknown;
   selection: unknown;
   credentials: unknown;
   resources: Resource[];
-  expectedCloudId?: string;
+  /** The site an existing connection is bound to. */
+  expectedCloudId?: string | undefined;
+  /** Sites this account already has a connection for on this connector; only new connections use them. */
+  connectedCloudIds?: string[];
 }): ProviderGrant<Grant> {
   const policy = atlassianConfigSchema.parse(config);
   const selected = validateSelection(policy, selection);
-  const cloudId = resources[0]?.id;
   const tokens = credentialsSchema.parse(credentials);
-  // Resource-level mode is configured in Atlassian's console, not an authorize parameter.
-  // Reject observable multi-site grants; a single-site account grant is not distinguishable here.
-  if (
-    !cloudId ||
-    !policy.allowedCloudIds.includes(cloudId) ||
-    resources.some((resource) => resource.id !== cloudId) ||
-    (expectedCloudId !== undefined && cloudId !== expectedCloudId) ||
-    !equalScopes(tokens.grantedScopes, selected.scopes)
-  )
+  // Consent is per account and app, so the token lists every site this account approved for the app.
+  // The connection stays bound to one of them; resolveUpstream refuses the others.
+  const allowed = [...new Set(resources.map((resource) => resource.id))].filter((id) =>
+    policy.allowedCloudIds.includes(id),
+  );
+  const open = allowed.filter((id) => !connectedCloudIds.includes(id));
+  const cloudId = expectedCloudId ?? (open.length === 1 ? open[0] : undefined);
+  if (cloudId === undefined || !allowed.includes(cloudId))
     throw new ConnectorError(
       "grant_mismatch",
-      "Authorize one approved site with the requested permissions. An existing connection cannot switch sites during use.",
+      expectedCloudId !== undefined
+        ? "This connection's Atlassian site is no longer approved for this connector or no longer authorized. A connection cannot switch sites."
+        : open.length > 1
+          ? "Your Atlassian account approved several sites for this connector that are not connected yet, so Weldall cannot tell which one you chose. Remove the app at https://id.atlassian.com/manage-profile/apps and connect again, approving one site."
+          : resources.some((resource) => !policy.allowedCloudIds.includes(resource.id))
+            ? "The Atlassian site you approved is not allowed for this connector. Ask your Weldall administrator to allow it."
+            : allowed.length
+              ? "You already have a connection for this Atlassian site on this connector. Reconnect that connection instead."
+              : "Approve an Atlassian site during authorization.",
     );
+  if (!equalScopes(tokens.grantedScopes, selected.scopes))
+    throw new ConnectorError(
+      "grant_mismatch",
+      "Atlassian granted different permissions than requested. Connect again and approve the requested permissions.",
+    );
+  const siteResources = resources.filter((resource) => resource.id === cloudId);
   const productScopes = selected.scopes.filter((scope) => !requiredScopes.includes(scope));
-  const resourceScopes = canonicalScopes(resources.flatMap((resource) => resource.scopes));
+  const resourceScopes = canonicalScopes(siteResources.flatMap((resource) => resource.scopes));
   const products = (["jira", "confluence"] as const).filter((product) => {
     const scopes = productScopes.filter((id) =>
       scopeCatalog.some((scope) => scope.id === id && scope.product === product),
@@ -86,7 +102,7 @@ export function validateResources({
       "grant_mismatch",
       "The selected site did not grant the requested product permissions.",
     );
-  const site = resources[0]!;
+  const site = siteResources[0]!;
   return parseGrant({
     cloudId,
     siteName: site.name,

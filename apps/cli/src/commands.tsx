@@ -982,6 +982,7 @@ const printConnectionAttempt = (attempt: ConnectionAttempt) => {
     ["Expires", formatShortTimestamp(attempt.expiresAt)],
     ["Selected scopes", attempt.selection.scopes.join(", ") || "—"],
   ];
+  if (attempt.failureReason) fields.push(["Reason", attempt.failureReason]);
   if (attempt.connection)
     fields.push(["Connection", `${attempt.connection.name} (${attempt.connection.id})`]);
   printFields({ fields, title: "Connection setup" });

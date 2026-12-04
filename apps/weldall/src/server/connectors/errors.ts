@@ -15,15 +15,19 @@ export class RejectedProviderCredentials extends ConnectorError {
   constructor({
     credentials,
     reason = "grant_mismatch",
+    message,
   }: {
     credentials: object;
     reason?: "grant_mismatch" | "identity_unverified";
+    /** A fixed, user-facing explanation that replaces the generic one. */
+    message?: string;
   }) {
     super(
       reason,
-      reason === "identity_unverified"
-        ? "Provider identity could not be verified. The issued grant requires cleanup."
-        : "Provider grant differs from the request.",
+      message ??
+        (reason === "identity_unverified"
+          ? "Provider identity could not be verified. The issued grant requires cleanup."
+          : "Provider grant differs from the request."),
     );
     Object.defineProperty(this, "credentials", { value: credentials, enumerable: false });
   }

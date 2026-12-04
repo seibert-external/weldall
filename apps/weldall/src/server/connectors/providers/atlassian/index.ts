@@ -100,7 +100,15 @@ export const atlassianProvider = {
     }).toString();
     return { state, url: url.toString(), attempt: {} };
   },
-  async completeAuthorization({ config, secrets, selection, callback, callbackUrl }) {
+  async completeAuthorization({
+    config,
+    secrets,
+    selection,
+    callback,
+    callbackUrl,
+    connections,
+    previousGrant,
+  }) {
     const policy = atlassianConfigSchema.parse(config);
     const selected = validateSelection(policy, selection);
     const credentials = await exchangeToken(
@@ -122,10 +130,17 @@ export const atlassianProvider = {
         selection,
         credentials,
         resources: await getResources(credentials.accessToken),
+        expectedCloudId: previousGrant && parseGrant(previousGrant).cloudId,
+        connectedCloudIds: connections
+          .filter((connection) => connection.accountId === identity.account_id)
+          .map((connection) => parseGrant(connection.grant).cloudId),
       });
       return { accountId: identity.account_id, accountName: identity.name, credentials, grant };
-    } catch {
-      throw new RejectedProviderCredentials({ credentials });
+    } catch (error) {
+      throw new RejectedProviderCredentials({
+        credentials,
+        ...(error instanceof ConnectorError ? { message: error.message } : {}),
+      });
     }
   },
   parseCredentials: (value) => credentialsSchema.parse(value),

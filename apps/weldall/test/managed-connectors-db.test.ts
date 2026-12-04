@@ -817,9 +817,10 @@ describe.skipIf(!approvedTarget)(
           credentials: { ...credentials(), grantedScopes: scopes },
         });
         expect(await completeConnection({ state, code: "code", cancelled: false })).toBe("failed");
-        expect((await getAuthorizationAttempt({ actor, id: attempt.id })).status).toBe(
-          "NEEDS_REVOCATION",
-        );
+        expect(await getAuthorizationAttempt({ actor, id: attempt.id })).toMatchObject({
+          status: "NEEDS_REVOCATION",
+          failureReason: "Provider grant differs from the request.",
+        });
         expect(
           await db.connection.findFirst({ where: { connectorId: f.connector.id } }),
         ).toBeNull();
@@ -827,6 +828,7 @@ describe.skipIf(!approvedTarget)(
     );
     it("keeps stable identity on reconnect and rejects replay or account switching", async () => {
       const f = await ready();
+      const providerCompletion = vi.spyOn(googleProvider, "completeAuthorization");
       const next = await authorize({ key: f.key, name: f.key, reconnect: f.id });
       vi.mocked(completeGoogle).mockResolvedValueOnce({
         accountId: "other-account",
@@ -836,6 +838,13 @@ describe.skipIf(!approvedTarget)(
       expect(await completeConnection({ state: next.state, code: "code", cancelled: false })).toBe(
         "failed",
       );
+      expect(providerCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          connections: [{ accountId: "google-account", grant: expect.anything() }],
+          previousGrant: expect.anything(),
+        }),
+      );
+      providerCompletion.mockRestore();
       expect((await db.connection.findUniqueOrThrow({ where: { id: f.id } })).status).toBe("READY");
       expect((await getAuthorizationAttempt({ actor, id: next.attempt.id })).status).toBe(
         "NEEDS_REVOCATION",

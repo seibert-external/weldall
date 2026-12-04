@@ -467,6 +467,7 @@ export async function getAuthorizationAttempt({
       previousSelection: a.providerSelection,
     }),
     expiresAt: a.expiresAt,
+    failureReason: a.failureReason,
     connection:
       a.status === "COMPLETED" && a.connection
         ? buildConnectionMetadata({ row: a.connection, connector: a.connector })
@@ -684,6 +685,11 @@ export async function completeConnection({
   let result: Awaited<ReturnType<typeof provider.completeAuthorization>>;
   try {
     if (!code) throw new ConnectorError("invalid_callback", "Authorization code missing.");
+    const connections = await db.connection.findMany({
+      where: { ownerId: a.ownerId, connectorId: a.connectorId },
+      select: { id: true, accountId: true, providerGrant: true },
+    });
+    const previous = connections.find((connection) => connection.id === a.connectionId);
     result = await provider.completeAuthorization({
       config: a.connector.providerConfig,
       secrets: claimed.secrets,
@@ -691,6 +697,11 @@ export async function completeConnection({
       callback: new URLSearchParams({ code }),
       attempt: payload.attempt,
       callbackUrl: buildCallbackUrl(a.connector),
+      connections: connections.map((connection) => ({
+        accountId: connection.accountId,
+        grant: provider.parseGrant(connection.providerGrant),
+      })),
+      previousGrant: previous && provider.parseGrant(previous.providerGrant),
     });
   } catch (error) {
     logger.error(
@@ -723,6 +734,8 @@ export async function completeConnection({
         },
         data: {
           status: error instanceof RejectedProviderCredentials ? "NEEDS_REVOCATION" : "FAILED",
+          // ConnectorError messages are fixed text, safe to show the owner.
+          failureReason: error instanceof ConnectorError ? error.message : null,
         },
       });
       // Administrative deletion wins over late provider results, including rejected credentials.

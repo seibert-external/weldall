@@ -73,6 +73,10 @@ export interface ConnectorProvider {
       callback: URLSearchParams;
       attempt: unknown;
       callbackUrl: string;
+      /** The owner's connections on this connector, so a provider can tell a new consent from earlier ones. */
+      connections: { accountId: string; grant: ProviderGrant }[];
+      /** Set when reconnecting an existing connection. */
+      previousGrant?: ProviderGrant | undefined;
     },
   ): Promise<{ accountId: string; accountName: string; credentials: object; grant: ProviderGrant }>;
   /** Parses decrypted private state before use. */

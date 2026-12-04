@@ -72,6 +72,8 @@ export interface ConnectionAttempt {
   scopes: ConnectorScopeSummary[];
   selection: { scopes: string[] };
   expiresAt: string;
+  /** Absent on servers that predate it. */
+  failureReason?: string | null;
   connection: ConnectionSummary | null;
 }
 
@@ -188,6 +190,7 @@ const isConnectionAttempt = (value: unknown): value is ConnectionAttempt =>
   isRecord(value.selection) &&
   isStringArray(value.selection.scopes) &&
   typeof value.expiresAt === "string" &&
+  (value.failureReason == null || typeof value.failureReason === "string") &&
   (value.connection === null || isConnectionSummary(value.connection));
 
 /**
@@ -368,12 +371,17 @@ export async function connectAccount({
       return status.connection;
     }
     if (!["SETUP", "AUTHORIZING", "PROCESSING"].includes(status.status))
-      throw new CliError(`Authorization status: ${status.status}`, {
-        hint:
-          status.status === "NEEDS_REVOCATION"
-            ? `Run weldall connections cancel ${attempt.id} to revoke the unused grant. Depending on the provider, revocation may affect other connections for the same account and application.`
-            : "Start a new connection attempt.",
-      });
+      throw new CliError(
+        typeof status.failureReason === "string"
+          ? `Authorization failed: ${status.failureReason}`
+          : `Authorization status: ${status.status}`,
+        {
+          hint:
+            status.status === "NEEDS_REVOCATION"
+              ? `Run weldall connections cancel ${attempt.id} to revoke the unused grant. Depending on the provider, revocation may affect other connections for the same account and application.`
+              : "Start a new connection attempt.",
+        },
+      );
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
   throw new CliError("Connection setup timed out", {

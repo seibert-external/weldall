@@ -211,6 +211,23 @@ describe("managed connection CLI", () => {
       hint: "Run weldall connections cancel attempt to revoke the unused grant. Depending on the provider, revocation may affect other connections for the same account and application.",
     });
   });
+  it("shows the server's reason for a rejected authorization", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ id: "attempt", setupUrl: `${config.issuer}/connections/setup/attempt` }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({ status: "NEEDS_REVOCATION", failureReason: "Site not allowed." }),
+        ),
+    );
+    await expect(connectAccount({ config, connector: "example", name: "work" })).rejects.toThrow(
+      "Authorization failed: Site not allowed.",
+    );
+  });
   it.each(["LOCAL_ENV", "OPENBAO"])(
     "round-trips %s and rejects removed fields, secrets and unsupported types",
     (envelopeProvider) => {
