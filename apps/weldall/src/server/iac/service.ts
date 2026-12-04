@@ -132,79 +132,86 @@ export async function applyIac(
         preparedLogins.set(config.id, await prepareLoginProviderConfiguration(config, row));
       }
     }
-    return await db.$transaction(
-      async (tx) => {
-        await lockIacConfiguration(tx);
-        const prior = await tx.iacOperation.findUnique({ where: { id: input.operationId } });
-        if (prior) {
-          if (prior.requestDigest !== digest(input))
-            throw new IacError(
-              "IDEMPOTENCY_CONFLICT",
-              "Operation ID was used for a different request",
-              409,
-            );
-          if (prior.status === "SUCCEEDED") return prior.resultSummary;
-          throw new IacError("OPERATION_IN_PROGRESS", "Operation has not completed", 409);
-        }
-        const workspace = await ensureWorkspace(tx, manifest, actor.clientId);
-        if (workspace.revision !== input.plannedRevision)
-          throw new IacError("STALE_REVISION", "Workspace revision changed", 409, {
-            currentRevision: workspace.revision,
+    return await retrySerializationFailure(() =>
+      db.$transaction(
+        async (tx) => {
+          await lockIacConfiguration(tx);
+          const prior = await tx.iacOperation.findUnique({ where: { id: input.operationId } });
+          if (prior) {
+            if (prior.requestDigest !== digest(input))
+              throw new IacError(
+                "IDEMPOTENCY_CONFLICT",
+                "Operation ID was used for a different request",
+                409,
+              );
+            if (prior.status === "SUCCEEDED") return prior.resultSummary;
+            throw new IacError("OPERATION_IN_PROGRESS", "Operation has not completed", 409);
+          }
+          const workspace = await ensureWorkspace(tx, manifest, actor.clientId);
+          if (workspace.revision !== input.plannedRevision)
+            throw new IacError("STALE_REVISION", "Workspace revision changed", 409, {
+              currentRevision: workspace.revision,
+            });
+          const freshPlan = createPlan(manifest, await loadPlanningState({ tx, manifest }));
+          assertDigest(input.planDigest, freshPlan.digest, "STALE_PLAN");
+          if (freshPlan.blockers.length)
+            throw new IacError("PLAN_BLOCKED", "Plan contains blockers", 409, {
+              blockers: freshPlan.blockers,
+            });
+          assertAuthorityConfirmation(freshPlan, input.authorityConfirmation);
+          await assertCallerSafe(tx, manifest, freshPlan, actor);
+          await assertFinalAdministratorSafe(tx, manifest);
+          await assertFinalReferencesSafe(tx, manifest);
+          await tx.iacOperation.create({
+            data: {
+              id: input.operationId,
+              workspaceId: workspace.id,
+              type: "APPLY",
+              requestDigest: digest(input),
+              priorRevision: workspace.revision,
+            },
           });
-        const freshPlan = createPlan(manifest, await loadPlanningState({ tx, manifest }));
-        assertDigest(input.planDigest, freshPlan.digest, "STALE_PLAN");
-        if (freshPlan.blockers.length)
-          throw new IacError("PLAN_BLOCKED", "Plan contains blockers", 409, {
-            blockers: freshPlan.blockers,
-          });
-        assertAuthorityConfirmation(freshPlan, input.authorityConfirmation);
-        await assertCallerSafe(tx, manifest, freshPlan, actor);
-        await assertFinalAdministratorSafe(tx, manifest);
-        await assertFinalReferencesSafe(tx, manifest);
-        await tx.iacOperation.create({
-          data: {
-            id: input.operationId,
+          await executeDesiredState({ tx, manifest, actor, preparedLogins });
+          const resultingRevision = workspace.revision + 1;
+          const summary = {
+            operationId: input.operationId,
             workspaceId: workspace.id,
-            type: "APPLY",
-            requestDigest: digest(input),
             priorRevision: workspace.revision,
-          },
-        });
-        await executeDesiredState({ tx, manifest, actor, preparedLogins });
-        const resultingRevision = workspace.revision + 1;
-        const summary = {
-          operationId: input.operationId,
-          workspaceId: workspace.id,
-          priorRevision: workspace.revision,
-          resultingRevision,
-          configDigest: freshPlan.configDigest,
-          planDigest: freshPlan.digest,
-          actions: freshPlan.actions.filter((action) => action.action !== "noop"),
-        };
-        await tx.iacWorkspace.update({
-          where: { id: workspace.id },
-          data: {
-            revision: resultingRevision,
-            lastConfigDigest: freshPlan.configDigest,
-            lastActorId: actor.clientId,
-          },
-        });
-        await tx.iacOperation.update({
-          where: { id: input.operationId },
-          data: {
-            status: "SUCCEEDED",
             resultingRevision,
-            resultSummary: JSON.parse(JSON.stringify(summary)) as Prisma.InputJsonObject,
-          },
-        });
-        await writeIacAudit(tx, actor, "iac.apply.succeeded", workspace, summary);
-        return summary;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+            configDigest: freshPlan.configDigest,
+            planDigest: freshPlan.digest,
+            actions: freshPlan.actions.filter((action) => action.action !== "noop"),
+          };
+          await tx.iacWorkspace.update({
+            where: { id: workspace.id },
+            data: {
+              revision: resultingRevision,
+              lastConfigDigest: freshPlan.configDigest,
+              lastActorId: actor.clientId,
+            },
+          });
+          await tx.iacOperation.update({
+            where: { id: input.operationId },
+            data: {
+              status: "SUCCEEDED",
+              resultingRevision,
+              resultSummary: JSON.parse(JSON.stringify(summary)) as Prisma.InputJsonObject,
+            },
+          });
+          await writeIacAudit(tx, actor, "iac.apply.succeeded", workspace, summary);
+          return summary;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
     );
   } catch (error) {
-    const mapped =
-      error instanceof LoginError || error instanceof AdminDomainError
+    const mapped = isSerializationFailure(error)
+      ? new IacError(
+          "CONFLICT",
+          "A concurrent change conflicted with this apply. Apply again.",
+          409,
+        )
+      : error instanceof LoginError || error instanceof AdminDomainError
         ? new IacError(error.code, error.message, 409)
         : error instanceof ConnectorError
           ? new IacError(error.code, error.message, error.status)
@@ -218,6 +225,21 @@ export async function applyIac(
             : error;
     await writeIacOutcomeAudit(db, actor, manifest.workspace, input, mapped);
     throw mapped;
+  }
+}
+
+const isSerializationFailure = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
+
+/** PostgreSQL rolls a serialization failure back completely, so the transaction can run again. */
+async function retrySerializationFailure<T>(transaction: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await transaction();
+    } catch (error) {
+      if (attempt === 3 || !isSerializationFailure(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * 50 * attempt));
+    }
   }
 }
 
