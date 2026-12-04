@@ -97,7 +97,7 @@ export const mcpServerProvider: ConnectorProvider = {
     const { url, clientId } = parseConfig(value);
     return `${url}\n${clientId ?? ""}`;
   },
-  describeSetup({ config }) {
+  describeSetup({ config, previousSelection }) {
     const { scopes } = parseConfig(config);
     return {
       scopes: scopes.map((id) => ({
@@ -108,6 +108,8 @@ export const mcpServerProvider: ConnectorProvider = {
         required: true,
       })),
       defaultScopes: scopes,
+      // The setup page submits this selection back unchanged.
+      ...(previousSelection === undefined ? {} : { selection: { scopes } }),
     };
   },
   describeConnection({ selection, grant }) {

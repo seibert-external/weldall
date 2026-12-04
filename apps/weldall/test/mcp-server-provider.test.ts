@@ -201,9 +201,13 @@ describe("generic MCP server provider", () => {
 
   it("offers exactly the administrator scopes", () => {
     const scoped = { ...config, scopes: ["read", "write"] };
-    expect(provider.buildInitialSelection({ config: scoped })).toEqual({
-      scopes: ["read", "write"],
-    });
+    const initial = provider.buildInitialSelection({ config: scoped });
+    expect(initial).toEqual({ scopes: ["read", "write"] });
+    // The setup page posts back the described selection; it must validate.
+    const described = provider.describeSetup({ config: scoped, previousSelection: initial });
+    expect(provider.validateSetupInput({ config: scoped, value: described.selection })).toEqual(
+      initial,
+    );
     expect(() =>
       provider.validateSetupInput({ config: scoped, value: { scopes: ["read"] } }),
     ).toThrow();
