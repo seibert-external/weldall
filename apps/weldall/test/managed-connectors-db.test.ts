@@ -878,33 +878,47 @@ describe.skipIf(!approvedTarget)(
         }),
       ).rejects.toMatchObject({ code: "site_unsupported" });
     });
-    it("fails a completion whose owner gained a connection meanwhile", async () => {
-      const f = await fixture();
-      const { attempt, state } = await authorize({ key: f.key, name: f.key });
-      vi.mocked(completeGoogle).mockImplementationOnce(async () => {
-        await db.connection.create({
-          data: {
-            ownerId: actor.id,
-            connectorId: f.connector.id,
-            name: `${f.key}-parallel`,
+    it.each([
+      ["with sites fails", true, "failed"],
+      ["without sites completes", false, "success"],
+    ] as const)(
+      "a provider %s a new connection when its owner gained one meanwhile",
+      async (_, sites, outcome) => {
+        const f = await fixture();
+        const { attempt, state } = await authorize({ key: f.key, name: f.key });
+        // Google stands in for a provider whose owners name sites.
+        const provider = googleProvider as { sites?: true };
+        if (sites) provider.sites = true;
+        vi.mocked(completeGoogle).mockImplementationOnce(async () => {
+          await db.connection.create({
+            data: {
+              ownerId: actor.id,
+              connectorId: f.connector.id,
+              name: `${f.key}-parallel`,
+              accountId: "google-account",
+              accountName: "google@example.com",
+              providerSelection: { scopes: selected },
+              providerGrant: { scopes: selected },
+            },
+          });
+          return {
             accountId: "google-account",
             accountName: "google@example.com",
-            providerSelection: { scopes: selected },
-            providerGrant: { scopes: selected },
-          },
+            credentials: credentials(),
+          };
         });
-        return {
-          accountId: "google-account",
-          accountName: "google@example.com",
-          credentials: credentials(),
-        };
-      });
-      expect(await completeConnection({ state, code: "code", cancelled: false })).toBe("failed");
-      expect(await getAuthorizationAttempt({ actor, id: attempt.id })).toMatchObject({
-        status: "NEEDS_REVOCATION",
-        failure: { code: "conflict" },
-      });
-    });
+        try {
+          expect(await completeConnection({ state, code: "code", cancelled: false })).toBe(outcome);
+        } finally {
+          delete provider.sites;
+        }
+        if (sites)
+          expect(await getAuthorizationAttempt({ actor, id: attempt.id })).toMatchObject({
+            status: "NEEDS_REVOCATION",
+            failure: { code: "conflict" },
+          });
+      },
+    );
     it("owner disconnect deletes local state even when Google revocation is unconfirmed", async () => {
       const f = await ready();
       const row = await db.connection.findUniqueOrThrow({ where: { id: f.id } });

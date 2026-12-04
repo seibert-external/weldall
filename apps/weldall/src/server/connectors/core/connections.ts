@@ -839,7 +839,7 @@ export async function completeConnection({
         where: { ownerId: fresh.ownerId, connectorId: fresh.connectorId, accessMode: "OWNER_ONLY" },
         select: { id: true },
       });
-      if (!fresh.connectionId && idList(current) !== connectionIds)
+      if (provider.sites && !fresh.connectionId && idList(current) !== connectionIds)
         throw new ConnectorError(
           "conflict",
           "Your connections changed during authorization. Connect again.",
