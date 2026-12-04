@@ -10,9 +10,12 @@ export default function Consent() {
         <VStack gap={4} hAlign="stretch">
           <WeldallLogo className="login-auth-logo" />
           <Heading level={1} id="consent-heading">
-            Login to Weldall CLI
+            Sign in to Weldall
           </Heading>
-          <p>Only approve if you started this login from the Weldall CLI on this device.</p>
+          <p>
+            Approve only if you just started this sign-in yourself on this device, in the Weldall
+            app, the desktop client or the CLI.
+          </p>
           <ConsentOptions />
         </VStack>
       </section>

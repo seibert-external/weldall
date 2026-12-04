@@ -1,12 +1,29 @@
 import { db } from "@weldall/db";
+import { completeInstallationFromEnvironment } from "../server/auth/login-service";
+import { installationVariablesSet } from "../server/auth/installation-environment";
 import { prepareProductionDatabase } from "../server/deployment";
 import { errorForLog, logger } from "../server/observability/logger";
 import { refreshDueCatalogs } from "../server/skills/catalogs";
+
+async function installFromEnvironment() {
+  const outcome = await completeInstallationFromEnvironment();
+  if (outcome === "completed")
+    logger.info(
+      { event: "login.installation.environment_completed" },
+      "Installation completed from environment",
+    );
+  if (outcome === "ignored")
+    logger.warn(
+      { event: "login.installation.environment_ignored", variables: installationVariablesSet() },
+      "Installation already completed; remove the WELDALL_INSTALL_* variables",
+    );
+}
 
 logger.info({ event: "deployment_init.started" }, "Deployment initialization started");
 try {
   if (process.env.WELDALL_DEPLOYMENT_MODE === "production") {
     await prepareProductionDatabase();
+    await installFromEnvironment();
   }
 
   await refreshDueCatalogs();

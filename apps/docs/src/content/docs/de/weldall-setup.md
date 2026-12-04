@@ -51,7 +51,19 @@ Für den Installer nötig:
 | `WELDALL_SETUP_TOKEN`               | Base64url-Token aus mindestens 32 Zufallsbytes, das das Setup autorisiert.       |
 | `WELDALL_CREDENTIAL_ENCRYPTION_KEY` | Base64-kodierter 32-Byte-AES-Schlüssel, der Provider-Zugangsdaten verschlüsselt. |
 
-Der erste Start braucht beide: ohne sie bleibt der Installer geschlossen.
+Der Installer im Browser braucht beide: ohne sie bleibt er geschlossen.
+
+Optional, um ohne das Formular im Browser zu installieren ([Details](../installer/#ohne-browser-installieren)):
+
+| Variable                                     | Zweck                                                   |
+| -------------------------------------------- | ------------------------------------------------------- |
+| `WELDALL_INSTALL_ADMIN_EMAIL`                | E-Mail des ersten Administrators.                       |
+| `WELDALL_INSTALL_OIDC_ISSUER`                | Exakter HTTPS-Issuer des Identity Providers.            |
+| `WELDALL_INSTALL_OIDC_CLIENT_ID`             | Client-ID des OIDC-Clients.                             |
+| `WELDALL_INSTALL_OIDC_CLIENT_SECRET`         | Client Secret des OIDC-Clients.                         |
+| `WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS` | Optional. Exakte E-Mail-Domains, durch Kommas getrennt. |
+
+Setze alle vier Pflichtvariablen oder keine. Sie wirken nur auf einer noch nicht installierten Instanz.
 
 Für [Connectors](../connectors/) mit der Standardeinstellung `LOCAL_ENV` brauchst du zusätzlich `WELDALL_CONNECTOR_KEK`. Erzeuge dafür einen eigenen Schlüssel aus 32 zufälligen Bytes und kodiere ihn als Base64. Bewahre ihn unverändert im Secret Manager auf, getrennt von den Datenbank-Backups. Wer Datenbank und Schlüssel besitzt, kann die gespeicherten Verbindungszugangsdaten entschlüsseln.
 

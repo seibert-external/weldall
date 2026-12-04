@@ -194,10 +194,10 @@ test("runs login, skill discovery, a DPoP request, and logout end to end", async
 
   const login = startCli(["login"], 150_000);
   await openDevelopmentLogin(page, login, "alice@example.com");
-  await expect(page.getByRole("heading", { name: "Login to Weldall CLI" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Sign in to Weldall" })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.getByText("Only approve if you started this login")).toBeVisible();
+  await expect(page.getByText("Approve only if you just started this sign-in")).toBeVisible();
   await page.getByRole("button", { name: "Approve" }).click();
 
   const loginResult = await login.result;
@@ -548,7 +548,7 @@ test("denies CLI login without weldall:login while preserving browser authentica
 
   const login = startCli(["login"], 150_000);
   await openDevelopmentLogin(page, login, "bob@example.com");
-  await expect(page.getByRole("heading", { name: "Login to Weldall CLI" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Sign in to Weldall" })).toBeVisible({
     timeout: 90_000,
   });
   await page.getByRole("button", { name: "Approve" }).click();

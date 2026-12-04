@@ -113,7 +113,7 @@ describe("Microsoft configuration", () => {
   );
   it("rejects unknown permissions, personal defaults and secret-bearing configuration", () => {
     for (const value of [
-      { ...config, allowedScopes: ["Mail.ReadWrite"] },
+      { ...config, allowedScopes: ["Mail.Send.Shared"] },
       { ...config, allowedScopes: ["openid"] },
       { ...config, defaultScopes: ["Mail.Read"] },
       { ...config, allowedScopes: [] },
@@ -132,6 +132,30 @@ describe("Microsoft configuration", () => {
     expect(connectorConfig.parse(connector)).toEqual(connector);
     expect(connectorConfig.safeParse({ ...connector, type: "google" }).success).toBe(false);
   });
+  it("offers the Microsoft write permissions", () => {
+    const allowedScopes = [
+      "Calendars.ReadWrite",
+      "Files.ReadWrite",
+      "Files.ReadWrite.All",
+      "Mail.ReadWrite",
+      "Mail.Send",
+    ];
+    expect(provider.parseConfiguration({ ...config, allowedScopes }).allowedScopes).toEqual(
+      allowedScopes,
+    );
+    for (const scope of ["Mail.Send.Shared", "Calendars.ReadWrite.Shared", "Sites.ReadWrite.All"])
+      expect(() => provider.parseConfiguration({ ...config, allowedScopes: [scope] })).toThrow(
+        "Unknown",
+      );
+  });
+  it.each(["Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All"])(
+    "rejects Sites.Selected with %s, which would void the site limit",
+    (scope) => {
+      expect(() =>
+        provider.parseConfiguration({ ...config, allowedScopes: ["Sites.Selected", scope] }),
+      ).toThrow("Sites.Selected cannot be combined");
+    },
+  );
   it("binds connections to the tenant and the application", () => {
     const identity = provider.getConfigurationIdentity(config);
     for (const change of [{ tenantId: otherTenant }, { clientId: otherTenant }])
@@ -318,13 +342,19 @@ describe("Microsoft connection", () => {
       scopeLabels: { "Mail.Read": "Read your mail" },
     });
     expect(description.usage.instructions.join(" ")).toContain("/contentStream");
+    expect(description.usage.instructions.join(" ")).not.toContain("joinedTeams");
     expect(JSON.stringify(description)).not.toContain("private-");
   });
 });
 
 describe("Microsoft request boundary", () => {
-  const resolve = (raw: string) =>
-    provider.resolveUpstreamUrl({ ...context, requestedUrl: parseCanonicalHttps(raw), grant });
+  const resolve = (raw: string, method = "GET") =>
+    provider.resolveUpstreamUrl({
+      ...context,
+      requestedUrl: parseCanonicalHttps(raw),
+      method,
+      grant,
+    });
   it.each([
     "https://graph.microsoft.com/v1.0/me/messages?$top=5&$select=subject",
     "https://graph.microsoft.com/v1.0/subscribedSkus",
@@ -355,7 +385,12 @@ describe("Microsoft request boundary", () => {
     const requestedUrl = parseCanonicalHttps("https://graph.microsoft.com/v1.0/me");
     for (const next of [requiredScopes, [...scopes, "Calendars.Read"]]) {
       expect(() =>
-        provider.resolveUpstreamUrl({ ...context, requestedUrl, grant: { scopes: next } as never }),
+        provider.resolveUpstreamUrl({
+          ...context,
+          requestedUrl,
+          method: "GET",
+          grant: { scopes: next } as never,
+        }),
       ).toThrow("differs");
       await expect(
         provider.ensureGrantCurrent({
@@ -366,10 +401,164 @@ describe("Microsoft request boundary", () => {
     }
     expect(await provider.ensureGrantCurrent(context)).toEqual(grant);
   });
+  it.each([
+    ["GET", "https://graph.microsoft.com/v1.0/me/drive/root/children"],
+    ["HEAD", "https://graph.microsoft.com/v1.0/me"],
+    ["POST", "https://graph.microsoft.com/v1.0/search/query"],
+    ["GET", "https://graph.microsoft.com/v1.0/me/drive/root:/forward/a.docx:/contentStream"],
+    [
+      "GET",
+      "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
+    ],
+    [
+      "GET",
+      "https://graph.microsoft.com/v1.0/teams/fbe2bf47-16c8-47cf-b4a5-4b9b187c508b/channels/19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2/messages",
+    ],
+  ])("lets a read-only connector %s %s", (method, raw) => {
+    expect(resolve(raw, method).href).toBe(raw);
+  });
+  it.each([
+    ["PUT", "https://graph.microsoft.com/v1.0/me/drive/items/root:/a.md:/content"],
+    ["PATCH", "https://graph.microsoft.com/v1.0/me/drive/items/1/workbook/worksheets/S/range"],
+    ["POST", "https://graph.microsoft.com/v1.0/me/messages"],
+    ["POST", "https://graph.microsoft.com/v1.0/search/query/x"],
+    [
+      "POST",
+      "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
+    ],
+    ["DELETE", "https://graph.microsoft.com/v1.0/me/messages/1"],
+  ])("rejects %s %s on a read-only connector", (method, raw) => {
+    expect(() => resolve(raw, method)).toThrow(method === "DELETE" ? "Deleting" : "read-only");
+  });
+  it("gives a Teams connector the Teams hints", () => {
+    const scopes = canonicalizeScopes([...requiredScopes, "Chat.Read"]);
+    const { instructions } = provider.describeConnection({
+      selection: { scopes },
+      grant: provider.parseGrant({ scopes }),
+    }).usage;
+    expect(instructions.join(" ")).toMatch(/\/me\/joinedTeams/);
+  });
+  describe("write connector", () => {
+    const writeConfig = { ...config, allowedScopes: ["Files.ReadWrite.All", "Mail.ReadWrite"] };
+    const writeScopes = canonicalizeScopes([...requiredScopes, ...writeConfig.allowedScopes]);
+    const resolveWrite = (raw: string, method: string) =>
+      provider.resolveUpstreamUrl({
+        config: writeConfig,
+        selection: { scopes: writeScopes },
+        requestedUrl: parseCanonicalHttps(raw),
+        method,
+        grant: provider.parseGrant({ scopes: writeScopes }),
+      });
+    it.each([
+      ["PUT", "https://graph.microsoft.com/v1.0/me/drive/items/root:/a.md:/content"],
+      ["PATCH", "https://graph.microsoft.com/v1.0/me/drive/items/1/workbook/worksheets/S/range"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages"],
+    ])("allows %s %s", (method, raw) => {
+      expect(resolveWrite(raw, method).href).toBe(raw);
+    });
+    it.each([
+      ["DELETE", "https://graph.microsoft.com/v1.0/me/drive/items/1"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/drive/items/1/permanentDelete"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/microsoft.graph.permanentDelete"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/%70ermanentDelete"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/1/move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/1/move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/microsoft.graph.move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/move/"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages('1')/move"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/mailFolders/1/childFolders/2/move"],
+    ])("rejects %s %s", (method, raw) => {
+      expect(() => resolveWrite(raw, method)).toThrow("Deleting is not supported");
+    });
+    it.each([
+      "https://graph.microsoft.com/v1.0/me/events/1/forward",
+      "https://graph.microsoft.com/v1.0/me/events/1/instances/2/microsoft.graph.forward",
+      "https://graph.microsoft.com/v1.0/me/messages/1/forward",
+      "https://graph.microsoft.com/v1.0/me/calendarView/1/forward/",
+      "https://graph.microsoft.com/v1.0/me/events/1/exceptionOccurrences/2/forward",
+      "https://graph.microsoft.com/v1.0/me/messages/1/microsoft.graph.eventMessage/event/forward",
+    ])("rejects forwarding without a sending permission: %s", (raw) => {
+      expect(() => resolveWrite(raw, "POST")).toThrow("Forwarding needs");
+    });
+    it("tells the agent how to write safely", () => {
+      const usage = provider.describeConnection({
+        selection: { scopes: writeScopes },
+        grant: provider.parseGrant({ scopes: writeScopes }),
+      }).usage;
+      expect(usage.instructions.join(" ")).toMatch(/conflictBehavior=fail.*If-Match/);
+      expect(usage.instructions.join(" ")).toContain("Sending mail is not supported");
+      expect(usage.instructions.join(" ")).not.toContain("/me/events");
+      expect(
+        provider.describeConnection({ selection, grant }).usage.instructions.join(" "),
+      ).toContain("read-only");
+    });
+  });
+  describe("send and calendar connector", () => {
+    const sendConfig = {
+      ...config,
+      allowedScopes: ["Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite"],
+    };
+    const sendScopes = canonicalizeScopes([...requiredScopes, ...sendConfig.allowedScopes]);
+    const context = {
+      config: sendConfig,
+      selection: { scopes: sendScopes },
+      grant: provider.parseGrant({ scopes: sendScopes }),
+    };
+    it.each([
+      ["POST", "https://graph.microsoft.com/v1.0/me/sendMail"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/send"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/reply"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/replyAll"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/messages/1/forward"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/events"],
+      ["PATCH", "https://graph.microsoft.com/v1.0/me/events/1"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/events/1/cancel"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/events/1/decline"],
+      ["POST", "https://graph.microsoft.com/v1.0/me/events/1/forward"],
+    ])("allows %s %s", (method, raw) => {
+      expect(
+        provider.resolveUpstreamUrl({ ...context, requestedUrl: parseCanonicalHttps(raw), method })
+          .href,
+      ).toBe(raw);
+    });
+    it.each([
+      ["DELETE", "https://graph.microsoft.com/v1.0/me/events/1"],
+      ["POST", "https://graph.microsoft.com/v1.0/users/u/events/1/permanentDelete"],
+    ])("still rejects deleting events: %s %s", (method, raw) => {
+      expect(() =>
+        provider.resolveUpstreamUrl({ ...context, requestedUrl: parseCanonicalHttps(raw), method }),
+      ).toThrow("Deleting is not supported");
+    });
+    it("rejects sharing a calendar", () => {
+      const raw = "https://graph.microsoft.com/v1.0/me/calendar/calendarPermissions";
+      expect(() =>
+        provider.resolveUpstreamUrl({
+          ...context,
+          requestedUrl: parseCanonicalHttps(raw),
+          method: "POST",
+        }),
+      ).toThrow("Sharing calendars");
+    });
+    it("gives a read-and-send connection no file or draft hints", () => {
+      const scopes = canonicalizeScopes([...requiredScopes, "Files.Read", "Mail.Send"]);
+      const text = provider
+        .describeConnection({ selection: { scopes }, grant: provider.parseGrant({ scopes }) })
+        .usage.instructions.join(" ");
+      expect(text).toContain("POST /me/sendMail");
+      expect(text).not.toMatch(/If-Match|createReply|\/me\/events/);
+    });
+    it("tells the agent how to send and change events", () => {
+      const text = provider.describeConnection(context).usage.instructions.join(" ");
+      expect(text).toContain("POST /me/sendMail");
+      expect(text).toContain("/cancel");
+      expect(text).not.toContain("Sending mail is not supported");
+    });
+  });
   it("adds authorization, removes method overrides and never follows redirects", () => {
     const requestedUrl = parseCanonicalHttps("https://graph.microsoft.com/v1.0/search/query");
     const init = provider.buildUpstreamRequest({
-      upstreamUrl: resolve(requestedUrl.href),
+      upstreamUrl: resolve(requestedUrl.href, "POST"),
       credentials,
       request: {
         requestedUrl,

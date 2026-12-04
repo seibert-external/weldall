@@ -1,7 +1,7 @@
 {
   "name": "@weldall/weldall",
-  "version": "0.11.0",
-  "license": "FSL-1.1-ALv2",
+  "version": "0.13.0",
+  "license": "BUSL-1.1",
   "private": true,
   "type": "module",
   "scripts": {

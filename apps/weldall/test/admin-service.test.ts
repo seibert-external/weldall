@@ -24,6 +24,10 @@ import {
   updateSkill,
   type AdminActor,
 } from "../src/server/admin/service.js";
+import {
+  getDefaultClientPolicy,
+  updateDefaultClientPolicy,
+} from "../src/server/client-policies/service.js";
 import { exchangePolicyFor, resourceRegistryFor } from "../src/server/policy/resources.js";
 import {
   createMachineClient,
@@ -65,6 +69,7 @@ const resourceInput = (
     enabled: true,
     skillDiscoveryEnabled: false,
     agentDiscoveryEnabled: false,
+    appDiscoveryEnabled: false,
     scopeIds: [scopeId],
     requestPrefixes: [`${origin}/api`],
     ...overrides,
@@ -374,6 +379,7 @@ describe("admin scope service", () => {
       // Off unless an administrator switches it on.
       skillDiscoveryEnabled: false,
       agentDiscoveryEnabled: false,
+      appDiscoveryEnabled: false,
       catalogStatus: null,
       scopeKeys: [sharedScope.key],
       requestPrefixes: [`${origin}/api`, `${origin}/api/events`],
@@ -416,6 +422,42 @@ describe("admin scope service", () => {
     );
     // Agent discovery off: no agent status.
     expect(skillResource.catalogStatus).toMatchObject({ state: "pending", agents: null });
+    const appOrigin = `https://${namespace}-apps.example`;
+    const appResource = await createResource(
+      {
+        key: `${namespace}-apps`,
+        name: "App resource",
+        resourceIdentifier: `${appOrigin}/resource`,
+        authorizationServer: appOrigin,
+        downstreamClientId: "app-client",
+        enabled: true,
+        appDiscoveryEnabled: true,
+        scopeIds: [sharedScope.id],
+        requestPrefixes: [`${appOrigin}/api`],
+      },
+      primaryActor,
+    );
+    expect(appResource).toMatchObject({
+      skillDiscoveryEnabled: false,
+      agentDiscoveryEnabled: false,
+      appDiscoveryEnabled: true,
+      catalogStatus: {
+        // The app side has its own status; without skills it is the resource's state.
+        state: "pending",
+        skillCount: 0,
+        agentCount: 0,
+        appCount: 0,
+        agents: null,
+        apps: {
+          state: "pending",
+          lastSuccessfulRefreshAt: null,
+          lastFailureCategory: null,
+          lastFailureAt: null,
+          skippedCount: 0,
+        },
+      },
+    });
+    expect(agentResource.catalogStatus).toMatchObject({ apps: null, appCount: 0 });
     await expect(db.emailScopeGrant.count()).resolves.toBe(grantCountBefore);
 
     await expect(
@@ -852,6 +894,77 @@ describe("admin scope service", () => {
         darkLogoUrl: initial.darkLogoUrl,
         expectedVersion: cleared.version,
       },
+      primaryActor,
+    );
+  });
+
+  it("sets, keeps and clears the default client policy and shows the merged policy", async () => {
+    const original = await getDefaultClientPolicy();
+    // Start from no default policy so the first save is a change whatever the database holds.
+    const initial = await updateDefaultClientPolicy(
+      { policy: null, expectedVersion: original.version },
+      primaryActor,
+    );
+    const withPolicy = await updateDefaultClientPolicy(
+      {
+        policy: { version: 1, approvalMode: "approve", sandbox: true },
+        expectedVersion: initial.version,
+      },
+      primaryActor,
+    );
+    expect(withPolicy).toMatchObject({
+      policy: { version: 1, approvalMode: "approve", sandbox: true },
+      version: initial.version + 1,
+    });
+    const audit = await db.auditEvent.findFirstOrThrow({
+      where: { actorId: primaryUserId, eventType: "client_policy.updated" },
+      orderBy: { occurredAt: "desc" },
+    });
+    expect(audit.metadata).toMatchObject({
+      target: "default",
+      changedFields: ["approvalMode", "sandbox"],
+      source: "admin_api",
+    });
+    const user = await getUser(primaryUserId);
+    expect(user.access.clientPolicy).toMatchObject({ approvalMode: "approve", sandbox: true });
+    expect(user.access.clientPolicy).not.toHaveProperty("instructions");
+
+    // Saving the CLI settings keeps the policy stored on the same row.
+    const settings = await getCliSettings();
+    await updateCliSettings(
+      {
+        appendix: `${settings.appendix}\nKept policy ${runId}.`,
+        logoUrl: settings.logoUrl,
+        darkLogoUrl: settings.darkLogoUrl,
+        expectedVersion: settings.version,
+      },
+      primaryActor,
+    );
+    const kept = await getDefaultClientPolicy();
+    expect(kept.policy).toEqual(withPolicy.policy);
+    await expect(
+      updateDefaultClientPolicy(
+        { policy: null, expectedVersion: withPolicy.version },
+        primaryActor,
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const cleared = await updateDefaultClientPolicy(
+      { policy: null, expectedVersion: kept.version },
+      primaryActor,
+    );
+    expect(cleared.policy).toBeNull();
+    const restored = await getCliSettings();
+    await updateCliSettings(
+      {
+        appendix: settings.appendix,
+        logoUrl: settings.logoUrl,
+        darkLogoUrl: settings.darkLogoUrl,
+        expectedVersion: restored.version,
+      },
+      primaryActor,
+    );
+    await updateDefaultClientPolicy(
+      { policy: original.policy, expectedVersion: restored.version + 1 },
       primaryActor,
     );
   });

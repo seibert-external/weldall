@@ -101,7 +101,7 @@ export interface ConnectorProvider {
   }): Promise<{ status: "revoked" | "unsupported" | "unconfirmed"; remediationUrl?: string }>;
   /** Only this boundary may turn untrusted URL metadata into a transport target. */
   resolveUpstreamUrl(
-    input: ProviderContext & { requestedUrl: URL; grant: ProviderGrant },
+    input: ProviderContext & { requestedUrl: URL; method: string; grant: ProviderGrant },
   ): ProviderUpstreamUrl;
   /** Adds provider authorization after core header filtering. */
   buildUpstreamRequest(input: {

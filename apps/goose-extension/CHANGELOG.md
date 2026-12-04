@@ -1,5 +1,19 @@
 # @weldall/goose
 
+## 0.5.1
+
+### Patch Changes
+
+- 4217ee0: The Weldall server and the discovery proxy are licensed under the Business Source License 1.1 from this release on: development, testing, staging and demonstration stay free, production use needs a commercial license from Seibert Products GmbH, and each version becomes Apache-2.0 four years after its release. Both images carry the license file. Earlier releases stay under FSL-1.1-ALv2. The Goose extension, the agent plugins, the examples and the schemas stay FSL-1.1-ALv2 and now ship that license file (the Goose extension had only a placeholder).
+- 7d6aecd: `discover_integrations` with a query and selectors (resources, connector types or skills) in one call now fails as `invalid_request` instead of `cli_failed`, and the tool description says to use one or the other.
+
+## 0.5.0
+
+### Minor Changes
+
+- c2a0a70: `send` uploads files the user attached to the chat: `file` sends one as the request body, `form` sends multipart parts. Uploads are allowed only for files listed in `WELDALL_GOOSE_ATTACHED_LIST`, which the host writes.
+- 1118684: The agent can open Word, Excel, PowerPoint and PDF files from a connection and sees each connection's usage hints.
+
 ## 0.4.6
 
 ### Patch Changes

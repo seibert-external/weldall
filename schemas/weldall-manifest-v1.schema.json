@@ -1221,9 +1221,19 @@
                       "enum": [
                         "Files.Read",
                         "Files.Read.All",
+                        "Files.ReadWrite",
+                        "Files.ReadWrite.All",
                         "Sites.Read.All",
+                        "Sites.Selected",
                         "Mail.Read",
-                        "Calendars.Read"
+                        "Mail.ReadWrite",
+                        "Mail.Send",
+                        "Calendars.Read",
+                        "Calendars.ReadWrite",
+                        "Team.ReadBasic.All",
+                        "Channel.ReadBasic.All",
+                        "Chat.Read",
+                        "ChannelMessage.Read.All"
                       ]
                     }
                   }
@@ -1388,6 +1398,10 @@
             "default": false
           },
           "agentDiscoveryEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "appDiscoveryEnabled": {
             "type": "boolean",
             "default": false
           },

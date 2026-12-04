@@ -9,6 +9,7 @@ import {
   scopeCatalog,
   selectionSchema,
   validateSelectedScopes,
+  writeScopes,
 } from "./setup";
 import {
   buildMicrosoftAuthorizationUrl,
@@ -63,6 +64,40 @@ export const microsoftProvider = {
           "Microsoft Graph base: https://graph.microsoft.com/v1.0/",
           "Download files with /contentStream instead of /content, which redirects to another host and fails.",
           "Follow @odata.nextLink for the next page.",
+          ...(grantedScopes.some((scope) => writeScopes.includes(scope))
+            ? [
+                "Writes are limited to 10 MB per request. DELETE is not supported.",
+                ...(grantedScopes.some(
+                  (scope) => scope.startsWith("Files.ReadWrite") || scope === "Sites.Selected",
+                )
+                  ? [
+                      "Upload new files with PUT .../items/{parent-id}:/{name}:/content?@microsoft.graph.conflictBehavior=fail so nothing is overwritten.",
+                      "Replace a file only with an If-Match header carrying the eTag you read before.",
+                    ]
+                  : []),
+                ...(grantedScopes.includes("Mail.ReadWrite")
+                  ? [
+                      "Create mail drafts with POST /me/messages or POST /me/messages/{id}/createReply.",
+                    ]
+                  : []),
+                grantedScopes.includes("Mail.Send")
+                  ? "Send mail with POST /me/sendMail or a draft with POST /me/messages/{id}/send; answer with POST /me/messages/{id}/reply, /replyAll or /forward. Recipients get it right away."
+                  : "Sending mail is not supported.",
+                ...(grantedScopes.includes("Calendars.ReadWrite")
+                  ? [
+                      "Create events with POST /me/events and change them with PATCH /me/events/{id}; attendees get invitations and updates right away.",
+                      "Cancel an event you organize with POST /me/events/{id}/cancel; answer invitations with POST /me/events/{id}/accept, /tentativelyAccept or /decline.",
+                    ]
+                  : []),
+              ]
+            : ["This connection is read-only: only GET, HEAD and POST /v1.0/search/query."]),
+          ...(scopeCatalog.some(({ id, group }) => group === "Teams" && grantedScopes.includes(id))
+            ? [
+                "Teams: GET /me/joinedTeams, /teams/{team-id}/channels, /me/chats, /chats/{chat-id}/messages, /teams/{team-id}/channels/{channel-id}/messages?$expand=replies.",
+                "Teams messages: $top at most 50; write spaces in $filter and $orderby as %20; filter chat messages by lastModifiedDateTime gt {time}.",
+                'Search Teams messages with POST /v1.0/search/query and entityTypes ["chatMessage"] only.',
+              ]
+            : []),
         ],
         examples: [
           { label: "Current user", method: "GET", url: "https://graph.microsoft.com/v1.0/me" },
@@ -172,7 +207,7 @@ export const microsoftProvider = {
     return { status: "unsupported", remediationUrl: "https://myapps.microsoft.com" };
   },
   /** Rechecks exact consent before restricting the target to Microsoft Graph v1.0. */
-  resolveUpstreamUrl({ requestedUrl, config, selection, grant }) {
+  resolveUpstreamUrl({ requestedUrl, method, config, selection, grant }) {
     const parsed = parseMicrosoftConfiguration(config);
     const requested = validateSelectedScopes({
       config: parsed,
@@ -180,7 +215,11 @@ export const microsoftProvider = {
     });
     if (JSON.stringify(requested) !== JSON.stringify(parseMicrosoftGrant(grant).scopes))
       throw new ConnectorError("grant_mismatch", "Provider grant differs from the request.");
-    return resolveMicrosoftUpstreamUrl({ requestedUrl });
+    return resolveMicrosoftUpstreamUrl({
+      requestedUrl,
+      method,
+      scopes: requested,
+    });
   },
   /** Only the adapter adds provider authorization; method overrides are removed. */
   buildUpstreamRequest({ credentials, request, signal }) {

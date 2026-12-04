@@ -96,7 +96,10 @@ Requests verwenden `api.atlassian.com`, nicht die Domain der Site. Für Confluen
 Lege im [Microsoft Entra Admin Center](https://entra.microsoft.com) eine App-Registrierung mit **Single tenant only** und ein Client-Secret an; die Schritte zeigt [How to: Entra ID](../entra-id/). Hinterlege `https://weldall.example.com/api/connectors/microsoft/callback` mit deiner Weldall-Domain als Redirect-URI der Plattform **Web**. Füge unter **API permissions** diese delegierten Microsoft-Graph-Berechtigungen hinzu:
 
 - immer: `openid`, `profile`, `offline_access` und `User.Read`
-- nach Bedarf: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` oder `Calendars.Read`
+- zum Lesen nach Bedarf: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` oder `Calendars.Read`
+- zum Lesen von Teams nach Bedarf: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` oder `ChannelMessage.Read.All`
+- zum Schreiben nach Bedarf: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite`
+- zum Senden von Mails und Ändern von Terminen nach Bedarf: `Mail.Send` oder `Calendars.ReadWrite`
 
 Unterstützt wird nur die globale Microsoft-Cloud.
 
@@ -105,7 +108,7 @@ Unterstützt wird nur die globale Microsoft-Cloud.
 Dürfen Nutzende in deinem Tenant Apps nicht selbst zustimmen, muss ein Administrator für diese Berechtigungen **Grant admin consent** wählen.
 
 :::caution[Zustimmung und erlaubte Berechtigungen müssen übereinstimmen]
-Microsoft stellt Tokens mit **allen** Graph-Berechtigungen aus, denen für die App zugestimmt wurde, auch wenn weniger angefordert wurden. Weldall lehnt ein Token ab, das nicht genau zu den Berechtigungen des Connectors passt; Nutzende bestätigen deshalb alle. Für unterschiedliche Berechtigungen verwende getrennte App-Registrierungen und Connectoren. Passe nach einer Änderung beide Seiten an, widerrufe entfernte Zustimmungen und bitte die Nutzenden, sich neu zu verbinden.
+Microsoft stellt Tokens mit **allen** Graph-Berechtigungen aus, denen für die App zugestimmt wurde, auch wenn weniger angefordert wurden. Weldall lehnt ein Token ab, das nicht genau zu den Berechtigungen des Connectors passt; Nutzende bestätigen deshalb alle. Für unterschiedliche Berechtigungen verwende getrennte App-Registrierungen und Connectoren: Ein Lese- und ein Schreib-Connector mit derselben App scheitern mit `grant_mismatch`. Passe nach einer Änderung beide Seiten an, widerrufe entfernte Zustimmungen und bitte die Nutzenden, sich neu zu verbinden.
 :::
 
 ### 3. Connector anlegen
@@ -122,14 +125,49 @@ weldall request --connection my-microsoft \
   'https://graph.microsoft.com/v1.0/me/messages?$top=5&$select=subject,from'
 ```
 
-Dieses Beispiel braucht die Berechtigung `Mail.Read`. Erlaubt sind nur URLs von Microsoft Graph `v1.0`, nicht `beta`. `subscriptions` und `$batch` werden nicht unterstützt; Elemente in einem Ordner namens `subscriptions` erreichst du über ihre ID. Alle angebotenen Berechtigungen sind nur lesend.
+Dieses Beispiel braucht die Berechtigung `Mail.Read`. Erlaubt sind nur URLs von Microsoft Graph `v1.0`, nicht `beta`. `subscriptions` und `$batch` werden nicht unterstützt; Elemente in einem Ordner namens `subscriptions` erreichst du über ihre ID.
+
+### Schreiben
+
+Ein Connector mit `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite` kann Dateien bis 10 MB hochladen und ersetzen, Excel-Bereiche ändern und Mail-Entwürfe anlegen. Zum Senden braucht er `Mail.Send`: Dann sendet der Agent Mails, Antworten und Weiterleitungen, mit `Mail.ReadWrite` auch Entwürfe. Mit `Calendars.ReadWrite` legt er Termine an, ändert und sagt sie ab und beantwortet Einladungen. Microsoft schickt Einladungen und Änderungen sofort an die Teilnehmenden, abschalten lässt sich das nicht. Weiterleiten von Einladungen braucht `Mail.Send` oder `Calendars.ReadWrite`, Kalender freigeben lässt Weldall den Agenten nicht. Jeder andere Microsoft-Connector ist nur lesend: Weldall lässt nur `GET`, `HEAD` und `POST /v1.0/search/query` durch. `DELETE`, `permanentDelete` und das Verschieben von Mails oder Mail-Ordnern lehnt Weldall für jeden Microsoft-Connector ab.
+
+`Sites.Selected` erreicht nur die SharePoint-Sites, die ein Administrator für die App freigegeben hat, mit der je Site erteilten Rolle (`read` oder `write`). Gib jede Site mit `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` über eine App mit `Sites.FullControl.All` frei und nenne dabei die Application (client) ID dieses Connectors. Schreiben geht dann nur, wo der eigene Zugriff der Person und die Site-Rolle es beide erlauben. `Sites.Selected` lässt sich nicht mit `Files.Read.All`, `Files.ReadWrite.All` oder `Sites.Read.All` kombinieren, die jede Site erreichen.
+
+:::caution[Jede Änderung bestätigen]
+Mails und Dateien können Anweisungen an den Agenten enthalten. Mit `Mail.Send` oder `Calendars.ReadWrite` erreicht eine Änderung andere Menschen, sobald sie bestätigt ist. Setze für jede Gruppe, deren Mitglieder die Scopes eines Schreib-Connectors bekommen, in der [Client-Policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, damit der Client jede Änderung zur Bestätigung zeigt. Unter den Gruppen einer Person gewinnt der freizügigste Modus, prüfe also auch ihre anderen Gruppen: Eine Gruppe mit `smart_approve` oder `auto` hebt es auf.
+:::
 
 :::note[Dateiinhalte]
 Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `/content` mit einer Weiterleitung auf einen anderen Host, und Weldall folgt Weiterleitungen des Providers nicht.
 :::
 
+### Teams
+
+Ein Connector mit den Teams-Berechtigungen liest die Teams, Kanäle, Chats und Kanalnachrichten der Person und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. `ChannelMessage.Read.All` braucht immer Admin-Consent; ohne ihn bittet die Anmeldung um Freigabe durch einen Administrator.
+
+Microsoft drosselt das Lesen von Teams-Nachrichten je App-Registrierung und je Chat oder Kanal, siehe [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
+
 :::note[Verbindung entfernen]
 `weldall connections disconnect my-microsoft` entfernt die Verbindung aus Weldall. Um den Microsoft-Zugriff zu widerrufen, öffne [My Apps](https://myapps.microsoft.com) und wähle **Anwendung verwalten**; vom Administrator erteilte Berechtigungen kann nur ein Administrator entfernen. Beides kann weitere Verbindungen derselben App betreffen.
+:::
+
+## Dateien im Desktop-Client
+
+In einem Desktop-Client mit der Weldall-Extension kann der Agent mit Dateien arbeiten. Eine Mitarbeiterin bittet um eine Zusammenfassung eines Word-Berichts in OneDrive, und der Agent öffnet die Datei. Ein Mitarbeiter zieht ein unterschriebenes PDF in den Chat und bittet den Agenten, es in einem SharePoint-Ordner abzulegen, und der Agent lädt es hoch.
+
+**Dateien öffnen.** Der Agent kann Word-, Excel-, PowerPoint- und PDF-Dateien aus einer Verbindung öffnen. Die Extension speichert eine Kopie im Arbeitsordner des Chats, prüft, ob die Datei wie der angeforderte Typ beginnt, und gibt dem Agenten den Pfad zum Lesen. Kopien, die der Agent nicht verändert hat, entfernt die Extension, wenn sie beendet wird.
+
+**Dateien hochladen.** Der Agent kann nur Dateien hochladen, die die Person dem Chat angehängt hat, per Drag-and-drop oder über die Büroklammer. Andere Dateien vom Rechner kann er nicht auswählen. Fragt der Client die Änderung zur Bestätigung an, listet die Bestätigung die Dateien auf. Uploads funktionieren mit einer Verbindung oder einer [Ressource](../service-configuration/), etwa um ein PDF an einen Datensatz in deinem eigenen Service anzuhängen.
+
+Administratoren schalten diese Funktionen nicht eigens frei. Die Person braucht eine Verbindung, deren Berechtigungen den Vorgang erlauben: eine Leseberechtigung wie Microsoft `Files.Read` zum Öffnen und eine Schreibberechtigung wie `Files.ReadWrite` zum Hochladen (siehe [Schreiben](#schreiben)). Ein Upload an eine Ressource braucht den Weldall-Scope, den ihr Skill nennt.
+
+:::note[Grenzen]
+
+- Über eine Verbindung überträgt Weldall höchstens 10 MB pro Anfrage, in beide Richtungen.
+- Der Agent kann höchstens 25 MB pro Datei und 100 MB pro Chat-Sitzung öffnen. Andere Dateitypen werden nicht unterstützt.
+- Ein Upload darf höchstens 100 MB pro Datei groß sein.
+- Ein Client, der der Extension die angehängten Dateien nicht meldet, kann keine Datei hochladen.
+
 :::
 
 ## Anfragelimits

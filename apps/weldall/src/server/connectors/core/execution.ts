@@ -53,6 +53,7 @@ export async function executeConnectionRequest({
         details = { ...details, provider: provider.type };
         provider.resolveUpstreamUrl({
           requestedUrl,
+          method: request.method,
           config: row.connector.providerConfig,
           selection: row.providerSelection,
           grant: provider.parseGrant(row.providerGrant),
@@ -61,6 +62,7 @@ export async function executeConnectionRequest({
       async run({ row, provider, credentials, grant, assertCurrent }) {
         const upstreamUrl = provider.resolveUpstreamUrl({
           requestedUrl,
+          method: request.method,
           config: row.connector.providerConfig,
           selection: row.providerSelection,
           grant,

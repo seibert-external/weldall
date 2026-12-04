@@ -1,16 +1,20 @@
 import { z } from "zod";
-import { emailSchema, providerConfigSchema } from "@/server/auth/oidc-config";
+import {
+  defaultButton,
+  emailSchema,
+  parseDomains,
+  providerConfigSchema,
+} from "@/server/auth/oidc-config";
 
 const provider = providerConfigSchema.shape;
 export const parseScopes = (value: string) => value.trim().split(/\s+/).filter(Boolean);
-export const parseDomains = (value: string) => value.split(/[\s,]+/).filter(Boolean);
 
 export const setupFormDefaults = {
   token: "",
   adminEmail: "",
   name: "",
-  buttonLabel: "Continue with SSO",
-  buttonColor: "#2563eb",
+  buttonLabel: defaultButton.label,
+  buttonColor: defaultButton.color,
   issuer: "",
   discoveryUrl: "",
   clientId: "",

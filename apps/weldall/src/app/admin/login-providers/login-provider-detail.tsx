@@ -235,6 +235,7 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
   }
 
   const editing = Boolean(provider);
+  const locked = Boolean(provider?.environmentManaged);
   const field = (
     name: TextFieldName,
     label: string,
@@ -318,6 +319,12 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
               set.
             </Text>
           )}
+          {locked ? (
+            <Text color="secondary">
+              Installed from the environment: issuer, discovery URL, client and allowed domains are
+              read-only.
+            </Text>
+          ) : null}
         </div>
         <Card padding={6}>
           <form
@@ -347,6 +354,7 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
               {field("discoveryUrl", "Discovery URL override", setupFieldSchemas.discoveryUrl, {
                 optional: true,
                 description: "Leave empty to discover configuration from the issuer.",
+                isDisabled: locked,
               })}
               <div className="grid gap-2">
                 <TextInput
@@ -363,7 +371,7 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
                   variant="secondary"
                 />
               </div>
-              {field("clientId", "Client ID", setupFieldSchemas.clientId)}
+              {field("clientId", "Client ID", setupFieldSchemas.clientId, { isDisabled: locked })}
               {field(
                 "clientSecret",
                 editing ? "Client secret (write-only; blank keeps existing)" : "Client secret",
@@ -377,6 +385,7 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
                   optional: true,
                   description:
                     "Optional for disabled drafts. IaC manages public configuration, never this secret.",
+                  isDisabled: locked,
                 },
               )}
               <form.Field
@@ -409,6 +418,7 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
                 optional: true,
                 description:
                   "Comma-separated exact domains. Leave empty to trust all verified emails.",
+                isDisabled: locked,
               })}
               <form.Field name="enabled">
                 {(fieldApi) => (
