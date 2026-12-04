@@ -32,6 +32,7 @@ export async function POST(request: Request) {
               connector: z.string().max(120),
               name: z.string().max(120),
               reconnect: z.string().max(160).optional(),
+              site: z.string().max(300).optional(),
             })
             .strict(),
         }),
