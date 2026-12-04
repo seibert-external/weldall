@@ -40,6 +40,12 @@ const WHAT: Partial<Record<Field, string>> = {
   modelAppModels: "Models from the model app this group may use, one per line, as provider/model.",
 };
 
+// The default policy's own wording where the group's would be wrong.
+const DEFAULT_WHAT: Partial<Record<Field, string>> = {
+  modelAppModels:
+    "The models from the model app everyone may use when none of their groups lists any, one per line, as provider/model.",
+};
+
 // How a group's value combines with the default and with a person's other groups.
 const GROUP_RULE: Partial<Record<Field, string>> = {
   approvalMode: "If a person's groups differ, the most permissive mode wins.",
@@ -72,7 +78,12 @@ export function ClientPolicyFields({
   onChange: (draft: ClientPolicyDraft) => void;
 }) {
   const hint = (key: Field) =>
-    [WHAT[key], kind === "group" ? GROUP_RULE[key] : undefined].filter(Boolean).join(" ");
+    [
+      (kind === "default" && DEFAULT_WHAT[key]) || WHAT[key],
+      kind === "group" ? GROUP_RULE[key] : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ");
   const set =
     <K extends keyof ClientPolicyDraft>(key: K) =>
     (value: string) =>

@@ -4,10 +4,10 @@ import { z } from "zod";
 /**
  * Contract of `POST /api/app-host/v1/audit-events`: an app host (a separate service registered in
  * Weldall as a resource, such as the registry, that keeps apps as repositories on the
- * organisation's Git host) reports the Git and app registry audit events of its resource. It
- * authenticates as a Weldall machine client that holds {@link APP_HOST_SCOPE} and is allowed for
- * its own resource, and names that resource in every report. Errors use the OAuth error body
- * `{ error, error_description }`.
+ * organisation's Git host, or a model app) reports the Git, app registry and model credential
+ * audit events of its resource. It authenticates as a Weldall machine client that holds
+ * {@link APP_HOST_SCOPE} and is allowed for its own resource, and names that resource in every
+ * report. Errors use the OAuth error body `{ error, error_description }`.
  *
  * This file is the authority. An app host keeps a copy with its client (the registry's
  * `src/app-host.ts`); change it when this contract changes, additively only, because app hosts

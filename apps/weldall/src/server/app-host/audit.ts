@@ -22,8 +22,8 @@ import { appHostAuditEventRequestSchema } from "./contract";
 /**
  * `POST /api/app-host/v1/audit-events`: an app host reports the audit events of its apps
  * (repository creation and registration, owner assignment, pushes, fetches, pull requests, git credentials, set-up
- * checks, re-verification) into Weldall's audit log, with the metadata schemas of
- * `audit/git-metadata.ts`. The contract is `./contract.ts`.
+ * checks, re-verification), and a model app those of its model credentials, into Weldall's audit log, with the
+ * metadata schemas of `audit/git-metadata.ts`. The contract is `./contract.ts`.
  *
  * - The person (`subject`, a Weldall user id) is the entry's actor; without one (only possible for
  *   rejections and checks) the machine client is. The reporting machine client is always recorded
