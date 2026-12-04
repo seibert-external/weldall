@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   db,
   ensureSystemScopes,
@@ -226,6 +226,8 @@ async function read(token: string, body: unknown, proofKey = machineKey): Promis
 }
 
 describe("machine model app models", () => {
+  beforeEach(() => setDefaultPolicy(null));
+
   it("returns the union of the person's groups", async () => {
     const response = await read(await machineToken(), { subject });
     expect(response.status).toBe(200);
@@ -251,7 +253,6 @@ describe("machine model app models", () => {
     });
     const response = await read(await machineToken(), { subject: loneSubject });
     await expect(response.json()).resolves.toMatchObject({ models: ["p/delta"] });
-    await setDefaultPolicy(null);
   });
 
   it("returns null when no policy lists models", async () => {
@@ -275,6 +276,22 @@ describe("machine model app models", () => {
     const response = await read(token, { subject }, bareKey);
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toMatchObject({ error: "insufficient_scope" });
+  });
+
+  it("answers 401 when the key is revoked after the token was issued", async () => {
+    const token = await machineToken();
+    const where = { machineClientId_kid: { machineClientId: machineId, kid: "current" } };
+    await db.machineClientKey.update({
+      where,
+      data: { revokedAt: new Date(), revokedBy: actorId },
+    });
+    try {
+      const response = await read(token, { subject });
+      expect(response.status).toBe(401);
+      await expect(response.json()).resolves.toMatchObject({ error: "invalid_token" });
+    } finally {
+      await db.machineClientKey.update({ where, data: { revokedAt: null, revokedBy: null } });
+    }
   });
 
   it("rejects a body with extra fields", async () => {

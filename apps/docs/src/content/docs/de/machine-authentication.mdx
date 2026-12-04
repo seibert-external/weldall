@@ -130,9 +130,12 @@ Eine erfolgreiche Antwort lautet `{ "models": ["provider/model", ...], "evaluate
 
 | Status | Fehler                    | Bedeutung                                                                                                                                  |
 | ------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | `invalid_request`         | Der Body ist kein JSON der Form `{ "subject": "..." }` oder zu groß.                                                                       |
 | 404    | `not_found`               | Die Benutzerkennung ist unbekannt oder hat keine verifizierte E-Mail-Adresse.                                                              |
 | 403    | `insufficient_scope`      | Der Machine Client hält `weldall:model-app-models-read` nicht.                                                                             |
 | 503    | `temporarily_unavailable` | Ein Gruppen-Provider kann nicht ausgewertet werden. Nach dem Header `retry-after: 30` erneut versuchen; die Antwort enthält kein `models`. |
+
+Ein nach der Ausstellung des Tokens widerrufener Schlüssel oder entfernter Scope führt zu `401 invalid_token`.
 
 ## Audit-Ereignisse einer Ressource melden
 

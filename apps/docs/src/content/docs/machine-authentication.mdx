@@ -130,9 +130,12 @@ A successful response is `{ "models": ["provider/model", ...], "evaluatedAt": ".
 
 | Status | Error                     | Meaning                                                                                                         |
 | ------ | ------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 400    | `invalid_request`         | The body is not JSON of the form `{ "subject": "..." }`, or is too large.                                       |
 | 404    | `not_found`               | The subject is unknown or has no verified email.                                                                |
 | 403    | `insufficient_scope`      | The machine does not hold `weldall:model-app-models-read`.                                                      |
 | 503    | `temporarily_unavailable` | A group provider cannot be evaluated. Retry after the `retry-after: 30` header; the answer carries no `models`. |
+
+A key revoked, or the scope removed, after the token was issued answers `401 invalid_token`.
 
 ## Report audit events for a resource
 
