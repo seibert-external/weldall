@@ -61,7 +61,7 @@ export function validateResources({
       expectedCloudId !== undefined
         ? "This connection's Atlassian site is no longer approved for this connector or no longer authorized. A connection cannot switch sites."
         : open.length > 1
-          ? "Your Atlassian account approved several sites for this connector that are not connected yet, so Weldall cannot tell which one you chose. Remove the app at https://id.atlassian.com/manage-profile/apps and connect again, approving one site."
+          ? "Your Atlassian account approved several sites for this connector that are not connected yet, so Weldall cannot tell which one you chose. Removing the app at https://id.atlassian.com/manage-profile/apps resets this, but also disconnects your other Atlassian connections for it until you reconnect them one site at a time."
           : resources.some((resource) => !policy.allowedCloudIds.includes(resource.id))
             ? "The Atlassian site you approved is not allowed for this connector. Ask your Weldall administrator to allow it."
             : allowed.length

@@ -686,7 +686,7 @@ export async function completeConnection({
   try {
     if (!code) throw new ConnectorError("invalid_callback", "Authorization code missing.");
     const connections = await db.connection.findMany({
-      where: { ownerId: a.ownerId, connectorId: a.connectorId },
+      where: { ownerId: a.ownerId, connectorId: a.connectorId, accessMode: "OWNER_ONLY" },
       select: { id: true, accountId: true, providerGrant: true },
     });
     const previous = connections.find((connection) => connection.id === a.connectionId);
@@ -900,6 +900,11 @@ export async function completeConnection({
       },
       "Connector grant validation or persistence failed",
     );
+    if (error instanceof ConnectorError)
+      await db.connectionAuthorization.updateMany({
+        where: { id: a.id, status: "NEEDS_REVOCATION" },
+        data: { failureReason: error.message },
+      });
     await writeConnectorAuditLog({
       tx: db,
       actor,

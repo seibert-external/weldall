@@ -336,6 +336,17 @@ describe("Atlassian authorization and rotation", () => {
         siteName: "Other",
       });
     });
+    it("merges product entries of the bound site next to another site", async () => {
+      resources = [{ ...otherResource, scopes: [] }, resource, otherResource];
+      expect(
+        (
+          await complete({
+            connections: [],
+            previousGrant: { ...grant(), cloudId: otherSite } as ReturnType<typeof grant>,
+          })
+        ).grant,
+      ).toMatchObject({ cloudId: otherSite, products: ["jira"] });
+    });
     it("takes product permissions from the bound site only", async () => {
       resources = [resource, { ...otherResource, scopes: [] }];
       await expect(complete(connectedTo(site))).rejects.toBeInstanceOf(RejectedProviderCredentials);

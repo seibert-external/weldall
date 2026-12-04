@@ -846,9 +846,10 @@ describe.skipIf(!approvedTarget)(
       );
       providerCompletion.mockRestore();
       expect((await db.connection.findUniqueOrThrow({ where: { id: f.id } })).status).toBe("READY");
-      expect((await getAuthorizationAttempt({ actor, id: next.attempt.id })).status).toBe(
-        "NEEDS_REVOCATION",
-      );
+      expect(await getAuthorizationAttempt({ actor, id: next.attempt.id })).toMatchObject({
+        status: "NEEDS_REVOCATION",
+        failureReason: "Connection changed or a different provider account was selected.",
+      });
       const successful = await authorize({ key: f.key, name: f.key, reconnect: f.id });
       vi.mocked(completeGoogle).mockResolvedValueOnce({
         accountId: "google-account",
