@@ -89,12 +89,12 @@ export function mergeClientPolicies(
   // Organization-wide: a group cannot set it.
   if (defaultPolicy?.modelKey) merged.modelKey = defaultPolicy.modelKey;
 
-  // Groups' models are combined; the default's apply only when no group sets any. The url is the
-  // default's alone.
-  const groupModels = set("modelApp").flatMap((entry) => entry.models);
-  const modelAppModels = groupModels.length
-    ? [...new Set(groupModels)]
-    : defaultPolicy?.modelApp?.models;
+  // Groups only add models to the default's list. Without a default list every model is allowed,
+  // so the groups' lists add nothing. The url is the default's alone.
+  const defaultModels = defaultPolicy?.modelApp?.models;
+  const modelAppModels = defaultModels
+    ? [...new Set([...defaultModels, ...set("modelApp").flatMap((entry) => entry.models)])]
+    : undefined;
   if (defaultPolicy?.modelApp?.url || modelAppModels) {
     merged.modelApp = {};
     if (defaultPolicy?.modelApp?.url) merged.modelApp.url = defaultPolicy.modelApp.url;

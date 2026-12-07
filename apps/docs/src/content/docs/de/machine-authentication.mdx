@@ -126,7 +126,7 @@ const response = await fetch(endpoint, {
 });
 ```
 
-Eine erfolgreiche Antwort lautet `{ "models": ["provider/model", ...], "evaluatedAt": "..." }`. Die Modelle sind die Vereinigung der Modelle der Gruppen der Person, oder die Modelle des Standards, wenn keine Gruppe welche nennt. `models` ist `null`, wenn keine Richtlinie Modelle nennt; die Person ist dann nicht eingeschränkt. Die Antwort ist mit `no-store` markiert; der Aufrufer kann selbst kurzzeitig cachen.
+Eine erfolgreiche Antwort lautet `{ "models": ["provider/model", ...], "evaluatedAt": "..." }`. Die Modelle sind die des Standards plus die der Gruppen der Person. `models` ist `null`, wenn der Standard keine Modelle nennt; die Person ist dann nicht eingeschränkt. Die Antwort ist mit `no-store` markiert; der Aufrufer kann selbst kurzzeitig cachen.
 
 | Status | Fehler                    | Bedeutung                                                                                                                                  |
 | ------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |

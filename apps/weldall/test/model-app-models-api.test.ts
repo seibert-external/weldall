@@ -228,22 +228,24 @@ async function read(token: string, body: unknown, proofKey = machineKey): Promis
 describe("machine model app models", () => {
   beforeEach(() => setDefaultPolicy(null));
 
-  it("returns the union of the person's groups", async () => {
+  it("adds the person's groups' models to the default's", async () => {
+    await setDefaultPolicy({
+      version: 1,
+      modelApp: { url: "https://models.example.com", models: ["p/delta", "p/beta"] },
+    });
     const response = await read(await machineToken(), { subject });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.json();
-    expect(body.models).toEqual(["p/beta", "p/gamma", "p/alpha"]);
+    expect(body.models).toEqual(["p/delta", "p/beta", "p/gamma", "p/alpha"]);
     expect(body.evaluatedAt).toEqual(expect.any(String));
   });
 
-  it("returns the groups' models when the default has no url", async () => {
-    await setDefaultPolicy({ version: 1, approvalMode: "auto" });
+  it("returns null when the default lists no models, whatever the groups list", async () => {
+    await setDefaultPolicy({ version: 1, modelApp: { url: "https://models.example.com" } });
     const response = await read(await machineToken(), { subject });
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      models: ["p/beta", "p/gamma", "p/alpha"],
-    });
+    await expect(response.json()).resolves.toMatchObject({ models: null });
   });
 
   it("returns the default's models when no group lists any", async () => {

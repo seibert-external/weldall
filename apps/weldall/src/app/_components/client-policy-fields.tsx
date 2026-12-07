@@ -37,13 +37,14 @@ const WHAT: Partial<Record<Field, string>> = {
   modelKeyHosts:
     "Your model servers, one host per line. The app's AI tools may never ask them for the key. The URL's host must be one of them.",
   modelAppUrl: "Where the desktop app gets models: the model app's address.",
-  modelAppModels: "Models from the model app this group may use, one per line, as provider/model.",
+  modelAppModels:
+    "Models from the model app this group may use in addition to the default's, one per line, as provider/model.",
 };
 
 // The default policy's own wording where the group's would be wrong.
 const DEFAULT_WHAT: Partial<Record<Field, string>> = {
   modelAppModels:
-    "The models from the model app everyone may use when none of their groups lists any, one per line, as provider/model.",
+    "The models from the model app everyone may use, one per line, as provider/model. Leave empty to allow every model.",
 };
 
 // How a group's value combines with the default and with a person's other groups.
@@ -56,7 +57,8 @@ const GROUP_RULE: Partial<Record<Field, string>> = {
   extensions:
     "Per extension, On in any of a person's groups wins; the default's other extensions stay.",
   models: "Allowed models from all of a person's groups are combined.",
-  modelAppModels: "Combined across groups; the default applies only if no group sets it.",
+  modelAppModels:
+    "Added to the default's models. Has no effect while the default lists none, because then every model is allowed.",
 };
 
 const INTRO: Record<ClientPolicyKind, string> = {

@@ -115,23 +115,28 @@ describe("client policy", () => {
     expect(mergeClientPolicies(null, [{ version: 1 }])).not.toHaveProperty("modelApp");
   });
 
-  it("combines the groups' model app models and ignores the default's", () => {
+  it("adds the groups' model app models to the default's", () => {
     const merged = mergeClientPolicies(
       { version: 1, modelApp: { url: "https://model-app.example.com", models: ["a/x"] } },
       [
         { version: 1, modelApp: { models: ["a/y", "b/z"] } },
-        { version: 1, modelApp: { models: ["b/z", "a/w"] } },
+        { version: 1, modelApp: { models: ["b/z", "a/w", "a/x"] } },
       ],
     );
     expect(merged.modelApp).toEqual({
       url: "https://model-app.example.com",
-      models: ["a/y", "b/z", "a/w"],
+      models: ["a/x", "a/y", "b/z", "a/w"],
     });
   });
 
-  it("keeps the groups' model app models without a url", () => {
-    const merged = mergeClientPolicies(null, [{ version: 1, modelApp: { models: ["a/y"] } }]);
-    expect(merged.modelApp).toEqual({ models: ["a/y"] });
+  it("ignores the groups' model app models when the default allows every model", () => {
+    const group = { version: 1 as const, modelApp: { models: ["a/y"] } };
+    expect(mergeClientPolicies(null, [group])).not.toHaveProperty("modelApp");
+    expect(
+      mergeClientPolicies({ version: 1, modelApp: { url: "https://model-app.example.com" } }, [
+        group,
+      ]).modelApp,
+    ).toEqual({ url: "https://model-app.example.com" });
   });
 
   it("rejects a model key in a group policy", () => {

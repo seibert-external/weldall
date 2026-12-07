@@ -126,7 +126,7 @@ const response = await fetch(endpoint, {
 });
 ```
 
-A successful response is `{ "models": ["provider/model", ...], "evaluatedAt": "..." }`. The models are the union of the person's groups' models, or the default's models when no group lists any. `models` is `null` when no policy lists models, which means the person is not limited. Responses are marked `no-store`; a caller may apply its own short cache.
+A successful response is `{ "models": ["provider/model", ...], "evaluatedAt": "..." }`. The models are the default's models plus those of the person's groups. `models` is `null` when the default lists no models, which means the person is not limited. Responses are marked `no-store`; a caller may apply its own short cache.
 
 | Status | Error                     | Meaning                                                                                                         |
 | ------ | ------------------------- | --------------------------------------------------------------------------------------------------------------- |
