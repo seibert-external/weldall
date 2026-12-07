@@ -1718,6 +1718,9 @@
         "shell": {
           "type": "boolean"
         },
+        "ownModels": {
+          "type": "boolean"
+        },
         "sandbox": {
           "type": "boolean"
         },
@@ -1836,6 +1839,9 @@
           }
         },
         "shell": {
+          "type": "boolean"
+        },
+        "ownModels": {
           "type": "boolean"
         },
         "sandbox": {

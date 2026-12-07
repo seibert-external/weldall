@@ -15,6 +15,7 @@ describe("client policy draft", () => {
       approvalMode: "smart_approve" as const,
       shell: false,
       sandbox: true,
+      ownModels: false,
       homeSkills: ["basics.search", "expenses.review"],
       extensions: { developer: false },
       models: {
@@ -85,5 +86,13 @@ describe("client policy draft", () => {
     expect(policyFromDraft("group", draft, null)).toEqual({
       policy: { version: 1, instructions: "Be brief." },
     });
+  });
+
+  it("removes own models from the stored policy when the switch is cleared", () => {
+    const stored = { version: 1 as const, shell: true, ownModels: false };
+    const draft = { ...draftFromPolicy(stored), ownModels: "unset" as const };
+    const result = policyFromDraft("group", draft, stored);
+    expect(result).toEqual({ policy: { version: 1, shell: true } });
+    expect(result).not.toHaveProperty("policy.ownModels");
   });
 });

@@ -93,6 +93,31 @@ describe("client policy", () => {
     expect(mergeClientPolicies(null, [{ version: 1, homeSkills: [] }]).homeSkills).toEqual([]);
   });
 
+  it("turns own models off from the default when no group sets it", () => {
+    expect(mergeClientPolicies({ version: 1, ownModels: false }, [{ version: 1 }]).ownModels).toBe(
+      false,
+    );
+  });
+
+  it("lets a group that allows own models win over one that forbids them", () => {
+    const merged = mergeClientPolicies({ version: 1 }, [
+      { version: 1, ownModels: false },
+      { version: 1, ownModels: true },
+    ]);
+    expect(merged.ownModels).toBe(true);
+  });
+
+  it("lets a group replace the default's own models value", () => {
+    const merged = mergeClientPolicies({ version: 1, ownModels: true }, [
+      { version: 1, ownModels: false },
+    ]);
+    expect(merged.ownModels).toBe(false);
+  });
+
+  it("leaves own models out when no policy sets it", () => {
+    expect(mergeClientPolicies({ version: 1 }, [{ version: 1 }])).not.toHaveProperty("ownModels");
+  });
+
   it("merges neither home skills nor model key when no policy sets them", () => {
     const merged = mergeClientPolicies({ version: 1, shell: true }, [{ version: 1, shell: false }]);
     expect(merged).not.toHaveProperty("homeSkills");
