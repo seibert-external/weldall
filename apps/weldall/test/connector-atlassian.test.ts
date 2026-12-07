@@ -215,6 +215,22 @@ describe("Atlassian policy and provider boundary", () => {
       }),
     ).toMatchObject({ products: ["confluence"], scopes: confluenceScopes });
   });
+  it("rejects a Confluence selection when the site lists no Confluence scope", () => {
+    const confluenceScopes = canonicalScopes([...requiredScopes, "read:page:confluence"]);
+    expect(() =>
+      validateResources({
+        config: {
+          ...config,
+          products: ["confluence"],
+          allowedScopes: ["read:page:confluence"],
+          defaultScopes: [],
+        },
+        selection: { scopes: confluenceScopes },
+        credentials: { ...credentials, grantedScopes: confluenceScopes },
+        resources: [{ ...resource, scopes: ["read:issue-details:jira"] }],
+      }),
+    ).toThrow(expect.objectContaining({ code: "grant_mismatch" }));
+  });
   it.each(["read:unknown:jira", "read:unknown:confluence", "read:page:other"])(
     "rejects unreviewed scope %s",
     (scope) => {

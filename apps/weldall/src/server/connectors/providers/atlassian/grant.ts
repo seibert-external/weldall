@@ -64,8 +64,8 @@ export function validateResources({
     const scopes = productScopes.filter((id) =>
       scopeCatalog.some((scope) => scope.id === id && scope.product === product),
     );
-    // accessible-resources omits some granted scopes (read:folder:confluence,
-    // read:hierarchical-content:confluence); token scopes are already checked exactly above.
+    // accessible-resources omits some granted Confluence scopes (read:folder, read:hierarchical-content),
+    // so it only proves the product is enabled on the site, not each scope.
     return scopes.some((scope) => resourceScopes.includes(scope));
   });
   logger.debug(
