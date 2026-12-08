@@ -169,11 +169,25 @@ function openBaoKeyName(connectorId: string | undefined): string {
   return `weldall-connector-${connectorId}`;
 }
 
-function openBaoConfiguration(operation: EnvelopeOperation) {
+export type OpenBaoFailure =
+  | "openbao_configuration_missing"
+  | "openbao_configuration_invalid"
+  | "openbao_timeout"
+  | "openbao_unavailable"
+  | "openbao_rejected"
+  | "openbao_response_invalid";
+export type OpenBaoResult<T> = { ok: true; value: T } | { ok: false; reason: OpenBaoFailure };
+export interface OpenBaoConfiguration {
+  origin: string;
+  token: string;
+}
+const openBaoFailure = (reason: OpenBaoFailure) => ({ ok: false as const, reason });
+
+/** Reads the deployment credential at operation time; never logs or returns it in a failure. */
+export function readOpenBaoConfiguration(): OpenBaoResult<OpenBaoConfiguration> {
   const host = process.env.WELDALL_OPENBAO_HOST;
   const token = process.env.WELDALL_OPENBAO_TOKEN;
-  if (!host || !token)
-    throw createEnvelopeError({ code: "openbao_configuration_missing", operation });
+  if (!host || !token) return openBaoFailure("openbao_configuration_missing");
   try {
     const url = new URL(host);
     const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -192,14 +206,62 @@ function openBaoConfiguration(operation: EnvelopeOperation) {
         )) ||
       !/^[\x21-\x7e]+$/.test(token)
     )
-      throw new Error();
-    return { origin: url.origin, token };
+      return openBaoFailure("openbao_configuration_invalid");
+    return { ok: true, value: { origin: url.origin, token } };
   } catch {
-    throw createEnvelopeError({ code: "openbao_configuration_invalid", operation });
+    return openBaoFailure("openbao_configuration_invalid");
   }
 }
 
 /** One bounded request, including response consumption. Never retries or follows redirects. */
+export async function openBaoPost({
+  configuration: { origin, token },
+  path,
+  body,
+}: {
+  configuration: OpenBaoConfiguration;
+  path: string;
+  body: Record<string, string>;
+}): Promise<OpenBaoResult<unknown>> {
+  const signal = AbortSignal.timeout(5_000);
+  try {
+    const response = await fetch(`${origin}/v1/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Vault-Token": token },
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return openBaoFailure(response.status >= 500 ? "openbao_unavailable" : "openbao_rejected");
+    }
+    // Expected responses are small (a wrapped 32-byte key, token metadata); bound a hostile one.
+    const reader = response.body?.getReader();
+    if (!reader) return openBaoFailure("openbao_response_invalid");
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        length += chunk.value.length;
+        if (length > 16_384) return openBaoFailure("openbao_response_invalid");
+        chunks.push(chunk.value);
+      }
+      try {
+        return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) };
+      } catch {
+        return openBaoFailure("openbao_response_invalid");
+      }
+    } finally {
+      await reader.cancel();
+    }
+  } catch {
+    return openBaoFailure(signal.aborted ? "openbao_timeout" : "openbao_unavailable");
+  }
+}
+
 async function transitRequest({
   operation,
   context,
@@ -209,56 +271,16 @@ async function transitRequest({
   context: EnvelopeContext;
   body: Record<string, string>;
 }): Promise<unknown> {
-  const { origin, token } = openBaoConfiguration(operation);
+  const configuration = readOpenBaoConfiguration();
+  if (!configuration.ok) throw createEnvelopeError({ code: configuration.reason, operation });
   const key = encodeURIComponent(openBaoKeyName(context.connectorId));
-  const signal = AbortSignal.timeout(5_000);
-  try {
-    const response = await fetch(
-      `${origin}/v1/transit/${operation === "wrap" ? "encrypt" : "decrypt"}/${key}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Vault-Token": token },
-        body: JSON.stringify(body),
-        redirect: "error",
-        signal,
-      },
-    );
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw createEnvelopeError({
-        code: response.status >= 500 ? "openbao_unavailable" : "openbao_rejected",
-        operation,
-      });
-    }
-    // Transit responses contain only a wrapped 32-byte key; bound even a hostile response.
-    const reader = response.body?.getReader();
-    if (!reader) throw createEnvelopeError({ code: "openbao_response_invalid", operation });
-    const chunks: Uint8Array[] = [];
-    let length = 0;
-    try {
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        length += chunk.value.length;
-        if (length > 16_384)
-          throw createEnvelopeError({ code: "openbao_response_invalid", operation });
-        chunks.push(chunk.value);
-      }
-      try {
-        return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      } catch {
-        throw createEnvelopeError({ code: "openbao_response_invalid", operation });
-      }
-    } finally {
-      await reader.cancel();
-    }
-  } catch (error) {
-    if (error instanceof EnvelopeEncryptionError) throw error;
-    throw createEnvelopeError({
-      code: signal.aborted ? "openbao_timeout" : "openbao_unavailable",
-      operation,
-    });
-  }
+  const result = await openBaoPost({
+    configuration: configuration.value,
+    path: `transit/${operation === "wrap" ? "encrypt" : "decrypt"}/${key}`,
+    body,
+  });
+  if (!result.ok) throw createEnvelopeError({ code: result.reason, operation });
+  return result.value;
 }
 
 const openBaoClient = {

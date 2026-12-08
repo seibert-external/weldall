@@ -31,7 +31,7 @@ Keep the initial integration deliberately fixed:
 - Transit mount: `transit/`
 - Key prefix: `weldall-connector-`
 - Key type: `aes256-gcm96`
-- No namespace, custom mount, AppRole login, token renewal, or provider-specific connector fields
+- No namespace, custom mount, AppRole login, or provider-specific connector fields
 - No OpenBao client dependency; use the Node.js `fetch` implementation already available in the supported runtimes
 
 Operators must enable the Transit engine before use and grant the Weldall token only these data-plane capabilities:
@@ -47,6 +47,18 @@ path "transit/decrypt/weldall-connector-*" {
 ```
 
 The token does not need access to `transit/keys/*`, secret values, mounts, policies, or administration endpoints.
+
+## Token renewal
+
+OpenBao caps an ordinary token's lifetime (`max_lease_ttl`, 768 hours by default), so a deployment token that is never renewed expires and takes every OpenBao-backed connector with it. The supported long-lived credential is a periodic token: each `POST /v1/auth/token/renew-self` resets its lifetime to the period, with no maximum.
+
+- `startOpenBaoTokenRenewal` (`apps/weldall/src/server/connectors/openbao-token.ts`) runs from `instrumentation.ts` in the Node.js runtime. Without both variables it does nothing; with an invalid configuration it logs once and does nothing.
+- The first renewal starts with the server but is not awaited: Next.js holds requests until `register` returns, and OpenBao must stay an operation-time dependency. A failed renewal never fails startup or readiness.
+- The next renewal follows the lifetime the response reports: daily, or after a third of a shorter lifetime (at least one minute). A transient failure is retried after an hour, a rejection (`4xx`: non-renewable, revoked, or not permitted) after a day.
+- Renewal is idempotent, so several Weldall instances need no coordination.
+- The request uses the same bounded client as Transit. The response repeats the token in `auth.client_token`; only `auth.lease_duration` is read, and only the lifetime or a fixed failure reason is logged (`connector.openbao_token.renewed`, `connector.openbao_token.renewal_failed`).
+- Weldall never creates, replaces, or revokes tokens. Renewal needs `update` on `auth/token/renew-self`, which the built-in `default` policy grants.
+- The schedule lives in the server process. A platform that suspends idle instances may skip renewals; there the operator renews the token or uses one that outlasts the idle periods.
 
 ## Key identity and lifecycle
 
@@ -187,6 +199,8 @@ Primary files and responsibilities:
   - Display provider-specific labels instead of always showing the local provider
 - `apps/cli/src/iac/manifest.ts` and `schemas/weldall-manifest-v1.schema.json`
   - Accept and round-trip `OPENBAO` without additional configuration
+- `apps/weldall/src/server/connectors/openbao-token.ts` and `apps/weldall/src/instrumentation.ts`
+  - Deployment-token renewal and its schedule
 - `.env.example`, setup documentation, connector documentation, and German equivalents
   - Deployment variables, Transit policy, lazy key lifecycle, rotation, deletion, and outage behavior
 - `AGENTS.md`

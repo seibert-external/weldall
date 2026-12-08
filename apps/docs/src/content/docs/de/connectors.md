@@ -207,6 +207,14 @@ path "transit/encrypt/weldall-connector-*" { capabilities = ["create", "update"]
 path "transit/decrypt/weldall-connector-*" { capabilities = ["update"] }
 ```
 
+Läuft das Token ab, gib Weldall ein verlängerbares, am besten ein [periodisches Token](https://openbao.org/docs/concepts/tokens/#periodic-tokens). Weldall verlängert sein eigenes Token beim Serverstart und danach mindestens einmal täglich, bei einer Laufzeit unter drei Tagen entsprechend früher. Ein periodisches Token bleibt so gültig, solange Weldall läuft. Die eingebaute `default`-Policy erlaubt das; ein Token ohne sie braucht zusätzlich:
+
+```hcl
+path "auth/token/renew-self" { capabilities = ["update"] }
+```
+
+Jede Verlängerung schreibt die Restlaufzeit als `connector.openbao_token.renewed` ins Log. Eine fehlgeschlagene Verlängerung erscheint als `connector.openbao_token.renewal_failed` und wird innerhalb einer Stunde wiederholt, oder am nächsten Tag, wenn OpenBao die Verlängerung ablehnt; Weldall läuft in beiden Fällen weiter. Solange Weldall gestoppt ist, kann es nicht verlängern: Läuft das Token währenddessen ab, musst du es ersetzen. Ein nicht verlängerbares Token, etwa eines ohne Ablauf, funktioniert weiter; Weldall protokolliert dann einmal täglich die abgelehnte Verlängerung.
+
 Weldall benötigt OpenBao nur beim Verschlüsseln und Entschlüsseln der Verbindungsdaten. Fehlt eine Variable, ist OpenBao nicht erreichbar oder wird das Token abgelehnt, schlägt der betroffene Vorgang mit HTTP `503` fehl. Die Fehlermeldung enthält keine geheimen Daten. Weldall startet trotzdem, Connectoren lassen sich weiterhin verwalten und `LOCAL_ENV`-Connectoren bleiben nutzbar.
 
-Sichere OpenBao zusätzlich zur PostgreSQL-Datenbank. Weldall rotiert oder löscht keine Transit-Schlüssel automatisch. Wenn du einen Connector gelöscht hast und seinen Schlüssel nicht mehr brauchst, entferne den zugehörigen `weldall-connector-*`-Schlüssel selbst in OpenBao.
+Sichere OpenBao zusätzlich zur PostgreSQL-Datenbank. Weldall rotiert oder löscht keine Transit-Schlüssel automatisch und ersetzt sein Token nie. Wenn du einen Connector gelöscht hast und seinen Schlüssel nicht mehr brauchst, entferne den zugehörigen `weldall-connector-*`-Schlüssel selbst in OpenBao.
