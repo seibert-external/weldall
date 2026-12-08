@@ -1875,6 +1875,69 @@ describe("IaC database transaction contracts", () => {
     }
   });
 
+  it("retries a serialization failure and reports an exhausted retry as a conflict", async () => {
+    const workspaceId = randomUUID();
+    const key = `${prefix}:serialization-retry`;
+    const manifest = parseDesiredState({
+      apiVersion: "weldall.dev/v1",
+      workspace: {
+        id: workspaceId,
+        name: `${prefix}-serialization-workspace`,
+        issuer: "https://weldall.example.com",
+      },
+      scopes: { retried: { key, description: "Retried" } },
+    });
+    const runner = await db.machineClient.findUniqueOrThrow({
+      where: { clientId: `${prefix}-apply-runner` },
+      include: { keys: true },
+    });
+    const iacActor: IacActor = {
+      clientId: runner.clientId,
+      keyId: runner.keys[0]!.kid,
+      keyThumbprint: runner.keys[0]!.thumbprint,
+      requestId: `${prefix}-serialization-request`,
+    };
+    const plan = await planIac(manifest);
+    const request = {
+      manifest,
+      plannedRevision: plan.revision,
+      configDigest: plan.configDigest,
+      planDigest: plan.digest,
+      operationId: randomUUID(),
+    };
+    const name = `serialization_failure_${runId}`;
+    // Four failures: three attempts exhaust the first apply, the rerun succeeds on its second attempt.
+    await db.$executeRawUnsafe(`CREATE SEQUENCE "${name}"`);
+    await db.$executeRawUnsafe(`
+      CREATE FUNCTION "${name}"() RETURNS trigger AS $$
+      BEGIN
+        IF NEW."eventType" = 'iac.apply.succeeded' AND NEW."requestId" = '${iacActor.requestId}'
+          AND nextval('"${name}"') <= 4 THEN
+          RAISE EXCEPTION 'injected serialization failure' USING ERRCODE = 'serialization_failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+    await db.$executeRawUnsafe(`
+      CREATE TRIGGER "${name}" BEFORE INSERT ON "AuditEvent"
+      FOR EACH ROW EXECUTE FUNCTION "${name}"()
+    `);
+    try {
+      await expect(applyIac(request, iacActor)).rejects.toMatchObject({
+        code: "CONFLICT",
+        status: 409,
+      });
+      await expect(db.scope.count({ where: { key } })).resolves.toBe(0);
+      await expect(applyIac(request, iacActor)).resolves.toMatchObject({ resultingRevision: 1 });
+      await expect(db.scope.count({ where: { key } })).resolves.toBe(1);
+    } finally {
+      await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${name}" ON "AuditEvent"`);
+      await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${name}"()`);
+      await db.$executeRawUnsafe(`DROP SEQUENCE IF EXISTS "${name}"`);
+    }
+  });
+
   it("atomically rejects replay across separately constructed PostgreSQL stores", async () => {
     const key = `${prefix}:replay`;
     const expiresAt = new Date(Date.now() + 60_000);

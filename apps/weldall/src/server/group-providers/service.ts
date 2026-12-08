@@ -2,8 +2,12 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { db, isMachineOnlySystemScope, Prisma } from "@weldall/db";
 import {
+  groupProviderColumns,
   groupProviderConfigSchema,
+  groupProviderDestination,
+  entraObjectIdSchema,
   publicGroupProvider,
+  type GroupProviderConfig,
 } from "../domain/secret-primitive-contracts";
 import { z } from "zod";
 import {
@@ -26,7 +30,11 @@ import {
   type MutationActor,
 } from "../domain/primitive-mutations";
 import { decryptProviderToken, encryptProviderToken } from "./credentials";
-import { createGroupProviderAdapter } from "./registry";
+import {
+  adapterConfigFor,
+  createGroupProviderAdapter,
+  GROUP_PROVIDER_ADAPTER_TYPES,
+} from "./registry";
 import type { GroupProviderAdapterType, GroupProviderGroup } from "./types";
 
 const MAX_GROUPS_PER_ASSIGNMENT_BATCH = 100;
@@ -38,6 +46,8 @@ export interface GroupProviderDto {
   name: string;
   adapterType: GroupProviderAdapterType;
   baseUrl: string;
+  tenantId: string | null;
+  clientId: string | null;
   enabled: boolean;
   version: number;
   hasToken: boolean;
@@ -97,6 +107,7 @@ export async function saveGroupProviderConfiguration(
   actor: MutationActor,
 ) {
   const config = groupProviderConfigSchema.parse(input.value);
+  const columns = groupProviderColumns(config);
   const current = input.id
     ? await tx.groupProvider.findUnique({ where: { id: input.id }, include: providerInclude })
     : null;
@@ -109,7 +120,11 @@ export async function saveGroupProviderConfiguration(
       "Credentials can only be provisioned in the admin UI.",
     );
   const token = input.token?.trim() ? parseProviderToken(input.token) : undefined;
-  if (current?.encryptedToken && current.baseUrl !== config.baseUrl && !token)
+  if (
+    current?.encryptedToken &&
+    groupProviderDestination(current) !== groupProviderDestination(columns) &&
+    !token
+  )
     throw new AdminDomainError(
       "INVALID_PROVIDER",
       "Changing the token destination requires a replacement token in the UI.",
@@ -127,7 +142,7 @@ export async function saveGroupProviderConfiguration(
     ? await tx.groupProvider.update({
         where: { id, version: current.version },
         data: {
-          ...config,
+          ...columns,
           ...credential,
           version: { increment: 1 },
           updatedBy: actor.id,
@@ -136,7 +151,7 @@ export async function saveGroupProviderConfiguration(
       })
     : await tx.groupProvider.create({
         data: {
-          ...config,
+          ...columns,
           ...credential,
           id,
           encryptionKeyVersion: 1,
@@ -200,12 +215,15 @@ export async function removeGroupProviderConfiguration(
   return { id: provider.id };
 }
 
+/** Connection fields of one adapter: an HTTPS origin, or an Entra ID tenant and app registration. */
+export type GroupProviderConnectionInput =
+  | { adapterType: "management-api-v1"; baseUrl: string }
+  | { adapterType: "entra-id"; tenantId: string; clientId: string };
+
 export async function createGroupProvider(
-  input: {
+  input: GroupProviderConnectionInput & {
     key: string;
     name: string;
-    adapterType: GroupProviderAdapterType;
-    baseUrl: string;
     token: string;
     enabled: boolean;
   },
@@ -234,7 +252,9 @@ export async function updateGroupProvider(
   input: {
     id: string;
     name: string;
-    baseUrl: string;
+    baseUrl?: string | undefined;
+    tenantId?: string | undefined;
+    clientId?: string | undefined;
     token?: string | undefined;
     enabled: boolean;
     expectedVersion: number;
@@ -253,9 +273,8 @@ export async function updateGroupProvider(
           expectedVersion: input.expectedVersion,
           token: input.token,
           value: {
-            ...publicGroupProvider(current),
+            ...withConnection(publicGroupProvider(current), input),
             name: parseName(input.name),
-            baseUrl: normalizeProviderBaseUrl(input.baseUrl),
             enabled: input.enabled,
           },
         },
@@ -277,50 +296,48 @@ export async function deleteGroupProvider(
 
 export async function testGroupProvider(
   input:
-    | { id: string; baseUrl?: string | undefined; token?: string | undefined }
     | {
-        key: string;
-        adapterType: GroupProviderAdapterType;
-        baseUrl: string;
-        token: string;
-      },
+        id: string;
+        baseUrl?: string | undefined;
+        tenantId?: string | undefined;
+        clientId?: string | undefined;
+        token?: string | undefined;
+      }
+    | (GroupProviderConnectionInput & { key: string; token: string }),
   actor: AdminActor,
 ): Promise<{ status: "ok"; latencyMs: number; groupCount: number }> {
   const provider =
     "id" in input
       ? await db.groupProvider.findUniqueOrThrow({ where: { id: input.id } }).then((stored) => {
-          const baseUrl = input.baseUrl ? normalizeProviderBaseUrl(input.baseUrl) : stored.baseUrl;
+          const columns = groupProviderColumns(withConnection(publicGroupProvider(stored), input));
           const replacement = input.token?.trim() ? parseProviderToken(input.token) : undefined;
-          if (baseUrl !== stored.baseUrl && !replacement)
+          if (
+            groupProviderDestination(columns) !== groupProviderDestination(stored) &&
+            !replacement
+          )
             throw new AdminDomainError(
               "INVALID_PROVIDER",
               "Testing a new destination requires a replacement token.",
             );
           return {
             ...stored,
-            baseUrl,
+            ...columns,
             token: replacement ?? decryptProviderToken(stored),
-            adapterType: z.literal("management-api-v1").parse(stored.adapterType),
             persisted: true,
           };
         })
       : {
           id: `configuration:${actor.requestId}`,
-          key: parseProviderKey(input.key),
-          adapterType: input.adapterType,
-          baseUrl: normalizeProviderBaseUrl(input.baseUrl),
+          ...groupProviderColumns(parseProviderInput({ ...input, name: input.key, enabled: true })),
           token: parseProviderToken(input.token),
-          enabled: true,
           version: 0,
           persisted: false,
         };
   const started = performance.now();
   try {
-    const connection = await createGroupProviderAdapter({
-      adapterType: provider.adapterType,
-      baseUrl: provider.baseUrl,
-      token: provider.token,
-    }).testConnection();
+    const connection = await createGroupProviderAdapter(
+      adapterConfigFor(provider, provider.token),
+    ).testConnection();
     const result = {
       status: "ok" as const,
       latencyMs: Math.max(0, Math.round(performance.now() - started)),
@@ -519,20 +536,65 @@ export function normalizeProviderBaseUrl(raw: string): string {
   }
 }
 
-function parseProviderInput(input: {
-  key: string;
-  name: string;
-  adapterType: GroupProviderAdapterType;
-  baseUrl: string;
-  enabled: boolean;
-}) {
-  return {
+function parseProviderInput(
+  input: GroupProviderConnectionInput & { key: string; name: string; enabled: boolean },
+): GroupProviderConfig {
+  const identity = {
     key: parseProviderKey(input.key),
     name: parseName(input.name),
-    adapterType: input.adapterType,
-    baseUrl: normalizeProviderBaseUrl(input.baseUrl),
     enabled: input.enabled,
   };
+  switch (input.adapterType) {
+    case "management-api-v1":
+      return {
+        ...identity,
+        adapterType: "management-api-v1",
+        baseUrl: normalizeProviderBaseUrl(input.baseUrl),
+      };
+    case "entra-id":
+      return {
+        ...identity,
+        adapterType: "entra-id",
+        tenantId: parseEntraId(input.tenantId, "directory (tenant) ID"),
+        clientId: parseEntraId(input.clientId, "application (client) ID"),
+      };
+  }
+}
+
+/** Applies the connection fields an edit supplies; the adapter type itself never changes. */
+function withConnection(
+  config: GroupProviderConfig,
+  input: {
+    baseUrl?: string | undefined;
+    tenantId?: string | undefined;
+    clientId?: string | undefined;
+  },
+): GroupProviderConfig {
+  switch (config.adapterType) {
+    case "management-api-v1":
+      return {
+        ...config,
+        ...(input.baseUrl !== undefined
+          ? { baseUrl: normalizeProviderBaseUrl(input.baseUrl) }
+          : {}),
+      };
+    case "entra-id":
+      return {
+        ...config,
+        ...(input.tenantId !== undefined
+          ? { tenantId: parseEntraId(input.tenantId, "directory (tenant) ID") }
+          : {}),
+        ...(input.clientId !== undefined
+          ? { clientId: parseEntraId(input.clientId, "application (client) ID") }
+          : {}),
+      };
+  }
+}
+
+function parseEntraId(raw: string, label: string): string {
+  const value = entraObjectIdSchema.safeParse(raw).data;
+  if (!value) throw new AdminDomainError("INVALID_PROVIDER", `Enter the ${label} as a GUID.`);
+  return value;
 }
 
 function parseProviderKey(raw: string): string {
@@ -594,11 +656,7 @@ async function loadProviderSecret(id: string) {
 }
 
 function adapterFor(provider: Awaited<ReturnType<typeof loadProviderSecret>>) {
-  return createGroupProviderAdapter({
-    adapterType: z.literal("management-api-v1").parse(provider.adapterType),
-    baseUrl: provider.baseUrl,
-    token: provider.token,
-  });
+  return createGroupProviderAdapter(adapterConfigFor(provider, provider.token));
 }
 
 function serializeProvider(provider: {
@@ -607,6 +665,8 @@ function serializeProvider(provider: {
   name: string;
   adapterType: string;
   baseUrl: string;
+  tenantId: string | null;
+  clientId: string | null;
   enabled: boolean;
   version: number;
   encryptedToken: string | null;
@@ -619,8 +679,10 @@ function serializeProvider(provider: {
     id: provider.id,
     key: provider.key,
     name: provider.name,
-    adapterType: z.literal("management-api-v1").parse(provider.adapterType),
+    adapterType: z.enum(GROUP_PROVIDER_ADAPTER_TYPES).parse(provider.adapterType),
     baseUrl: provider.baseUrl,
+    tenantId: provider.tenantId,
+    clientId: provider.clientId,
     enabled: provider.enabled,
     version: provider.version,
     hasToken: Boolean(provider.encryptedToken),
@@ -673,6 +735,8 @@ async function writeProviderAudit(
     key: string;
     adapterType: string;
     baseUrl: string;
+    tenantId: string | null;
+    clientId: string | null;
     enabled: boolean;
     version: number;
   },
@@ -693,6 +757,7 @@ async function writeProviderAudit(
         providerKey: provider.key,
         adapterType: provider.adapterType,
         baseUrl: provider.baseUrl,
+        ...entraAuditFields(provider),
         enabled: provider.enabled,
         version: provider.version,
         credentialChanged,
@@ -707,8 +772,10 @@ function providerTestAudit(
   provider: {
     id: string;
     key: string;
-    adapterType: "management-api-v1";
+    adapterType: string;
     baseUrl: string;
+    tenantId: string | null;
+    clientId: string | null;
     enabled: boolean;
     version: number;
     persisted: boolean;
@@ -730,6 +797,7 @@ function providerTestAudit(
       providerKey: provider.key,
       adapterType: provider.adapterType,
       baseUrl: provider.baseUrl,
+      ...entraAuditFields(provider),
       enabled: provider.enabled,
       version: provider.version,
       credentialChanged: false,
@@ -737,6 +805,12 @@ function providerTestAudit(
       ...result,
     },
   };
+}
+
+function entraAuditFields(provider: { tenantId: string | null; clientId: string | null }) {
+  return provider.tenantId && provider.clientId
+    ? { tenantId: provider.tenantId, clientId: provider.clientId }
+    : {};
 }
 
 function assertVersion(current: number, expected: number, subject: string) {

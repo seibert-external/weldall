@@ -4,7 +4,7 @@ import { z } from "zod";
 import { cacheProviderAvatar } from "../avatars";
 import { lockConfigurationChanges } from "../domain/configuration";
 import { decryptProviderToken } from "../group-providers/credentials";
-import { createGroupProviderAdapter } from "../group-providers/registry";
+import { adapterConfigFor, createGroupProviderAdapter } from "../group-providers/registry";
 import { errorForLog, logger } from "../observability/logger";
 import { scopeKeySchema, type ScopeKey } from "./scope-key";
 import { isProtectedSystemScope } from "./system-scopes";
@@ -506,6 +506,8 @@ async function resolveProviderMemberships(
       name: true,
       adapterType: true,
       baseUrl: true,
+      tenantId: true,
+      clientId: true,
       encryptedToken: true,
       encryptionKeyVersion: true,
       version: true,
@@ -519,14 +521,9 @@ async function resolveProviderMemberships(
   for (const provider of providers) {
     const started = performance.now();
     try {
-      const adapterType =
-        provider.adapterType === "management-api-v1" ? provider.adapterType : null;
-      if (!adapterType) throw new Error("unsupported_adapter");
-      const adapter = createGroupProviderAdapter({
-        adapterType,
-        baseUrl: provider.baseUrl,
-        token: decryptProviderToken(provider),
-      });
+      const adapter = createGroupProviderAdapter(
+        adapterConfigFor(provider, decryptProviderToken(provider)),
+      );
       const summary = await adapter.findUserByEmail(normalizedEmail);
       if (!summary) {
         resolvedGroupProviders.push({ id: provider.id, version: provider.version });
