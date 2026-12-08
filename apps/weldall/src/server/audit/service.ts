@@ -263,8 +263,10 @@ const skillDeletedMetadata = skillCreatedMetadata;
 const providerMetadata = z
   .object({
     providerKey: z.string().min(1).max(120),
-    adapterType: z.literal("management-api-v1"),
+    adapterType: z.enum(["management-api-v1", "entra-id"]),
     baseUrl: z.string().url().max(2_000),
+    tenantId: z.string().max(100).optional(),
+    clientId: z.string().max(100).optional(),
     enabled: z.boolean(),
     version: z.number().int().positive(),
     credentialChanged: z.boolean(),

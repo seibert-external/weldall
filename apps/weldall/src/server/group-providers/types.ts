@@ -1,4 +1,4 @@
-export type GroupProviderAdapterType = "management-api-v1";
+export type GroupProviderAdapterType = "management-api-v1" | "entra-id";
 
 export interface GroupProviderGroup {
   id: string;
@@ -27,8 +27,6 @@ export interface GroupProviderAdapter {
   getUser(userId: string): Promise<GroupProviderUser>;
 }
 
-export interface GroupProviderAdapterConfig {
-  adapterType: GroupProviderAdapterType;
-  baseUrl: string;
-  token: string;
-}
+export type GroupProviderAdapterConfig =
+  | { adapterType: "management-api-v1"; baseUrl: string; token: string }
+  | { adapterType: "entra-id"; tenantId: string; clientId: string; token: string };

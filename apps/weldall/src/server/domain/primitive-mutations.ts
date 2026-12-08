@@ -21,6 +21,7 @@ import {
   type ClientPolicy,
 } from "../policy/client-policy";
 import { scopeKeySchema } from "../policy/scope-key";
+import { entraObjectIdSchema } from "./secret-primitive-contracts";
 
 export type MutationSource =
   "admin_api" | "weldall_up" | "static_manifest_import" | "scope_delete_cascade";
@@ -689,6 +690,15 @@ export async function mutateGroupAssignment(
       throw new PrimitiveMutationError(
         "INVALID_PROVIDER",
         `Provider ${input.providerKey} was not found.`,
+      );
+    // Graph reports object IDs in lowercase; any other spelling would never match a membership.
+    if (
+      provider.adapterType === "entra-id" &&
+      entraObjectIdSchema.safeParse(groupId).data !== groupId
+    )
+      throw new PrimitiveMutationError(
+        "INVALID_GROUP",
+        `Entra ID group ${groupId} must be the group's object ID in lowercase.`,
       );
     const scopes = await scopesByKeys(tx, keys);
     const duplicate = await tx.groupScopeAssignment.findUnique({

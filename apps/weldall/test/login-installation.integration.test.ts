@@ -1109,6 +1109,8 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", SUITE_
           createdBy: "test",
           updatedBy: "test",
         },
+        // Columns from later migrations do not exist yet in this schema.
+        omit: { tenantId: true, clientId: true },
       });
       // The generated client already has environmentManaged; raw SQL targets the prior schema.
       await upgrade.$executeRaw`INSERT INTO "LoginProvider" ("id", "name", "buttonLabel", "buttonColor", "issuer", "clientId", "encryptedClientSecret", "tokenEndpointAuthMethod", "scopes", "enabled", "validatedAt", "version", "createdBy", "updatedBy", "updatedAt")
@@ -1141,9 +1143,11 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", SUITE_
       expect(await upgrade.connector.findUniqueOrThrow({ where: { id: connector.id } })).toEqual(
         connector,
       );
-      expect(await upgrade.groupProvider.findUniqueOrThrow({ where: { id: group.id } })).toEqual(
-        group,
-      );
+      expect(await upgrade.groupProvider.findUniqueOrThrow({ where: { id: group.id } })).toEqual({
+        ...group,
+        tenantId: null,
+        clientId: null,
+      });
       expect(await upgrade.loginProvider.findUniqueOrThrow({ where: { id: providerId } })).toEqual({
         ...login,
         environmentManaged: false,

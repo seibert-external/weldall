@@ -148,32 +148,67 @@
         "pattern": "^[a-z][a-z0-9_-]{0,119}$"
       },
       "additionalProperties": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,119}$"
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,119}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "adapterType": {
+                "type": "string",
+                "const": "management-api-v1"
+              },
+              "baseUrl": {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": ["key", "name", "adapterType", "baseUrl", "enabled"],
+            "additionalProperties": false
           },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "adapterType": {
-            "type": "string",
-            "const": "management-api-v1"
-          },
-          "baseUrl": {
-            "type": "string",
-            "maxLength": 2048,
-            "format": "uri"
-          },
-          "enabled": {
-            "type": "boolean"
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,119}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "adapterType": {
+                "type": "string",
+                "const": "entra-id"
+              },
+              "tenantId": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              },
+              "clientId": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": ["key", "name", "adapterType", "tenantId", "clientId", "enabled"],
+            "additionalProperties": false
           }
-        },
-        "required": ["key", "name", "adapterType", "baseUrl", "enabled"],
-        "additionalProperties": false
+        ]
       },
       "maxProperties": 1000
     },
@@ -1192,7 +1227,9 @@
                         "Sites.Selected",
                         "Mail.Read",
                         "Mail.ReadWrite",
+                        "Mail.Send",
                         "Calendars.Read",
+                        "Calendars.ReadWrite",
                         "Team.ReadBasic.All",
                         "Channel.ReadBasic.All",
                         "Chat.Read",

@@ -117,6 +117,44 @@ Nach dem Speichern lässt sich der Issuer nicht mehr ändern. Um ihn zu korrigie
 
 Führe **Test login** mit einem Konto des Tenants aus, bevor du speicherst oder die Installation abschließt.
 
+## Scopes an Entra-ID-Gruppen vergeben
+
+Weldall kann Scopes und die Client-Policy an Entra-ID-Gruppen vergeben. Es liest die Gruppen einer Person bei jeder neuen Berechtigungsentscheidung aus Microsoft Graph. Wer eine Gruppe verlässt, verliert ihre Scopes also ohne neue Anmeldung. Verschachtelte Gruppen zählen mit: Ein Mitglied einer Gruppe, die in einer zugewiesenen Gruppe liegt, erhält die Zuweisung ebenfalls.
+
+1. Registriere eine zweite Anwendung mit **Single tenant only**, zum Beispiel `Weldall groups`. Verwende nicht die Login-Anwendung: Ihr Client-Secret bekäme sonst Lesezugriff auf das ganze Verzeichnis.
+2. Öffne **API permissions** > **Add a permission** > **Microsoft Graph** > **Application permissions** und füge `User.Read.All` und `GroupMember.Read.All` hinzu. Wähle **Grant admin consent for &lt;tenant&gt;**. Weldall braucht `User.Read.All`, um eine Person über ihre E-Mail-Adresse zu finden und zu lesen, ob das Konto aktiv und ein Mitglied ist, und `GroupMember.Read.All`, um Gruppen und die Mitgliedschaften einer Person zu lesen.
+3. Lege für diese Anwendung ein Client-Secret wie in Schritt 2 an und notiere das Ablaufdatum. Erneuere es unter **Group providers** über **Replacement client secret**.
+4. Öffne in Weldall **Group providers** > **Add group provider**, wähle den Adapter **Microsoft Entra ID** und trage **Directory (tenant) ID**, **Application (client) ID** und das Client-Secret ein. **Test connection** zeigt die Zahl der Gruppen im Tenant. Speichere und aktiviere den Provider danach.
+5. Suche unter **Group assignments** die Gruppen nach Namen und vergib Scopes oder eine Client-Policy.
+
+Mit [Infrastructure as Code](../infrastructure-as-code/) deklarierst du den Provider ohne Secret und nennst Gruppen über ihre Objekt-ID:
+
+```yaml
+groupProviders:
+  entra:
+    key: entra
+    name: Entra ID
+    adapterType: entra-id
+    tenantId: 00000000-0000-0000-0000-000000000000
+    clientId: 22222222-2222-2222-2222-222222222222
+    enabled: false
+groupAssignments:
+  finance:
+    provider: entra
+    groupId: 33333333-3333-3333-3333-333333333333
+    scopes: [weldall:login]
+```
+
+Trage das Client-Secret unter **Group providers** ein, setze dann `enabled: true` und wende erneut an. Wer später `tenantId` oder `clientId` ändert, braucht ein neues Client-Secret in der Oberfläche.
+
+Grenzen:
+
+- **Derselbe Tenant wie beim Login-Provider.** Weldall ordnet Personen über die E-Mail-Adresse zu. Richte den Gruppen-Provider auf den Tenant, mit dem sich deine Mitarbeitenden anmelden, sonst könnte eine Adresse dort zu einer anderen Person gehören.
+- **E-Mail-Adresse.** Weldall sucht die Person über das Attribut `mail`, dieselbe Adresse, die der Login verwendet.
+- **Nur Mitglieder.** Gäste, eingeladene (B2B-)Konten und deaktivierte Konten erhalten keine Gruppen-Scopes, auch wenn ein eingeladenes Konto den Benutzertyp Member hat; es gelten nur Scopes, die ihrer E-Mail-Adresse direkt zugewiesen sind.
+- **Nur Client-Secrets.** Zertifikate und Federated Credentials werden noch nicht unterstützt.
+- Höchstens 10.000 Gruppen pro Person.
+
 ## Fehlerbehebung
 
 Für drei Entra-ID-Regeln zeigt die Anmeldeseite eine eigene Meldung. **Test login** im Installer und in der Administrationsoberfläche zeigt dieselbe Meldung auf seiner Ergebnisseite, ebenso der Installer, wenn die Anmeldung des ersten Administrators scheitert:

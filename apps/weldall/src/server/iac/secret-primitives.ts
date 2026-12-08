@@ -4,7 +4,11 @@ import type { GroupProvider, LoginProvider } from "@prisma/client";
 import type { DesiredState, IacBlocker } from "./contracts";
 import { desiredObjects, type CurrentObject } from "./planner";
 import { sharedConfigInclude } from "../connectors/core/shared-connections";
-import { publicLoginProvider } from "../domain/secret-primitive-contracts";
+import {
+  groupProviderColumns,
+  groupProviderDestination,
+  publicLoginProvider,
+} from "../domain/secret-primitive-contracts";
 
 /** Presence and public binding checks only: no decryption, upstream requests, or envelope I/O. */
 export async function secretPrimitiveBlockers(input: {
@@ -110,7 +114,10 @@ export async function secretPrimitiveBlockers(input: {
       block(address, "MISSING_CREDENTIAL", "Provision a token in the UI before enabling.");
     if (row && row.adapterType !== config.adapterType)
       block(address, "IMMUTABLE_PROVIDER", "Provider adapter cannot change.");
-    if (row?.encryptedToken && row.baseUrl !== config.baseUrl)
+    if (
+      row?.encryptedToken &&
+      groupProviderDestination(row) !== groupProviderDestination(groupProviderColumns(config))
+    )
       block(
         address,
         "CREDENTIAL_BINDING",

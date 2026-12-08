@@ -137,7 +137,7 @@ export class ManagementApiV1Adapter implements GroupProviderAdapter {
   }
 }
 
-async function readBoundedBody(response: Response, limit: number): Promise<Uint8Array> {
+export async function readBoundedBody(response: Response, limit: number): Promise<Uint8Array> {
   if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
