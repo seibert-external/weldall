@@ -32,7 +32,7 @@ const equalScopes = (a: string[], b: string[]) =>
 /**
  * Consent is per account and app, so the token lists every site this account ever approved for the app,
  * and Atlassian does not say which one was just chosen. A new connection binds to the site the owner
- * named, or else to the only site that has no connection yet. resolveUpstream refuses all other sites.
+ * named, or else to the only allowed site that has no connection yet. resolveUpstream refuses all other sites.
  */
 function chooseSite({
   policy,
@@ -46,9 +46,10 @@ function chooseSite({
   connectedCloudIds: string[];
 }) {
   const ids = [...new Set(resources.map(({ id }) => id))];
+  const allowed = ids.filter((id) => policy.allowedCloudIds.includes(id));
   const candidates =
     site === undefined
-      ? ids.filter((id) => !connectedCloudIds.includes(id))
+      ? allowed.filter((id) => !connectedCloudIds.includes(id))
       : ids.filter((id) => resources.some((r) => r.id === id && new URL(r.url).host === site));
   if (site === undefined && candidates.length > 1)
     throw new ConnectorError(
@@ -56,21 +57,23 @@ function chooseSite({
       "Atlassian lists several sites for your account. Connect again and name the site, for example --site company.atlassian.net.",
     );
   const cloudId = candidates[0];
-  if (cloudId === undefined)
-    throw site === undefined && ids.length
-      ? siteAlreadyConnected()
-      : new ConnectorError(
-          "site_not_approved",
-          "Approve the site on Atlassian's consent screen, then connect again.",
-        );
-  if (!policy.allowedCloudIds.includes(cloudId))
-    throw new ConnectorError(
-      "site_not_allowed",
-      "This Atlassian site is not allowed for this connector. Ask your Weldall administrator to allow it.",
-    );
+  if (cloudId === undefined) {
+    if (site !== undefined || !ids.length)
+      throw new ConnectorError(
+        "site_not_approved",
+        "Approve the site on Atlassian's consent screen, then connect again.",
+      );
+    throw allowed.length ? siteAlreadyConnected() : siteNotAllowed();
+  }
+  if (!policy.allowedCloudIds.includes(cloudId)) throw siteNotAllowed();
   if (connectedCloudIds.includes(cloudId)) throw siteAlreadyConnected();
   return cloudId;
 }
+const siteNotAllowed = () =>
+  new ConnectorError(
+    "site_not_allowed",
+    "This Atlassian site is not allowed for this connector. Ask your Weldall administrator to allow it.",
+  );
 const siteAlreadyConnected = () =>
   new ConnectorError(
     "site_already_connected",

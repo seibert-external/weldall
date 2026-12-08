@@ -398,14 +398,18 @@ describe("Atlassian authorization and rotation", () => {
     it("asks for the site when several sites have no connection yet", async () => {
       resources = [resource, otherResource];
       expect(await failure({ connections: [] })).toBe("site_ambiguous");
-      // An earlier-approved site does not bind silently when the owner picked another one.
       resources = [resource, otherResource, disallowed];
-      expect(await failure(connectedTo(site))).toBe("site_ambiguous");
       expect(await failure(connectedTo(site, "other-account"))).toBe("site_ambiguous");
     });
+    it("binds the only allowed site when the token also lists a site the connector does not allow", async () => {
+      resources = [disallowed, otherResource];
+      expect((await complete({ connections: [] })).grant).toMatchObject({ cloudId: otherSite });
+    });
     it("explains why a site cannot be connected", async () => {
+      resources = [disallowed];
+      expect(await failure({ connections: [] })).toBe("site_not_allowed");
       resources = [resource, disallowed];
-      expect(await failure(connectedTo(site))).toBe("site_not_allowed");
+      expect(await failure(connectedTo(site))).toBe("site_already_connected");
       expect(await failure({ connections: [] }, named("outside.atlassian.net"))).toBe(
         "site_not_allowed",
       );
