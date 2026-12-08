@@ -304,7 +304,7 @@ IaC also supports these public declarations; the [manifest schema](https://githu
 | Section             | Identity                                                | Credential provisioning |
 | ------------------- | ------------------------------------------------------- | ----------------------- |
 | `sharedConnections` | Stable `key`; scoped service accounts only              | Admin → Connections     |
-| `groupProviders`    | Stable `key`; `management-api-v1` adapter               | Admin → Group Providers |
+| `groupProviders`    | Stable `key`; `management-api-v1` or `entra-id`         | Admin → Group Providers |
 | `loginProviders`    | Stable provider `id` (UUID); preserves the callback URL | Admin → Login Providers |
 
 Create with `enabled: false`, apply, provision the credential in the UI, then explicitly enable and apply again. Secrets never enter YAML/state; provisioning/rotation does not activate an object, and disabling preserves its credential. Both connector and connection must be enabled. Disabled group/login providers grant no group access/start no logins.

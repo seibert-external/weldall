@@ -301,11 +301,11 @@ Der Slug ist die Identität des Skills; eine Änderung ersetzt den Skill. Ein ü
 
 IaC unterstützt außerdem diese öffentlichen Deklarationen; Pflichtfelder und Defaults stehen im [Manifest-Schema](https://github.com/seibert-external/weldall/blob/main/schemas/weldall-manifest-v1.schema.json):
 
-| Sektion             | Identität                                             | Credential hinterlegen  |
-| ------------------- | ----------------------------------------------------- | ----------------------- |
-| `sharedConnections` | Stabiler `key`; nur Scope-basierte Service-Accounts   | Admin → Connections     |
-| `groupProviders`    | Stabiler `key`; Adapter `management-api-v1`           | Admin → Group Providers |
-| `loginProviders`    | Stabile Provider-`id` (UUID); erhält die Callback-URL | Admin → Login Providers |
+| Sektion             | Identität                                                   | Credential hinterlegen  |
+| ------------------- | ----------------------------------------------------------- | ----------------------- |
+| `sharedConnections` | Stabiler `key`; nur Scope-basierte Service-Accounts         | Admin → Connections     |
+| `groupProviders`    | Stabiler `key`; Adapter `management-api-v1` oder `entra-id` | Admin → Group Providers |
+| `loginProviders`    | Stabile Provider-`id` (UUID); erhält die Callback-URL       | Admin → Login Providers |
 
 Mit `enabled: false` anlegen und anwenden, Credential in der UI hinterlegen, danach ausdrücklich aktivieren und erneut anwenden. Secrets gehören nie in YAML/State; Provisionierung/Rotation aktiviert nichts, Deaktivieren erhält das Credential. Connector und Verbindung müssen aktiv sein. Deaktivierte Group-/Login-Provider gewähren keine Gruppenrechte/starten keine Logins.
 

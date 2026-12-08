@@ -1,5 +1,12 @@
 # @weldall/cli
 
+## 0.27.0
+
+### Minor Changes
+
+- 5581f61: Grant scopes and the client policy to Microsoft Entra ID groups: the new group provider adapter `entra-id` reads groups and a person's transitive memberships from Microsoft Graph with an app registration's client secret (application permissions `User.Read.All` and `GroupMember.Read.All`). Only enabled member accounts that were not invited from another directory receive group scopes. Administrators choose the adapter under **Group providers**; IaC declares it with `adapterType: entra-id`, `tenantId` and `clientId`, and the secret is provisioned in the UI as for other providers.
+- 0fb41fd: Let Microsoft 365 connectors send mail and change calendar events: offer `Mail.Send` and `Calendars.ReadWrite`, including in IaC. Forwarding a meeting invitation now needs one of them. Weldall rejects sharing calendars.
+
 ## 0.26.0
 
 ### Minor Changes

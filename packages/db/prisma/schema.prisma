@@ -76,6 +76,9 @@ model GroupProvider {
   name                 String
   adapterType          String
   baseUrl              String
+  /// Entra ID adapter only: directory (tenant) ID and application (client) ID.
+  tenantId             String?
+  clientId             String?
   encryptedToken       String?
   encryptionKeyVersion Int
   enabled              Boolean                @default(true)

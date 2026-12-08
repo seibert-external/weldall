@@ -193,6 +193,44 @@ describe("Atlassian policy and provider boundary", () => {
       }),
     ).toMatchObject({ products: ["jira"], scopes: granularScopes });
   });
+  it("accepts Confluence scopes that accessible-resources leaves out of the site entry", () => {
+    const confluenceScopes = canonicalScopes([
+      ...requiredScopes,
+      "read:page:confluence",
+      "read:folder:confluence",
+      "read:hierarchical-content:confluence",
+    ]);
+    const confluenceConfig = {
+      ...config,
+      products: ["confluence"],
+      allowedScopes: confluenceScopes.filter((scope) => !requiredScopes.includes(scope)),
+      defaultScopes: [],
+    };
+    expect(
+      validateResources({
+        config: confluenceConfig,
+        selection: { scopes: confluenceScopes },
+        credentials: { ...credentials, grantedScopes: confluenceScopes },
+        resources: [{ ...resource, scopes: ["read:page:confluence"] }],
+      }),
+    ).toMatchObject({ products: ["confluence"], scopes: confluenceScopes });
+  });
+  it("rejects a Confluence selection when the site lists no Confluence scope", () => {
+    const confluenceScopes = canonicalScopes([...requiredScopes, "read:page:confluence"]);
+    expect(() =>
+      validateResources({
+        config: {
+          ...config,
+          products: ["confluence"],
+          allowedScopes: ["read:page:confluence"],
+          defaultScopes: [],
+        },
+        selection: { scopes: confluenceScopes },
+        credentials: { ...credentials, grantedScopes: confluenceScopes },
+        resources: [{ ...resource, scopes: ["read:issue-details:jira"] }],
+      }),
+    ).toThrow(expect.objectContaining({ code: "grant_mismatch" }));
+  });
   it.each(["read:unknown:jira", "read:unknown:confluence", "read:page:other"])(
     "rejects unreviewed scope %s",
     (scope) => {
