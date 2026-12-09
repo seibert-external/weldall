@@ -6,8 +6,9 @@ const searchTerms = (phrase: string): string[] => {
 /**
  * Ranks items against a free-text query without a network request. An exact phrase match ranks
  * first. Otherwise items match by individual terms, each weighted by how rare it is among the
- * items, so a distinctive word of a task ("gmail") outweighs its filler ("show", "last"). Ties keep
- * the input order.
+ * items, so a distinctive word of a task ("gmail") outweighs its filler ("show", "last"). Items
+ * scoring under half the best match share only filler with the query and are dropped, so discovery
+ * does not activate unrelated sources. Ties keep the input order.
  */
 export function rankBySearchTerms<T>(
   items: readonly T[],
@@ -29,7 +30,7 @@ export function rankBySearchTerms<T>(
   const matches = new Map(
     terms.map((term) => [term, rows.filter((row) => row.terms.includes(term)).length]),
   );
-  return rows
+  const ranked = rows
     .map((row) => ({
       ...row,
       score: row.phrase
@@ -37,6 +38,7 @@ export function rankBySearchTerms<T>(
         : row.terms.reduce((sum, term) => sum + 1 / matches.get(term)!, 0),
     }))
     .filter(({ score }) => score > 0)
-    .sort((left, right) => right.score - left.score || left.index - right.index)
-    .map(({ item }) => item);
+    .sort((left, right) => right.score - left.score || left.index - right.index);
+  const best = ranked[0]?.score ?? 0;
+  return ranked.filter(({ score }) => score >= best / 2).map(({ item }) => item);
 }

@@ -298,7 +298,7 @@ it("catalog-only search never reads skill documents, accounts, schemas or native
   expect(listConnections).not.toHaveBeenCalled();
 });
 
-it("matches a task description by its distinctive terms, not as one exact phrase", async () => {
+it("matches a task description by its distinctive terms and drops filler-only matches", async () => {
   vi.mocked(listSkillsWithSubject).mockResolvedValue({
     subject: "alice",
     result: {
@@ -306,6 +306,7 @@ it("matches a task description by its distinctive terms, not as one exact phrase
         { ...skill("contracts.list"), preview: "Show contracts you signed." },
         { ...skill("google.services"), preview: "Read Gmail, Google Calendar and Drive." },
         { ...skill("status.read"), preview: "Show service status." },
+        { ...skill("reports.daily"), preview: "Show daily reports." },
       ],
       warnings: [],
     },
@@ -314,11 +315,7 @@ it("matches a task description by its distinctive terms, not as one exact phrase
     query: "show my last Gmail mails",
     catalogOnly: true,
   });
-  expect(mail.results.map((entry) => entry.key)).toEqual([
-    "google.services",
-    "contracts.list",
-    "status.read",
-  ]);
+  expect(mail.results.map((entry) => entry.key)).toEqual(["google.services"]);
   const calendar = await discoverNativeResources(config, {
     query: "what is in my Google Calendar this week",
     catalogOnly: true,

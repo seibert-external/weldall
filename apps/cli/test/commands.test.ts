@@ -276,7 +276,7 @@ describe("cached skill search", () => {
     ]);
   });
 
-  it("matches multi-word queries by individual terms and ranks broader overlap first", () => {
+  it("matches multi-word queries by individual terms and ranks distinctive matches first", () => {
     expect(findCachedSkills(skills, "company contract draft").map((skill) => skill.slug)).toEqual([
       "templates.create_draft",
       "basics.search",
