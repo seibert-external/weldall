@@ -20,6 +20,7 @@ import { loadNativeMcpCatalog, resolveNativeMcp } from "./native-mcp.js";
 import { listConnectors, listConnections } from "./connections.js";
 import { listSkillsWithSubject, showSkillWithSubject } from "./skills.js";
 import { requestMcp } from "./mcp.js";
+import { rankBySearchTerms } from "../search.js";
 
 type Summary = Pick<
   DiscoveryEntry,
@@ -177,18 +178,17 @@ export async function discoverNativeResources(
   for (const key of request.skills) selectedSkills.set(key, summary("skill", key));
   if (request.query) {
     const query = request.query.toLowerCase();
-    const candidates: { summary: Summary; dep?: SkillMcpDependency }[] = snapshot.result.resources
+    type Candidate = { summary: Summary; dep?: SkillMcpDependency; text: string[] };
+    const authorized: Candidate[] = snapshot.result.resources
       .filter(
         (resource) =>
           resource.mcp &&
-          resource.mcp.discoveryScopes.every((scope) => resource.grantedScopes.includes(scope)) &&
-          `${resource.key} ${resource.name} ${resource.mcp.description}`
-            .toLowerCase()
-            .includes(query),
+          resource.mcp.discoveryScopes.every((scope) => resource.grantedScopes.includes(scope)),
       )
       .map((resource) => ({
         summary: summary("resource", resource.key, resource.name, resource.mcp!.description),
         dep: { kind: "resource", resourceKey: resource.key },
+        text: [resource.key, resource.name, resource.mcp!.description],
       }));
     const catalogResults = await Promise.allSettled([connectors(), skills()]);
     response.warnings = catalogResults.flatMap((result, index) =>
@@ -204,36 +204,35 @@ export async function discoverNativeResources(
     if (connectorResult.status === "fulfilled") {
       for (const type of [...new Set(connectorResult.value.map((row) => row.type))].sort()) {
         const rows = connectorResult.value.filter((row) => row.type === type);
-        if (rows.some((row) => `${row.key} ${row.name} ${row.type}`.toLowerCase().includes(query)))
-          candidates.push({
-            summary: summary(
-              "connector",
-              type,
-              rows
-                .map((row) => row.name)
-                .join(", ")
-                .slice(0, 200),
-              type,
-              `connector-type:${type}`,
-            ),
-            dep: { kind: "connector", connectorType: type },
-          });
+        authorized.push({
+          summary: summary(
+            "connector",
+            type,
+            rows
+              .map((row) => row.name)
+              .join(", ")
+              .slice(0, 200),
+            type,
+            `connector-type:${type}`,
+          ),
+          dep: { kind: "connector", connectorType: type },
+          text: rows.flatMap((row) => [row.key, row.name, row.type]),
+        });
       }
     }
     const skillResult = catalogResults[1];
     if (skillResult.status === "fulfilled")
-      for (const item of skillResult.value.result.items) {
-        if (
-          item.available &&
-          `${item.slug} ${item.title} ${item.preview} ${item.meta?.tags?.join(" ") ?? ""}`
-            .toLowerCase()
-            .includes(query)
-        )
-          candidates.push({ summary: summary("skill", item.slug, item.title, item.preview) });
-      }
-    candidates.sort((a, b) =>
+      for (const item of skillResult.value.result.items)
+        if (item.available)
+          authorized.push({
+            summary: summary("skill", item.slug, item.title, item.preview),
+            text: [item.slug, item.title, item.preview, ...(item.meta?.tags ?? [])],
+          });
+    // Sorting first keeps equally ranked results, and with them the cursor, deterministic.
+    authorized.sort((a, b) =>
       a.summary.id < b.summary.id ? -1 : a.summary.id > b.summary.id ? 1 : 0,
     );
+    const candidates = rankBySearchTerms(authorized, query, (candidate) => candidate.text);
     const fingerprint = createHash("sha256")
       .update(
         JSON.stringify([config.issuer, subject, query, candidates.map((item) => item.summary)]),

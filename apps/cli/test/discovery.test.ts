@@ -298,6 +298,34 @@ it("catalog-only search never reads skill documents, accounts, schemas or native
   expect(listConnections).not.toHaveBeenCalled();
 });
 
+it("matches a task description by its distinctive terms, not as one exact phrase", async () => {
+  vi.mocked(listSkillsWithSubject).mockResolvedValue({
+    subject: "alice",
+    result: {
+      items: [
+        { ...skill("contracts.list"), preview: "Show contracts you signed." },
+        { ...skill("google.services"), preview: "Read Gmail, Google Calendar and Drive." },
+        { ...skill("status.read"), preview: "Show service status." },
+      ],
+      warnings: [],
+    },
+  });
+  const mail = await discoverNativeResources(config, {
+    query: "show my last Gmail mails",
+    catalogOnly: true,
+  });
+  expect(mail.results.map((entry) => entry.key)).toEqual([
+    "google.services",
+    "contracts.list",
+    "status.read",
+  ]);
+  const calendar = await discoverNativeResources(config, {
+    query: "what is in my Google Calendar this week",
+    catalogOnly: true,
+  });
+  expect(calendar.results.map((entry) => entry.key)).toEqual(["google.services"]);
+});
+
 it("searches authorized native descriptions and excludes HTTP-only or partially granted sources", async () => {
   const native = await resolveNativeMcp(config, "billing");
   vi.mocked(listScopesWithSubject).mockResolvedValue({

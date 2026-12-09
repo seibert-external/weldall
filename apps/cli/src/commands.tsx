@@ -65,6 +65,7 @@ import {
   type SkillWarning,
 } from "./services/skills.js";
 import { scopesToon } from "./scopes-toon.js";
+import { rankBySearchTerms } from "./search.js";
 import { skillDetailToon, skillMatchesToon, skillsToon } from "./skills-toon.js";
 import {
   appendixCache,
@@ -94,46 +95,20 @@ const skillPreview = (skill: Skill): CachedSkillPreview => ({
     : { sourceName: "Weldall" }),
 });
 
-const normalizedSearchTerms = (value: string): string[] => {
-  const terms = [
-    ...new Set((value.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(Boolean)),
-  ];
-  return terms.length > 1 ? terms.filter((term) => term.length >= 3) : terms;
-};
-
-/**
- * Searches cached skill metadata without a network request. Exact phrase
- * matches rank first; otherwise multi-word queries match and rank by the
- * number of individual terms found across identifiers, metadata, and preview.
- */
+/** Searches cached skill metadata without a network request (`rankBySearchTerms`). */
 export const findCachedSkills = (
   skills: readonly CachedSkillPreview[],
   query: string,
-): CachedSkillPreview[] => {
-  const phrase = query.trim().toLocaleLowerCase();
-  if (!phrase) return [];
-  const terms = normalizedSearchTerms(phrase);
-  return skills
-    .map((skill, index) => {
-      const values = [
-        skill.slug,
-        skill.title,
-        skill.preview ?? "",
-        ...(skill.tags ?? []),
-        skill.owner ?? "",
-        skill.sourceKey ?? "",
-        skill.sourceName ?? "",
-      ].map((value) => value.toLocaleLowerCase());
-      const phraseMatch = values.some((value) => value.includes(phrase));
-      const termMatches = terms.filter((term) =>
-        values.some((value) => value.includes(term)),
-      ).length;
-      return { skill, index, score: phraseMatch ? terms.length + 1 : termMatches };
-    })
-    .filter(({ score }) => score > 0)
-    .sort((left, right) => right.score - left.score || left.index - right.index)
-    .map(({ skill }) => skill);
-};
+): CachedSkillPreview[] =>
+  rankBySearchTerms(skills, query, (skill) => [
+    skill.slug,
+    skill.title,
+    skill.preview ?? "",
+    ...(skill.tags ?? []),
+    skill.owner ?? "",
+    skill.sourceKey ?? "",
+    skill.sourceName ?? "",
+  ]);
 
 const cachedSubject = async (issuer: string) => {
   const credentials = await keychain.get(issuer).catch(() => null);
