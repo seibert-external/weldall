@@ -13,9 +13,7 @@ describe("Goose Code Mode schema compatibility", () => {
   });
 
   it.each(tools)("advertises $name without a top-level allOf, anyOf or oneOf", (tool) => {
-    expect(Object.keys(tool.inputSchema)).not.toEqual(
-      expect.arrayContaining([expect.stringMatching(/^(allOf|anyOf|oneOf)$/)]),
-    );
+    for (const key of ["allOf", "anyOf", "oneOf"]) expect(tool.inputSchema).not.toHaveProperty(key);
   });
 
   it("keeps send arguments strict while advertising a generic optional JSON value", () => {
