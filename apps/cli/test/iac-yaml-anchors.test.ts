@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadWorkspace } from "../src/iac/manifest.js";
 
-const head = "apiVersion: weldall.dev/v1\nworkspace:\n  name: test\n  issuer: https://weldall.example.com\n";
+const head =
+  "apiVersion: weldall.dev/v1\nworkspace:\n  name: test\n  issuer: https://weldall.example.com\n";
 let root: string;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "weldall-yaml-anchors-"));
@@ -19,7 +20,9 @@ describe("YAML aliases and tags", () => {
     ["a custom tag", "cli: !custom\n  logoUrl: ''\n"],
   ])("rejects %s", async (_name, body) => {
     await writeFile(join(root, "weldall.yml"), head + body);
-    await expect(loadWorkspace(root)).rejects.toThrow("YAML anchors, aliases and tags are forbidden");
+    await expect(loadWorkspace(root)).rejects.toThrow(
+      "YAML anchors, aliases and tags are forbidden",
+    );
   });
   it("accepts &, * and ! inside strings", async () => {
     await writeFile(
