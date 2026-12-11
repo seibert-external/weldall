@@ -15,6 +15,7 @@ type Toggle = "unset" | "on" | "off";
 export interface ClientPolicyDraft {
   approvalMode: ClientPolicyApprovalMode | "unset";
   shell: Toggle;
+  ownModels: Toggle;
   sandbox: Toggle;
   /** One skill slug per line. */
   homeSkills: string;
@@ -37,6 +38,7 @@ type PolicyField = Exclude<keyof ClientPolicy | keyof DefaultClientPolicy, "vers
 const DRAFT_FIELD: Record<PolicyField, keyof ClientPolicyDraft> = {
   approvalMode: "approvalMode",
   shell: "shell",
+  ownModels: "ownModels",
   sandbox: "sandbox",
   homeSkills: "homeSkills",
   extensions: "extensions",
@@ -55,6 +57,7 @@ export function draftFromPolicy(
   return {
     approvalMode: policy?.approvalMode ?? "unset",
     shell: toggle(policy?.shell),
+    ownModels: toggle(policy?.ownModels),
     sandbox: toggle(policy?.sandbox),
     homeSkills: (policy?.homeSkills ?? []).join("\n"),
     extensions: json(policy?.extensions),
@@ -80,6 +83,7 @@ export function policyFromDraft(
   const candidate: Record<string, unknown> = { version: 1 };
   if (draft.approvalMode !== "unset") candidate.approvalMode = draft.approvalMode;
   if (draft.shell !== "unset") candidate.shell = draft.shell === "on";
+  if (draft.ownModels !== "unset") candidate.ownModels = draft.ownModels === "on";
   if (draft.sandbox !== "unset") candidate.sandbox = draft.sandbox === "on";
   const skills = lines(draft.homeSkills);
   if (skills.length) candidate.homeSkills = skills;

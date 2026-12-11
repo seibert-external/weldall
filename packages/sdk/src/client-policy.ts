@@ -12,6 +12,8 @@ const policyFields = {
     .refine((value) => Object.keys(value).length <= 100, "At most 100 extensions.")
     .optional(),
   shell: z.boolean().optional(),
+  /** Whether people may use models and providers they set up themselves. Absent means allowed. */
+  ownModels: z.boolean().optional(),
   sandbox: z.boolean().optional(),
   models: z
     .object({

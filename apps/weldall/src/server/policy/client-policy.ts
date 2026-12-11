@@ -55,6 +55,12 @@ export function mergeClientPolicies(
   const shell = shells.length ? shells.some(Boolean) : defaultPolicy?.shell;
   if (shell !== undefined) merged.shell = shell;
 
+  const ownModelsValues = set("ownModels");
+  const ownModels = ownModelsValues.length
+    ? ownModelsValues.some(Boolean)
+    : defaultPolicy?.ownModels;
+  if (ownModels !== undefined) merged.ownModels = ownModels;
+
   const sandboxes = set("sandbox");
   const sandbox = sandboxes.length ? sandboxes.every(Boolean) : defaultPolicy?.sandbox;
   if (sandbox !== undefined) merged.sandbox = sandbox;
@@ -108,6 +114,7 @@ export const CLIENT_POLICY_FIELDS = [
   "instructions",
   "modelKey",
   "models",
+  "ownModels",
   "sandbox",
   "shell",
 ] as const satisfies readonly ClientPolicyField[];

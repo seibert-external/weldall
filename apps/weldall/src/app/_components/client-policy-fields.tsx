@@ -24,6 +24,8 @@ const WHAT: Partial<Record<Field, string>> = {
   approvalMode:
     "When the app asks before it acts: chat only talks and uses no tools, approve asks before every tool call, smart_approve asks only before risky ones, auto never asks.",
   shell: "Whether the app may run commands in a terminal on the computer.",
+  ownModels:
+    "Whether people may use models and providers they set up themselves in the app. Not set allows it.",
   sandbox: "Keeps the app's terminal commands and file tools inside the chat's project folder.",
   homeSkills:
     "Skills pinned at the top of the app's home screen, in this order. One skill slug per line.",
@@ -42,6 +44,7 @@ const WHAT: Partial<Record<Field, string>> = {
 const GROUP_RULE: Partial<Record<Field, string>> = {
   approvalMode: "If a person's groups differ, the most permissive mode wins.",
   shell: "On in any of a person's groups turns the terminal on for that person.",
+  ownModels: "Allowed in any of a person's groups allows it for that person.",
   sandbox:
     "On only if every one of a person's groups that sets it says On, so Off here also turns it off for members of other groups.",
   homeSkills: "Pins from groups come before the default's.",
@@ -99,6 +102,7 @@ export function ClientPolicyFields({
         {...common("approvalMode")}
       />
       <Selector label="Shell" options={TOGGLE_OPTIONS} {...common("shell")} />
+      <Selector label="Own models" options={TOGGLE_OPTIONS} {...common("ownModels")} />
       <Selector label="Sandbox" options={TOGGLE_OPTIONS} {...common("sandbox")} />
       <TextArea label="Home skills" rows={4} {...common("homeSkills")} />
       <TextArea label="Extensions" rows={4} {...common("extensions")} />

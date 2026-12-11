@@ -51,7 +51,7 @@ export function ClientPoliciesPage() {
       ) : null}
       <Text color="secondary">
         A client policy sets how the Weldall desktop client behaves: approval mode, sandbox, shell,
-        extensions, models and home skills. The default applies to everyone; a group&apos;s policy
+        own models, extensions, models and home skills. The default applies to everyone; a group&apos;s policy
         replaces the fields it sets for that group&apos;s members. A person&apos;s page shows the
         result.{" "}
         <a className="underline" href={CLIENT_POLICY_DOCS_URL} rel="noreferrer" target="_blank">
