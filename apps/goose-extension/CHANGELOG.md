@@ -1,5 +1,11 @@
 # @weldall/goose
 
+## 0.5.3
+
+### Patch Changes
+
+- 8468563: `send` advertises a schema Anthropic models accept: no top-level `allOf`. A connection without `requiredScopes` is still refused.
+
 ## 0.5.2
 
 ### Patch Changes
