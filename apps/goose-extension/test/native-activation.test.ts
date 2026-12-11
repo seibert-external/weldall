@@ -57,15 +57,15 @@ afterEach(async () => {
 });
 
 describe("discover_integrations arguments", () => {
-  it("rejects a query together with selectors as invalid_request, without running the CLI", async () => {
+  it("drops a query sent together with selectors and discovers the selectors", async () => {
     const f = fixture();
-    await expect(
-      f.activation.call("discover_integrations", {
-        skills: ["microsoft-365"],
-        query: "Outlook calendar and unread mail",
-      }),
-    ).rejects.toMatchObject({ code: "invalid_request" });
-    expect(f.cli.run).not.toHaveBeenCalled();
+    await f.activation.call("discover_integrations", {
+      resources: ["expenses"],
+      query: "Outlook calendar and unread mail",
+    });
+    const args = f.cli.run.mock.calls.map(([callArgs]) => callArgs.join(" "));
+    expect(args.some((line) => line.includes("expenses"))).toBe(true);
+    expect(args.some((line) => line.includes("Outlook calendar"))).toBe(false);
   });
 });
 

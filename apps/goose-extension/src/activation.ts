@@ -67,6 +67,14 @@ const selectionTool: Tool = {
   },
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 };
+function withoutQueryBesideSelectors(input: unknown): unknown {
+  if (!input || typeof input !== "object") return input;
+  const { query, ...rest } = input as Record<string, unknown>;
+  const selected = ["resources", "connectorTypes", "skills"].some(
+    (key) => Array.isArray(rest[key]) && rest[key].length > 0,
+  );
+  return query !== undefined && selected ? rest : input;
+}
 const discoveryTool: Tool = {
   name: "discover_integrations",
   description:
@@ -224,8 +232,8 @@ export class McpActivation {
       this.sharedDiscovery = undefined;
       return this.exclusive(() => this.discoverNative(input, signal));
     }
-    // A query and selectors exclude each other; the model hears so instead of cli_failed.
-    const parsed = nativeDiscoveryRequestSchema.safeParse(input);
+    // Models often add a query to selectors; the selectors are more specific, so they win.
+    const parsed = nativeDiscoveryRequestSchema.safeParse(withoutQueryBesideSelectors(input));
     if (!parsed.success) throw new ExtensionError("invalid_request");
     const request = parsed.data;
     const key = JSON.stringify(request);
