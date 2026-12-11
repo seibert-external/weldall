@@ -104,6 +104,9 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                       label="Open in client"
                       variant="primary"
                     />
+                    <p className="skill-detail-muted mt-2">
+                      No client installed? Ask your administrator.
+                    </p>
                   </div>
                 </header>
 
@@ -181,7 +184,6 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                 <section>
                   <h2>Use it</h2>
                   <p>In the desktop client, on the Agents page.</p>
-                  <p className="skill-detail-muted">No client installed? Ask your administrator.</p>
                 </section>
                 <section>
                   <h2>Shared with holders of any of</h2>

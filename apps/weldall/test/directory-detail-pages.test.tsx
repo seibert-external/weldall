@@ -65,13 +65,13 @@ const app = {
   expiringSoonDays: 14,
   source,
 };
-const agent = (own: boolean) => ({
+const agent = {
   id: "registry.agt_1",
   sourceId: "agt_1",
   name: "Weekly sales plan",
   description: "Sums up next week's appointments.",
-  own,
-  ownerName: own ? "You" : "Lena Hoffmann",
+  own: false,
+  ownerName: "Lena Hoffmann",
   scopes: ["sales:team"],
   config: {
     format: "weldall-agent",
@@ -85,7 +85,7 @@ const agent = (own: boolean) => ({
   expired: false,
   expiringSoonDays: null,
   source,
-});
+};
 const params = Promise.resolve({ id: "x" });
 
 describe("app card", () => {
@@ -131,7 +131,7 @@ describe("app detail page", () => {
 
 describe("agent detail page", () => {
   it("opens the agent in the desktop client and says where it is found there", async () => {
-    mocks.getVisibleAgent.mockReset().mockResolvedValue(agent(false));
+    mocks.getVisibleAgent.mockReset().mockResolvedValue(agent);
     const html = renderToStaticMarkup(await AgentPage({ params }));
     expect(html).toContain('href="weldall-desktop://shared-agent?id=registry.agt_1"');
     expect(html).toMatch(/<h2>Use it<\/h2><p>In the desktop client, on the Agents page\.<\/p>/);
