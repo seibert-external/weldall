@@ -119,6 +119,37 @@ describe("native YAML workspaces", () => {
     await expect(loadWorkspace(root)).rejects.toThrow(/groupAssignments.policy/);
   });
 
+  it("accepts model access only in the default policy", async () => {
+    const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
+    const modelAccess = (indent: string) =>
+      [
+        "modelAccess:",
+        "  endpoint: https://litellm.example.com/v1",
+        "  api: openai",
+        "  credential:",
+        "    route: https://litellm.example.com/weldall/key",
+        "    scope: litellm:key",
+      ]
+        .map((line) => `${indent}${line}\n`)
+        .join("");
+    await workspace(root, 'cli:\n  logoUrl: ""\n  policy:\n    version: 1\n' + modelAccess("    "));
+    const loaded = await loadWorkspace(root);
+    expect(serverManifest(loaded.manifest, newLock(loaded.manifest)).cli?.policy).toEqual({
+      version: 1,
+      modelAccess: {
+        endpoint: "https://litellm.example.com/v1",
+        api: "openai",
+        credential: { route: "https://litellm.example.com/weldall/key", scope: "litellm:key" },
+      },
+    });
+    await workspace(
+      root,
+      "groupAssignments:\n  dev:\n    provider: directory\n    groupId: dev\n    scopes: [expenses:read]\n    policy:\n      version: 1\n" +
+        modelAccess("      "),
+    );
+    await expect(loadWorkspace(root)).rejects.toThrow(/groupAssignments.policy/);
+  });
+
   it("sends a null default policy to clear it", async () => {
     const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
     await workspace(root, 'cli:\n  logoUrl: ""\n  policy: null\n');
