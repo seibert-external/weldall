@@ -19,12 +19,7 @@ const access = (credential: unknown) =>
 let previousPolicy: Prisma.JsonValue = null;
 let legacyScopeCreated = false;
 
-async function createResource(
-  key: string,
-  scopeKeys: string[],
-  prefix = "/launcher",
-  enabled = true,
-) {
+async function createResource(key: string, scopeKeys: string[]) {
   const scopes = await db.scope.findMany({ where: { key: { in: scopeKeys } } });
   return db.downstreamResource.create({
     data: {

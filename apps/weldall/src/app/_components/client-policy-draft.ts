@@ -86,8 +86,8 @@ export function policyFromDraft(
   if (draft.sandbox !== "unset") candidate.sandbox = draft.sandbox === "on";
   const skills = lines(draft.homeSkills);
   if (skills.length) candidate.homeSkills = skills;
-  for (const field of ["extensions", "models", "modelAccess"] as const) {
-    if (field === "modelAccess" && kind === "group") continue;
+  const jsonFields = ["extensions", "models", ...(kind === "default" ? ["modelAccess"] : [])];
+  for (const field of jsonFields as ("extensions" | "models" | "modelAccess")[]) {
     if (!draft[field].trim()) continue;
     try {
       candidate[field] = JSON.parse(draft[field]);

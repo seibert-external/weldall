@@ -162,7 +162,8 @@ export function legacyModelKeyFor(access: ModelAccess): ModelKey | undefined {
   const route = new URL(access.credential.route);
   const onLauncherPath =
     route.pathname === LEGACY_KEY_PATH || route.pathname.startsWith(`${LEGACY_KEY_PATH}/`);
-  if (!onLauncherPath || access.endpoint.replace(/\/+$/, "") !== `${route.origin}/v1`)
+  const endpoint = new URL(access.endpoint);
+  if (!onLauncherPath || endpoint.origin !== route.origin || !/^\/v1\/?$/.test(endpoint.pathname))
     return undefined;
   return { url: access.credential.route, hosts: [route.hostname] };
 }

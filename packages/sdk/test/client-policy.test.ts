@@ -222,7 +222,7 @@ describe("model access", () => {
       hosts: ["llm.example.com"],
     });
     expect(
-      legacyModelKeyFor({ ...legacy, endpoint: "https://llm.example.com/v1/" } as ModelAccess),
+      legacyModelKeyFor({ ...legacy, endpoint: "https://LLM.example.com/v1/" } as ModelAccess),
     ).toBeDefined();
   });
 

@@ -125,8 +125,9 @@ export async function effectivePolicyFor(email: string): Promise<EffectiveClient
 
 /**
  * The default policy with the model access clients may use: a stored `modelKey` is read as the
- * `modelAccess` it stands for, and a key route that no longer works (its resource was deleted,
- * say) is left out, so the rest of the policy still applies.
+ * `modelAccess` it stands for, and a `modelAccess` whose key route no longer works (its resource
+ * was deleted, say) is left out, so the rest of the policy still applies. A stored `modelKey` is
+ * served as before either way: clients that read it never depended on a resource check.
  */
 async function withServableModelAccess(policy: DefaultClientPolicy): Promise<DefaultClientPolicy> {
   const access =
