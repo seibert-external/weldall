@@ -1,11 +1,12 @@
 import { db, Prisma, SUBJECT_SCOPES_CHECK_SCOPE_KEY } from "@weldall/db";
-import type { ResourceRegistryEntry } from "@weldall/sdk";
+import { modelAccessFromModelKey, type ResourceRegistryEntry } from "@weldall/sdk";
 import { z } from "zod";
 import { cacheProviderAvatar } from "../avatars";
 import { lockConfigurationChanges } from "../domain/configuration";
 import { decryptProviderToken } from "../group-providers/credentials";
 import { adapterConfigFor, createGroupProviderAdapter } from "../group-providers/registry";
 import { errorForLog, logger } from "../observability/logger";
+import { modelAccessProblem } from "./model-access";
 import { scopeKeySchema, type ScopeKey } from "./scope-key";
 import { isProtectedSystemScope } from "./system-scopes";
 import {
@@ -100,7 +101,7 @@ export async function effectivePolicyFor(email: string): Promise<EffectiveClient
   if (settings?.policy != null) {
     const parsed = defaultClientPolicySchema.safeParse(settings.policy);
     if (parsed.success) {
-      defaultPolicy = parsed.data;
+      defaultPolicy = await withServableModelAccess(parsed.data);
       contributedAt.push(settings.updatedAt);
     } else logger.warn({ event: "client_policy.invalid_stored", setting: "cli" });
   }
@@ -120,6 +121,24 @@ export async function effectivePolicyFor(email: string): Promise<EffectiveClient
       : null,
     unavailableGroupProviders: resolution.unavailableGroupProviders,
   };
+}
+
+/**
+ * The default policy with the model access clients may use: a stored `modelKey` is read as the
+ * `modelAccess` it stands for, and a key route that no longer works (its resource was deleted,
+ * say) is left out, so the rest of the policy still applies.
+ */
+async function withServableModelAccess(policy: DefaultClientPolicy): Promise<DefaultClientPolicy> {
+  const access =
+    policy.modelAccess ?? (policy.modelKey && modelAccessFromModelKey(policy.modelKey));
+  if (!access) return policy;
+  const problem = await modelAccessProblem(db, access);
+  if (problem) {
+    logger.warn({ event: "client_policy.model_access_unavailable", problem });
+    const { modelAccess: _dropped, ...rest } = policy;
+    return rest;
+  }
+  return { ...policy, modelAccess: access };
 }
 
 export async function effectiveScopesFor(email: string): Promise<ScopeKey[]> {

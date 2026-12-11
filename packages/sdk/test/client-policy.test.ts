@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { clientPolicySchema, defaultClientPolicySchema } from "../src/client-policy.js";
+import {
+  clientPolicySchema,
+  defaultClientPolicySchema,
+  legacyModelKeyFor,
+  modelAccessFromModelKey,
+  type ModelAccess,
+} from "../src/client-policy.js";
 
 const model = { name: "gpt", context_limit: 128_000, supports_vision: true };
 const extensions = (count: number) =>
@@ -9,6 +15,15 @@ const modelKey = {
   url: "https://vllm.example.com/launcher/v1/weldall/key",
   hosts: ["vllm.example.com"],
 };
+const keyRoute = {
+  endpoint: "https://llm.example.com/v1",
+  api: "openai",
+  credential: { route: "https://llm.example.com/launcher/v1/weldall/key", scope: "llm-proxy:key" },
+};
+const withModelAccess = (value: Record<string, unknown>) => ({
+  version: 1,
+  modelAccess: { ...keyRoute, ...value },
+});
 const withModelKey = (value: Record<string, unknown>) => ({
   version: 1,
   modelKey: { ...modelKey, ...value },
@@ -127,6 +142,68 @@ const cases: Record<string, [unknown, boolean, boolean]> = {
     false,
   ],
   "unknown model key field": [withModelKey({ header: "x-key" }), false, false],
+  "model app": [{ version: 1, modelAccess: { app: "https://models.example.com" } }, false, true],
+  "model app with a path": [
+    { version: 1, modelAccess: { app: "https://models.example.com/api" } },
+    false,
+    false,
+  ],
+  "model app over http": [
+    { version: 1, modelAccess: { app: "http://models.example.com" } },
+    false,
+    false,
+  ],
+  "model app with an endpoint": [
+    { version: 1, modelAccess: { ...keyRoute, app: "https://models.example.com" } },
+    false,
+    false,
+  ],
+  "key route": [{ version: 1, modelAccess: keyRoute }, false, true],
+  "key route on another host with a header": [
+    withModelAccess({
+      endpoint: "https://example.openai.azure.com/openai/v1",
+      header: "api-key",
+      credential: { route: "https://keys.example.com/weldall/key", scope: "azure:key" },
+    }),
+    false,
+    true,
+  ],
+  "anthropic with user keys": [
+    withModelAccess({ api: "anthropic", header: "x-api-key", credential: "user" }),
+    false,
+    true,
+  ],
+  "unknown api": [withModelAccess({ api: "vertex" }), false, false],
+  "endpoint over http": [withModelAccess({ endpoint: "http://llm.example.com/v1" }), false, false],
+  "endpoint with user info": [
+    withModelAccess({ endpoint: "https://user:secret@llm.example.com/v1" }),
+    false,
+    false,
+  ],
+  "endpoint with a query": [
+    withModelAccess({ endpoint: "https://llm.example.com/v1?key=secret" }),
+    false,
+    false,
+  ],
+  "route with user info": [
+    withModelAccess({ credential: { route: "https://a:b@llm.example.com/key", scope: "llm:key" } }),
+    false,
+    false,
+  ],
+  "route without a scope": [
+    withModelAccess({ credential: { route: "https://llm.example.com/key" } }),
+    false,
+    false,
+  ],
+  "malformed scope": [
+    withModelAccess({ credential: { route: "https://llm.example.com/key", scope: "Key" } }),
+    false,
+    false,
+  ],
+  "a key in the policy": [withModelAccess({ credential: { key: "sk-secret" } }), false, false],
+  "unknown model access field": [withModelAccess({ apiKey: "sk-secret" }), false, false],
+  "header with a space": [withModelAccess({ header: "api key" }), false, false],
+  "model access and model key": [{ version: 1, modelAccess: keyRoute, modelKey }, false, false],
 };
 
 describe("client policy schemas", () => {
@@ -135,4 +212,52 @@ describe("client policy schemas", () => {
       expect(clientPolicySchema.safeParse(value).success).toBe(group);
       expect(defaultClientPolicySchema.safeParse(value).success).toBe(fallback);
     });
+});
+
+describe("model access", () => {
+  it("names the fields of the form meant", () => {
+    const result = defaultClientPolicySchema.safeParse(withModelAccess({ api: "vertex" }));
+    expect(result.error?.issues.map(({ path }) => path)).toEqual([["modelAccess", "api"]]);
+  });
+
+  const legacy = keyRoute as ModelAccess;
+  it("derives the old clients' model key from the launcher route", () => {
+    expect(legacyModelKeyFor(legacy)).toEqual({
+      url: "https://llm.example.com/launcher/v1/weldall/key",
+      hosts: ["llm.example.com"],
+    });
+    expect(legacyModelKeyFor({ ...legacy, endpoint: "https://llm.example.com/v1/" } as ModelAccess))
+      .toBeDefined();
+  });
+
+  for (const [name, change] of Object.entries<Record<string, unknown>>({
+    "another endpoint host": { endpoint: "https://other.example.com/v1" },
+    "another endpoint path": { endpoint: "https://llm.example.com/openai/v1" },
+    "the anthropic api": { api: "anthropic" },
+    "a header": { header: "api-key" },
+    "user keys": { credential: "user" },
+    "another scope": {
+      credential: { route: "https://llm.example.com/launcher/v1/weldall/key", scope: "llm:key" },
+    },
+    "another route path": {
+      credential: { route: "https://llm.example.com/launcher/v1/weldallx", scope: "llm-proxy:key" },
+    },
+  }))
+    it(`derives no model key with ${name}`, () => {
+      expect(legacyModelKeyFor({ ...legacy, ...change } as ModelAccess)).toBeUndefined();
+    });
+
+  it("derives no model key for a model app", () => {
+    expect(legacyModelKeyFor({ app: "https://models.example.com" })).toBeUndefined();
+  });
+
+  it("reads a stored model key as the model access it stands for", () => {
+    const access = modelAccessFromModelKey(modelKey);
+    expect(access).toEqual({
+      endpoint: "https://vllm.example.com/v1",
+      api: "openai",
+      credential: { route: modelKey.url, scope: "llm-proxy:key" },
+    });
+    expect(legacyModelKeyFor(access)).toEqual(modelKey);
+  });
 });

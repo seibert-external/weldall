@@ -107,6 +107,30 @@ describe("client policy", () => {
     expect(mergeClientPolicies(null, [{ version: 1 }])).not.toHaveProperty("modelKey");
   });
 
+  it("takes model access from the default only and derives the old clients' model key", () => {
+    const route = "https://vllm.example.com/launcher/v1/weldall/key";
+    const modelAccess = {
+      endpoint: "https://vllm.example.com/v1",
+      api: "openai" as const,
+      credential: { route, scope: "llm-proxy:key" },
+    };
+    const merged = mergeClientPolicies({ version: 1, modelAccess }, [{ version: 1 }]);
+    expect(merged.modelAccess).toEqual(modelAccess);
+    expect(merged.modelKey).toEqual({ url: route, hosts: ["vllm.example.com"] });
+    expect(clientPolicySchema.safeParse({ version: 1, modelAccess }).success).toBe(false);
+  });
+
+  it("derives no model key the old clients would send elsewhere", () => {
+    const modelAccess = {
+      endpoint: "https://litellm.example.com/v1",
+      api: "openai" as const,
+      credential: { route: "https://keys.example.com/weldall/key", scope: "litellm:key" },
+    };
+    const merged = mergeClientPolicies({ version: 1, modelAccess }, []);
+    expect(merged.modelAccess).toEqual(modelAccess);
+    expect(merged).not.toHaveProperty("modelKey");
+  });
+
   it("rejects a model key in a group policy", () => {
     const modelKey = { url: "https://vllm.example.com/key", hosts: ["vllm.example.com"] };
     expect(clientPolicySchema.safeParse({ version: 1, modelKey }).success).toBe(false);
