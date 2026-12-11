@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createPublicKey } from "node:crypto";
-import { parseDocument } from "yaml";
+import { isAlias, isNode, parseDocument, visit } from "yaml";
 import {
   SKILL_TAG_LENGTH_LIMIT,
   SKILL_TAG_LIMIT,
@@ -119,8 +119,15 @@ function parseYaml(source: string, path: string): unknown {
   const document = parseDocument(source, { uniqueKeys: true, prettyErrors: true, strict: true });
   if (document.errors.length)
     throw new CliError(`Invalid YAML in ${path}: ${document.errors[0]!.message}`);
-  if (/[*&!][A-Za-z0-9_-]/.test(source))
-    throw new CliError(`YAML aliases and custom tags are forbidden in ${path}`);
+  // Check the parsed nodes, not the text: `&`, `*` and `!` are ordinary characters in strings.
+  let forbidden = false;
+  visit(document, (_key, node) => {
+    if (isAlias(node) || (isNode(node) && (node.anchor || node.tag))) {
+      forbidden = true;
+      return visit.BREAK;
+    }
+  });
+  if (forbidden) throw new CliError(`YAML anchors, aliases and tags are forbidden in ${path}`);
   return document.toJS({ maxAliasCount: 0 });
 }
 
