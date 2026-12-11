@@ -32,7 +32,7 @@ const WHAT: Partial<Record<Field, string>> = {
     'The models people may choose in the app, all from one provider, each with its context limit in tokens and whether it reads images. JSON, e.g. {"provider": "example-provider", "allowed": [{"name": "example-large", "context_limit": 200000, "supports_vision": true}]}.',
   instructions: "Text added to the app's instructions for the members of this group.",
   modelAccess:
-    'How the app reaches your models, in one of three ways. One central key: run the model app and enter its address, {"app": "https://models.example.com"}. A proxy that issues each person a key: {"endpoint": "https://llm.example.com/v1", "api": "openai", "credential": {"route": "https://llm.example.com/weldall/key", "scope": "llm:key"}}; the app fetches the key from the route with the person\'s Weldall sign-in, and the scope must belong to a resource that accepts the route. People who already have their own keys: {"endpoint": "...", "api": "openai", "credential": "user"}; each person enters their key in the app. "api" is openai or anthropic; add "header": "api-key" when the endpoint expects the key in another header. Never put a key here: everyone can read their policy.',
+    'How the app reaches your models. JSON, one of: {"app": "<model app origin>"} for one central key; {"endpoint": "https://...", "api": "openai", "credential": {"route": "https://...", "scope": "..."}} for a proxy that issues each person a key; {"endpoint": "https://...", "api": "openai", "credential": "user"} when people enter their own key. Never put a key here: everyone can read their policy.',
 };
 
 // How a group's value combines with the default and with a person's other groups.
