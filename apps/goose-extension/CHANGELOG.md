@@ -1,5 +1,12 @@
 # @weldall/goose
 
+## 0.5.2
+
+### Patch Changes
+
+- 9022f13: `discover_integrations` with a query and selectors in one call now discovers the selectors and ignores the query, instead of failing. Models often send both, and the failure showed as an error card in the chat.
+- 72c3d0a: `send` with a `json` body given as serialized object or array text now sends the parsed value. Before, the provider received a JSON string literal, which Jira rejects as "Invalid request payload" when creating an issue.
+
 ## 0.5.1
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @weldall/cli
 
+## 0.28.0
+
+### Minor Changes
+
+- c88354b: Let Microsoft 365 connectors read Teams meeting transcripts and Planner: offer `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` and `Tasks.Read`, including in IaC.
+
+### Patch Changes
+
+- 6a885ef: `weldall validate`, `plan` and `up` no longer reject a workspace because a string contains `&`, `*` or `!` before a letter, such as a URL with `&endDateTime=` or Markdown `**bold**` in a skill. The check now looks for real YAML anchors, aliases and tags.
+
 ## 0.27.0
 
 ### Minor Changes
