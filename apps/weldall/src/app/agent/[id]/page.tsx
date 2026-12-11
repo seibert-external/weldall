@@ -171,11 +171,7 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                 </section>
                 <section>
                   <h2>Use it</h2>
-                  <p>
-                    {agent.own
-                      ? "In the desktop client under Agents."
-                      : "In the desktop client under Agents, Shared with you."}
-                  </p>
+                  <p>In the desktop client, on the Agents page.</p>
                 </section>
                 <section>
                   <h2>Shared with holders of any of</h2>

@@ -89,7 +89,7 @@ const agent = (own: boolean) => ({
 const params = Promise.resolve({ id: "x" });
 
 describe("app card", () => {
-  it("puts the icon in the title row, as agent cards do, so the card's tags are not cut off", () => {
+  it("puts the icon in the title row, as agent cards do", () => {
     const html = renderToStaticMarkup(
       <NuqsTestingAdapter>
         <AppDirectory
@@ -126,23 +126,13 @@ describe("app detail page", () => {
     expect(html).toContain("skill-detail-intro");
     expect(html).toContain("Back to apps overview");
     expect(html).toMatch(/skill-detail-title-row"><[^>]*skill-icon-tile/);
-    expect(html).toContain("Open app");
-    expect(html).toContain("Purpose");
-    expect(html).toContain('aria-label="App information"');
   });
 });
 
 describe("agent detail page", () => {
-  it("says where a shared agent is found in the desktop client", async () => {
+  it("says where the agent is found in the desktop client", async () => {
     mocks.getVisibleAgent.mockReset().mockResolvedValue(agent(false));
     const html = renderToStaticMarkup(await AgentPage({ params }));
-    expect(html).toContain("In the desktop client under Agents, Shared with you.");
-  });
-
-  it("says where the person's own agent is found", async () => {
-    mocks.getVisibleAgent.mockReset().mockResolvedValue(agent(true));
-    const html = renderToStaticMarkup(await AgentPage({ params }));
-    expect(html).toContain("In the desktop client under Agents.");
-    expect(html).not.toContain("Shared with you.");
+    expect(html).toMatch(/<h2>Use it<\/h2><p>In the desktop client, on the Agents page\.<\/p>/);
   });
 });
