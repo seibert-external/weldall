@@ -19,12 +19,14 @@ describe("YAML aliases and tags", () => {
     ["a custom tag", "cli: !custom\n  logoUrl: ''\n"],
   ])("rejects %s", async (_name, body) => {
     await writeFile(join(root, "weldall.yml"), head + body);
-    await expect(loadWorkspace(root)).rejects.toThrow("YAML aliases and custom tags are forbidden");
+    await expect(loadWorkspace(root)).rejects.toThrow("YAML anchors, aliases and tags are forbidden");
   });
   it("accepts &, * and ! inside strings", async () => {
     await writeFile(
       join(root, "weldall.yml"),
-      head + "cli:\n  logoUrl: 'https://example.com/a?x=1&endDateTime=2&*bold*&!note'\n",
+      head +
+        "cli:\n  logoUrl: 'https://example.com/a?x=1&endDateTime=2&*bold*&!note'\n" +
+        "skills:\n  demo:\n    slug: demo\n    title: Demo\n    visibility: DEFAULT\n    requiredScopes: []\n    content: |\n      **bold** https://x/?a=1&endDateTime=2 !note\n",
     );
     await expect(loadWorkspace(root)).resolves.toBeDefined();
   });

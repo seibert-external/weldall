@@ -127,7 +127,7 @@ function parseYaml(source: string, path: string): unknown {
       return visit.BREAK;
     }
   });
-  if (forbidden) throw new CliError(`YAML aliases and custom tags are forbidden in ${path}`);
+  if (forbidden) throw new CliError(`YAML anchors, aliases and tags are forbidden in ${path}`);
   return document.toJS({ maxAliasCount: 0 });
 }
 
