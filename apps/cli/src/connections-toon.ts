@@ -136,6 +136,7 @@ export function encodeConnectionAttemptToon(attempt: ConnectionAttempt): string 
       connector: attempt.connector.key,
       expiresAt: attempt.expiresAt,
       selectedScopes: attempt.selection.scopes,
+      failure: attempt.failure?.code ?? "",
       connection: attempt.connection?.name ?? "",
     },
     TOON_OPTIONS,

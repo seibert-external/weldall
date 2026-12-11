@@ -211,6 +211,51 @@ describe("managed connection CLI", () => {
       hint: "Run weldall connections cancel attempt to revoke the unused grant. Depending on the provider, revocation may affect other connections for the same account and application.",
     });
   });
+  it("shows the server's reason for a rejected authorization", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ id: "attempt", setupUrl: `${config.issuer}/connections/setup/attempt` }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            status: "NEEDS_REVOCATION",
+            failure: { code: "site_not_allowed", message: "Site not allowed." },
+          }),
+        ),
+    );
+    await expect(
+      connectAccount({ config, connector: "example", name: "work", site: "company.atlassian.net" }),
+    ).rejects.toThrow("Authorization failed: Site not allowed. (site_not_allowed)");
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body))).toMatchObject({
+      site: "company.atlassian.net",
+    });
+  });
+  it("tells the owner to name the site when Atlassian lists several", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ id: "attempt", setupUrl: `${config.issuer}/connections/setup/attempt` }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            status: "NEEDS_REVOCATION",
+            failure: { code: "site_ambiguous", message: "Name the site." },
+          }),
+        ),
+    );
+    await expect(
+      connectAccount({ config, connector: "example", name: "work" }),
+    ).rejects.toMatchObject({
+      hint: "Run weldall connections cancel attempt, then connect again with --site company.atlassian.net.",
+    });
+  });
   it.each(["LOCAL_ENV", "OPENBAO"])(
     "round-trips %s and rejects removed fields, secrets and unsupported types",
     (envelopeProvider) => {

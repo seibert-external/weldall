@@ -72,6 +72,8 @@ export interface ConnectionAttempt {
   scopes: ConnectorScopeSummary[];
   selection: { scopes: string[] };
   expiresAt: string;
+  /** Absent on servers that predate it. Clients key on `code`. */
+  failure?: { code: string; message: string } | null;
   connection: ConnectionSummary | null;
 }
 
@@ -174,6 +176,8 @@ const isConnectorSummary = (value: unknown): value is ConnectorSummary =>
   value.scopes.every(isConnectorScopeSummary) &&
   isStringArray(value.defaultScopes);
 
+const isFailure = (value: unknown): value is { code: string; message: string } =>
+  isRecord(value) && typeof value.code === "string" && typeof value.message === "string";
 /** Validates authorization-attempt state before CLI recovery output. */
 const isConnectionAttempt = (value: unknown): value is ConnectionAttempt =>
   isRecord(value) &&
@@ -188,6 +192,7 @@ const isConnectionAttempt = (value: unknown): value is ConnectionAttempt =>
   isRecord(value.selection) &&
   isStringArray(value.selection.scopes) &&
   typeof value.expiresAt === "string" &&
+  (value.failure == null || isFailure(value.failure)) &&
   (value.connection === null || isConnectionSummary(value.connection));
 
 /**
@@ -326,17 +331,24 @@ export async function connectAccount({
   connector,
   name,
   reconnect,
+  site,
 }: {
   config: WeldallConfig;
   connector: string;
   name: string;
   reconnect?: string;
+  site?: string | undefined;
 }): Promise<ConnectionSummary> {
   const attempt = await requestConnectionApi({
     config,
     path: "connections",
     method: "POST",
-    body: { connector, name, ...(reconnect ? { reconnect } : {}) },
+    body: {
+      connector,
+      name,
+      ...(reconnect ? { reconnect } : {}),
+      ...(site === undefined ? {} : { site }),
+    },
   });
   if (!isRecord(attempt) || typeof attempt.id !== "string" || typeof attempt.setupUrl !== "string")
     throw new CliError("Invalid connection setup response");
@@ -368,12 +380,19 @@ export async function connectAccount({
       return status.connection;
     }
     if (!["SETUP", "AUTHORIZING", "PROCESSING"].includes(status.status))
-      throw new CliError(`Authorization status: ${status.status}`, {
-        hint:
-          status.status === "NEEDS_REVOCATION"
-            ? `Run weldall connections cancel ${attempt.id} to revoke the unused grant. Depending on the provider, revocation may affect other connections for the same account and application.`
-            : "Start a new connection attempt.",
-      });
+      throw new CliError(
+        isFailure(status.failure)
+          ? `Authorization failed: ${status.failure.message} (${status.failure.code})`
+          : `Authorization status: ${status.status}`,
+        {
+          hint:
+            isFailure(status.failure) && status.failure.code === "site_ambiguous"
+              ? `Run weldall connections cancel ${attempt.id}, then connect again with --site company.atlassian.net.`
+              : status.status === "NEEDS_REVOCATION"
+                ? `Run weldall connections cancel ${attempt.id} to revoke the unused grant. Depending on the provider, revocation may affect other connections for the same account and application.`
+                : "Start a new connection attempt.",
+        },
+      );
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
   throw new CliError("Connection setup timed out", {
