@@ -69,20 +69,21 @@ describe("native YAML workspaces", () => {
     await workspace(
       root,
       [
-        'cli:\n  logoUrl: ""\n  policy:\n    version: 1\n    approvalMode: smart_approve\n',
+        'cli:\n  logoUrl: ""\n  policy:\n    version: 1\n    approvalMode: smart_approve\n    ownModels: false\n',
         "groupAssignments:\n  dev:\n    provider: directory\n    groupId: dev\n    scopes: [expenses:read]\n",
-        "    policy:\n      version: 1\n      shell: true\n      instructions: Run the tests.\n",
+        "    policy:\n      version: 1\n      shell: true\n      ownModels: true\n      instructions: Run the tests.\n",
       ].join(""),
     );
     const loaded = await loadWorkspace(root);
     const manifest = serverManifest(loaded.manifest, newLock(loaded.manifest));
     expect(manifest.cli).toEqual({
       logoUrl: "",
-      policy: { version: 1, approvalMode: "smart_approve" },
+      policy: { version: 1, approvalMode: "smart_approve", ownModels: false },
     });
     expect(manifest.groupAssignments.dev.policy).toEqual({
       version: 1,
       shell: true,
+      ownModels: true,
       instructions: "Run the tests.",
     });
   });
