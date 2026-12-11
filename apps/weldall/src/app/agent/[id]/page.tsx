@@ -1,4 +1,5 @@
 import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { after } from "next/server";
 import { headers } from "next/headers";
@@ -13,6 +14,7 @@ import { isAdminEmail } from "@/server/admin/service";
 import {
   agentContent,
   agentsOffered,
+  clientAgentHref,
   getVisibleAgent,
   sharedByLabel,
 } from "@/server/agents/service";
@@ -96,6 +98,13 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                   {agent.description && agent.description !== agent.name ? (
                     <p className="skill-detail-muted">{agent.description}</p>
                   ) : null}
+                  <div className="mt-4">
+                    <Button
+                      href={clientAgentHref(agent.id)}
+                      label="Open in client"
+                      variant="primary"
+                    />
+                  </div>
                 </header>
 
                 <div className="skill-detail-instructions">
@@ -172,6 +181,7 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                 <section>
                   <h2>Use it</h2>
                   <p>In the desktop client, on the Agents page.</p>
+                  <p className="skill-detail-muted">No client installed? Ask your administrator.</p>
                 </section>
                 <section>
                   <h2>Shared with holders of any of</h2>

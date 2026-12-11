@@ -130,9 +130,10 @@ describe("app detail page", () => {
 });
 
 describe("agent detail page", () => {
-  it("says where the agent is found in the desktop client", async () => {
+  it("opens the agent in the desktop client and says where it is found there", async () => {
     mocks.getVisibleAgent.mockReset().mockResolvedValue(agent(false));
     const html = renderToStaticMarkup(await AgentPage({ params }));
+    expect(html).toContain('href="weldall-desktop://shared-agent?id=registry.agt_1"');
     expect(html).toMatch(/<h2>Use it<\/h2><p>In the desktop client, on the Agents page\.<\/p>/);
   });
 });
