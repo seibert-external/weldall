@@ -64,16 +64,22 @@ const modelKeySchema = z
 
 export type ModelKey = z.infer<typeof modelKeySchema>;
 
-/** An absolute https URL without user info, query or fragment. */
+/** An absolute https URL without user info, query, fragment or percent-encoding, which
+ * `weldall request` refuses. */
 const httpsUrl = z
   .string()
   .max(2000)
   .refine((value) => {
     const url = URL.canParse(value) ? new URL(value) : null;
     return (
-      url?.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash
+      url?.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      !url.pathname.includes("%")
     );
-  }, "Must be an https URL without user info, query or fragment.");
+  }, "Must be an https URL without user info, query, fragment or percent-encoding.");
 
 const modelAppAccessSchema = z
   .object({
@@ -138,8 +144,7 @@ export const modelAccessSchema = z.unknown().transform((value, context) => {
 });
 
 export type ModelAccess =
-  | z.infer<typeof modelAppAccessSchema>
-  | z.infer<typeof endpointAccessSchema>;
+  z.infer<typeof modelAppAccessSchema> | z.infer<typeof endpointAccessSchema>;
 
 /** The launcher route and scope that clients before `modelAccess` know. */
 const LEGACY_KEY_PATH = "/launcher/v1/weldall";
@@ -162,14 +167,17 @@ export function legacyModelKeyFor(access: ModelAccess): ModelKey | undefined {
   return { url: access.credential.route, hosts: [route.hostname] };
 }
 
-/** A stored `modelKey` as the `modelAccess` it stands for: the old clients' fixed conventions. */
-export function modelAccessFromModelKey(modelKey: ModelKey): ModelAccess {
-  const route = new URL(modelKey.url);
-  return {
-    endpoint: `${route.origin}/v1`,
+/**
+ * A stored `modelKey` as the `modelAccess` it stands for, by the old clients' fixed conventions,
+ * or `undefined` when its URL is not a valid key route.
+ */
+export function modelAccessFromModelKey(modelKey: ModelKey): ModelAccess | undefined {
+  const access = endpointAccessSchema.safeParse({
+    endpoint: `${new URL(modelKey.url).origin}/v1`,
     api: "openai",
     credential: { route: modelKey.url, scope: LEGACY_KEY_SCOPE },
-  };
+  });
+  return access.success ? access.data : undefined;
 }
 
 /** A group's client policy. Only groups carry instructions. */

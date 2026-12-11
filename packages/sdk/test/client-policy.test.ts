@@ -190,6 +190,11 @@ const cases: Record<string, [unknown, boolean, boolean]> = {
     false,
     false,
   ],
+  "percent-encoded route": [
+    withModelAccess({ credential: { route: "https://llm.example.com/%6Bey", scope: "llm:key" } }),
+    false,
+    false,
+  ],
   "route without a scope": [
     withModelAccess({ credential: { route: "https://llm.example.com/key" } }),
     false,
@@ -226,8 +231,9 @@ describe("model access", () => {
       url: "https://llm.example.com/launcher/v1/weldall/key",
       hosts: ["llm.example.com"],
     });
-    expect(legacyModelKeyFor({ ...legacy, endpoint: "https://llm.example.com/v1/" } as ModelAccess))
-      .toBeDefined();
+    expect(
+      legacyModelKeyFor({ ...legacy, endpoint: "https://llm.example.com/v1/" } as ModelAccess),
+    ).toBeDefined();
   });
 
   for (const [name, change] of Object.entries<Record<string, unknown>>({
@@ -258,6 +264,9 @@ describe("model access", () => {
       api: "openai",
       credential: { route: modelKey.url, scope: "llm-proxy:key" },
     });
-    expect(legacyModelKeyFor(access)).toEqual(modelKey);
+    expect(legacyModelKeyFor(access!)).toEqual(modelKey);
+    expect(
+      modelAccessFromModelKey({ ...modelKey, url: "https://vllm.example.com/key?user=x" }),
+    ).toBeUndefined();
   });
 });

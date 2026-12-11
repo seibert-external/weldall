@@ -19,7 +19,12 @@ const access = (credential: unknown) =>
 let previousPolicy: Prisma.JsonValue = null;
 let legacyScopeCreated = false;
 
-async function createResource(key: string, scopeKeys: string[], prefix = "/launcher", enabled = true) {
+async function createResource(
+  key: string,
+  scopeKeys: string[],
+  prefix = "/launcher",
+  enabled = true,
+) {
   const scopes = await db.scope.findMany({ where: { key: { in: scopeKeys } } });
   return db.downstreamResource.create({
     data: {
@@ -76,9 +81,9 @@ describe("model access key routes", () => {
     expect(await modelAccessProblem(db, access({ route, scope: "weldall:login" }))).toMatch(
       /system scope/,
     );
-    expect(
-      await modelAccessProblem(db, access({ route: `${origin}/other/key`, scope })),
-    ).toMatch(/No enabled resource/);
+    expect(await modelAccessProblem(db, access({ route: `${origin}/other/key`, scope }))).toMatch(
+      /No enabled resource/,
+    );
   });
 
   it("refuses a route whose only resource is disabled", async () => {
@@ -86,7 +91,12 @@ describe("model access key routes", () => {
     await db.scope.create({
       data: { key: disabledScope, description: "x", createdBy: actorId, updatedBy: actorId },
     });
-    const resource = await createResource(`ma-${runId}-off`, [disabledScope], "/launcher/v1", false);
+    const resource = await createResource(
+      `ma-${runId}-off`,
+      [disabledScope],
+      "/launcher/v1",
+      false,
+    );
     try {
       expect(await modelAccessProblem(db, access({ route, scope: disabledScope }))).toMatch(
         /No enabled resource/,

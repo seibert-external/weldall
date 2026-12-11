@@ -222,10 +222,12 @@ cli:
     sandbox: true
     homeSkills:
       - basics.search
-    modelKey:
-      url: https://models.example.com/key
-      hosts:
-        - models.example.com
+    modelAccess:
+      endpoint: https://llm.example.com/v1
+      api: openai
+      credential:
+        route: https://llm.example.com/weldall/key
+        scope: llm:key
 
 groupAssignments:
   developers:
@@ -251,7 +253,7 @@ groupAssignments:
         Run the test suite before you propose a commit.
 ```
 
-Jede Policy hat `version: 1` und beliebige der Felder `approvalMode` (`auto`, `smart_approve`, `approve` oder `chat`), `extensions`, `shell`, `sandbox`, `models` und `homeSkills`. Gruppen-Policies dürfen zusätzlich `instructions` enthalten, `modelKey` darf nur die Standard-Policy enthalten. Weldall beginnt mit der Standard-Policy; ein Feld, das eine Gruppe der angemeldeten Mitarbeitenden setzt, ersetzt den Standardwert. Eine Ausnahme ist `homeSkills`, siehe unten. In `extensions` zählt jeder Schlüssel einzeln: Setzt eine Gruppe `developer`, ersetzt das nur `developer` aus der Standard-Policy, die übrigen Schlüssel bleiben. Widersprechen sich Gruppen, gewinnt der freizügigste Wert: der höhere Freigabemodus, eine eingeschaltete Extension oder Shell, eine ausgeschaltete Sandbox und die Vereinigung der erlaubten Modelle eines Modell-Providers. Gruppen-Instructions werden an die Organisations-Instructions angehängt, die die CLI ausliefert. `weldall policy --json` gibt die zusammengeführte Policy der angemeldeten Mitarbeitenden aus.
+Jede Policy hat `version: 1` und beliebige der Felder `approvalMode` (`auto`, `smart_approve`, `approve` oder `chat`), `extensions`, `shell`, `sandbox`, `models` und `homeSkills`. Gruppen-Policies dürfen zusätzlich `instructions` enthalten, `modelAccess` darf nur die Standard-Policy enthalten. Weldall beginnt mit der Standard-Policy; ein Feld, das eine Gruppe der angemeldeten Mitarbeitenden setzt, ersetzt den Standardwert. Eine Ausnahme ist `homeSkills`, siehe unten. In `extensions` zählt jeder Schlüssel einzeln: Setzt eine Gruppe `developer`, ersetzt das nur `developer` aus der Standard-Policy, die übrigen Schlüssel bleiben. Widersprechen sich Gruppen, gewinnt der freizügigste Wert: der höhere Freigabemodus, eine eingeschaltete Extension oder Shell, eine ausgeschaltete Sandbox und die Vereinigung der erlaubten Modelle eines Modell-Providers. Gruppen-Instructions werden an die Organisations-Instructions angehängt, die die CLI ausliefert. `weldall policy --json` gibt die zusammengeführte Policy der angemeldeten Mitarbeitenden aus.
 
 Eine Extension, die mit dem Client ausgeliefert wird, kann eine Policy an- oder ausschalten, jede andere Extension nur ausschalten. Diese Regel setzt der Client um; Weldall akzeptiert `true` daher für jeden Extension-Namen.
 
@@ -259,7 +261,19 @@ Ein Client, dessen Build die Sandbox anbietet, wendet `sandbox: true` unter macO
 
 `homeSkills` nennt bis zu 50 Skill-Slugs, die der Client in dieser Reihenfolge auf seinem Startbildschirm anheftet. Die zusammengeführte Liste enthält zuerst die Slugs aller Gruppen in der Reihenfolge von Provider-Schlüssel und Gruppen-ID, dann die der Standard-Policy; jeder Slug steht an seiner ersten Position. Weldall prüft nicht, ob es die Skills gibt, und der Client überspringt Skills, die die Mitarbeitenden nicht haben. Eine leere Liste heftet nichts an.
 
-`modelKey` sagt dem Client, wo er den persönlichen Modellschlüssel der Mitarbeitenden abruft: `url` ist eine `https`-URL, deren Host in `hosts` steht; Hosts werden kleingeschrieben und ohne Schema, Port oder Pfad angegeben. Der Wert gilt für die ganze Organisation und wird deshalb nur in `cli.policy` gesetzt.
+#### Modellzugang
+
+`modelAccess` sagt dem Client, wie er deine Modelle erreicht. Der Wert gilt für die ganze Organisation und wird deshalb nur in `cli.policy` gesetzt. Er enthält nie einen Schlüssel, denn alle Mitarbeitenden können ihre Policy lesen. Wähle die Form, die zu deinen Schlüsseln passt:
+
+- **Ein zentraler Schlüssel**, etwa ein einzelnes Cloud-Konto: Betreibe die Modell-App und trage ihre Adresse ein, `modelAccess: { app: https://models.example.com }`. Die Modell-App verwahrt den Schlüssel, listet die Modelle und gibt allen Mitarbeitenden kurzlebige Zugangsdaten.
+- **Ein Proxy, der allen Mitarbeitenden einen eigenen Schlüssel ausstellt**, etwa LiteLLM: Trage den `endpoint` ein, die `api`, die er spricht, und unter `credential` die `route`, die den Schlüssel ausgibt, mit ihrem `scope`, wie im Beispiel oben. Der Client holt den Schlüssel mit `weldall request -X POST --scope <scope> <route>` über die Weldall-Anmeldung der Mitarbeitenden. Route und Endpunkt dürfen auf verschiedenen Hosts liegen.
+- **Die Mitarbeitenden haben schon eigene Schlüssel**: Setze `credential: user`. Alle tragen ihren Schlüssel selbst im Client ein.
+
+`endpoint` ist die API-Basis, an die der Client Pfade wie `/chat/completions` anhängt; `api` ist `openai` oder `anthropic`. Ohne `header` schickt der Client den Schlüssel als `Authorization: Bearer <Schlüssel>`, mit `header`, etwa `api-key` für Azure OpenAI oder `x-api-key` für Anthropic, schickt er ihn unverändert in diesem Header. `app`, `endpoint` und `route` sind `https`-URLs ohne Zugangsdaten, Query oder Fragment; `app` ist ein Origin ohne Pfad.
+
+Für eine Route verlangt Weldall, dass eine aktive Ressource den Scope unterstützt und die Route mit einem ihrer Request-Präfixe annimmt, und dass der Scope kein System-Scope ist. Der Client hält seine KI-Tools von diesem Scope fern; gib der Route deshalb einen eigenen Scope. Weldall prüft das beim Speichern und erneut bei jeder Auslieferung: Ist die Ressource inzwischen gelöscht oder deaktiviert, liefert Weldall die Policy ohne `modelAccess` aus und protokolliert `client_policy.model_access_unavailable`.
+
+Clients, die vor `modelAccess` erschienen sind, lesen stattdessen das ältere Feld `modelKey`. Weldall ergänzt die ausgelieferte Policy um ein `modelKey`, wenn `modelAccess` dem einen Aufbau entspricht, den diese Clients kennen: die `openai`-API unter `<Origin der Route>/v1`, kein `header` und eine Route unter `/launcher/v1/weldall` mit dem Scope `llm-proxy:key`. Ein gespeichertes `modelKey` bleibt gültig (nur nicht zusammen mit `modelAccess`), und Weldall liefert es als das `modelAccess` aus, für das es steht. Weldall liefert `modelKey` nicht mehr aus, sobald alle unterstützten Versionen des Desktop-Clients und der Mobile-App `modelAccess` lesen; die Release Notes nennen den Zeitpunkt.
 
 Fehlt `cli.policy`, bleibt die aktuelle Standard-Policy erhalten; `null` entfernt sie. Eine Gruppenzuweisung ohne `policy` hat keine Policy. Eine Gruppenzuweisung braucht mindestens einen Scope, deshalb führt auch eine Gruppe, die nur eine Policy braucht, einen Scope auf. Da `logoUrl` im `cli`-Block Pflicht ist, muss beim Setzen einer Standard-Policy das aktuelle Logo mit angegeben werden.
 

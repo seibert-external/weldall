@@ -53,8 +53,7 @@ export function draftFromPolicy(
   const toggle = (value: boolean | undefined): Toggle =>
     value === undefined ? "unset" : value ? "on" : "off";
   const json = (value: unknown) => (value === undefined ? "" : JSON.stringify(value, null, 2));
-  const defaults =
-    policy && ("modelAccess" in policy || "modelKey" in policy) ? policy : undefined;
+  const defaults = policy && ("modelAccess" in policy || "modelKey" in policy) ? policy : undefined;
   const access =
     defaults?.modelAccess ?? (defaults?.modelKey && modelAccessFromModelKey(defaults.modelKey));
   return {

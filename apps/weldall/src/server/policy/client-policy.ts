@@ -18,7 +18,8 @@ export {
 } from "@weldall/sdk";
 
 /** A merged policy: group fields, group instructions and the default's model access. */
-export type MergedClientPolicy = ClientPolicy & Pick<DefaultClientPolicy, "modelAccess" | "modelKey">;
+export type MergedClientPolicy = ClientPolicy &
+  Pick<DefaultClientPolicy, "modelAccess" | "modelKey">;
 
 const permissiveness = (mode: ClientPolicyApprovalMode) =>
   CLIENT_POLICY_APPROVAL_MODES.indexOf(mode);
