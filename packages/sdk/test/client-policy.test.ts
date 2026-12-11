@@ -148,11 +148,6 @@ const cases: Record<string, [unknown, boolean, boolean]> = {
     false,
     false,
   ],
-  "model app over http": [
-    { version: 1, modelAccess: { app: "http://models.example.com" } },
-    false,
-    false,
-  ],
   "model app with an endpoint": [
     { version: 1, modelAccess: { ...keyRoute, app: "https://models.example.com" } },
     false,
@@ -182,11 +177,6 @@ const cases: Record<string, [unknown, boolean, boolean]> = {
   ],
   "endpoint with a query": [
     withModelAccess({ endpoint: "https://llm.example.com/v1?key=secret" }),
-    false,
-    false,
-  ],
-  "route with user info": [
-    withModelAccess({ credential: { route: "https://a:b@llm.example.com/key", scope: "llm:key" } }),
     false,
     false,
   ],

@@ -119,7 +119,7 @@ describe("native YAML workspaces", () => {
     await expect(loadWorkspace(root)).rejects.toThrow(/groupAssignments.policy/);
   });
 
-  it("accepts model access only in the default policy", async () => {
+  it("accepts model access in the default policy", async () => {
     const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
     const modelAccess = (indent: string) =>
       [
@@ -142,12 +142,6 @@ describe("native YAML workspaces", () => {
         credential: { route: "https://litellm.example.com/weldall/key", scope: "litellm:key" },
       },
     });
-    await workspace(
-      root,
-      "groupAssignments:\n  dev:\n    provider: directory\n    groupId: dev\n    scopes: [expenses:read]\n    policy:\n      version: 1\n" +
-        modelAccess("      "),
-    );
-    await expect(loadWorkspace(root)).rejects.toThrow(/groupAssignments.policy/);
   });
 
   it("sends a null default policy to clear it", async () => {

@@ -33,11 +33,11 @@ async function createResource(
       resourceIdentifier: `${origin}/${key}`,
       authorizationServer: origin,
       downstreamClientId: key,
-      enabled,
+      enabled: true,
       createdBy: actorId,
       updatedBy: actorId,
       scopes: { create: scopes.map(({ id }) => ({ scopeId: id })) },
-      requestPrefixes: { create: { urlPrefix: `${origin}${prefix}`, createdBy: actorId } },
+      requestPrefixes: { create: { urlPrefix: `${origin}/launcher`, createdBy: actorId } },
     },
   });
 }
@@ -86,27 +86,6 @@ describe("model access key routes", () => {
     );
   });
 
-  it("refuses a route whose only resource is disabled", async () => {
-    const disabledScope = `ma${runId}:disabled`;
-    await db.scope.create({
-      data: { key: disabledScope, description: "x", createdBy: actorId, updatedBy: actorId },
-    });
-    const resource = await createResource(
-      `ma-${runId}-off`,
-      [disabledScope],
-      "/launcher/v1",
-      false,
-    );
-    try {
-      expect(await modelAccessProblem(db, access({ route, scope: disabledScope }))).toMatch(
-        /No enabled resource/,
-      );
-    } finally {
-      await db.downstreamResource.delete({ where: { id: resource.id } });
-      await db.scope.delete({ where: { key: disabledScope } });
-    }
-  });
-
   it("validates the key route when an admin saves the default policy", async () => {
     const { version } = await db.cliSettings.findUniqueOrThrow({ where: { id: "default" } });
     await expect(
@@ -125,7 +104,7 @@ describe("model access key routes", () => {
     expect(saved.policy?.modelAccess).toEqual(access({ route, scope }));
   });
 
-  it("serves model access and the derived model key, and drops it once the resource is gone", async () => {
+  it("serves model access and the derived model key, and drops it once the resource is disabled or gone", async () => {
     const legacy = access({ route, scope: "llm-proxy:key" });
     await setDefaultPolicy({ version: 1, shell: false, modelAccess: legacy } as never);
     expect((await effectivePolicyFor(email)).policy).toEqual({
@@ -136,8 +115,11 @@ describe("model access key routes", () => {
     });
 
     const warn = vi.spyOn(logger, "warn");
-    await db.downstreamResource.deleteMany({ where: { key: `ma-${runId}` } });
+    const resource = { key: `ma-${runId}` };
     try {
+      await db.downstreamResource.update({ where: resource, data: { enabled: false } });
+      expect((await effectivePolicyFor(email)).policy).toEqual({ version: 1, shell: false });
+      await db.downstreamResource.delete({ where: resource });
       expect((await effectivePolicyFor(email)).policy).toEqual({ version: 1, shell: false });
       expect(warn).toHaveBeenCalledWith(
         expect.objectContaining({ event: "client_policy.model_access_unavailable" }),
