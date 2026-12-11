@@ -6,6 +6,7 @@ import { microsoftProvider as provider } from "../src/server/connectors/provider
 import {
   canonicalizeScopes,
   requiredScopes,
+  scopeCatalog,
 } from "../src/server/connectors/providers/microsoft/setup";
 import { connectorConfig } from "../src/server/connectors/contracts";
 import { filterProxyHeaders, parseCanonicalHttps } from "../src/server/connectors/core/transport";
@@ -342,8 +343,19 @@ describe("Microsoft connection", () => {
       scopeLabels: { "Mail.Read": "Read your mail" },
     });
     expect(description.usage.instructions.join(" ")).toContain("/contentStream");
-    expect(description.usage.instructions.join(" ")).not.toContain("joinedTeams");
+    expect(description.usage.instructions.join(" ")).not.toMatch(/joinedTeams|JoinWebUrl|planner/);
     expect(JSON.stringify(description)).not.toContain("private-");
+  });
+  it("accepts every combinable permission in one connector", () => {
+    const all = {
+      ...config,
+      allowedScopes: scopeCatalog
+        .filter(({ id, required }) => !required && id !== "Sites.Selected")
+        .map(({ id }) => id),
+    };
+    const initial = provider.buildInitialSelection({ config: all });
+    expect(initial.scopes).toHaveLength(scopeCatalog.length - 1);
+    expect(provider.validateSetupInput({ config: all, value: initial })).toEqual(initial);
   });
 });
 
@@ -414,6 +426,10 @@ describe("Microsoft request boundary", () => {
       "GET",
       "https://graph.microsoft.com/v1.0/teams/fbe2bf47-16c8-47cf-b4a5-4b9b187c508b/channels/19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2/messages",
     ],
+    [
+      "GET",
+      "https://graph.microsoft.com/v1.0/me/onlineMeetings/MSo1N2Y5ZGFjYy03MWJmLTQ3NDMtYjQxMy01M2EdFGkdRWHJlQ/transcripts/MSMjMCMjZDAwYWU3NjUtNmM2Yi00NjQxLTgwMWQtMTkzMmFmMjEzNzdh/content",
+    ],
   ])("lets a read-only connector %s %s", (method, raw) => {
     expect(resolve(raw, method).href).toBe(raw);
   });
@@ -426,6 +442,7 @@ describe("Microsoft request boundary", () => {
       "POST",
       "https://graph.microsoft.com/v1.0/chats/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/messages",
     ],
+    ["POST", "https://graph.microsoft.com/v1.0/planner/tasks"],
     ["DELETE", "https://graph.microsoft.com/v1.0/me/messages/1"],
   ])("rejects %s %s on a read-only connector", (method, raw) => {
     expect(() => resolve(raw, method)).toThrow(method === "DELETE" ? "Deleting" : "read-only");
@@ -437,6 +454,14 @@ describe("Microsoft request boundary", () => {
       grant: provider.parseGrant({ scopes }),
     }).usage;
     expect(instructions.join(" ")).toMatch(/\/me\/joinedTeams/);
+  });
+  it("gives a meetings and Planner connector their hints", () => {
+    const scopes = canonicalizeScopes([...requiredScopes, "OnlineMeetings.Read", "Tasks.Read"]);
+    const { instructions } = provider.describeConnection({
+      selection: { scopes },
+      grant: provider.parseGrant({ scopes }),
+    }).usage;
+    expect(instructions.join(" ")).toMatch(/JoinWebUrl.*\/me\/planner\/tasks/);
   });
   describe("write connector", () => {
     const writeConfig = { ...config, allowedScopes: ["Files.ReadWrite.All", "Mail.ReadWrite"] };

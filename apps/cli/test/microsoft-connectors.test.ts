@@ -81,7 +81,7 @@ describe("Microsoft connector IaC scope parity", () => {
         const manifest = serverManifest(loaded.manifest, newLock(loaded.manifest));
         expect(manifest.connectors.microsoft.provider).toEqual({
           ...provider,
-          allowedScopes: [...scopes].sort(),
+          allowedScopes: [...scopes].sort((left, right) => left.localeCompare(right)),
         });
       } finally {
         await rm(root, { recursive: true, force: true });
