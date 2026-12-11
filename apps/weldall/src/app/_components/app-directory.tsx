@@ -8,6 +8,7 @@ import { parseAsString, parseAsStringEnum, useQueryStates } from "nuqs";
 import { useMemo, type CSSProperties, type SVGProps } from "react";
 import { resolveSkillAppearance } from "./skill-appearance";
 import { SkillAppearanceIcon } from "./skill-appearance-icon";
+import { SkillIconTile } from "./skill-icon-tile";
 
 /** An app as the directory shows it on a card. */
 export interface DirectoryApp {
@@ -221,12 +222,12 @@ function AppCard({ app, animationOrder }: { app: DirectoryApp; animationOrder: n
         className="skill-card-link"
         href={`/app/${encodeURIComponent(app.id)}`}
       />
-      <div className="skill-card-icon" aria-hidden="true">
-        <SkillAppearanceIcon seed={app.id} />
-      </div>
       <div className="skill-card-heading">
         <div className="skill-card-title">
-          <h2>{app.name}</h2>
+          <SkillIconTile seed={app.id} />
+          <div className="skill-card-name">
+            <h2>{app.name}</h2>
+          </div>
         </div>
         {app.description && app.description !== app.name ? (
           <p className="skill-card-preview">{app.description}</p>

@@ -1,6 +1,5 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Card } from "@astryxdesign/core/Card";
-import type { SVGProps } from "react";
 import { after } from "next/server";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -8,6 +7,7 @@ import { DirectoryHeader } from "../../_components/directory-header";
 import { DirectoryUserMenu } from "../../_components/directory-user-menu";
 import { SkillContent } from "../../_components/skill-content";
 import { SkillIconTile } from "../../_components/skill-icon-tile";
+import { BackLink } from "../../_components/back-link";
 import { SkillBadge } from "../../_components/skill-badge";
 import { isAdminEmail } from "@/server/admin/service";
 import {
@@ -85,10 +85,7 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
             <div className="skill-detail-intro">
               <Card padding={8}>
                 <div className="skill-detail-toolbar">
-                  <a className="skill-detail-back" href="/agents">
-                    <ArrowLeftIcon aria-hidden="true" />
-                    Back to agents overview
-                  </a>
+                  <BackLink href="/agents" label="Back to agents overview" />
                 </div>
 
                 <header className="skill-detail-hero">
@@ -173,6 +170,14 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                   </dl>
                 </section>
                 <section>
+                  <h2>Use it</h2>
+                  <p>
+                    {agent.own
+                      ? "In the desktop client under Agents."
+                      : "In the desktop client under Agents, Shared with you."}
+                  </p>
+                </section>
+                <section>
                   <h2>Shared with holders of any of</h2>
                   {agent.scopes.length ? (
                     badges(agent.scopes, "granted")
@@ -228,21 +233,5 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
         </div>
       </main>
     </div>
-  );
-}
-
-function ArrowLeftIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      <path d="M19 12H5M12 19l-7-7 7-7" />
-    </svg>
   );
 }

@@ -1,0 +1,148 @@
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  getVisibleApp: vi.fn(),
+  getVisibleAgent: vi.fn(),
+}));
+
+vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers()) }));
+vi.mock("next/navigation", () => ({
+  notFound: vi.fn(),
+  redirect: vi.fn(),
+  usePathname: vi.fn().mockReturnValue("/apps"),
+  useRouter: vi.fn().mockReturnValue({ push: vi.fn() }),
+}));
+vi.mock("next/server", () => ({ after: vi.fn() }));
+vi.mock("../src/server/admin/service", () => ({ isAdminEmail: vi.fn().mockResolvedValue(false) }));
+vi.mock("../src/server/auth/auth", () => ({
+  auth: {
+    api: {
+      getSession: vi.fn().mockResolvedValue({ user: { id: "user-1", email: "user@example.com" } }),
+    },
+  },
+}));
+vi.mock("../src/server/branding", () => ({
+  getEffectiveCliLogoUrls: vi.fn().mockResolvedValue({ light: "", dark: "" }),
+}));
+vi.mock("../src/server/skills/catalogs", () => ({ refreshDueCatalogs: vi.fn() }));
+vi.mock("../src/server/statistics/access", () => ({
+  canViewStatistics: vi.fn().mockResolvedValue(false),
+}));
+vi.mock("../src/server/apps/service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/server/apps/service")>()),
+  appsOffered: vi.fn().mockResolvedValue(true),
+  getVisibleApp: mocks.getVisibleApp,
+}));
+vi.mock("../src/server/agents/service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/server/agents/service")>()),
+  agentsOffered: vi.fn().mockResolvedValue(true),
+  getVisibleAgent: mocks.getVisibleAgent,
+}));
+
+import { AppDirectory } from "../src/app/_components/app-directory";
+import AgentPage from "../src/app/agent/[id]/page";
+import AppPage from "../src/app/app/[id]/page";
+
+const source = { type: "resource" as const, key: "registry", name: "Registry" };
+const app = {
+  id: "registry.app_1",
+  sourceId: "app_1",
+  name: "Conference overview",
+  description: "Every conference of the year with budget and staff.",
+  own: false,
+  hasOwner: true,
+  ownerName: "Miriam Schulz",
+  scopes: ["marketing:team"],
+  repository: { name: "example-org/app-conference-overview", url: "https://github.com/x/y" },
+  url: "https://conferences.example.com",
+  revision: 1,
+  createdAt: "2026-07-24T00:00:00.000Z",
+  updatedAt: "2026-12-02T00:00:00.000Z",
+  expiresAt: "2027-07-24T00:00:00.000Z",
+  expired: false,
+  expiringSoonDays: 14,
+  source,
+};
+const agent = (own: boolean) => ({
+  id: "registry.agt_1",
+  sourceId: "agt_1",
+  name: "Weekly sales plan",
+  description: "Sums up next week's appointments.",
+  own,
+  ownerName: own ? "You" : "Lena Hoffmann",
+  scopes: ["sales:team"],
+  config: {
+    format: "weldall-agent",
+    version: 1,
+    definition: { instructions: "Sum up.", tools: { mode: "all" } },
+  },
+  revision: 1,
+  createdAt: "2026-10-27T00:00:00.000Z",
+  updatedAt: "2026-12-10T00:00:00.000Z",
+  expiresAt: "9999-12-31T00:00:00.000Z",
+  expired: false,
+  expiringSoonDays: null,
+  source,
+});
+const params = Promise.resolve({ id: "x" });
+
+describe("app card", () => {
+  it("puts the icon in the title row, as agent cards do, so the card's tags are not cut off", () => {
+    const html = renderToStaticMarkup(
+      <NuqsTestingAdapter>
+        <AppDirectory
+          apps={[
+            {
+              id: app.id,
+              name: app.name,
+              description: app.description,
+              own: false,
+              hasOwner: true,
+              owner: "Miriam Schulz",
+              scopes: app.scopes,
+              resource: { key: "registry", name: "Registry" },
+              repository: app.repository.name,
+              running: false,
+              updatedAt: app.updatedAt,
+              expired: false,
+              dueSoon: true,
+            },
+          ]}
+        />
+      </NuqsTestingAdapter>,
+    );
+    expect(html).not.toContain("skill-card-icon");
+    expect(html).toMatch(/<div class="skill-card-title"><[^>]*skill-icon-tile/);
+  });
+});
+
+describe("app detail page", () => {
+  beforeEach(() => mocks.getVisibleApp.mockReset().mockResolvedValue(app));
+
+  it("has the layout of the agent page: a card with the back link, the icon and the purpose", async () => {
+    const html = renderToStaticMarkup(await AppPage({ params }));
+    expect(html).toContain("skill-detail-intro");
+    expect(html).toContain("Back to apps overview");
+    expect(html).toMatch(/skill-detail-title-row"><[^>]*skill-icon-tile/);
+    expect(html).toContain("Open app");
+    expect(html).toContain("Purpose");
+    expect(html).toContain('aria-label="App information"');
+  });
+});
+
+describe("agent detail page", () => {
+  it("says where a shared agent is found in the desktop client", async () => {
+    mocks.getVisibleAgent.mockReset().mockResolvedValue(agent(false));
+    const html = renderToStaticMarkup(await AgentPage({ params }));
+    expect(html).toContain("In the desktop client under Agents, Shared with you.");
+  });
+
+  it("says where the person's own agent is found", async () => {
+    mocks.getVisibleAgent.mockReset().mockResolvedValue(agent(true));
+    const html = renderToStaticMarkup(await AgentPage({ params }));
+    expect(html).toContain("In the desktop client under Agents.");
+    expect(html).not.toContain("Shared with you.");
+  });
+});
