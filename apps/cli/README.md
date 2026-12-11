@@ -155,8 +155,12 @@ Use `-o, --output <path>` to stream any successful response body to a file witho
 The destination is replaced atomically only after the complete response has been written. Use
 `--output -` for binary-safe stdout, for example when piping to another process. Binary responses
 without `--output` are rejected instead of being printed to a terminal.
-For non-2xx responses, the error includes the HTTP status and a bounded readable detail from the
-response body when one is available.
+For non-2xx responses, the command exits with status 1 and still writes the complete response body
+to stdout, so a script or agent can read the whole error document, for example the current state a
+`409 Conflict` returns. Text and JSON bodies print as a successful one would; `--output -` writes the
+raw bytes. With `--output <path>`, the file is left untouched and a text body goes to stdout instead.
+Binary error bodies without `--output -` are not printed. The stderr error names the HTTP status and a
+bounded readable detail from the body.
 
 Before token exchange, the CLI requires the exact origin and path segments to match one active Resource
 Registry prefix, then checks supported and granted scopes. It never follows redirects. Unregistered or

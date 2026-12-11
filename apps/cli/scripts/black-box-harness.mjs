@@ -429,6 +429,9 @@ export async function runBlackBoxHarness({
         launch(args, {
           cwd: options.cwd ?? defaultCwd,
           env: { ...environment, ...(options.env ?? {}) },
+          ...(options.holdStdoutUntilStderr === undefined
+            ? {}
+            : { holdStdoutUntilStderr: options.holdStdoutUntilStderr }),
         }),
       );
     const interruptRun = (args, options = {}) => {
@@ -517,6 +520,24 @@ export async function runBlackBoxHarness({
       assert.equal(diagnostics.autoloadSentinels.bunfig, false);
       if (expectSystemCa) assert.ok(diagnostics.execArgv.includes("--use-system-ca"));
       if (keyringSmoke) assert.equal(diagnostics.keyringRoundTrip, true);
+
+      // Bun 1.3.14 dropped everything past the pipe buffer when a pipe reader fell behind:
+      // `weldall request … | jq` got the first 64 KiB of a 178 KB response. Hold stdout unread
+      // until the CLI has issued its write, then expect every byte.
+      const largeStdoutBytes = 1024 * 1024;
+      const largeStdout = assertRun(
+        await run([], {
+          env: { WELDALL_TEST_STDOUT_BYTES: String(largeStdoutBytes) },
+          holdStdoutUntilStderr: "stdout written",
+        }),
+        0,
+        "large stdout through a slow pipe reader",
+      );
+      assert.equal(
+        largeStdout.stdout.length,
+        largeStdoutBytes,
+        "a slow pipe reader must receive the complete stdout",
+      );
     }
 
     if (mock)

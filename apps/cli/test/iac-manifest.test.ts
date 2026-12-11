@@ -559,7 +559,7 @@ describe("native YAML workspaces", () => {
   });
 
   it("prints deterministic human plans without key coordinates", () => {
-    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const plan = {
       actions: [
         { action: "update", address: "scope.z", identity: "z:read" },
@@ -586,10 +586,10 @@ describe("native YAML workspaces", () => {
     });
     expect(output.mock.calls.map(([line]) => line)).toEqual(first);
     expect(first).toEqual([
-      "register_key machine.a (runner)",
-      "update       scope.z (z:read)",
-      "blocked      scope.a: first",
-      "blocked      scope.z: later",
+      "register_key machine.a (runner)\n",
+      "update       scope.z (z:read)\n",
+      "blocked      scope.a: first\n",
+      "blocked      scope.z: later\n",
     ]);
     expect(JSON.stringify(first)).not.toMatch(/public-thumbprint|\"x\"|\"y\"|\"d\"/);
     output.mockRestore();

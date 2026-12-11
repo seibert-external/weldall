@@ -74,6 +74,17 @@ export function capturedLauncher(
     const stderr = [];
     child.stdout.on("data", (chunk) => stdout.push(chunk));
     child.stderr.on("data", (chunk) => stderr.push(chunk));
+    // A slow reader: leave stdout unread until stderr reports that the child issued its write, so
+    // that output has to wait in a full pipe instead of being read as it arrives.
+    const holdUntil = options.holdStdoutUntilStderr;
+    if (holdUntil !== undefined) {
+      child.stdout.pause();
+      const release = () => child.stdout.resume();
+      child.stderr.on("data", () => {
+        if (Buffer.concat(stderr).toString("utf8").includes(holdUntil)) release();
+      });
+      child.once("exit", release);
+    }
     let timedOut = false;
     let cleanupError;
     let cancelPromise;

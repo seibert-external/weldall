@@ -42,6 +42,7 @@ const runConnectionCli = async (args: string[]) =>
   });
 
 const renderConnectionHelp = async (args: string[]) => {
+  // gunshi prints help itself, through console.log.
   const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
   try {
     await runConnectionCli(args);
@@ -53,7 +54,7 @@ const renderConnectionHelp = async (args: string[]) => {
 
 describe("friendly resource output", () => {
   it("shows assigned scopes even when no enabled resource exposes them", () => {
-    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     printPermissions([], ["weldall:administer"]);
     const text = output.mock.calls.flat().join("\n");
 
@@ -67,7 +68,7 @@ describe("friendly resource output", () => {
   });
 
   it("shows only API names without repeating grants or technical registry values", () => {
-    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     printPermissions([
       {
         key: "expenses",
@@ -377,8 +378,8 @@ describe("validation output", () => {
   });
 
   it("renders validation failures as Ink errors on stderr", () => {
-    const stdout = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     printFriendlyValidation(new AggregateError([new Error("Invalid command input")]));
 
@@ -403,7 +404,7 @@ describe("terminal output safety", () => {
   });
 
   it("sanitizes untrusted API errors at the terminal sink", () => {
-    const output = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     printError({ message: "failed\u001B]52;c;stolen\u0007", hint: "retry\u001B[2J" });
     expect(output.mock.calls.flat().join("\n")).not.toContain("\u001B");
     expect(output.mock.calls.flat().join("\n")).toContain("╭");

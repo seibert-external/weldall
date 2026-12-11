@@ -14,6 +14,7 @@ import {
 import { withAccess } from "./auth.js";
 import { browserOpener } from "./browser.js";
 import type { PreparedRequest } from "./resources.js";
+import { printErrorLine } from "../stdio.js";
 
 export interface ConnectorScopeSummary {
   id: string;
@@ -348,11 +349,11 @@ export async function connectAccount({
     url.hash
   )
     throw new CliError("Unsafe setup URL");
-  console.error(
+  printErrorLine(
     `Open ${url.toString()}\nAttempt: ${attempt.id}. You can interrupt and check it with 'weldall connections status ${attempt.id}'.`,
   );
   await browserOpener(url.toString()).catch(() =>
-    console.error("Open the setup URL manually in your browser."),
+    printErrorLine("Open the setup URL manually in your browser."),
   );
   const deadline = Date.now() + 10 * 60_000;
   while (Date.now() < deadline) {
@@ -456,6 +457,7 @@ export async function requestConnection({
             : AbortSignal.timeout(30_000),
         }),
         "Weldall connector request",
+        { keepErrorBody: input.keepErrorBody },
       );
     },
     input.signal,
