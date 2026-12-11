@@ -222,10 +222,12 @@ cli:
     sandbox: true
     homeSkills:
       - basics.search
-    modelKey:
-      url: https://models.example.com/key
-      hosts:
-        - models.example.com
+    modelAccess:
+      endpoint: https://llm.example.com/v1
+      api: openai
+      credential:
+        route: https://llm.example.com/weldall/key
+        scope: llm:key
 
 groupAssignments:
   developers:
@@ -251,7 +253,7 @@ groupAssignments:
         Run the test suite before you propose a commit.
 ```
 
-Every policy has `version: 1` plus any of `approvalMode` (`auto`, `smart_approve`, `approve` or `chat`), `extensions`, `shell`, `sandbox`, `models` and `homeSkills`. Group policies may also carry `instructions`, and only the default may carry `modelKey`. Weldall starts from the default, and a field that any of the employee's groups sets replaces the default's value. `homeSkills` is the exception, described below. In `extensions` each key counts on its own: a group that sets `developer` replaces only the default's `developer`, and the default's other keys stay. Where groups disagree, the most permissive value wins: the higher approval mode, an extension or the shell turned on, the sandbox turned off, and the union of the allowed models of one model provider. Group instructions are appended to the organization instructions the CLI serves. `weldall policy --json` prints the merged policy of the signed-in employee.
+Every policy has `version: 1` plus any of `approvalMode` (`auto`, `smart_approve`, `approve` or `chat`), `extensions`, `shell`, `sandbox`, `models` and `homeSkills`. Group policies may also carry `instructions`, and only the default may carry `modelAccess`. Weldall starts from the default, and a field that any of the employee's groups sets replaces the default's value. `homeSkills` is the exception, described below. In `extensions` each key counts on its own: a group that sets `developer` replaces only the default's `developer`, and the default's other keys stay. Where groups disagree, the most permissive value wins: the higher approval mode, an extension or the shell turned on, the sandbox turned off, and the union of the allowed models of one model provider. Group instructions are appended to the organization instructions the CLI serves. `weldall policy --json` prints the merged policy of the signed-in employee.
 
 A policy can turn an extension that ships with the client on or off, and any other extension only off. The client applies this rule, so Weldall accepts `true` for any extension name.
 
@@ -259,7 +261,19 @@ A client whose build offers the sandbox applies `sandbox: true` on macOS, and on
 
 `homeSkills` lists up to 50 skill slugs the client pins on its home screen, in order. The merged list holds every group's pins in provider-key and group-id order, then the default's, each slug at its first position. Weldall does not check that the slugs exist, and the client skips any the employee does not have. An empty list means no pins.
 
-`modelKey` tells the client where to fetch the employee's personal model key: `url` is an `https` URL whose host is one of `hosts`, written in lower case without scheme, port or path. It applies to the whole organization, so it is set on `cli.policy` only.
+#### Model access
+
+`modelAccess` tells the client how to reach your models. It applies to the whole organization, so it is set on `cli.policy` only. It never holds a key, because every employee can read their policy. Pick the form that matches how your keys work:
+
+- **One central key**, for example a single cloud account: run the model app and give its address, `modelAccess: { app: https://models.example.com }`. The model app keeps the key, lists the models and gives each employee short-lived credentials.
+- **A proxy that issues each employee a key**, such as LiteLLM: give the `endpoint`, the `api` it speaks and a `credential` with the `route` that issues the key and its `scope`, as in the example above. The client asks for the key with `weldall request -X POST --scope <scope> <route>` under the employee's Weldall sign-in. The route and the endpoint may be on different hosts.
+- **Employees already have their own keys**: set `credential: user`. Each employee enters their key in the client.
+
+`endpoint` is the API base the client appends paths such as `/chat/completions` to, and `api` is `openai` or `anthropic`. Without `header` the client sends the key as `Authorization: Bearer <key>`; with `header`, for example `api-key` for Azure OpenAI or `x-api-key` for Anthropic, it sends the key as it is in that header. `app`, `endpoint` and `route` are `https` URLs without user info, query or fragment; `app` is an origin without a path.
+
+For a key route, Weldall requires that an enabled resource supports the scope and accepts the route with one of its request prefixes, and that the scope is not a system scope. The client keeps its AI tools away from that scope, so give the route a scope of its own. Weldall checks this when the policy is saved and again whenever it serves it: if the resource has been deleted or disabled since, it serves the policy without `modelAccess` and logs `client_policy.model_access_unavailable`.
+
+Clients released before `modelAccess` read the older field `modelKey` instead. Where a `modelAccess` can be expressed in that older field, Weldall also serves it as `modelKey`. A stored `modelKey` stays valid (though not together with `modelAccess`), and Weldall serves it as the `modelAccess` it stands for. Weldall stops serving `modelKey` once every supported desktop client and mobile app version reads `modelAccess`; the release notes say when.
 
 Leaving out `cli.policy` keeps the current default and `null` removes it. A group assignment without `policy` has no policy. A group assignment needs at least one scope, so a group that only needs a policy still lists one scope. Because `logoUrl` is required in the `cli` block, restate the current logo when you set a default policy.
 

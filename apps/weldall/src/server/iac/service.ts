@@ -41,6 +41,7 @@ import {
 import { ConnectorError } from "../connectors/contracts";
 import { connectorScopeInclude } from "../connectors/access";
 import type { DefaultClientPolicy } from "../policy/client-policy";
+import { modelAccessProblem } from "../policy/model-access";
 import {
   clientPolicyAudit,
   deleteMachine,
@@ -172,6 +173,11 @@ export async function applyIac(
             },
           });
           await executeDesiredState({ tx, manifest, actor, preparedLogins });
+          // After the apply, so a resource the same manifest creates or deletes counts.
+          const modelAccess = manifest.cli?.policy?.modelAccess;
+          const problem = modelAccess && (await modelAccessProblem(tx, modelAccess));
+          if (problem)
+            throw new IacError("INVALID_CLIENT_POLICY", `cli.policy.modelAccess: ${problem}`, 409);
           const resultingRevision = workspace.revision + 1;
           const summary = {
             operationId: input.operationId,

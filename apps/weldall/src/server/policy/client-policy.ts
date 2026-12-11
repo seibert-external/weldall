@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   CLIENT_POLICY_APPROVAL_MODES,
+  legacyModelKeyFor,
   type ClientPolicy,
   type ClientPolicyApprovalMode,
   type ClientPolicyWithoutInstructions,
@@ -16,8 +17,9 @@ export {
   type DefaultClientPolicy,
 } from "@weldall/sdk";
 
-/** A merged policy: group fields, group instructions and the default's `modelKey`. */
-export type MergedClientPolicy = ClientPolicy & Pick<DefaultClientPolicy, "modelKey">;
+/** A merged policy: group fields, group instructions and the default's model access. */
+export type MergedClientPolicy = ClientPolicy &
+  Pick<DefaultClientPolicy, "modelAccess" | "modelKey">;
 
 const permissiveness = (mode: ClientPolicyApprovalMode) =>
   CLIENT_POLICY_APPROVAL_MODES.indexOf(mode);
@@ -85,8 +87,13 @@ export function mergeClientPolicies(
   ];
   if (homeSkills.length) merged.homeSkills = [...new Set(homeSkills.flat())].slice(0, 50);
 
-  // Organization-wide: a group cannot set it.
-  if (defaultPolicy?.modelKey) merged.modelKey = defaultPolicy.modelKey;
+  // Organization-wide: a group cannot set them. Clients before `modelAccess` read only
+  // `modelKey`, so it is derived where it reaches the same model.
+  if (defaultPolicy?.modelAccess) merged.modelAccess = defaultPolicy.modelAccess;
+  const modelKey =
+    defaultPolicy?.modelKey ??
+    (defaultPolicy?.modelAccess && legacyModelKeyFor(defaultPolicy.modelAccess));
+  if (modelKey) merged.modelKey = modelKey;
 
   const instructions = set("instructions").filter(Boolean);
   if (instructions.length) merged.instructions = instructions.join("\n\n");
@@ -106,6 +113,7 @@ export const CLIENT_POLICY_FIELDS = [
   "extensions",
   "homeSkills",
   "instructions",
+  "modelAccess",
   "modelKey",
   "models",
   "sandbox",

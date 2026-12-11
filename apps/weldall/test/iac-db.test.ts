@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { db, IAC_SCOPE_KEY } from "@weldall/db";
+import { db, IAC_SCOPE_KEY, Prisma } from "@weldall/db";
 import { calculateJwkThumbprint } from "jose";
 import { generateEs256KeyPair } from "@weldall/sdk";
 import { digest, parseDesiredState } from "../src/server/iac/contracts";
@@ -448,6 +448,70 @@ describe("IaC database transaction contracts", () => {
     await expect(
       db.cliSettings.findUniqueOrThrow({ where: { id: "default" } }),
     ).resolves.toMatchObject({ logoUrl, darkLogoUrl });
+
+    // A key route needs a resource that supports its scope and accepts it; the same manifest may
+    // create that resource.
+    const applyManifest = async (desired: typeof manifest, requestId: string) => {
+      const desiredPlan = await planIac(desired);
+      return applyIac(
+        {
+          manifest: desired,
+          plannedRevision: desiredPlan.revision,
+          configDigest: desiredPlan.configDigest,
+          planDigest: desiredPlan.digest,
+          operationId: randomUUID(),
+        },
+        { ...iacActor, requestId },
+      );
+    };
+    const llm = `https://${prefix}-llm.example.com`;
+    const modelAccess = {
+      endpoint: `${llm}/v1`,
+      api: "openai",
+      credential: { route: `${llm}/weldall/key`, scope: `${prefix}:managed` },
+    };
+    const withModelAccess = parseDesiredState({
+      ...manifest,
+      cli: { logoUrl, darkLogoUrl, policy: { version: 1, modelAccess } },
+    });
+    const { version: cliVersion, policy: cliPolicy } = await db.cliSettings.findUniqueOrThrow({
+      where: { id: "default" },
+    });
+    await expect(
+      applyManifest(withModelAccess, `${prefix}-model-access-without-resource`),
+    ).rejects.toMatchObject({ code: "INVALID_CLIENT_POLICY" });
+    await expect(
+      db.cliSettings.findUniqueOrThrow({ where: { id: "default" } }),
+    ).resolves.toMatchObject({ version: cliVersion });
+    await applyManifest(
+      parseDesiredState({
+        ...withModelAccess,
+        resources: {
+          llm: {
+            key: `${prefix}-llm`,
+            name: "Models",
+            resourceIdentifier: `${llm}/`,
+            authorizationServer: llm,
+            downstreamClientId: `${prefix}-llm`,
+            enabled: true,
+            requestPrefixes: [`${llm}/weldall`],
+            scopes: [`${prefix}:managed`],
+          },
+        },
+      }),
+      `${prefix}-model-access-with-resource`,
+    );
+    await expect(
+      db.cliSettings.findUniqueOrThrow({ where: { id: "default" } }),
+    ).resolves.toMatchObject({ policy: { version: 1, modelAccess } });
+    await applyManifest(
+      parseDesiredState({ ...manifest, cli: { logoUrl, darkLogoUrl, policy: null } }),
+      `${prefix}-model-access-cleared`,
+    );
+    await db.cliSettings.update({
+      where: { id: "default" },
+      data: { policy: (cliPolicy ?? Prisma.DbNull) as Prisma.InputJsonValue },
+    });
 
     const changed = parseDesiredState({
       ...manifest,

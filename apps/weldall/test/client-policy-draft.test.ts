@@ -21,11 +21,41 @@ describe("client policy draft", () => {
         provider: "example-provider",
         allowed: [{ name: "example-large", context_limit: 200000, supports_vision: true }],
       },
-      modelKey: { url: "https://models.example.com/key", hosts: ["models.example.com"] },
+      modelAccess: {
+        endpoint: "https://example.openai.azure.com/openai/v1",
+        api: "openai" as const,
+        header: "api-key",
+        credential: "user" as const,
+      },
     };
     const draft = draftFromPolicy(policy);
     expect(policyFromDraft("default", draft, null)).toEqual({ policy });
     expect(policyFromDraft("default", draft, policy)).toEqual({ policy });
+  });
+
+  it("shows a stored model key as model access and replaces it only when edited", () => {
+    const route = "https://models.example.com/launcher/v1/weldall/key";
+    const stored = {
+      version: 1 as const,
+      modelKey: { url: route, hosts: ["models.example.com"] },
+    };
+    const draft = draftFromPolicy(stored);
+    const access = {
+      endpoint: "https://models.example.com/v1",
+      api: "openai",
+      credential: { route, scope: "llm-proxy:key" },
+    };
+    expect(JSON.parse(draft.modelAccess)).toEqual(access);
+    expect(policyFromDraft("default", { ...draft, shell: "off" }, stored)).toEqual({
+      policy: { ...stored, shell: false },
+    });
+    const edited = { ...access, credential: { route, scope: "models:key" } };
+    expect(
+      policyFromDraft("default", { ...draft, modelAccess: JSON.stringify(edited) }, stored),
+    ).toEqual({ policy: { version: 1, modelAccess: edited } });
+    expect(policyFromDraft("default", { ...draft, modelAccess: "" }, stored)).toEqual({
+      policy: null,
+    });
   });
 
   it("clears the policy when no field is set", () => {
@@ -47,8 +77,7 @@ describe("client policy draft", () => {
       ...draftFromPolicy(null),
       extensions: "{not json",
       homeSkills: "a\na",
-      modelKeyUrl: "http://models.example.com/key",
-      modelKeyHosts: "models.example.com",
+      modelAccess: '{"app": "http://models.example.com"}',
     };
     expect(policyFromDraft("default", draft, null)).toEqual({
       errors: { extensions: "Enter valid JSON or leave the field empty." },
@@ -56,14 +85,14 @@ describe("client policy draft", () => {
     expect(policyFromDraft("default", { ...draft, extensions: "" }, null)).toEqual({
       errors: {
         homeSkills: "Duplicate skill slugs.",
-        modelKeyUrl: "url: Must be an absolute https URL.",
+        modelAccess: "app: Must be an https origin without a path.",
       },
     });
   });
 
   it("ignores fields the policy kind cannot carry", () => {
-    const draft = { ...draftFromPolicy(null), instructions: "Be brief.", modelKeyUrl: "x" };
-    expect(policyFromDraft("default", { ...draft, modelKeyUrl: "" }, null)).toEqual({
+    const draft = { ...draftFromPolicy(null), instructions: "Be brief.", modelAccess: "x" };
+    expect(policyFromDraft("default", { ...draft, modelAccess: "" }, null)).toEqual({
       policy: null,
     });
     expect(policyFromDraft("group", draft, null)).toEqual({

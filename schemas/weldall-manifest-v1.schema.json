@@ -1730,10 +1730,18 @@
         }
       }
     },
+    "modelAccessUrl": {
+      "type": "string",
+      "maxLength": 2000,
+      "pattern": "^https://[^/?#@\\s]+(/[^?#\\s]*)?$"
+    },
     "defaultClientPolicy": {
       "type": "object",
       "additionalProperties": false,
       "required": ["version"],
+      "not": {
+        "required": ["modelAccess", "modelKey"]
+      },
       "properties": {
         "version": {
           "const": 1
@@ -1804,7 +1812,64 @@
             "maxLength": 200
           }
         },
+        "modelAccess": {
+          "description": "How the client reaches the organization's models: the model app, an endpoint whose key the client fetches from a route with the person's Weldall sign-in, or an endpoint with each person's own key. Never holds a credential.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["app"],
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "pattern": "^https://[^/?#@\\s]+$"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["endpoint", "api", "credential"],
+              "properties": {
+                "endpoint": {
+                  "$ref": "#/$defs/modelAccessUrl"
+                },
+                "api": {
+                  "enum": ["openai", "anthropic"]
+                },
+                "header": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9-]{1,100}$"
+                },
+                "credential": {
+                  "oneOf": [
+                    {
+                      "const": "user"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["route", "scope"],
+                      "properties": {
+                        "route": {
+                          "$ref": "#/$defs/modelAccessUrl"
+                        },
+                        "scope": {
+                          "type": "string",
+                          "maxLength": 160,
+                          "pattern": "^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
         "modelKey": {
+          "description": "Deprecated: use modelAccess.",
           "type": "object",
           "additionalProperties": false,
           "required": ["url", "hosts"],
