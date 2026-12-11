@@ -98,6 +98,7 @@ Create a **Single tenant only** app registration and a client secret in the [Mic
 - always: `openid`, `profile`, `offline_access` and `User.Read`
 - to read, as needed: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` or `Calendars.Read`
 - to read Teams, as needed: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` or `ChannelMessage.Read.All`
+- to read meeting transcripts and Planner, as needed: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` or `Tasks.Read`
 - to write, as needed: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite`
 - to send mail and change events, as needed: `Mail.Send` or `Calendars.ReadWrite`
 
@@ -146,6 +147,12 @@ Download files with `/contentStream` instead of `/content`: Graph answers `/cont
 A connector with the Teams permissions reads the user's teams, channels, chats and channel messages, and searches Teams messages. It cannot send, change or delete messages. `ChannelMessage.Read.All` always needs admin consent; without it, sign-in asks for administrator approval.
 
 Microsoft throttles reading Teams messages per app registration and per chat or channel, see [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
+
+### Meeting transcripts and Planner
+
+With `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` a connector finds a Teams meeting by its join link and reads its transcripts. `OnlineMeetingTranscript.Read.All` always needs admin consent, and the tenant can turn off transcript access for apps. `Tasks.Read` reads the user's Planner plans and tasks and To Do lists. Neither can change anything.
+
+The AI meeting summaries from Microsoft 365 Copilot are not offered: Microsoft serves them only for users with a Copilot license.
 
 :::note[Disconnect]
 `weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.

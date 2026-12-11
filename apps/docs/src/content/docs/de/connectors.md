@@ -98,6 +98,7 @@ Lege im [Microsoft Entra Admin Center](https://entra.microsoft.com) eine App-Reg
 - immer: `openid`, `profile`, `offline_access` und `User.Read`
 - zum Lesen nach Bedarf: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` oder `Calendars.Read`
 - zum Lesen von Teams nach Bedarf: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` oder `ChannelMessage.Read.All`
+- zum Lesen von Besprechungstranskripten und Planner nach Bedarf: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` oder `Tasks.Read`
 - zum Schreiben nach Bedarf: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite`
 - zum Senden von Mails und Ändern von Terminen nach Bedarf: `Mail.Send` oder `Calendars.ReadWrite`
 
@@ -146,6 +147,12 @@ Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `
 Ein Connector mit den Teams-Berechtigungen liest die Teams, Kanäle, Chats und Kanalnachrichten der Person und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. `ChannelMessage.Read.All` braucht immer Admin-Consent; ohne ihn bittet die Anmeldung um Freigabe durch einen Administrator.
 
 Microsoft drosselt das Lesen von Teams-Nachrichten je App-Registrierung und je Chat oder Kanal, siehe [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
+
+### Besprechungstranskripte und Planner
+
+Mit `OnlineMeetings.Read` und `OnlineMeetingTranscript.Read.All` findet ein Connector eine Teams-Besprechung über ihren Teilnahmelink und liest ihre Transkripte. `OnlineMeetingTranscript.Read.All` braucht immer Admin-Consent, und der Mandant kann den Transkriptzugriff für Apps abschalten. `Tasks.Read` liest die Planner-Pläne und -Aufgaben sowie die To-Do-Listen der Person. Ändern kann keine der Berechtigungen etwas.
+
+Die KI-Besprechungszusammenfassungen von Microsoft 365 Copilot sind nicht im Angebot: Microsoft liefert sie nur für Personen mit Copilot-Lizenz.
 
 :::note[Verbindung entfernen]
 `weldall connections disconnect my-microsoft` entfernt die Verbindung aus Weldall. Um den Microsoft-Zugriff zu widerrufen, öffne [My Apps](https://myapps.microsoft.com) und wähle **Anwendung verwalten**; vom Administrator erteilte Berechtigungen kann nur ein Administrator entfernen. Beides kann weitere Verbindungen derselben App betreffen.

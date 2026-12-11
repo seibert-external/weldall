@@ -98,6 +98,21 @@ export const microsoftProvider = {
                 'Search Teams messages with POST /v1.0/search/query and entityTypes ["chatMessage"] only.',
               ]
             : []),
+          ...(grantedScopes.includes("OnlineMeetings.Read")
+            ? [
+                "Meetings: find a Teams meeting with GET /me/onlineMeetings?$filter=JoinWebUrl%20eq%20'{join link, URL-encoded}'; calendar events carry the join link in onlineMeeting.joinUrl.",
+              ]
+            : []),
+          ...(grantedScopes.includes("OnlineMeetingTranscript.Read.All")
+            ? [
+                "Meeting transcripts: GET /me/onlineMeetings/{meeting-id}/transcripts, then .../transcripts/{transcript-id}/content, which returns WebVTT.",
+              ]
+            : []),
+          ...(grantedScopes.includes("Tasks.Read")
+            ? [
+                "Planner: GET /me/planner/tasks, /me/planner/plans, /planner/plans/{plan-id}/tasks, /planner/tasks/{task-id}/details.",
+              ]
+            : []),
         ],
         examples: [
           { label: "Current user", method: "GET", url: "https://graph.microsoft.com/v1.0/me" },

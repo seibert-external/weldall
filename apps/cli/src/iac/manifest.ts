@@ -296,6 +296,9 @@ function validateMicrosoftConfiguration(value: unknown) {
     "Channel.ReadBasic.All",
     "Chat.Read",
     "ChannelMessage.Read.All",
+    "OnlineMeetings.Read",
+    "OnlineMeetingTranscript.Read.All",
+    "Tasks.Read",
   ]);
   const allowed = value.allowedScopes;
   if (

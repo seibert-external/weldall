@@ -140,6 +140,29 @@ export const scopeCatalog: ScopeDescriptor[] = [
     group: "Teams",
     required: false,
   },
+  {
+    id: "OnlineMeetings.Read",
+    label: "View your meetings",
+    description:
+      "Read the details of your Teams meetings, for example to find one by its join link.",
+    group: "Meetings",
+    required: false,
+  },
+  {
+    id: "OnlineMeetingTranscript.Read.All",
+    label: "Read meeting transcripts",
+    description:
+      "Read the transcripts of the Teams meetings you can access. Requires admin consent.",
+    group: "Meetings",
+    required: false,
+  },
+  {
+    id: "Tasks.Read",
+    label: "Read your tasks",
+    description: "Read your Planner plans and tasks and your To Do lists.",
+    group: "Planner",
+    required: false,
+  },
 ];
 /** Scopes that let Graph accept changes; any of them makes a connector a write connector. */
 export const writeScopes = [
@@ -155,7 +178,7 @@ export const requiredScopes = scopeCatalog.filter((s) => s.required).map((s) => 
 export const canonicalizeScopes = (scopes: readonly string[]) => [...new Set(scopes)].sort();
 export const scopeSetSchema = z
   .array(z.string().min(1).max(160))
-  .max(20)
+  .max(32)
   .transform(canonicalizeScopes);
 export const selectionSchema = z.object({ scopes: scopeSetSchema }).strict();
 

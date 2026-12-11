@@ -347,6 +347,86 @@ describe("Microsoft connection", () => {
   });
 });
 
+describe("Microsoft meetings and Planner", () => {
+  const readConfig = {
+    ...config,
+    allowedScopes: ["OnlineMeetings.Read", "OnlineMeetingTranscript.Read.All", "Tasks.Read"],
+  };
+  const readScopes = canonicalizeScopes([...requiredScopes, ...readConfig.allowedScopes]);
+  const readGrant = provider.parseGrant({ scopes: readScopes });
+  const resolveRead = (raw: string, method = "GET") =>
+    provider.resolveUpstreamUrl({
+      config: readConfig,
+      selection: { scopes: readScopes },
+      grant: readGrant,
+      requestedUrl: parseCanonicalHttps(raw),
+      method,
+    });
+  const meeting = "https://graph.microsoft.com/v1.0/me/onlineMeetings";
+  it("accepts every offered permission but Sites.Selected in one connector", () => {
+    const all = {
+      ...config,
+      allowedScopes: [
+        "Files.Read",
+        "Files.Read.All",
+        "Files.ReadWrite",
+        "Files.ReadWrite.All",
+        "Sites.Read.All",
+        "Mail.Read",
+        "Mail.ReadWrite",
+        "Mail.Send",
+        "Calendars.Read",
+        "Calendars.ReadWrite",
+        "Team.ReadBasic.All",
+        "Channel.ReadBasic.All",
+        "Chat.Read",
+        "ChannelMessage.Read.All",
+        "OnlineMeetings.Read",
+        "OnlineMeetingTranscript.Read.All",
+        "Tasks.Read",
+      ],
+    };
+    const initial = provider.buildInitialSelection({ config: all });
+    expect(initial.scopes).toHaveLength(21);
+    expect(provider.validateSetupInput({ config: all, value: initial })).toEqual(initial);
+  });
+  it.each([
+    `${meeting}?$filter=JoinWebUrl%20eq%20'https%3A%2F%2Fteams.microsoft.com%2Fl%2Fmeetup-join%2F19%253ameeting_MGQ4MDQy%2540thread.v2%2F0%3Fcontext%3D%257b%2522Tid%2522%253a%2522909c6581%2522%257d'`,
+    `${meeting}/MSo1N2Y5ZGFjYy03MWJmLTQ3NDMtYjQxMy01M2EdFGkdRWHJlQ/transcripts`,
+    `${meeting}/MSo1N2Y5ZGFjYy03MWJmLTQ3NDMtYjQxMy01M2EdFGkdRWHJlQ/transcripts/MSMjMCMjZDAwYWU3NjUtNmM2Yi00NjQxLTgwMWQtMTkzMmFmMjEzNzdh/content`,
+    "https://graph.microsoft.com/v1.0/me/planner/tasks",
+    "https://graph.microsoft.com/v1.0/planner/plans/xqQg5FS2LkCp935s-FIFm2QAFkHM/tasks",
+  ])("lets a read-only connector GET %s", (raw) => {
+    expect(resolveRead(raw).href).toBe(new URL(raw).href);
+  });
+  it.each([
+    ["POST", meeting],
+    ["PATCH", `${meeting}/MSo1N2Y5ZGFjYy03MWJmLTQ3NDMtYjQxMy01M2EdFGkdRWHJlQ`],
+    ["POST", "https://graph.microsoft.com/v1.0/planner/tasks"],
+    ["PATCH", "https://graph.microsoft.com/v1.0/planner/tasks/01gzSlKkIUSUl6DF_EilrmQAKDhh"],
+  ])("keeps %s %s out of a read-only connector", (method, raw) => {
+    expect(() => resolveRead(raw, method)).toThrow("read-only");
+  });
+  it("rejects the beta meeting AI insights", () => {
+    expect(() =>
+      resolveRead("https://graph.microsoft.com/beta/copilot/users/1/onlineMeetings/2/aiInsights"),
+    ).toThrow("v1.0");
+  });
+  it("gives meeting and Planner hints only for their permissions", () => {
+    const hints = (allowed: string[]) => {
+      const scopes = canonicalizeScopes([...requiredScopes, ...allowed]);
+      return provider
+        .describeConnection({ selection: { scopes }, grant: provider.parseGrant({ scopes }) })
+        .usage.instructions.join(" ");
+    };
+    expect(hints(readConfig.allowedScopes)).toMatch(
+      /JoinWebUrl.*\/transcripts.*\/me\/planner\/tasks/,
+    );
+    expect(hints(readConfig.allowedScopes)).not.toContain("joinedTeams");
+    expect(hints(["Mail.Read"])).not.toMatch(/onlineMeetings|planner/);
+  });
+});
+
 describe("Microsoft request boundary", () => {
   const resolve = (raw: string, method = "GET") =>
     provider.resolveUpstreamUrl({
