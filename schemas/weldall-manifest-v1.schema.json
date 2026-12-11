@@ -1233,7 +1233,10 @@
                         "Team.ReadBasic.All",
                         "Channel.ReadBasic.All",
                         "Chat.Read",
-                        "ChannelMessage.Read.All"
+                        "ChannelMessage.Read.All",
+                        "OnlineMeetings.Read",
+                        "OnlineMeetingTranscript.Read.All",
+                        "Tasks.Read"
                       ]
                     }
                   }
