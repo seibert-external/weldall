@@ -1,5 +1,15 @@
 # @weldall/weldall
 
+## 0.15.0
+
+### Minor Changes
+
+- c88354b: Let Microsoft 365 connectors read Teams meeting transcripts and Planner: offer `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` and `Tasks.Read`, including in IaC.
+
+### Patch Changes
+
+- f0c98d0: `weldall up` no longer fails with an internal error when a concurrent change conflicts with the apply: the server retries, and answers 409 `CONFLICT` if the conflict persists.
+
 ## 0.14.0
 
 ### Minor Changes
