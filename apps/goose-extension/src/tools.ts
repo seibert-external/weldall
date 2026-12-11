@@ -219,15 +219,9 @@ const jsonWire = z
     "JSON request body: object, array, string, number, boolean or null. Pass an object or array as a value, not as serialized text. Mutually exclusive with text, file and form.",
   );
 const sendWireSchema = sendSchema.extend({ json: jsonWire });
-const sendInputSchema = {
-  ...z.toJSONSchema(sendWireSchema, { io: "input" }),
-  allOf: [
-    {
-      if: { required: ["connection"] },
-      then: { required: ["requiredScopes"] },
-    },
-  ],
-} as Tool["inputSchema"];
+// Anthropic rejects allOf, anyOf and oneOf at the top level of a tool schema, so
+// "connection needs requiredScopes" is checked in callTool, not advertised.
+const sendInputSchema = z.toJSONSchema(sendWireSchema, { io: "input" }) as Tool["inputSchema"];
 
 const definitions = [
   {

@@ -12,15 +12,15 @@ describe("Goose Code Mode schema compatibility", () => {
     expect(schema).not.toContain('"$defs"');
   });
 
+  it.each(tools)("advertises $name without a top-level allOf, anyOf or oneOf", (tool) => {
+    for (const key of ["allOf", "anyOf", "oneOf"]) expect(tool.inputSchema).not.toHaveProperty(key);
+  });
+
   it("keeps send arguments strict while advertising a generic optional JSON value", () => {
     const schema = tools.find((tool) => tool.name === "send")!.inputSchema;
     expect(schema.additionalProperties).toBe(false);
     expect(schema.required).toContain("method");
     expect(schema.required).not.toContain("json");
-    expect(schema.allOf).toContainEqual({
-      if: { required: ["connection"] },
-      then: { required: ["requiredScopes"] },
-    });
     expect(schema.properties?.json).toEqual({ description: expect.stringContaining("JSON") });
     expect(schema.properties?.responseMode).toMatchObject({ const: "text" });
   });
