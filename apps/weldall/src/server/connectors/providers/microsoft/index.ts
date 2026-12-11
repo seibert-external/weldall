@@ -98,19 +98,17 @@ export const microsoftProvider = {
                 'Search Teams messages with POST /v1.0/search/query and entityTypes ["chatMessage"] only.',
               ]
             : []),
-          ...(grantedScopes.includes("OnlineMeetings.Read")
+          ...(scopeCatalog.some(
+            ({ id, group }) => group === "Meetings" && grantedScopes.includes(id),
+          )
             ? [
-                "Meetings: find a Teams meeting with GET /me/onlineMeetings?$filter=JoinWebUrl%20eq%20'{join link, URL-encoded}'; calendar events carry the join link in onlineMeeting.joinUrl.",
-              ]
-            : []),
-          ...(grantedScopes.includes("OnlineMeetingTranscript.Read.All")
-            ? [
-                "Meeting transcripts: GET /me/onlineMeetings/{meeting-id}/transcripts, then .../transcripts/{transcript-id}/content, which returns WebVTT.",
+                "Meetings: find a Teams meeting by its join link (onlineMeeting.joinUrl of a calendar event) with GET /me/onlineMeetings?$filter=JoinWebUrl%20eq%20'{URL-encoded join link}'.",
+                "Transcripts: GET /me/onlineMeetings/{meeting-id}/transcripts, then .../transcripts/{transcript-id}/content as WebVTT; on 403 SpeakerAttributionNotAllowed send Accept: application/vnd.microsoft.graph.transcript+text.",
               ]
             : []),
           ...(grantedScopes.includes("Tasks.Read")
             ? [
-                "Planner: GET /me/planner/tasks, /me/planner/plans, /planner/plans/{plan-id}/tasks, /planner/tasks/{task-id}/details.",
+                "Planner: GET /me/planner/tasks, /me/planner/plans, /planner/plans/{plan-id}/tasks, /planner/tasks/{task-id}/details. To Do: GET /me/todo/lists.",
               ]
             : []),
         ],

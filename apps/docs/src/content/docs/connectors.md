@@ -150,9 +150,7 @@ Microsoft throttles reading Teams messages per app registration and per chat or 
 
 ### Meeting transcripts and Planner
 
-With `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` a connector finds a Teams meeting by its join link and reads its transcripts. `OnlineMeetingTranscript.Read.All` always needs admin consent, and the tenant can turn off transcript access for apps. `Tasks.Read` reads the user's Planner plans and tasks and To Do lists. Neither can change anything.
-
-The AI meeting summaries from Microsoft 365 Copilot are not offered: Microsoft serves them only for users with a Copilot license.
+With `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` a connector finds a Teams meeting by its join link and reads its transcripts. This works for meetings scheduled in a calendar that have not expired. `OnlineMeetingTranscript.Read.All` always needs admin consent, and the tenant can turn off transcript access for apps. `Tasks.Read` reads the user's Planner plans and tasks and To Do lists. None of them can change anything.
 
 :::note[Disconnect]
 `weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.

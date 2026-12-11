@@ -152,7 +152,7 @@ export const scopeCatalog: ScopeDescriptor[] = [
     id: "OnlineMeetingTranscript.Read.All",
     label: "Read meeting transcripts",
     description:
-      "Read the transcripts of the Teams meetings you can access. Requires admin consent.",
+      "Read the transcripts of the Teams meetings you can access. Needs View your meetings to find a meeting. Requires admin consent.",
     group: "Meetings",
     required: false,
   },
@@ -160,7 +160,7 @@ export const scopeCatalog: ScopeDescriptor[] = [
     id: "Tasks.Read",
     label: "Read your tasks",
     description: "Read your Planner plans and tasks and your To Do lists.",
-    group: "Planner",
+    group: "Tasks",
     required: false,
   },
 ];
@@ -176,6 +176,7 @@ export const writeScopes = [
 export const requiredScopes = scopeCatalog.filter((s) => s.required).map((s) => s.id);
 /** Canonicalizes scope sets without aliases or inferred permissions. */
 export const canonicalizeScopes = (scopes: readonly string[]) => [...new Set(scopes)].sort();
+// Covers the required scopes plus every combinable optional one, with headroom.
 export const scopeSetSchema = z
   .array(z.string().min(1).max(160))
   .max(32)

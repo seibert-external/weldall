@@ -150,9 +150,7 @@ Microsoft drosselt das Lesen von Teams-Nachrichten je App-Registrierung und je C
 
 ### Besprechungstranskripte und Planner
 
-Mit `OnlineMeetings.Read` und `OnlineMeetingTranscript.Read.All` findet ein Connector eine Teams-Besprechung über ihren Teilnahmelink und liest ihre Transkripte. `OnlineMeetingTranscript.Read.All` braucht immer Admin-Consent, und der Mandant kann den Transkriptzugriff für Apps abschalten. `Tasks.Read` liest die Planner-Pläne und -Aufgaben sowie die To-Do-Listen der Person. Ändern kann keine der Berechtigungen etwas.
-
-Die KI-Besprechungszusammenfassungen von Microsoft 365 Copilot sind nicht im Angebot: Microsoft liefert sie nur für Personen mit Copilot-Lizenz.
+Mit `OnlineMeetings.Read` und `OnlineMeetingTranscript.Read.All` findet ein Connector eine Teams-Besprechung über ihren Teilnahmelink und liest ihre Transkripte. Das geht für Besprechungen aus dem Kalender, die noch nicht abgelaufen sind. `OnlineMeetingTranscript.Read.All` braucht immer Admin-Consent, und der Mandant kann den Transkriptzugriff für Apps abschalten. `Tasks.Read` liest die Planner-Pläne und -Aufgaben sowie die To-Do-Listen der Person. Ändern kann keine der Berechtigungen etwas.
 
 :::note[Verbindung entfernen]
 `weldall connections disconnect my-microsoft` entfernt die Verbindung aus Weldall. Um den Microsoft-Zugriff zu widerrufen, öffne [My Apps](https://myapps.microsoft.com) und wähle **Anwendung verwalten**; vom Administrator erteilte Berechtigungen kann nur ein Administrator entfernen. Beides kann weitere Verbindungen derselben App betreffen.
