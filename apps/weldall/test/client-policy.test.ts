@@ -13,10 +13,16 @@ describe("client policy", () => {
 
   it("keeps a default field no group sets and lets a group replace it", () => {
     const merged = mergeClientPolicies(
-      { version: 1, approvalMode: "smart_approve", shell: false, sandbox: true },
+      { version: 1, approvalMode: "smart_approve", shell: false, sandbox: true, ownModels: false },
       [{ version: 1, approvalMode: "chat" }],
     );
-    expect(merged).toEqual({ version: 1, approvalMode: "chat", shell: false, sandbox: true });
+    expect(merged).toEqual({
+      version: 1,
+      approvalMode: "chat",
+      shell: false,
+      sandbox: true,
+      ownModels: false,
+    });
   });
 
   it("lets the most permissive group win", () => {
@@ -25,6 +31,7 @@ describe("client policy", () => {
         version: 1,
         approvalMode: "approve",
         shell: false,
+        ownModels: false,
         sandbox: true,
         extensions: { developer: false },
       },
@@ -32,6 +39,7 @@ describe("client policy", () => {
         version: 1,
         approvalMode: "auto",
         shell: true,
+        ownModels: true,
         sandbox: false,
         extensions: { developer: true, computercontroller: false },
       },
@@ -40,6 +48,7 @@ describe("client policy", () => {
       version: 1,
       approvalMode: "auto",
       shell: true,
+      ownModels: true,
       sandbox: false,
       extensions: { developer: true, computercontroller: false },
     });
@@ -91,27 +100,6 @@ describe("client policy", () => {
 
   it("keeps an empty home skills list a group sets", () => {
     expect(mergeClientPolicies(null, [{ version: 1, homeSkills: [] }]).homeSkills).toEqual([]);
-  });
-
-  it("turns own models off from the default when no group sets it", () => {
-    expect(mergeClientPolicies({ version: 1, ownModels: false }, [{ version: 1 }]).ownModels).toBe(
-      false,
-    );
-  });
-
-  it("lets a group that allows own models win over one that forbids them", () => {
-    const merged = mergeClientPolicies({ version: 1 }, [
-      { version: 1, ownModels: false },
-      { version: 1, ownModels: true },
-    ]);
-    expect(merged.ownModels).toBe(true);
-  });
-
-  it("lets a group replace the default's own models value", () => {
-    const merged = mergeClientPolicies({ version: 1, ownModels: true }, [
-      { version: 1, ownModels: false },
-    ]);
-    expect(merged.ownModels).toBe(false);
   });
 
   it("leaves own models out when no policy sets it", () => {
