@@ -1,4 +1,4 @@
-import { corporateGradients } from "./corporate-palette";
+import { weldallGradients } from "./weldall-palette";
 import { hexPair, type SkillGradient } from "./skill-gradient";
 
 export type SkillAppearance = Record<string, string>;
@@ -13,11 +13,10 @@ export interface ResolvedSkillAppearance extends SkillGradient {
   fallbackIconNode: SkillAppearanceIconNode;
 }
 
-// Auto gradients drawn from the Seibert corporate identity palette (pine-green,
-// teal-green, lake-teal, lilac, lavender, apple-green) so every skill resolves to
-// an on-brand accent even without an explicit appearance. Selections are
-// deterministic per slug/tag via stableIndex.
-const skillGradients: readonly SkillGradient[] = Object.values(corporateGradients);
+// Auto gradients drawn from Weldall's own accent so every skill resolves to an
+// on-brand tile even without an explicit appearance. Selections are deterministic
+// per slug/tag via stableIndex.
+const skillGradients: readonly SkillGradient[] = Object.values(weldallGradients);
 
 // Lucide 1.25.0 nodes kept client-local so tag and fallback icons do not pull the full catalog.
 const fallbackIconNodes = [

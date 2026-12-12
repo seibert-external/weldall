@@ -756,7 +756,7 @@ const skillsFindCommand = define({
     agentic: agenticArgument,
   },
   examples:
-    'weldall skills find employee\nweldall skills find "contract review date"\nweldall skills find personio --json\nweldall skills find personio --agentic',
+    'weldall skills find employee\nweldall skills find "contract review date"\nweldall skills find calendar --json\nweldall skills find calendar --agentic',
   run: async (context) => {
     assertExclusiveOutputFlags({ json: context.values.json, agentic: context.values.agentic });
     const selection = await selectIssuer({ allowPrompt: false });

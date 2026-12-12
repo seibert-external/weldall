@@ -25,7 +25,7 @@ import seibertGroupTeam from "../../../assets/seibert-group-team.png";
 
 We believe employees will increasingly control tasks in **natural language**. Agents will not only answer questions, they will **execute tasks**. To do so they need access to **protected corporate systems** without credentials being stored in agents and configurations.
 
-The Weldall Ecosystem connects **three building blocks**. Together they solve how employees can securely use corporate functions via agents, how these functions can be made available as services, and how connections to existing systems are protected.
+At its core is **Weldall CLI** with its server: it lets employees securely use corporate functions via agents. Around it, Seibert Group, the company that makes Weldall, offers optional services for making functions available as services, protecting connections to existing systems, and introducing Weldall. Weldall works without them.
 
 ## Weldall CLI
 
@@ -50,20 +50,6 @@ Details:
 - [Integrate a service](../../service-configuration/)
 - [Security](../../oauth-security/)
 
-## Weldall Stack
-
-**Weldall Stack** is the bundle that allows companies to provide **services for agents**. It is based on a combination of open source projects and operations by Seibert Group. The stack is deployed for customers at Seibert or on customer premises.
-
-With it, internal applications such as contract management can be made available as a web service without employees needing to know API details. We believe the circle of people who can develop software has widened significantly. With _Vibe Coding_, teams can set up services faster. Weldall Stack helps make this happen securely.
-
-More on the Seibert Group overview: [weldall.seibert.group](https://weldall.seibert.group/).
-
-## Weldall Gateway
-
-**Weldall Gateway** sits between Weldall and proprietary external services such as HubSpot or Personio. It tunnels requests when only **one API token per company** exists or the granularity of rights in the external system is insufficient.
-
-The gateway filters by **REST endpoints**, applies additional policies and monitors usage.
-
 ## Example: New employee
 
 A new employee joins the company. The agent has to work with several systems:
@@ -83,7 +69,25 @@ The exact procedure is described in a **skill**. Access to the different systems
 
 Similar workflows apply to tasks such as _recording travel expenses_ or _reviewing contracts_. The specific steps vary by industry and organization. In all cases, the agent finds the appropriate skill, checks permissions through the CLI and calls the service without managing tokens.
 
-## Consultancy
+## Optional services from Seibert Group
+
+The following offerings are not part of Weldall. Seibert Group provides them for companies that want help beyond the CLI and server.
+
+### Weldall Stack
+
+**Weldall Stack** is the bundle that allows companies to provide **services for agents**. It is based on a combination of open source projects and is operated by Seibert Group, either at Seibert or on customer premises.
+
+With it, internal applications such as contract management can be made available as a web service without employees needing to know API details. We believe the circle of people who can develop software has widened significantly. With _Vibe Coding_, teams can set up services faster. Weldall Stack helps make this happen securely.
+
+More on the Seibert Group overview: [weldall.seibert.group](https://weldall.seibert.group/).
+
+### Weldall Gateway
+
+**Weldall Gateway** sits between Weldall and proprietary external services such as HubSpot or Personio. It tunnels requests when only **one API token per company** exists or the granularity of rights in the external system is insufficient.
+
+The gateway filters by **REST endpoints**, applies additional policies and monitors usage.
+
+### Consultancy
 
 <Image src={seibertGroupTeam} alt="The Seibert Group team" data-zoom />
 

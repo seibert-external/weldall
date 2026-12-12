@@ -25,7 +25,7 @@ import seibertGroupTeam from "../../../../assets/seibert-group-team.png";
 
 Wir glauben, dass Mitarbeitende Aufgaben künftig zunehmend in **natürlicher Sprache** steuern. Agenten beantworten dann nicht nur Fragen, sie **führen Aufgaben aus**. Dafür brauchen sie Zugriff auf **geschützte Unternehmenssysteme**, ohne dass Zugangsdaten in Agenten und Konfigurationen liegen.
 
-Das Weldall Ecosystem verbindet **drei Bausteine**. Sie lösen zusammen, wie Mitarbeitende Unternehmensfunktionen sicher über Agenten nutzen, wie diese Funktionen überhaupt als Service bereitstehen und wie Verbindungen zu bestehenden Systemen geschützt werden. Das Ecosystem ist **self-hostable**, **quelloffen** und folgt aktuellen **OAuth-Standards**. Weitere Details zum Sicherheitsmodell, Schlüsselverwaltung und Betrieb stehen unter [Sicherheit](../../oauth-security/).
+Im Kern steht **Weldall CLI** mit seinem Server: Darüber nutzen Mitarbeitende Unternehmensfunktionen sicher über Agenten. Darum herum bietet Seibert Group, das Unternehmen hinter Weldall, optionale Leistungen an, um Funktionen als Service bereitzustellen, Verbindungen zu bestehenden Systemen zu schützen und Weldall einzuführen. Weldall funktioniert auch ohne sie. Das Ecosystem ist **self-hostable**, **quelloffen** und folgt aktuellen **OAuth-Standards**. Weitere Details zum Sicherheitsmodell, Schlüsselverwaltung und Betrieb stehen unter [Sicherheit](../../oauth-security/).
 
 ## Weldall CLI
 
@@ -50,20 +50,6 @@ Details:
 - [Service integrieren](../../service-configuration/)
 - [Sicherheit](../../oauth-security/)
 
-## Weldall Stack
-
-**Weldall Stack** ist das Bundle, mit dem Unternehmen **Services für Agenten** bereitstellen können. Es basiert auf einer Kombination aus Open-Source-Projekten und Betrieb durch Seibert Group. Der Stack wird für Kunden bei Seibert oder beim Kunden selbst deployed.
-
-Damit lassen sich interne Anwendungen wie Vertragsmanagement als Web Service verfügbar machen, ohne dass Mitarbeitende API-Details kennen müssen. Wir glauben, dass sich der Kreis derer, die Software entwickeln können, bedeutend geweitet hat. Mit _Vibe Coding_ können Teams schneller Services aufsetzen. Weldall Stack hilft dabei, dass das sicher vonstatten geht.
-
-Mehr dazu auf der Übersicht von Seibert Group: [weldall.seibert.group](https://weldall.seibert.group/).
-
-## Weldall Gateway
-
-**Weldall Gateway** sitzt zwischen Weldall und proprietären externen Diensten wie HubSpot oder Personio. Es tunnelt Anfragen, wenn nur **ein API-Token pro Unternehmen** existiert oder die Rechte-Granularität im externen System nicht ausreicht.
-
-Das Gateway filtert nach **REST-Endpoints**, zieht zusätzliche Policies ein und überwacht die Nutzung.
-
 ## Beispiel: Neuer Mitarbeiter
 
 Ein neuer Mitarbeiter tritt ins Unternehmen ein. Der Agent muss mehrere Systeme bedienen:
@@ -83,7 +69,25 @@ Das genaue Vorgehen ist in einem **Skill** beschrieben. Die Zugriffe auf die ver
 
 Ähnliche Abläufe gelten für Aufgaben wie _Reisekosten erfassen_ oder _Vertrag prüfen_. Die konkreten Schritte sind branchenspezifisch und individuell. In allen Fällen findet der Agent den passenden Skill, prüft die Berechtigungen über die CLI und ruft den Service auf, ohne Tokens zu verwalten.
 
-## Consultancy
+## Optionale Leistungen von Seibert Group
+
+Die folgenden Angebote sind nicht Teil von Weldall. Seibert Group stellt sie für Unternehmen bereit, die über CLI und Server hinaus Unterstützung wollen.
+
+### Weldall Stack
+
+**Weldall Stack** ist das Bundle, mit dem Unternehmen **Services für Agenten** bereitstellen können. Es basiert auf einer Kombination aus Open-Source-Projekten und wird von Seibert Group betrieben, bei Seibert oder beim Kunden selbst.
+
+Damit lassen sich interne Anwendungen wie Vertragsmanagement als Web Service verfügbar machen, ohne dass Mitarbeitende API-Details kennen müssen. Wir glauben, dass sich der Kreis derer, die Software entwickeln können, bedeutend geweitet hat. Mit _Vibe Coding_ können Teams schneller Services aufsetzen. Weldall Stack hilft dabei, dass das sicher vonstatten geht.
+
+Mehr dazu auf der Übersicht von Seibert Group: [weldall.seibert.group](https://weldall.seibert.group/).
+
+### Weldall Gateway
+
+**Weldall Gateway** sitzt zwischen Weldall und proprietären externen Diensten wie HubSpot oder Personio. Es tunnelt Anfragen, wenn nur **ein API-Token pro Unternehmen** existiert oder die Rechte-Granularität im externen System nicht ausreicht.
+
+Das Gateway filtert nach **REST-Endpoints**, zieht zusätzliche Policies ein und überwacht die Nutzung.
+
+### Consultancy
 
 <Image src={seibertGroupTeam} alt="Das Team der Seibert Group" data-zoom />
 

@@ -10,7 +10,7 @@ import {
   SKILL_ICON_DARK,
   SKILL_ICON_LIGHT,
 } from "../src/app/_components/skill-gradient";
-import { corporateGradients } from "../src/app/_components/corporate-palette";
+import { weldallGradients } from "../src/app/_components/weldall-palette";
 
 const allColors = (gradient: { light: readonly string[]; dark: readonly string[] }) => [
   ...gradient.light,
@@ -49,14 +49,14 @@ describe("skill gradient", () => {
   });
 
   it("rings only the automatic gradients that are actually dark", () => {
-    const gradients = Object.values(corporateGradients);
+    const gradients = Object.values(weldallGradients);
 
     expect(gradients.flatMap(allColors).every(isHexColor)).toBe(true);
     expect(gradients.filter((gradient) => needsDarkRing(gradient.dark)).length).toBeLessThan(
       gradients.length,
     );
-    expect(needsDarkRing(corporateGradients.lake.dark)).toBe(false);
-    expect(needsDarkRing(corporateGradients.darkLilac.dark)).toBe(true);
+    expect(needsDarkRing(weldallGradients.lavenderLight.dark)).toBe(false);
+    expect(needsDarkRing(weldallGradients.darkLilac.dark)).toBe(true);
   });
 
   it("offers vivid single-colour swatches that keep their exact colour and a readable icon", () => {

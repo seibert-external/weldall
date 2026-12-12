@@ -628,7 +628,7 @@ describe("skills output flags", () => {
     );
     expect(skillsCommand.subCommands?.find.args?.agentic).toBeDefined();
     expect(skillsCommand.subCommands?.find.examples).toContain(
-      "weldall skills find personio --agentic",
+      "weldall skills find calendar --agentic",
     );
   });
 

@@ -23,16 +23,16 @@ lookup fails and the agent reports the failure rather than guessing.
 
 ### Claude Code
 
-Install from the internal marketplace, which already carries a copy of this host:
+Add the marketplace from a checkout of this repository, then install the plugin:
 
 ```
-/plugin marketplace add https://bitbucket.seibert.tools/scm/as/claude-managed-plugins.git
-/plugin install weldall@seibert-claude-plugins
+/plugin marketplace add ./packages/agent-plugin
+/plugin install weldall@weldall
 ```
 
-Managed Macs get the marketplace through device management, so the first command is usually
-unnecessary. To install straight from this repository instead, add the local marketplace at
-`packages/agent-plugin/.claude-plugin/marketplace.json` from a checkout.
+Companies that run their own plugin marketplace can carry a copy of `hosts/claude-code` there
+and deliver it to managed devices, so employees only run the install command. Seibert Group,
+for example, does this through its internal `claude-managed-plugins` marketplace.
 
 ### OpenWork
 
