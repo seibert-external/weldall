@@ -1,5 +1,11 @@
 # @weldall/goose
 
+## 0.5.4
+
+### Patch Changes
+
+- 57a0bd0: `discover_integrations` says that every call needs `query` or a selector and that `catalogOnly` only works beside them. A call with neither now says what is missing instead of "Invalid tool arguments".
+
 ## 0.5.3
 
 ### Patch Changes
