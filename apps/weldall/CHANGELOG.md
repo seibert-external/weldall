@@ -1,5 +1,16 @@
 # @weldall/weldall
 
+## 0.17.0
+
+### Minor Changes
+
+- 9a89fbe: Allow IaC-managed machines to request short-lived workload identity tokens for external services. Configure `federationSubject` and use the SDK's `requestWorkloadIdentityToken` with the intended audience. The separate `/workloads` issuer reuses Weldall's signing key and JWKS; the discovery proxy can now serve its public metadata.
+
+### Patch Changes
+
+- Updated dependencies [9a89fbe]
+  - @weldall/sdk@0.17.0
+
 ## 0.16.1
 
 ### Patch Changes
