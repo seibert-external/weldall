@@ -164,6 +164,10 @@ export async function listVisibleAgents(user: {
 export const sharedByLabel = (agent: Pick<VisibleAgent, "own" | "ownerName">): string =>
   agent.own ? "You" : (agent.ownerName ?? "Unknown");
 
+/** Opens the agent on the Agents page of the desktop client, by the scheme the Weldall client registers. */
+export const clientAgentHref = (id: string): string =>
+  `weldall-desktop://shared-agent?id=${encodeURIComponent(id)}`;
+
 /** One agent the person may use, by its id (`<resource key>.<id at the resource>`). */
 export async function getVisibleAgent(
   user: { id: string; email: string },

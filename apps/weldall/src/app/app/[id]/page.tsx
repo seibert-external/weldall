@@ -1,11 +1,14 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
 import { after } from "next/server";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { BackLink } from "../../_components/back-link";
 import { DirectoryHeader } from "../../_components/directory-header";
 import { DirectoryUserMenu } from "../../_components/directory-user-menu";
 import { SkillBadge } from "../../_components/skill-badge";
+import { SkillIconTile } from "../../_components/skill-icon-tile";
 import { isAdminEmail } from "@/server/admin/service";
 import { agentsOffered } from "@/server/agents/service";
 import { httpsHref } from "@/server/apps/href";
@@ -55,114 +58,130 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
         />
       </DirectoryHeader>
       <main className="skill-detail-main">
-        <Button href="/apps" label="All apps" size="sm" variant="secondary" />
-
-        <header className="skill-detail-hero">
-          <h1>{app.name}</h1>
-          {appHref ? (
-            <div className="mt-4">
-              <Button
-                href={appHref}
-                label="Open app"
-                rel="noopener noreferrer"
-                target="_blank"
-                variant="primary"
-              />
-            </div>
-          ) : null}
-        </header>
-
         <div className="skill-detail-layout">
-          {app.expired ? (
-            <div className="skill-detail-warning">
-              <Banner
-                container="card"
-                description={`The resource that found this app set ${app.expiresAt.slice(0, 10)} as its review date. Weldall only flags this; nothing about the app changes.`}
-                status="warning"
-                title="Review due"
-              />
+          <div className="skill-detail-primary">
+            {app.expired ? (
+              <div className="skill-detail-warning">
+                <Banner
+                  container="card"
+                  description={`The resource that found this app set ${app.expiresAt.slice(0, 10)} as its review date. Weldall only flags this; nothing about the app changes.`}
+                  status="warning"
+                  title="Review due"
+                />
+              </div>
+            ) : null}
+
+            <div className="skill-detail-intro">
+              <Card padding={8}>
+                <div className="skill-detail-toolbar">
+                  <BackLink href="/apps" label="Back to apps overview" />
+                </div>
+
+                <header className="skill-detail-hero">
+                  <div className="skill-detail-title-row">
+                    <SkillIconTile seed={app.id} size={44} />
+                    <h1>{app.name}</h1>
+                  </div>
+                  {appHref ? (
+                    <div className="mt-4">
+                      <Button
+                        href={appHref}
+                        label="Open app"
+                        rel="noopener noreferrer"
+                        target="_blank"
+                        variant="primary"
+                      />
+                    </div>
+                  ) : null}
+                </header>
+
+                <div className="skill-detail-instructions">
+                  <div className="skill-markdown">
+                    <h2>Purpose</h2>
+                    <p>{app.description}</p>
+                  </div>
+                </div>
+              </Card>
             </div>
-          ) : null}
-          <article className="skill-detail-instructions">
-            <div className="skill-markdown">
-              <h2>Purpose</h2>
-              <p>{app.description}</p>
-            </div>
-          </article>
+          </div>
           <aside className="skill-detail-sidebar" aria-label="App information">
-            <section>
-              <dl>
-                <div>
-                  <dt>Owner</dt>
-                  <dd>{ownerLabel(app)}</dd>
-                </div>
-                <div>
-                  <dt>Link</dt>
-                  <dd>
-                    {appHref ? (
-                      <a href={appHref} rel="noopener noreferrer" target="_blank">
-                        {appHref}
-                      </a>
-                    ) : (
-                      <span className="skill-detail-muted">None</span>
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Repository</dt>
-                  <dd>
-                    {app.repository && repositoryHref ? (
-                      <a href={repositoryHref} rel="noopener noreferrer" target="_blank">
-                        {app.repository.name}
-                      </a>
-                    ) : (
-                      <span className="skill-detail-muted">None</span>
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Found by</dt>
-                  <dd>{app.source.name}</dd>
-                </div>
-                <div>
-                  <dt>Created</dt>
-                  <dd>{app.createdAt.slice(0, 10)}</dd>
-                </div>
-                <div>
-                  <dt>Last changed</dt>
-                  <dd>{app.updatedAt.slice(0, 10)}</dd>
-                </div>
-                <div>
-                  <dt>{app.expired ? "Review due since" : "Review by"}</dt>
-                  <dd>
-                    {app.expiresAt.slice(0, 10)}
-                    {reviewDueSoon(app) ? " (due soon)" : null}
-                  </dd>
-                </div>
-                <div>
-                  <dt>App ID</dt>
-                  <dd>
-                    <code>{app.id}</code>
-                  </dd>
-                </div>
-              </dl>
-            </section>
-            <section>
-              <h2>Shared with holders of any of</h2>
-              {app.scopes.length ? (
-                <ul className="skill-scope-list">
-                  {app.scopes.map((scope) => (
-                    <li key={scope}>
-                      <SkillBadge tone="granted">{scope}</SkillBadge>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="skill-detail-muted">
-                  {app.own ? "Only you." : "Nobody besides its owner."}
-                </p>
-              )}
-            </section>
+            <Card padding={6}>
+              <div className="skill-detail-sidebar-sections">
+                <section>
+                  <dl>
+                    <div>
+                      <dt>Owner</dt>
+                      <dd>{ownerLabel(app)}</dd>
+                    </div>
+                    <div>
+                      <dt>Link</dt>
+                      <dd>
+                        {appHref ? (
+                          <a href={appHref} rel="noopener noreferrer" target="_blank">
+                            {appHref}
+                          </a>
+                        ) : (
+                          <span className="skill-detail-muted">None</span>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Repository</dt>
+                      <dd>
+                        {app.repository && repositoryHref ? (
+                          <a href={repositoryHref} rel="noopener noreferrer" target="_blank">
+                            {app.repository.name}
+                          </a>
+                        ) : (
+                          <span className="skill-detail-muted">None</span>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Found by</dt>
+                      <dd>{app.source.name}</dd>
+                    </div>
+                    <div>
+                      <dt>Created</dt>
+                      <dd>{app.createdAt.slice(0, 10)}</dd>
+                    </div>
+                    <div>
+                      <dt>Last changed</dt>
+                      <dd>{app.updatedAt.slice(0, 10)}</dd>
+                    </div>
+                    <div>
+                      <dt>{app.expired ? "Review due since" : "Review by"}</dt>
+                      <dd>
+                        {app.expiresAt.slice(0, 10)}
+                        {reviewDueSoon(app) ? " (due soon)" : null}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>App ID</dt>
+                      <dd>
+                        <code>{app.id}</code>
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+                <section>
+                  <h2>Shared with holders of any of</h2>
+                  {app.scopes.length ? (
+                    <ul className="skill-scope-list">
+                      {app.scopes.map((scope) => (
+                        <li key={scope}>
+                          <SkillBadge tone="granted">{scope}</SkillBadge>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="skill-detail-muted">
+                      {app.own ? "Only you." : "Nobody besides its owner."}
+                    </p>
+                  )}
+                </section>
+              </div>
+            </Card>
           </aside>
         </div>
       </main>
