@@ -804,6 +804,7 @@ export async function reconcileMachine(
   input: {
     id?: string;
     clientId: string;
+    federationSubject?: string | null;
     name: string;
     enabled: boolean;
     resourceKeys: string[];
@@ -852,6 +853,7 @@ export async function reconcileMachine(
       data: {
         clientId,
         name,
+        federationSubject: input.federationSubject ?? null,
         enabled: input.enabled,
         deactivatedAt: input.enabled ? null : new Date(),
         createdBy: actor.id,
@@ -860,12 +862,19 @@ export async function reconcileMachine(
       include: machineInclude,
     });
     await machineAudit(tx, actor, "machine_client.created", machine);
-  } else if (machine.name !== name || machine.enabled !== input.enabled) {
+  } else if (
+    machine.name !== name ||
+    machine.enabled !== input.enabled ||
+    (input.federationSubject !== undefined && machine.federationSubject !== input.federationSubject)
+  ) {
     const write = await tx.machineClient.updateMany({
       where: { id: machine.id, version: machine.version },
       data: {
         name,
         enabled: input.enabled,
+        ...(input.federationSubject !== undefined
+          ? { federationSubject: input.federationSubject }
+          : {}),
         deactivatedAt: input.enabled ? null : (machine.deactivatedAt ?? new Date()),
         version: { increment: 1 },
         updatedBy: actor.id,
@@ -1422,6 +1431,7 @@ async function machineAudit(
   await basicAudit(tx, actor, eventType, "machine_client", machine.id, {
     clientId: machine.clientId,
     name: machine.name,
+    federationSubject: machine.federationSubject,
     enabled: machine.enabled,
     version: machine.version,
     source: actor.source,

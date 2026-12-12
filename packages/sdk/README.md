@@ -422,6 +422,24 @@ Store private keys in deployment secrets, KMS, Vault, or another credential syst
 
 When a `ReplayStore` is configured, every request needs a fresh DPoP proof. `replayStore: "disabled"` skips that check and accepts the resulting replay risk.
 
+### Obtain a workload identity assertion
+
+For an external recipient, set `federationSubject` on the machine in Weldall IaC. Use the **installation origin** and the same machine key as above:
+
+```ts
+import { requestWorkloadIdentityToken } from "@weldall/sdk";
+
+const { idToken, expiresIn } = await requestWorkloadIdentityToken({
+  issuer: "https://weldall.example.com",
+  clientId: "example-worker",
+  kid: process.env.MACHINE_SIGNING_KID!,
+  key, // existing machine key
+  audience: "urn:example:service",
+});
+```
+
+The recipient verifies the signature, workload issuer (`https://weldall.example.com/workloads`), audience, expiry and subject before granting access. The bearer assertion expires after five minutes and cannot be used as a Weldall access token. See [machine authentication](https://docs.weldall.ai/machine-authentication/#workload-identity-for-external-services) for receiver configuration and subject retirement.
+
 ### Call shared MCP connections as a machine
 
 Provision a shared service-account key in the admin UI and assign `weldall:mcp` plus every connector/use scope. Request a token for Weldall itself, not a downstream resource:

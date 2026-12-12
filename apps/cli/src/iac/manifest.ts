@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createPublicKey } from "node:crypto";
 import { isAlias, isNode, parseDocument, visit } from "yaml";
 import {
+  FEDERATION_SUBJECT_PATTERN,
   SKILL_TAG_LENGTH_LIMIT,
   SKILL_TAG_LIMIT,
   clientPolicySchema,
@@ -205,6 +206,11 @@ function validateManifest(value: Manifest) {
       const composite = `${section}:${identity}`;
       if (identities.has(composite)) throw new CliError(`Duplicate natural identity ${identity}`);
       identities.add(composite);
+      if (section === "machines" && typeof object.federationSubject === "string") {
+        const subject = `federationSubject:${object.federationSubject}`;
+        if (identities.has(subject)) throw new CliError("Duplicate federation subject");
+        identities.add(subject);
+      }
     }
   if (count > MAX_OBJECTS) throw new CliError(`At most ${MAX_OBJECTS} objects are allowed`);
   for (const scope of Object.values(value.scopes ?? {}).map(record))
@@ -365,7 +371,15 @@ function validatePrimitive({
       "lastUpdatedAt",
       "mcpDependencies",
     ],
-    machines: ["clientId", "name", "enabled", "publicKeys", "resources", "scopes"],
+    machines: [
+      "federationSubject",
+      "clientId",
+      "name",
+      "enabled",
+      "publicKeys",
+      "resources",
+      "scopes",
+    ],
     emailAssignments: ["email", "scopes"],
     groupAssignments: ["provider", "groupId", "scopes", "policy"],
   };
@@ -378,6 +392,7 @@ function validatePrimitive({
         "agentDiscoveryEnabled",
         "appDiscoveryEnabled",
         "publicKeys",
+        "federationSubject",
         "meta",
         "lastUpdatedAt",
         "mcpDependencies",
@@ -545,6 +560,8 @@ function validatePrimitive({
   } else if (section === "machines") {
     validateText({ field: "clientId", max: 128, pattern: /^[A-Za-z0-9._:-]+$/ });
     validateText({ field: "name", max: 200 });
+    if (object.federationSubject != null)
+      validateText({ field: "federationSubject", max: 127, pattern: FEDERATION_SUBJECT_PATTERN });
     if (typeof object.enabled !== "boolean") throw new CliError("machines.enabled must be boolean");
     validateStringList({ field: "resources" });
     validateStringList({ field: "scopes" });

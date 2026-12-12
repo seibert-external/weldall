@@ -34,6 +34,28 @@ const importContext = {
 };
 
 describe("native YAML workspaces", () => {
+  it("preserves omitted, cleared and configured machine subjects on the wire", async () => {
+    const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
+    const machine =
+      "machines:\n  app:\n    name: Worker\n    clientId: worker\n    enabled: true\n    resources: []\n    scopes: []\n";
+    try {
+      for (const subject of [undefined, null, "example-workload@weldall.example"]) {
+        await workspace(
+          root,
+          machine + (subject === undefined ? "" : `    federationSubject: ${subject}\n`),
+        );
+        const { manifest } = await loadWorkspace(root);
+        const wire = serverManifest(manifest, newLock(manifest)).machines.app;
+        if (subject === undefined) expect(wire).not.toHaveProperty("federationSubject");
+        else expect(wire).toHaveProperty("federationSubject", subject);
+      }
+      await workspace(root, machine + "    federationSubject: bad/subject\n");
+      await expect(loadWorkspace(root)).rejects.toThrow(/federationSubject/);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+
   it("serializes a CLI logo declaration without defaulting empty values", async () => {
     const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
     await workspace(

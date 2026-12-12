@@ -69,6 +69,42 @@ Die Umgebungsvariablen sollten als Secrets in der Deployment-Plattform hinterleg
 
 Nach Ablauf des DPoP-gebundenen Access Tokens fordert der Service ein neues Token an.
 
+## Workload-Identität für externe Dienste
+
+Ergänzt im bestehenden IaC-Eintrag der Machine ein Feld:
+
+```yaml
+machines:
+  worker:
+    clientId: example-worker
+    federationSubject: example-workload
+    # Weitere Pflichtfelder der Machine hier nicht dargestellt
+```
+
+Der Name muss unter allen bestehenden Machines eindeutig sein, auch unter deaktivierten. Erlaubt sind bis zu 127 ASCII-Zeichen: Buchstabe oder Ziffer am Anfang, danach auch Punkt, Unterstrich, Bindestrich und `@`. Fehlt das Feld beim Update, bleibt der Wert erhalten. Ein explizites `null` stoppt neue Ausgaben und gibt den Namen frei.
+
+```ts
+import { requestWorkloadIdentityToken } from "@weldall/sdk";
+
+const { idToken, expiresIn } = await requestWorkloadIdentityToken({
+  issuer: "https://weldall.example.com",
+  clientId: "example-worker",
+  kid: process.env.MACHINE_SIGNING_KID!,
+  key, // bestehender Machine-Schlüssel
+  audience: "urn:example:service",
+});
+```
+
+Die App wählt pro Anfrage eine Audience (1–2000 druckbare ASCII-Zeichen ohne Leerzeichen). Verwendet den Wert, den der empfangende Dienst erwartet. Weldall kontaktiert diesen Dienst nicht und vergibt dort keine Rechte.
+
+Das SDK sendet `grant_type=urn:weldall:grant-type:workload-federation`, `audience`, eine Client-Assertion und einen DPoP-Proof an den bestehenden Token-Endpunkt. Die Antwort ist `{ id_token, expires_in: 300 }`. Der Bearer-Nachweis gehört nur auf den Server und nicht ins Log.
+
+Konfiguriert beim Empfänger den exakten Issuer `https://weldall.example.com/workloads`. Dessen Discovery-Dokument unter `/workloads/.well-known/openid-configuration` verweist auf den bestehenden `/api/oauth/jwks`. Beide Issuer nutzen denselben Signaturschlüssel. Berücksichtigt bei der Rotation den JWKS-Cache des Empfängers: Weldall veröffentlicht nur den aktiven Schlüssel.
+
+Vor der Freigabe prüft der Empfänger Signatur, Issuer, eigene Audience und Ablaufzeit. Er prüft `identity_type == 'machine'` und `token_use == 'workload_federation'` und gewährt nur die Rechte, die für dieses Subject eingerichtet sind.
+
+**Stilllegung:** Vor Entfernen, Umbenennen oder Löschen des Subjects die externen IAM-Bindungen entfernen. Weldall reserviert den Namen danach nicht und kann bereits ausgestellte fremde Zugriffstokens nicht zurückrufen. Eine neue Machine gleichen Namens kann jede stehen gebliebene Bindung nutzen, auch mit einem anderen Schlüssel.
+
 ## Aktuelle Benutzer-Scopes prüfen
 
 Ein Backend, das eine langlebige lokale Berechtigung erneut prüfen muss, kann für die Weldall API den Machine-only-Scope `weldall:subject-scopes-check` anfordern. Dafür werden dem Machine Client dieser System-Scope und die eigene Ressource des Backends zugewiesen. Weldall erlaubt nur Abfragen für Scopes, die mindestens einer freigegebenen Ressource des Machine Clients zugeordnet sind.
@@ -146,7 +182,7 @@ Machine Clients treten nicht im Namen eines Benutzers auf. Ihre Tokens enthalten
 
 Zuerst wird der neue öffentliche Schlüssel in Weldall registriert. Während des Rollouts bleiben beide Schlüssel aktiv. Sobald der Machine Client die neue `kid` verwendet, kann der alte Schlüssel widerrufen werden.
 
-Alternativ lässt sich der Machine Client vollständig deaktivieren oder seine Freigabe für einzelne Ressourcen und Scopes entfernen. Weldall stellt dann keine neuen Tokens mehr für diesen Zugriff aus. Bereits ausgestellte Tokens laufen innerhalb von fünf Minuten ab.
+Wer den Machine Client deaktiviert, stoppt die Ausgabe von Access Tokens und Workload-Tokens. Entfernte Ressourcen oder Scopes betreffen nur Weldall-Access-Tokens. Mit `federationSubject: null` lässt sich allein die Ausgabe von Workload-Tokens stoppen. Bereits ausgestellte Weldall-Tokens laufen innerhalb von fünf Minuten ab.
 
 Registrierungen, ausgestellte Tokens und abgelehnte Anfragen sind unter **Audit logs** sichtbar. Assertions, Tokens, Proofs und Schlüsselmaterial werden dort nicht gespeichert.
 

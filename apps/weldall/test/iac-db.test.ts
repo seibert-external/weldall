@@ -688,6 +688,97 @@ describe("IaC database transaction contracts", () => {
     await expect(db.skill.findUnique({ where: { slug: `${prefix}.review` } })).resolves.toBeNull();
   });
 
+  it("keeps a unique live federation subject through legacy applies and key rotation; null and deletion release it", async () => {
+    const runner = await db.machineClient.findUniqueOrThrow({
+      where: { clientId: `${prefix}-apply-runner` },
+      include: { keys: true },
+    });
+    const caller = {
+      clientId: runner.clientId,
+      keyId: runner.keys[0]!.kid,
+      keyThumbprint: runner.keys[0]!.thumbprint,
+      requestId: `${prefix}-federation`,
+    };
+    const workspace = {
+      id: randomUUID(),
+      name: `${prefix}-federation`,
+      issuer: "https://weldall.example.com",
+    };
+    const subject = `worker-${runId}@weldall.example`;
+    const base = {
+      clientId: `${prefix}-worker`,
+      name: "Worker",
+      enabled: true,
+      resources: [],
+      scopes: [],
+    };
+    const manifest = (machines: Record<string, unknown>) =>
+      parseDesiredState({ apiVersion: "weldall.dev/v1", workspace, machines });
+    const apply = async (machines: Record<string, unknown>) => {
+      const desired = manifest(machines);
+      const plan = await planIac(desired);
+      return applyIac(
+        {
+          manifest: desired,
+          plannedRevision: plan.revision,
+          planDigest: plan.digest,
+          configDigest: plan.configDigest,
+          operationId: randomUUID(),
+        },
+        caller,
+      );
+    };
+    const other = { ...base, clientId: `${prefix}-peer` };
+    const first = { worker: { ...base, federationSubject: subject } };
+    await apply(first);
+    const before = await db.machineClient.findUniqueOrThrow({ where: { clientId: base.clientId } });
+    expect(before.federationSubject).toBe(subject);
+    for (const machines of [first, { worker: base }])
+      await expect(planIac(manifest(machines))).resolves.toMatchObject({
+        actions: [{ address: "machine.worker", action: "noop" }],
+      });
+    const publicKeys = { rotated: (await generateEs256KeyPair()).publicJwk };
+    await apply({ worker: { ...base, publicKeys } });
+    expect(await db.machineClient.findUniqueOrThrow({ where: { id: before.id } })).toMatchObject({
+      federationSubject: subject,
+    });
+    await expect(
+      planIac(
+        manifest({
+          worker: { ...base, enabled: false },
+          peer: { ...other, federationSubject: subject },
+        }),
+      ),
+    ).resolves.toMatchObject({
+      blockers: [{ address: "machine.peer", code: "FEDERATION_SUBJECT_IN_USE" }],
+    });
+    await expect(
+      db.machineClient.create({
+        data: {
+          clientId: other.clientId,
+          name: "Duplicate",
+          federationSubject: subject,
+          createdBy: actor.id,
+          updatedBy: actor.id,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "P2002" });
+    const cleared = { worker: { ...base, publicKeys, federationSubject: null } };
+    await apply(cleared);
+    await expect(planIac(manifest(cleared))).resolves.toMatchObject({
+      actions: [{ action: "noop" }],
+    });
+    expect(await db.machineClient.findUniqueOrThrow({ where: { id: before.id } })).toMatchObject({
+      federationSubject: null,
+    });
+    await apply(first);
+    await apply({});
+    await apply({ peer: { ...other, federationSubject: subject } });
+    expect(
+      await db.machineClient.findUniqueOrThrow({ where: { federationSubject: subject } }),
+    ).toMatchObject({ clientId: other.clientId });
+  });
+
   it("preserves imported skill management through admin update and recreates its tombstone", async () => {
     const runner = await db.machineClient.findUniqueOrThrow({
       where: { clientId: `${prefix}-apply-runner` },

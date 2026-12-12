@@ -25,6 +25,27 @@ const manifest = () =>
   });
 
 describe("native YAML IaC contracts", () => {
+  it("validates federation subjects independently of client IDs", () => {
+    const machine = {
+      clientId: "worker",
+      name: "Worker",
+      enabled: true,
+      resources: [],
+      scopes: [],
+    };
+    const desired = (machines: Record<string, unknown>) =>
+      parseDesiredState({ ...manifest(), machines });
+    for (const bad of ["", " Human", "bad/subject", "é", "a".repeat(128), 17])
+      expect(() => desired({ worker: { ...machine, federationSubject: bad } })).toThrow();
+    expect(() =>
+      desired({
+        worker: { ...machine, federationSubject: "same" },
+        dev: { ...machine, clientId: "dev", federationSubject: "same" },
+      }),
+    ).toThrow(/Duplicate federation subject/);
+    expect(desired({ worker: machine }).machines.worker).not.toHaveProperty("federationSubject");
+  });
+
   it("plans canonical CLI logo updates and preserves an empty value", () => {
     const desired = parseDesiredState({
       ...manifest(),

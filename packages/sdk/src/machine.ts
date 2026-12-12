@@ -8,6 +8,18 @@ export const PRIVATE_KEY_JWT_ASSERTION_TYPE =
   "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 export const MACHINE_TOKEN_TYP = "weldall-machine+jwt";
 export const MACHINE_TOKEN_LIFETIME_SECONDS = 300;
+export const WORKLOAD_FEDERATION_GRANT = "urn:weldall:grant-type:workload-federation";
+export const WORKLOAD_FEDERATION_FEATURE = "workload-federation-v1";
+export const FEDERATION_SUBJECT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,126}$/;
+
+export function isWorkloadAudience(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 2000 &&
+    !/[^\x21-\x7e]/.test(value)
+  );
+}
 
 const scopePattern = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 const clientPattern = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -67,30 +79,22 @@ export async function createMachineClientAssertion(input: {
     .sign(await importJWK(input.privateJwk, "ES256"));
 }
 
-export async function requestMachineToken(input: {
+type MachineCredentials = {
   issuer: string;
   clientId: string;
-  resource: string;
-  scopes: readonly string[];
   kid: string;
   key: DpopKeyPair;
   tokenEndpoint?: string;
   fetch?: typeof globalThis.fetch;
-}): Promise<{
-  accessToken: string;
-  tokenType: "DPoP";
-  expiresIn: number;
-  scope: string;
-}> {
+};
+
+async function postMachineGrant(input: MachineCredentials, parameters: Record<string, string>) {
   const issuer = absoluteUrl(input.issuer, "issuer", true).origin;
   const tokenEndpoint = absoluteUrl(
     input.tokenEndpoint ?? `${issuer}/api/auth/oauth2/token`,
     "tokenEndpoint",
     false,
   ).toString();
-  const scopes = uniqueTokens(input.scopes, "scopes");
-  if (!scopes.length) throw new TypeError("at least one scope is required");
-  const resource = absoluteUrl(input.resource, "resource", false).toString();
   const assertion = await createMachineClientAssertion({
     clientId: input.clientId,
     tokenEndpoint,
@@ -104,14 +108,13 @@ export async function requestMachineToken(input: {
   });
   const response = await (input.fetch ?? globalThis.fetch)(tokenEndpoint, {
     method: "POST",
+    redirect: "error",
     headers: { "content-type": "application/x-www-form-urlencoded", dpop: proof },
     body: new URLSearchParams({
-      grant_type: "client_credentials",
+      ...parameters,
       client_id: input.clientId,
       client_assertion_type: PRIVATE_KEY_JWT_ASSERTION_TYPE,
       client_assertion: assertion,
-      resource,
-      scope: scopes.join(" "),
     }),
   });
   const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
@@ -121,6 +124,45 @@ export async function requestMachineToken(input: {
       "machine token request rejected",
       response.status,
     );
+  return body;
+}
+
+export async function requestWorkloadIdentityToken(
+  input: MachineCredentials & { audience: string },
+): Promise<{ idToken: string; expiresIn: number }> {
+  if (!isWorkloadAudience(input.audience)) throw new TypeError("invalid workload audience");
+  const body = await postMachineGrant(input, {
+    grant_type: WORKLOAD_FEDERATION_GRANT,
+    audience: input.audience,
+  });
+  if (
+    typeof body?.id_token !== "string" ||
+    !body.id_token ||
+    body.expires_in !== MACHINE_TOKEN_LIFETIME_SECONDS
+  )
+    throw new WeldallAuthError("server_error", "invalid workload identity token response", 500);
+  return { idToken: body.id_token, expiresIn: body.expires_in };
+}
+
+export async function requestMachineToken(
+  input: MachineCredentials & {
+    resource: string;
+    scopes: readonly string[];
+  },
+): Promise<{
+  accessToken: string;
+  tokenType: "DPoP";
+  expiresIn: number;
+  scope: string;
+}> {
+  const scopes = uniqueTokens(input.scopes, "scopes");
+  if (!scopes.length) throw new TypeError("at least one scope is required");
+  const resource = absoluteUrl(input.resource, "resource", false).toString();
+  const body = await postMachineGrant(input, {
+    grant_type: "client_credentials",
+    resource,
+    scope: scopes.join(" "),
+  });
   if (
     typeof body?.access_token !== "string" ||
     body.token_type !== "DPoP" ||
