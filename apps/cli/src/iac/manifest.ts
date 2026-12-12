@@ -305,6 +305,7 @@ function validateMicrosoftConfiguration(value: unknown) {
     "OnlineMeetings.Read",
     "OnlineMeetingTranscript.Read.All",
     "Tasks.Read",
+    "Tasks.ReadWrite",
   ]);
   const allowed = value.allowedScopes;
   if (

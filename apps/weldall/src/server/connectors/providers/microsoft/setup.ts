@@ -163,6 +163,14 @@ export const scopeCatalog: ScopeDescriptor[] = [
     group: "Tasks",
     required: false,
   },
+  {
+    id: "Tasks.ReadWrite",
+    label: "Read and edit tasks",
+    description:
+      "Read and change your Planner plans, buckets and tasks, including checklists and links, and your To Do lists and tasks, including shared ones. Planner can notify assignees.",
+    group: "Tasks",
+    required: false,
+  },
 ];
 /** Scopes that let Graph accept changes; any of them makes a connector a write connector. */
 export const writeScopes = [
@@ -172,6 +180,7 @@ export const writeScopes = [
   "Mail.ReadWrite",
   "Mail.Send",
   "Calendars.ReadWrite",
+  "Tasks.ReadWrite",
 ];
 export const requiredScopes = scopeCatalog.filter((s) => s.required).map((s) => s.id);
 /** Canonicalizes scope sets without aliases or inferred permissions. */

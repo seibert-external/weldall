@@ -105,6 +105,44 @@ Vor der Freigabe prüft der Empfänger Signatur, Issuer, eigene Audience und Abl
 
 **Stilllegung:** Vor Entfernen, Umbenennen oder Löschen des Subjects die externen IAM-Bindungen entfernen. Weldall reserviert den Namen danach nicht und kann bereits ausgestellte fremde Zugriffstokens nicht zurückrufen. Eine neue Machine gleichen Namens kann jede stehen gebliebene Bindung nutzen, auch mit einem anderen Schlüssel.
 
+### Google Cloud: Workload Identity Federation
+
+Konfiguriert einen OIDC-Provider im Google Workload Identity Pool mit dem Issuer von oben und dem Mapping `google.subject = assertion.sub`. Verwendet den Machine-Schlüssel `key` aus dem vorherigen Beispiel. Googles `IdentityPoolClient` fordert das Weldall-JWT an und tauscht es gegen ein föderiertes Zugriffstoken.
+
+```ts
+import { requestWorkloadIdentityToken } from "@weldall/sdk";
+import { IdentityPoolClient } from "google-auth-library";
+
+const auth = new IdentityPoolClient({
+  type: "external_account",
+  audience:
+    "//iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID",
+  subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+  scopes: ["https://www.googleapis.com/auth/cloud-platform.read-only"],
+  eagerRefreshThresholdMillis: 30_000,
+  subject_token_supplier: {
+    async getSubjectToken({ audience }) {
+      const { idToken } = await requestWorkloadIdentityToken({
+        issuer: "https://weldall.example.com",
+        clientId: "example-worker",
+        kid: process.env.MACHINE_SIGNING_KID!,
+        key,
+        audience: `https:${audience}`,
+      });
+      return idToken;
+    },
+  },
+});
+await auth.getAccessToken();
+```
+
+Soll die App als Service-Account handeln, gebt dem föderierten Subject `roles/iam.workloadIdentityUser` auf diesem Konto und ergänzt im selben Client diese Option:
+
+```ts
+service_account_impersonation_url:
+  `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${process.env.SERVICE_ACCOUNT_EMAIL!}:generateAccessToken`,
+```
+
 ## Aktuelle Benutzer-Scopes prüfen
 
 Ein Backend, das eine langlebige lokale Berechtigung erneut prüfen muss, kann für die Weldall API den Machine-only-Scope `weldall:subject-scopes-check` anfordern. Dafür werden dem Machine Client dieser System-Scope und die eigene Ressource des Backends zugewiesen. Weldall erlaubt nur Abfragen für Scopes, die mindestens einer freigegebenen Ressource des Machine Clients zugeordnet sind.
