@@ -1,8 +1,8 @@
 import type { SkillGradient } from "./skill-gradient";
 
 /**
- * Automatic skill gradients drawn from Weldall's own lilac and lavender accent (see
- * DESIGN.md). Colours are hex, as the contrast and ring checks in skill-gradient.ts only
+ * Automatic skill gradients drawn from Weldall's own lilac and lavender accent (the
+ * accent tokens in styles.css). Colours are hex, as the contrast and ring checks in skill-gradient.ts only
  * read hex.
  */
 

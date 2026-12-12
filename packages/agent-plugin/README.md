@@ -23,7 +23,8 @@ lookup fails and the agent reports the failure rather than guessing.
 
 ### Claude Code
 
-Add the marketplace from a checkout of this repository, then install the plugin:
+Clone [seibert-external/weldall](https://github.com/seibert-external/weldall), then add the
+marketplace from the checkout's root and install the plugin:
 
 ```
 /plugin marketplace add ./packages/agent-plugin
@@ -31,8 +32,7 @@ Add the marketplace from a checkout of this repository, then install the plugin:
 ```
 
 Companies that run their own plugin marketplace can carry a copy of `hosts/claude-code` there
-and deliver it to managed devices, so employees only run the install command. Seibert Group,
-for example, does this through its internal `claude-managed-plugins` marketplace.
+and deliver it to managed devices, so employees only run the install command.
 
 ### OpenWork
 
