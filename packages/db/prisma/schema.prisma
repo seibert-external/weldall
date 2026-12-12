@@ -357,20 +357,21 @@ model ResourceRequestPrefix {
 }
 
 model MachineClient {
-  id               String                   @id @default(cuid())
-  clientId         String                   @unique
-  name             String
-  enabled          Boolean                  @default(true)
-  deactivatedAt    DateTime?
-  version          Int                      @default(1)
-  createdAt        DateTime                 @default(now())
-  updatedAt        DateTime                 @updatedAt
-  createdBy        String
-  updatedBy        String
-  keys             MachineClientKey[]
-  allowedResources MachineAllowedResource[]
-  allowedScopes    MachineAllowedScope[]
-  iacBinding       IacObjectBinding?
+  id                String                   @id @default(cuid())
+  clientId          String                   @unique
+  federationSubject String?                  @unique @db.VarChar(127)
+  name              String
+  enabled           Boolean                  @default(true)
+  deactivatedAt     DateTime?
+  version           Int                      @default(1)
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  createdBy         String
+  updatedBy         String
+  keys              MachineClientKey[]
+  allowedResources  MachineAllowedResource[]
+  allowedScopes     MachineAllowedScope[]
+  iacBinding        IacObjectBinding?
 
   @@index([enabled])
   @@index([updatedAt])

@@ -6,6 +6,7 @@ import {
   WeldallAuthError,
   REFRESH_TOKEN_TYPE,
   TOKEN_EXCHANGE_GRANT,
+  WORKLOAD_FEDERATION_GRANT,
   issueIdJag,
   safeEqual,
   verifyEs256,
@@ -383,7 +384,10 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
     const grantTypeValue = form.get("grant_type");
     if (grantTypeValue === TOKEN_EXCHANGE_GRANT) {
       exchangeAudit = createExchangeAuditContext(request, form);
-    } else if (grantTypeValue === "client_credentials") {
+    } else if (
+      grantTypeValue === "client_credentials" ||
+      grantTypeValue === WORKLOAD_FEDERATION_GRANT
+    ) {
       machineAudit = machineAuditContext(request, form);
     }
     rejectDuplicateParameters(form);
@@ -391,7 +395,7 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
     if (grantType === TOKEN_EXCHANGE_GRANT) {
       return await exchange(request, form, exchangeAudit!, auditWriter);
     }
-    if (grantType === "client_credentials") {
+    if (grantType === "client_credentials" || grantType === WORKLOAD_FEDERATION_GRANT) {
       return await issueMachineToken(request, form, machineAudit!, auditWriter, replay);
     }
 

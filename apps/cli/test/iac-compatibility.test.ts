@@ -123,6 +123,26 @@ describe.each(["legacy", "connectors"] as const)("IaC against a %s server", (ser
   );
 });
 
+it.each(["example-workload", null])(
+  "refuses federation configuration on an older server before authenticating",
+  async (federationSubject) => {
+    const { manifest } = await loadWorkspace(root);
+    manifest.machines = { work: { federationSubject } };
+    const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        issuer: manifest.workspace.issuer,
+        weldall_iac: {
+          endpoint: manifest.workspace.issuer + "/api/iac/v1",
+          scope: "weldall:iac",
+          installationId,
+        },
+      }),
+    );
+    await expect(IacClient.connect(manifest, null)).rejects.toThrow(/Upgrade.*federation subjects/);
+    expect(fetcher).toHaveBeenCalledOnce();
+  },
+);
+
 it.each(["connector", "skill"] as const)(
   "rejects MCP %s configuration on a shipped server without MCP support",
   async (kind) => {

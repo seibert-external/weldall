@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { WORKLOAD_FEDERATION_GRANT, WORKLOAD_FEDERATION_FEATURE } from "@weldall/sdk";
 import { extendOAuthMetadata } from "../src/server/oauth/metadata.js";
 
 describe("OAuth authorization-server machine metadata", () => {
@@ -15,7 +16,12 @@ describe("OAuth authorization-server machine metadata", () => {
       ),
     ).toMatchObject({
       issuer: "https://weldall.example",
-      grant_types_supported: ["authorization_code", "refresh_token", "client_credentials"],
+      grant_types_supported: [
+        "authorization_code",
+        "refresh_token",
+        "client_credentials",
+        WORKLOAD_FEDERATION_GRANT,
+      ],
       token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
       token_endpoint_auth_signing_alg_values_supported: ["ES256"],
       dpop_signing_alg_values_supported: ["EdDSA", "ES256"],
@@ -27,6 +33,7 @@ describe("OAuth authorization-server machine metadata", () => {
       weldall_iac: {
         endpoint: expect.stringMatching(/\/api\/iac\/v1$/),
         manifestVersions: ["weldall.dev/v1"],
+        features: expect.arrayContaining([WORKLOAD_FEDERATION_FEATURE]),
         apiVersions: ["v1"],
         scope: "weldall:iac",
         installationId: "00000000-0000-4000-8000-000000000001",

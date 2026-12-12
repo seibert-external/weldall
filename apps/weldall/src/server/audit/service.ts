@@ -55,6 +55,7 @@ const machineClientMetadata = z
     clientId: z.string().min(1).max(128),
     name: z.string().min(1).max(200),
     enabled: z.boolean(),
+    federationSubject: z.string().max(127).nullable().optional(),
     version: z.number().int().positive(),
     source: mutationSource.optional(),
   })
@@ -86,6 +87,7 @@ const machineTokenRequestedMetadata = z
     kid: z.string().min(1).max(128).nullable(),
     audience: z.string().max(2_000).nullable(),
     requestedScopes: scopeArray,
+    tokenUse: z.literal("workload_federation").optional(),
   })
   .strict();
 const machineTokenIssuedMetadata = machineTokenRequestedMetadata.extend({
@@ -351,7 +353,14 @@ const metadataSchemas = {
   "machine_key.registered": machineKeyMetadata,
   "machine_key.revoked": machineKeyMetadata,
   "machine_access.replaced": machineAccessMetadata,
-  "machine_token.issued": machineTokenIssuedMetadata,
+  "machine_token.issued": z.union([
+    machineTokenIssuedMetadata,
+    machineTokenIssuedMetadata.extend({
+      tokenUse: z.literal("workload_federation"),
+      federationSubject: z.string().min(1).max(127),
+      grantedScopes: scopeArray.length(0),
+    }),
+  ]),
   "machine_token.denied": machineTokenRequestedMetadata,
   "machine_token.failed": machineTokenRequestedMetadata,
   "user_scopes.created": userScopesMetadata,

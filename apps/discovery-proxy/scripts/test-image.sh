@@ -1,6 +1,6 @@
 #!/bin/sh
 # Black-box test of a built discovery proxy image: only the allowlisted routes and
-# methods pass, the two allowlisted routes are proxied unchanged from a controlled
+# methods pass, the allowlisted routes are proxied unchanged from a controlled
 # TLS upstream, the upstream certificate is verified, the process runs unprivileged,
 # and a missing or invalid WELDALL_UPSTREAM stops the container with a clear error
 # instead of serving. Needs docker, curl and openssl.
@@ -96,7 +96,9 @@ openssl x509 -req -days 1 -in "$workdir/server.csr" -CA "$workdir/ca.crt" -CAkey
 chmod 755 "$workdir"
 chmod 644 "$workdir/server.key" "$workdir/server.crt" "$workdir/ca.crt"
 
-mkdir -p "$workdir/www/.well-known" "$workdir/www/api/oauth"
+mkdir -p "$workdir/www/.well-known" "$workdir/www/workloads/.well-known" "$workdir/www/api/oauth"
+printf '{"issuer":"https://%s:%s/workloads","jwks_uri":"https://%s:%s/api/oauth/jwks"}' "$stub_host" "$stub_port" "$stub_host" "$stub_port" \
+  >"$workdir/www/workloads/.well-known/openid-configuration"
 printf '{"issuer":"https://%s:%s","stub":"discovery","nested":{"keep":[1,2,3]}}' "$stub_host" "$stub_port" \
   >"$workdir/www/.well-known/oauth-authorization-server"
 printf '{"keys":[{"kty":"EC","crv":"P-256","kid":"stub","x":"AA","y":"BB"}]}' \
@@ -141,7 +143,7 @@ proxied=$(docker run --detach --network "$network" --publish 127.0.0.1::8080 \
 base=$(base_of "$proxied")
 wait_for_404 "$base" "$proxied"
 
-for route in /.well-known/oauth-authorization-server /api/oauth/jwks; do
+for route in /.well-known/oauth-authorization-server /workloads/.well-known/openid-configuration /api/oauth/jwks; do
   curl --silent --show-error --fail --dump-header "$workdir/headers" \
     --output "$workdir/body" "$base$route" ||
     { docker logs "$proxied" >&2; docker logs "$stub" >&2; fail "$route not proxied"; }
@@ -154,6 +156,10 @@ done
 echo "discovery and JWKS documents proxied unchanged"
 
 assert_status 404 "$base/secret"
+assert_status 404 "$base/api/auth/oauth2/token" --request POST
+assert_status 404 "$base/workloads/.well-known/openid-configuration/private"
+assert_status 404 "$base/workloads/.well-known/openid-configuration?extra=1"
+assert_status 405 "$base/workloads/.well-known/openid-configuration" --request POST
 assert_status 404 "$base/.well-known/oauth-authorization-server?query=blocked"
 assert_status 405 "$base/api/oauth/jwks" --request POST
 echo "allowlist holds against a live upstream"

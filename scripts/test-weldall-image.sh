@@ -96,9 +96,9 @@ esac
 
 # Focused authentication/API smoke test: the signing key from the environment is
 # published, a protected API demands DPoP, and the token endpoint speaks OAuth errors.
-node - "$env_file" "$base" <<'EOF' || fail "authentication/API smoke test failed"
+node - "$env_file" "$base" "$issuer" <<'EOF' || fail "authentication/API smoke test failed"
 const { readFileSync } = require("node:fs");
-const [envFile, base] = process.argv.slice(2);
+const [envFile, base, issuer] = process.argv.slice(2);
 const env = Object.fromEntries(
   readFileSync(envFile, "utf8").split("\n").filter(Boolean).map((line) => {
     const index = line.indexOf("=");
@@ -108,6 +108,11 @@ const env = Object.fromEntries(
 const expectedJwk = JSON.parse(env.WELDALL_SIGNING_PUBLIC_JWK);
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 (async () => {
+  const workload = await fetch(`${base}/workloads/.well-known/openid-configuration`);
+  check(workload.status === 200, `workload discovery: HTTP ${workload.status}`);
+  const metadata = await workload.json();
+  check(metadata.issuer === issuer + "/workloads" && metadata.jwks_uri === issuer + "/api/oauth/jwks",
+    "workload issuer must use the configured origin and existing JWKS");
   const jwks = await fetch(`${base}/api/oauth/jwks`);
   check(jwks.status === 200, `jwks: HTTP ${jwks.status}`);
   const key = (await jwks.json()).keys?.find((entry) => entry.kid === env.WELDALL_SIGNING_KID);

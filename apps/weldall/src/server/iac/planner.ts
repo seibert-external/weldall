@@ -93,7 +93,16 @@ export function desiredObjects(manifest: DesiredState): Array<{
       address: `machine.${name}`,
       kind: "machine" as const,
       identity: state.clientId,
-      state,
+      state: {
+        ...state,
+        // Registered keys always have these two optional JWK members filled in.
+        publicKeys: Object.fromEntries(
+          Object.entries(state.publicKeys).map(([kid, key]) => [
+            kid,
+            { ...key, alg: "ES256", use: "sig" },
+          ]),
+        ),
+      },
     })),
     ...Object.entries(manifest.skills).map(([name, state]) => ({
       address: `skill.${name}`,
@@ -388,6 +397,12 @@ export async function loadPlanningState({
       if (id) bindingTargets.set(id, binding);
   }
   const ownership = (id: string) => bindingTargets.get(id);
+  // Omission means unmanaged, not removal. Only compare this field when the manifest owns it.
+  const managedSubjects = new Set(
+    Object.values(manifest.machines)
+      .filter((m) => m.federationSubject !== undefined)
+      .map((m) => m.clientId),
+  );
   const objects: CurrentObject[] = [
     ...sharedConnections.map((item) => ({
       kind: "sharedConnection" as const,
@@ -457,6 +472,9 @@ export async function loadPlanningState({
       version: item.version,
       state: {
         clientId: item.clientId,
+        ...(managedSubjects.has(item.clientId)
+          ? { federationSubject: item.federationSubject }
+          : {}),
         name: item.name,
         enabled: item.enabled,
         publicKeys: Object.fromEntries(
@@ -561,6 +579,20 @@ export async function loadPlanningState({
     groupProviders,
     loginProviders,
   });
+  const subjectOwners = new Map(
+    machines
+      .filter((m) => m.federationSubject !== null)
+      .map((m) => [m.federationSubject, m.clientId]),
+  );
+  for (const [name, machine] of Object.entries(manifest.machines)) {
+    const owner = machine.federationSubject && subjectOwners.get(machine.federationSubject);
+    if (owner && owner !== machine.clientId)
+      externalBlockers.push({
+        address: `machine.${name}`,
+        code: "FEDERATION_SUBJECT_IN_USE",
+        message: "Release the federation subject from its current machine before assigning it.",
+      });
+  }
   for (const [address, config] of Object.entries(manifest.connectors)) {
     try {
       getConnectorProvider(config.type).parseConfiguration(config.provider);

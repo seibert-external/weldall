@@ -8,6 +8,8 @@ import {
   inMemory,
   initWeldall,
   requestMachineToken,
+  requestWorkloadIdentityToken,
+  WORKLOAD_FEDERATION_GRANT,
   signEs256,
   type DpopKeyPair,
   type ReplayStore,
@@ -114,6 +116,51 @@ describe("machine client and unified resource SDK", () => {
       jti: "assertion-1",
     });
     expect(JSON.stringify(decodeJwt(assertion))).not.toContain(machineKey.privateJwk.d);
+  });
+
+  it("requests an audience-specific workload token without conflating it with an access token", async () => {
+    const credentials = { issuer, clientId: "expenses-a", kid: "a1", key: machineKey };
+    const audience = "urn:example:workloads";
+    const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const form = new URLSearchParams(String(init?.body));
+      expect([...form.keys()].sort()).toEqual([
+        "audience",
+        "client_assertion",
+        "client_assertion_type",
+        "client_id",
+        "grant_type",
+      ]);
+      expect(form.get("grant_type")).toBe(WORKLOAD_FEDERATION_GRANT);
+      expect(form.get("audience")).toBe(audience);
+      expect(decodeJwt(form.get("client_assertion")!)).toMatchObject({
+        sub: credentials.clientId,
+        aud: `${issuer}/api/auth/oauth2/token`,
+      });
+      expect(new Headers(init?.headers).get("dpop")).toBeTruthy();
+      return Response.json({ id_token: "signed.identity.token", expires_in: 300 });
+    });
+    const input = { ...credentials, audience, fetch: fetcher };
+    await expect(requestWorkloadIdentityToken(input)).resolves.toEqual({
+      idToken: "signed.identity.token",
+      expiresIn: 300,
+    });
+    for (const invalid of ["", "two audiences", "bad\nline", "a".repeat(2001)]) {
+      await expect(requestWorkloadIdentityToken({ ...input, audience: invalid })).rejects.toThrow(
+        "invalid workload audience",
+      );
+    }
+    expect(fetcher).toHaveBeenCalledOnce();
+    await expect(
+      requestWorkloadIdentityToken({
+        ...input,
+        fetch: async () =>
+          Response.json({
+            access_token: "not-an-identity-token",
+            expires_in: 300,
+            token_type: "DPoP",
+          }),
+      }),
+    ).rejects.toMatchObject({ code: "server_error" });
   });
 
   it("requests a DPoP-bound client-credentials token", async () => {
