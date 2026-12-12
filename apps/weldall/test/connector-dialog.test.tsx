@@ -6,6 +6,7 @@ import { GoogleConnectorDialog } from "../src/app/admin/connectors/configuration
 import { AtlassianConnectorDialog } from "../src/app/admin/connectors/providers/atlassian-dialog";
 import { AtlassianMcpConnectorDialog } from "../src/app/admin/connectors/providers/atlassian-mcp-dialog";
 import { MicrosoftConnectorDialog } from "../src/app/admin/connectors/providers/microsoft-dialog";
+import { McpServerConnectorDialog } from "../src/app/admin/connectors/providers/mcp-dialog";
 
 // Render dialog content without a portal; this is an SSR unit test, not a browser test.
 vi.mock("@astryxdesign/core/Dialog", () => ({
@@ -56,7 +57,24 @@ describe("connector dialog presentation", () => {
     expect(html).toContain('fill="#4285F4"');
     expect(html).toContain('fill="#0052CC"');
     expect(html).toContain('fill="#F25022"');
-    expect(html.match(/<svg/g)).toHaveLength(4);
+    expect(html).toContain("Other MCP server");
+    expect(html.match(/<svg/g)).toHaveLength(5);
+  });
+  it("configures any MCP server with URL, scopes and an optional OAuth client", () => {
+    const html = renderToStaticMarkup(<McpServerConnectorDialog {...props} />);
+    expect(html).toContain("Add MCP server connector");
+    for (const label of [
+      "Server URL",
+      "OAuth scopes",
+      "OAuth client ID",
+      "Authorization server",
+      "Client secret",
+    ])
+      expect(html).toContain(label);
+    expect(html).toContain("/api/connectors/mcp/callback");
+    const password = html.match(/<input[^>]*type="password"[^>]*>/)?.[0];
+    expect(password).toBeDefined();
+    expect(password).not.toContain("required");
   });
   it("configures MCP without an endpoint, client ID or client secret", () => {
     const html = renderToStaticMarkup(<AtlassianMcpConnectorDialog {...props} />);

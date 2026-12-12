@@ -40,11 +40,13 @@ export async function ensureConnectorRegistration(connector: Connector, callback
     });
     if (!saved.count) throw new Error();
     return registered;
-  } catch {
+  } catch (error) {
     await db.connectorRegistration.updateMany({
       where: { connectorId: connector.id, status: "REGISTERING", binding },
       data: { status: "FAILED" },
     });
+    // Provider errors are sanitized and say what the administrator has to change.
+    if (error instanceof ConnectorError) throw error;
     throw new ConnectorError(
       "registration_failed",
       "MCP registration did not complete; administrator review is required before registering again.",

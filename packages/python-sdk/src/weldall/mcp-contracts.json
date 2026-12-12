@@ -9,7 +9,7 @@
     "descriptionBytes": 16384,
     "uriBytes": 8192,
     "cursorBytes": 1024,
-    "jsonDepth": 16,
+    "jsonDepth": 32,
     "jsonNodes": 20000,
     "initializeMs": 10000,
     "discoveryMs": 20000,

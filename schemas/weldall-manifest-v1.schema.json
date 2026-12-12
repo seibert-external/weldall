@@ -334,7 +334,7 @@
             "maxLength": 200
           },
           "type": {
-            "enum": ["google", "atlassian", "atlassian-mcp", "microsoft"]
+            "enum": ["google", "atlassian", "atlassian-mcp", "microsoft", "mcp"]
           },
           "enabled": {
             "type": "boolean"
@@ -1241,6 +1241,41 @@
                     }
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["url", "scopes"],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "pattern": "^https://",
+                    "description": "Remote MCP endpoint (Streamable HTTP). HTTPS without credentials, port or fragment."
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "description": "OAuth scopes every connection requests. Empty lets the server choose."
+                  },
+                  "clientId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "description": "OAuth client ID. Omit to use dynamic client registration. A client secret is provisioned only in the admin UI."
+                  },
+                  "authorizationServer": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "pattern": "^https://",
+                    "description": "Issuer URL of the authorization server that issued clientId. Required together with clientId."
+                  }
+                }
               }
             ]
           }
@@ -1297,6 +1332,27 @@
                 "provider": {
                   "not": {
                     "required": ["clientId"]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["type"],
+              "properties": {
+                "type": {
+                  "const": "mcp"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "provider": {
+                  "required": ["url", "scopes"],
+                  "dependentRequired": {
+                    "clientId": ["authorizationServer"],
+                    "authorizationServer": ["clientId"]
                   }
                 }
               }

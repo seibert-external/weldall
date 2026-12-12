@@ -147,7 +147,7 @@ Mit `appDiscoveryEnabled: true` liest Weldall bei jeder Katalogaktualisierung di
 
 Ins Manifest gehören nur öffentliche Machine-Schlüssel.
 
-Managed Connectors können ebenfalls in YAML beschrieben werden. Das Manifest enthält nur öffentliche Policy; OAuth-Client-Secrets werden in der Admin-Oberfläche eingetragen und von der CLI nie akzeptiert. `envelopeProvider` ist nach der Erstellung unveränderlich. Google-Connectors listen exakte Google-OAuth-Scopes. Atlassian-Cloud-Connectors müssen ressourcenbezogene Grants, mindestens einen erlaubten Jira- oder Confluence-Product-Scope und mindestens eine erlaubte Site-`cloudId` verwenden. Microsoft-Connectors brauchen Tenant-ID und Client-ID als kleingeschriebene GUIDs und listen Microsoft-Graph-Berechtigungen.
+Managed Connectors können ebenfalls in YAML beschrieben werden. Das Manifest enthält nur öffentliche Policy; OAuth-Client-Secrets werden in der Admin-Oberfläche eingetragen und von der CLI nie akzeptiert. `envelopeProvider` ist nach der Erstellung unveränderlich. Google-Connectors listen exakte Google-OAuth-Scopes. Atlassian-Cloud-Connectors müssen ressourcenbezogene Grants, mindestens einen erlaubten Jira- oder Confluence-Product-Scope und mindestens eine erlaubte Site-`cloudId` verwenden. Microsoft-Connectors brauchen Tenant-ID und Client-ID als kleingeschriebene GUIDs und listen Microsoft-Graph-Berechtigungen. MCP-Server-Connectors (`type: mcp`) brauchen den HTTPS-Endpunkt `url` und die OAuth-`scopes` (dürfen leer sein) und nehmen optional eine öffentliche `clientId` zusammen mit der Issuer-URL `authorizationServer`, die sie ausgestellt hat. Ohne beide nutzt Weldall dynamische Client-Registrierung. Sie benötigen einen Server, der das Discovery-Feature `mcp-server-v1` meldet.
 
 ```yaml
 connectors:
@@ -196,6 +196,16 @@ connectors:
       clientId: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
       allowedScopes:
         - Mail.Read
+  crm_mcp:
+    key: crm-mcp
+    name: CRM MCP server
+    type: mcp
+    enabled: true
+    envelopeProvider: LOCAL_ENV
+    requiredScopes: []
+    provider:
+      url: https://mcp.example.com/mcp
+      scopes: []
 ```
 
 Connector-Manifeste lassen sich wie jedes andere Objekt planen und anwenden. Manuelle Änderungen an der verwalteten Connector-Policy erscheinen als Drift, während Provider-Secrets außerhalb des Manifests bleiben.
