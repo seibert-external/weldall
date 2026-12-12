@@ -1,6 +1,7 @@
 import { createHash, createPublicKey } from "node:crypto";
 import { IAC_SCOPE_KEY, isMachineOnlySystemScope, SYSTEM_SCOPE_DEFINITIONS } from "@weldall/db";
 import {
+  FEDERATION_SUBJECT_PATTERN,
   normalizeAuthorizationServer,
   normalizeRequestPrefix,
   normalizeResourceIdentifier,
@@ -197,6 +198,7 @@ export const desiredStateSchema = z
             clientId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/),
             name: z.string().trim().min(1).max(200),
             enabled: z.boolean(),
+            federationSubject: z.string().regex(FEDERATION_SUBJECT_PATTERN).nullable().optional(),
             publicKeys: z.record(addressKey, publicJwk).default({}),
             resources: stringSet,
             scopes: stringSet,
@@ -260,6 +262,11 @@ export const desiredStateSchema = z
         (item) => ["group", `${item.provider}:${item.groupId}`] as [string, string],
       ),
     ];
+    const subjects = Object.values(manifest.machines).flatMap((m) =>
+      m.federationSubject ? [m.federationSubject] : [],
+    );
+    if (new Set(subjects).size !== subjects.length)
+      context.addIssue({ code: "custom", message: "Duplicate federation subject" });
     if (entries.length > IAC_LIMITS.objects)
       context.addIssue({ code: "custom", message: "Manifest object limit exceeded" });
     for (const [kind, identity] of entries) {

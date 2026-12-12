@@ -34,6 +34,28 @@ const importContext = {
 };
 
 describe("native YAML workspaces", () => {
+  it("preserves omitted, cleared and configured machine subjects on the wire", async () => {
+    const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
+    const machine =
+      "machines:\n  app:\n    name: Worker\n    clientId: worker\n    enabled: true\n    resources: []\n    scopes: []\n";
+    try {
+      for (const subject of [undefined, null, "example-workload@weldall.example"]) {
+        await workspace(
+          root,
+          machine + (subject === undefined ? "" : `    federationSubject: ${subject}\n`),
+        );
+        const { manifest } = await loadWorkspace(root);
+        const wire = serverManifest(manifest, newLock(manifest)).machines.app;
+        if (subject === undefined) expect(wire).not.toHaveProperty("federationSubject");
+        else expect(wire).toHaveProperty("federationSubject", subject);
+      }
+      await workspace(root, machine + "    federationSubject: bad/subject\n");
+      await expect(loadWorkspace(root)).rejects.toThrow(/federationSubject/);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+
   it("serializes a CLI logo declaration without defaulting empty values", async () => {
     const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
     await workspace(
@@ -584,7 +606,7 @@ describe("native YAML workspaces", () => {
   });
 
   it("prints deterministic human plans without key coordinates", () => {
-    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const plan = {
       actions: [
         { action: "update", address: "scope.z", identity: "z:read" },
@@ -611,10 +633,10 @@ describe("native YAML workspaces", () => {
     });
     expect(output.mock.calls.map(([line]) => line)).toEqual(first);
     expect(first).toEqual([
-      "register_key machine.a (runner)",
-      "update       scope.z (z:read)",
-      "blocked      scope.a: first",
-      "blocked      scope.z: later",
+      "register_key machine.a (runner)\n",
+      "update       scope.z (z:read)\n",
+      "blocked      scope.a: first\n",
+      "blocked      scope.z: later\n",
     ]);
     expect(JSON.stringify(first)).not.toMatch(/public-thumbprint|\"x\"|\"y\"|\"d\"/);
     output.mockRestore();

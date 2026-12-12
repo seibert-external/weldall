@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { SignJWT, importJWK, type JWTPayload } from "jose";
+import { SignJWT, createLocalJWKSet, jwtVerify, importJWK, type JWTPayload } from "jose";
 import {
   PRIVATE_KEY_JWT_ASSERTION_TYPE,
   MACHINE_TOKEN_TYP,
@@ -10,6 +10,8 @@ import {
   inMemory,
   initWeldall,
   requestMachineToken,
+  requestWorkloadIdentityToken,
+  WORKLOAD_FEDERATION_GRANT,
   type DpopKeyPair,
 } from "@weldall/sdk";
 import { WELDALL_ISSUER, WELDALL_TOKEN_ENDPOINT } from "../src/server/oauth/constants.js";
@@ -144,6 +146,17 @@ async function obtain(
     scopes,
     kid,
     key,
+    fetch: facadeFetch,
+  });
+}
+
+function workloadToken(audience = resourceIdentifier) {
+  return requestWorkloadIdentityToken({
+    issuer: WELDALL_ISSUER,
+    clientId,
+    kid: "expenses-a-current",
+    key: expensesAKey,
+    audience,
     fetch: facadeFetch,
   });
 }
@@ -574,6 +587,118 @@ describe("Expenses A to Expenses B machine authentication", () => {
     );
   });
 
+  it("issues only opted-in workload subjects and verifies them with the published, existing JWKS", async () => {
+    const { db } = await import("@weldall/db");
+    await expect(workloadToken()).rejects.toMatchObject({ code: "invalid_grant" });
+    const subject = `worker-${randomUUID()}@workloads.example`;
+    const where = { id: machineDatabaseId };
+    await db.machineClient.update({ where, data: { federationSubject: subject } });
+    try {
+      const { GET: discover } =
+        await import("../src/app/workloads/.well-known/openid-configuration/route");
+      const { GET: jwks } = await import("../src/app/api/oauth/jwks/route");
+      const issuer = `${WELDALL_ISSUER}/workloads`;
+      const metadata = await (
+        await discover(new Request(issuer + "/.well-known/openid-configuration"))
+      ).json();
+      expect(metadata).toMatchObject({
+        issuer,
+        jwks_uri: WELDALL_ISSUER + "/api/oauth/jwks",
+        id_token_signing_alg_values_supported: ["ES256"],
+      });
+      const publicKeys = createLocalJWKSet(
+        await (await jwks(new Request(metadata.jwks_uri))).json(),
+      );
+      for (const audience of [resourceIdentifier, "urn:second-recipient"]) {
+        const { idToken, expiresIn } = await workloadToken(audience);
+        const { payload, protectedHeader } = await jwtVerify(idToken, publicKeys, {
+          algorithms: ["ES256"],
+          issuer,
+          audience,
+          subject,
+        });
+        expect(protectedHeader).toMatchObject({ kid: "machine-e2e-weldall", typ: "JWT" });
+        expect(expiresIn).toBe(300);
+        expect(payload).toEqual({
+          sub: subject,
+          aud: audience,
+          iss: issuer,
+          identity_type: "machine",
+          token_use: "workload_federation",
+          iat: expect.any(Number),
+          exp: payload.iat! + 300,
+          jti: expect.any(String),
+        });
+        await expect(
+          jwtVerify(idToken, publicKeys, { issuer: WELDALL_ISSUER, audience }),
+        ).rejects.toThrow();
+        await expect(
+          jwtVerify(idToken, publicKeys, { issuer, audience: "another-service" }),
+        ).rejects.toThrow();
+        await expect(
+          jwtVerify(idToken, publicKeys, {
+            issuer,
+            audience,
+            currentDate: new Date(payload.exp! * 1000),
+          }),
+        ).rejects.toThrow();
+        await expect(targetVerifier().verify(await targetRequest(idToken))).rejects.toMatchObject({
+          code: "invalid_token",
+        });
+        const audit = await db.auditEvent.findFirstOrThrow({
+          where: { subjectId: payload.jti, eventType: "machine_token.issued", clientId },
+        });
+        expect(audit).toMatchObject({
+          subjectType: "workload_identity_token",
+          metadata: { tokenUse: "workload_federation", audience, federationSubject: subject },
+        });
+        expect(JSON.stringify(audit)).not.toContain(idToken);
+      }
+    } finally {
+      await db.machineClient.update({ where, data: { federationSubject: null } });
+    }
+  });
+
+  it("requires a fresh machine proof and exactly one audience without caller-supplied claims", async () => {
+    const assertion = await customAssertion();
+    const proof = await createDpopProof({
+      ...expensesAKey,
+      method: "POST",
+      url: WELDALL_TOKEN_ENDPOINT,
+    });
+    const send = async (extra: [string, string][], dpop?: string) => {
+      const body = new URLSearchParams({
+        grant_type: WORKLOAD_FEDERATION_GRANT,
+        client_id: clientId,
+        client_assertion_type: PRIVATE_KEY_JWT_ASSERTION_TYPE,
+        client_assertion: assertion,
+      });
+      for (const [key, value] of extra) body.append(key, value);
+      return (
+        await facadeFetch(WELDALL_TOKEN_ENDPOINT, {
+          method: "POST",
+          headers: dpop ? { dpop } : {},
+          body,
+        })
+      ).json();
+    };
+    const aud: [string, string] = ["audience", "urn:external"];
+    for (const extra of [
+      [],
+      [aud, aud],
+      [aud, ["sub", "supplied"]],
+      [aud, ["resource", resourceIdentifier]],
+      [aud, ["scope", readScopeKey]],
+    ] as [string, string][][])
+      expect(await send(extra, proof)).toMatchObject({ error: "invalid_request" });
+    expect(await send([["audience", "x".repeat(2001)]], proof)).toMatchObject({
+      error: "invalid_target",
+    });
+    expect(await send([aud])).toMatchObject({ error: "invalid_dpop_proof" });
+    expect(await send([aud], proof)).toMatchObject({ error: "invalid_grant" }); // not opted in
+    expect(await send([aud], proof)).toMatchObject({ error: "invalid_dpop_proof" });
+  });
+
   it("rejects disabled clients and revoked keys", async () => {
     const { db } = await import("@weldall/db");
     await db.machineClient.update({
@@ -581,6 +706,7 @@ describe("Expenses A to Expenses B machine authentication", () => {
       data: { enabled: false, deactivatedAt: new Date() },
     });
     await expect(obtain()).rejects.toMatchObject({ code: "invalid_client" });
+    await expect(workloadToken()).rejects.toMatchObject({ code: "invalid_client" });
     await db.machineClient.update({
       where: { id: machineDatabaseId },
       data: { enabled: true, deactivatedAt: null },
@@ -591,6 +717,7 @@ describe("Expenses A to Expenses B machine authentication", () => {
       data: { revokedAt: new Date() },
     });
     await expect(obtain()).rejects.toMatchObject({ code: "invalid_client" });
+    await expect(workloadToken()).rejects.toMatchObject({ code: "invalid_client" });
     await db.machineClientKey.update({ where: { id: machineKeyId }, data: { revokedAt: null } });
   });
 

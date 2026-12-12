@@ -69,6 +69,42 @@ Configure these environment variables through your deployment platform's secret 
 
 The response contains a DPoP-bound access token and no refresh token. Request a new token when the current one expires.
 
+## Workload identity for external services
+
+Add one optional field to the existing IaC machine:
+
+```yaml
+machines:
+  worker:
+    clientId: example-worker
+    federationSubject: example-workload
+    # Other required machine fields omitted
+```
+
+The name must be unique among existing machines, including disabled ones. Use up to 127 ASCII characters: start with a letter or digit, then use letters, digits, dot, underscore, hyphen or `@`. An omitted field preserves the current setting. Explicit `null` stops new tokens and releases the name.
+
+```ts
+import { requestWorkloadIdentityToken } from "@weldall/sdk";
+
+const { idToken, expiresIn } = await requestWorkloadIdentityToken({
+  issuer: "https://weldall.example.com",
+  clientId: "example-worker",
+  kid: process.env.MACHINE_SIGNING_KID!,
+  key, // existing machine key
+  audience: "urn:example:service",
+});
+```
+
+The caller chooses one audience per request (1–2000 printable ASCII characters without spaces). Use the audience the receiving service expects. Weldall does not contact that service or grant access to it.
+
+The SDK sends `grant_type=urn:weldall:grant-type:workload-federation`, `audience`, a client assertion and a DPoP proof to the existing token endpoint. The response is `{ id_token, expires_in: 300 }`. Keep this bearer assertion server-side and out of logs.
+
+Configure the recipient to trust the exact issuer `https://weldall.example.com/workloads`. Its discovery document is at `/workloads/.well-known/openid-configuration` and points to the existing `/api/oauth/jwks`. Both issuers use the same signing key. When rotating the key, account for the recipient’s JWKS cache: Weldall publishes only the active key.
+
+Before granting access, the recipient verifies the signature, issuer, its own audience and expiry. It checks `identity_type == 'machine'` and `token_use == 'workload_federation'`, then grants only the permissions configured for that subject.
+
+**Retirement:** remove external IAM bindings before clearing, renaming or deleting the subject. Weldall does not reserve deleted names or revoke already-issued external credentials. A new machine with the same subject inherits any remaining external binding, even with a different key.
+
 ## Check a user's current scopes
 
 A backend that must re-evaluate a persistent local credential can request the machine-only `weldall:subject-scopes-check` scope for the Weldall API. Assign that system scope and the backend's own resource to its machine client. Weldall only permits checks for scopes supported by one of the machine's allowed resources.
@@ -146,7 +182,7 @@ Machine tokens never contain a user's email address and cannot impersonate a use
 
 Register the new public key before deploying its private counterpart. Keep both keys active during the rollout, switch the machine to the new `kid`, and then revoke the old key.
 
-You can also deactivate the machine client or remove entries from either access allowlist. These changes stop new token issuance immediately. Tokens already issued expire within five minutes.
+Deactivating the machine stops issuance of both access and workload identity tokens. Removing a resource or scope affects only Weldall access tokens. Set `federationSubject: null` to stop issuing workload tokens without changing the machine's other access. Weldall tokens already issued expire within five minutes.
 
 Machine registration, token issuance, and rejected requests appear under **Audit logs**. Assertions, tokens, proofs, and key material are not written to the audit log.
 

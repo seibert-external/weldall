@@ -2,6 +2,7 @@ import { define } from "gunshi";
 import { resolveWeldallConfig } from "./config.js";
 import { terminalDocument } from "./output.js";
 import { discoverNativeResources } from "./services/discovery.js";
+import { printLine } from "./stdio.js";
 
 export const discoveryCommand = define({
   name: "discover",
@@ -64,7 +65,7 @@ export const discoveryCommand = define({
         controller.signal,
       );
       const output = JSON.stringify(value, null, 2);
-      console.log(context.values.json ? output : terminalDocument(output));
+      printLine(context.values.json ? output : terminalDocument(output));
     } finally {
       process.removeListener("SIGINT", abort);
       process.removeListener("SIGTERM", abort);

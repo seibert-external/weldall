@@ -1589,6 +1589,12 @@
           "enabled": {
             "type": "boolean"
           },
+          "federationSubject": {
+            "description": "Workload federation subject. Omit to preserve; null disables federation and releases the name.",
+            "type": ["string", "null"],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._@-]{0,126}$",
+            "maxLength": 127
+          },
           "publicKeys": {
             "type": "object",
             "propertyNames": {

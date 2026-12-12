@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { CliError } from "./errors.js";
+import { printErrorLine, printLine } from "./stdio.js";
 
 const diagnosticsHook = "WELDALL_TEST_RUNTIME_DIAGNOSTICS";
+const stdoutHook = "WELDALL_TEST_STDOUT_BYTES";
 const keyringHook = "WELDALL_TEST_KEYRING_SMOKE";
 const keychainGetHook = "WELDALL_TEST_KEYCHAIN_GET";
 
@@ -30,6 +32,19 @@ export async function runTestRuntimeHook(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies: TestRuntimeDependencies = {},
 ) {
+  const stdoutBytes = environment[stdoutHook];
+  if (stdoutBytes !== undefined) {
+    if (environment.NODE_ENV !== "test")
+      throw new CliError(`${stdoutHook} is only allowed when NODE_ENV=test`);
+    if (!/^[1-9][0-9]{0,7}$/.test(stdoutBytes))
+      throw new CliError(`${stdoutHook} must be a byte count from 1 to 99999999`);
+    // One line through the CLI's own output path, so the smokes can read it through a slow pipe:
+    // the standalone runtime once dropped everything past the pipe buffer. The stderr line tells
+    // the reader that the write was issued.
+    printLine("x".repeat(Number(stdoutBytes) - 1));
+    printErrorLine("stdout written");
+    return true;
+  }
   const diagnosticsRequested = environment[diagnosticsHook] !== undefined;
   const keyringId = environment[keyringHook];
   const keychainIssuer = environment[keychainGetHook];
