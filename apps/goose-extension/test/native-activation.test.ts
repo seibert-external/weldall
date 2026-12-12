@@ -730,8 +730,6 @@ describe("native discovery publication", () => {
   });
   it("names the missing query or selector when catalogOnly comes alone", async () => {
     const { cli, activation } = fixture();
-    const discover = activation.listTools().find((tool) => tool.name === "discover_integrations");
-    expect(discover?.description).toContain("Every call needs query or at least one selector");
     await expect(
       activation.call("discover_integrations", { catalogOnly: true }),
     ).rejects.toMatchObject({

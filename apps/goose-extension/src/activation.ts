@@ -79,7 +79,7 @@ function hasTarget(input: unknown): boolean {
   if (!input || typeof input !== "object") return false;
   const request = input as Record<string, unknown>;
   return (
-    request["query"] !== undefined ||
+    (typeof request["query"] === "string" && request["query"].trim() !== "") ||
     ["resources", "connectorTypes", "skills", "dependencies"].some(
       (key) => Array.isArray(request[key]) && request[key].length > 0,
     )
