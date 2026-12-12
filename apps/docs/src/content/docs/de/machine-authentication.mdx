@@ -115,15 +115,19 @@ import { IdentityPoolClient } from "google-auth-library";
 
 const auth = new IdentityPoolClient({
   type: "external_account",
-  audience: "//iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID",
+  audience:
+    "//iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID",
   subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
   scopes: ["https://www.googleapis.com/auth/cloud-platform.read-only"],
   eagerRefreshThresholdMillis: 30_000,
   subject_token_supplier: {
     async getSubjectToken({ audience }) {
       const { idToken } = await requestWorkloadIdentityToken({
-        issuer: "https://weldall.example.com", clientId: "example-worker",
-        kid: process.env.MACHINE_SIGNING_KID!, key, audience: `https:${audience}`,
+        issuer: "https://weldall.example.com",
+        clientId: "example-worker",
+        kid: process.env.MACHINE_SIGNING_KID!,
+        key,
+        audience: `https:${audience}`,
       });
       return idToken;
     },
