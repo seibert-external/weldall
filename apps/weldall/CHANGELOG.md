@@ -1,5 +1,11 @@
 # @weldall/weldall
 
+## 0.16.1
+
+### Patch Changes
+
+- a723d0f: Automatic skill gradients use Weldall's own lilac and lavender accent instead of a vendor corporate palette.
+
 ## 0.16.0
 
 ### Minor Changes
