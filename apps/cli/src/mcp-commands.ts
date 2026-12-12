@@ -4,6 +4,7 @@ import { resolveWeldallConfig } from "./config.js";
 import { CliError } from "./errors.js";
 import { terminalDocument, terminalText } from "./output.js";
 import { requestMcp, type McpOperation } from "./services/mcp.js";
+import { printLine } from "./stdio.js";
 
 const json = { type: "boolean", description: "Print complete validated protocol JSON" } as const;
 const selection = {
@@ -31,21 +32,21 @@ async function execute(
       controller.signal,
     );
     if (asJson) {
-      console.log(JSON.stringify(value, null, 2));
+      printLine(JSON.stringify(value, null, 2));
       return;
     }
     if (Array.isArray(value))
       for (const connector of value)
-        console.log(`${terminalText(connector.key)}\t${terminalText(connector.name)}`);
+        printLine(`${terminalText(connector.key)}\t${terminalText(connector.name)}`);
     else if ("tools" in value)
       for (const tool of value.tools)
-        console.log(
+        printLine(
           `${terminalText(tool.name)}\t${terminalText(tool.title ?? tool.description ?? "")}`,
         );
     else if ("resources" in value)
       for (const resource of value.resources)
-        console.log(`${terminalText(resource.uri)}\t${terminalText(resource.name)}`);
-    else console.log(terminalDocument(JSON.stringify(value, null, 2)));
+        printLine(`${terminalText(resource.uri)}\t${terminalText(resource.name)}`);
+    else printLine(terminalDocument(JSON.stringify(value, null, 2)));
   } finally {
     process.removeListener("SIGINT", abort);
     process.removeListener("SIGTERM", abort);
@@ -163,6 +164,6 @@ export const mcpCommand = define({
     native: nativeMcpCommand,
   },
   run: () => {
-    console.log("Use weldall mcp list, tools, resources, call, read-resource or native.");
+    printLine("Use weldall mcp list, tools, resources, call, read-resource or native.");
   },
 });

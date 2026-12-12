@@ -59,7 +59,7 @@ beforeEach(async () => {
   process.chdir(root);
   await writeFile(join(root, "weldall.yml"), stringify(base));
   await writeLock(root, newLock(base));
-  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 });
 afterEach(async () => {
   process.chdir(previous);

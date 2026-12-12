@@ -39,11 +39,11 @@ describe.each([false, true])("MCP output (json=%s)", (json) => {
     vi.mocked(discoverNativeResources).mockResolvedValue(discovery);
     vi.mocked(requestNativeMcp).mockResolvedValue(result);
     vi.mocked(requestMcp).mockResolvedValue(result);
-    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     await run([...args, ...(json ? ["--json"] : [])]);
     const expected = JSON.stringify(args[0] === "discover" ? discovery : result, null, 2);
     expect(output).toHaveBeenCalledExactlyOnceWith(
-      json ? expected : expected.replace(/\u0085/g, "�"),
+      `${json ? expected : expected.replace(/\u0085/g, "�")}\n`,
     );
     expect(output.mock.calls[0]![0]).toContain("\n");
   });
@@ -60,11 +60,11 @@ it.each(["list", "tools", "resources"] as const)(
           ? { tools: [{ name: "read", description: name, inputSchema: { type: "object" } }] }
           : { resources: [{ uri: "fixture://current", name }] },
     );
-    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     await run(["mcp", operation, ...(operation === "list" ? [] : ["work", "--connection=mine"])]);
     const key =
       operation === "list" ? "work" : operation === "tools" ? "read" : "fixture://current";
-    expect(output).toHaveBeenCalledExactlyOnceWith(`${key}\tName��[2J`);
+    expect(output).toHaveBeenCalledExactlyOnceWith(`${key}\tName��[2J\n`);
   },
 );
 
@@ -76,7 +76,7 @@ it.each(["tools", "resources"] as const)(
         ? { tools: [{ name: "read", inputSchema: { type: "object" } }] }
         : { resources: [{ uri: "fixture://current", name: "Current" }] },
     );
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     await run([
       "mcp",
       operation,

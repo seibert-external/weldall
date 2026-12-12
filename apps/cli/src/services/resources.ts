@@ -174,6 +174,8 @@ export interface PreparedRequest {
   body?: string | Blob | FormData;
   json?: unknown;
   signal?: AbortSignal;
+  /** Keep the complete body of a failed response on the thrown CliError instead of a bounded part. */
+  keepErrorBody?: boolean;
 }
 
 export interface PreparedResourceClient {
@@ -371,6 +373,7 @@ export async function prepareResourceClient(
               redirect: "error",
             }),
             `${input.method} ${requestTarget.toString()}`,
+            { keepErrorBody: input.keepErrorBody },
           );
         },
       };

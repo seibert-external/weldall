@@ -57,7 +57,7 @@ beforeEach(async () => {
   lock.objects["scope.read"] = { kind: "scope", objectId: "scope-id", identity: "expenses:read" };
   await writeLock(root, lock);
   process.chdir(root);
-  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 });
 afterEach(async () => {
   process.chdir(previous);

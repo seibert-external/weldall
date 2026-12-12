@@ -24,6 +24,31 @@ describe("test-only runtime hook", () => {
     ).rejects.toThrow(/only allowed when NODE_ENV=test/);
   });
 
+  it("writes the requested stdout bytes through the CLI output and reports the write on stderr", async () => {
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    await expect(
+      runTestRuntimeHook({ NODE_ENV: "test", WELDALL_TEST_STDOUT_BYTES: "70000" }),
+    ).resolves.toBe(true);
+    expect(stdout.mock.calls).toEqual([[`${"x".repeat(69_999)}\n`]]);
+    expect(stderr.mock.calls).toEqual([["stdout written\n"]]);
+  });
+
+  it.each(["0", "-1", "1e6", "100000000", ""])(
+    "rejects the stdout byte count %j",
+    async (count) => {
+      await expect(
+        runTestRuntimeHook({ NODE_ENV: "test", WELDALL_TEST_STDOUT_BYTES: count }),
+      ).rejects.toThrow(/must be a byte count/);
+    },
+  );
+
+  it("rejects the stdout hook outside tests", async () => {
+    await expect(
+      runTestRuntimeHook({ NODE_ENV: "production", WELDALL_TEST_STDOUT_BYTES: "10" }),
+    ).rejects.toThrow(/only allowed when NODE_ENV=test/);
+  });
+
   it("reports runtime diagnostics without secrets", async () => {
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     await expect(
