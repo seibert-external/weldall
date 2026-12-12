@@ -1,5 +1,11 @@
 # @weldall/cli
 
+## 0.31.0
+
+### Minor Changes
+
+- 0370204: Let Microsoft 365 connectors create and change Planner tasks: offer `Tasks.ReadWrite`, including in IaC.
+
 ## 0.30.0
 
 ### Minor Changes
