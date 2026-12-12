@@ -167,7 +167,7 @@ export const scopeCatalog: ScopeDescriptor[] = [
     id: "Tasks.ReadWrite",
     label: "Read and edit tasks",
     description:
-      "Read your Planner plans and tasks and your To Do lists, and create and change tasks. Assignees are notified right away.",
+      "Read and change your Planner plans, buckets and tasks, including checklists and links, and your To Do lists and tasks, including shared ones. Planner can notify assignees.",
     group: "Tasks",
     required: false,
   },

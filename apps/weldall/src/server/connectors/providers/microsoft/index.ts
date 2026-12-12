@@ -91,8 +91,8 @@ export const microsoftProvider = {
                   : []),
                 ...(grantedScopes.includes("Tasks.ReadWrite")
                   ? [
-                      "Create Planner tasks with POST /planner/tasks (planId, title, optional bucketId and assignments); assignees are notified right away.",
-                      "Change a Planner task with PATCH /planner/tasks/{id} or /planner/tasks/{id}/details and an If-Match header carrying the @odata.etag you read before.",
+                      "Create Planner tasks with POST /planner/tasks (planId, title, optional bucketId and assignments); Planner can notify assignees.",
+                      "Change a Planner task with PATCH /planner/tasks/{id}, or its description and checklist with PATCH /planner/tasks/{id}/details; each needs an If-Match header carrying the @odata.etag of that resource, read with GET on the same URL.",
                     ]
                   : []),
               ]
