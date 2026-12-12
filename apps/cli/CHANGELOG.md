@@ -1,5 +1,11 @@
 # @weldall/cli
 
+## 0.29.1
+
+### Patch Changes
+
+- 9983064: `weldall request --upload-file` and file parts of `--form` no longer crash the Windows binary after the request was sent. The CLI now reads the file into memory before sending it.
+
 ## 0.29.0
 
 ### Minor Changes
