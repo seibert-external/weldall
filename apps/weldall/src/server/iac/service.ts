@@ -848,6 +848,9 @@ async function upsertObject({
       {
         ...(current ? { id: current.id } : {}),
         clientId: state.clientId,
+        ...(state.federationSubject !== undefined
+          ? { federationSubject: state.federationSubject }
+          : {}),
         name: state.name,
         enabled: state.enabled,
         resourceKeys: state.resources,
@@ -1678,6 +1681,9 @@ async function findNatural({
                 : kind === "machine"
                   ? {
                       clientId: row.clientId,
+                      ...(row.federationSubject != null
+                        ? { federationSubject: row.federationSubject }
+                        : {}),
                       name: row.name,
                       enabled: row.enabled,
                       publicKeys: Object.fromEntries(

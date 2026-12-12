@@ -1,4 +1,5 @@
 import { IAC_SCOPE_KEY, SUBJECT_SCOPES_CHECK_SCOPE_KEY } from "@weldall/db";
+import { WORKLOAD_FEDERATION_GRANT, WORKLOAD_FEDERATION_FEATURE } from "@weldall/sdk";
 import { WELDALL_ISSUER } from "./constants";
 
 // The provider advertises these even though Weldall does not expose the endpoints.
@@ -26,7 +27,10 @@ export function extendOAuthMetadata(
   ];
   return {
     ...publicDiscoveryMetadata(metadata),
-    grant_types_supported: append(metadata.grant_types_supported, ["client_credentials"]),
+    grant_types_supported: append(metadata.grant_types_supported, [
+      "client_credentials",
+      WORKLOAD_FEDERATION_GRANT,
+    ]),
     token_endpoint_auth_methods_supported: append(metadata.token_endpoint_auth_methods_supported, [
       "private_key_jwt",
     ]),
@@ -49,7 +53,7 @@ export function extendOAuthMetadata(
       endpoint: `${WELDALL_ISSUER}/api/iac/v1`,
       manifestVersions: ["weldall.dev/v1"],
       apiVersions: ["v1"],
-      features: ["mcp", "mcp-discovery-v1", "iac-ui-secrets-v1"],
+      features: ["mcp", "mcp-discovery-v1", "iac-ui-secrets-v1", WORKLOAD_FEDERATION_FEATURE],
       scope: IAC_SCOPE_KEY,
       ...(installationId ? { installationId } : {}),
     },

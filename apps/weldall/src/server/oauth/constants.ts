@@ -23,6 +23,7 @@ export function resolveWeldallIssuer(env: NodeJS.ProcessEnv = process.env): stri
 }
 
 export const WELDALL_ISSUER = resolveWeldallIssuer();
+export const WORKLOAD_ISSUER = `${WELDALL_ISSUER}/workloads`;
 export const WELDALL_RESOURCE = `${WELDALL_ISSUER}/api`;
 export const WELDALL_TOKEN_ENDPOINT = `${WELDALL_ISSUER}/api/auth/oauth2/token`;
 export const WELDALL_REVOCATION_ENDPOINT = `${WELDALL_ISSUER}/api/auth/oauth2/revoke`;

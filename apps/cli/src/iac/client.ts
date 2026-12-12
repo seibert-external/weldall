@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { createDpopProof, createMachineClientAssertion } from "@weldall/sdk";
+import {
+  createDpopProof,
+  createMachineClientAssertion,
+  WORKLOAD_FEDERATION_FEATURE,
+} from "@weldall/sdk";
 import type { JWK } from "jose";
 import { skillMcpDependenciesSchema } from "@weldall/sdk/mcp";
 import { CliError } from "../errors.js";
@@ -107,6 +111,15 @@ export class IacClient {
     )
       throw new CliError(
         "This server does not support whole-source MCP dependencies. Upgrade the server before applying this configuration.",
+      );
+    if (
+      Object.values(manifest.machines ?? {}).some((m) =>
+        Object.hasOwn(m as object, "federationSubject"),
+      ) &&
+      !discovery.weldall_iac.features?.includes(WORKLOAD_FEDERATION_FEATURE)
+    )
+      throw new CliError(
+        "Upgrade the Weldall server before configuring machine federation subjects.",
       );
     if (
       secretSections.some((section) => manifest[section] !== undefined) &&
