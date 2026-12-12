@@ -35,7 +35,7 @@ describe("request payloads", () => {
     const path = join(directory, "payload.json");
     await writeFile(path, '{"a":1}');
     const file = vi.fn(() => {
-      throw new Error("Bun.file crashes Bun 1.3.14 on Windows after the upload");
+      throw new Error("Bun.file must not be used");
     });
     vi.stubGlobal("Bun", { file });
 
