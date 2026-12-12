@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createWriteStream, openAsBlob } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { readFile, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -33,31 +33,10 @@ const parseFormPart = (value: string): FormPart => {
   return { name, kind: "file", path, contentType };
 };
 
+// Read into memory: Bun 1.3.14 on Windows crashes after sending a file-backed Blob (Bun.file).
 const fileBlob = async (path: string, contentType: string) => {
   try {
-    const bun = (
-      globalThis as typeof globalThis & {
-        Bun?: {
-          file(path: string, options: { type: string }): Blob & { exists(): Promise<boolean> };
-        };
-      }
-    ).Bun;
-    if (bun) {
-      const file = bun.file(path, { type: contentType });
-      if (!(await file.exists())) throw new Error("Upload file does not exist");
-      // Bun 1.3.14 can crash when a file-backed Blob is forwarded through a rewritten
-      // Request. Only the guarded test transport rewrites requests; production keeps
-      // Bun's streaming file-backed Blob.
-      if (
-        typeof __WELDALL_TEST_BUILD__ !== "undefined" &&
-        __WELDALL_TEST_BUILD__ &&
-        process.env["NODE_ENV"] === "test" &&
-        process.env["WELDALL_E2E_HTTP_BRIDGE"] !== undefined
-      )
-        return new Blob([await readFile(path)], { type: contentType });
-      return file;
-    }
-    return await openAsBlob(path, { type: contentType });
+    return new Blob([await readFile(path)], { type: contentType });
   } catch (error) {
     throw new CliError(`Cannot open upload file ${JSON.stringify(path)}`, { cause: error });
   }
