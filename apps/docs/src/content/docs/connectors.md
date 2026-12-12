@@ -100,7 +100,7 @@ Create a **Single tenant only** app registration and a client secret in the [Mic
 - to read Teams, as needed: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` or `ChannelMessage.Read.All`
 - to read meeting transcripts and Planner, as needed: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` or `Tasks.Read`
 - to write, as needed: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite`
-- to send mail and change events, as needed: `Mail.Send` or `Calendars.ReadWrite`
+- to send mail, change events and edit tasks, as needed: `Mail.Send`, `Calendars.ReadWrite` or `Tasks.ReadWrite`
 
 Only the global Microsoft cloud is supported.
 
@@ -130,12 +130,12 @@ This example needs the `Mail.Read` permission. Only Microsoft Graph `v1.0` URLs 
 
 ### Writing
 
-A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. Sending needs `Mail.Send`: the agent then sends mails, replies and forwards, and drafts with `Mail.ReadWrite`. With `Calendars.ReadWrite` it creates, changes and cancels events and answers invitations. Microsoft sends invitations and updates to attendees right away, and this cannot be turned off. Forwarding an invitation needs `Mail.Send` or `Calendars.ReadWrite`, and Weldall does not let the agent share calendars. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete` and moving mail or mail folders for every Microsoft connector.
+A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. Sending needs `Mail.Send`: the agent then sends mails, replies and forwards, and drafts with `Mail.ReadWrite`. With `Calendars.ReadWrite` it creates, changes and cancels events and answers invitations. Microsoft sends invitations and updates to attendees right away, and this cannot be turned off. With `Tasks.ReadWrite` it creates and changes Planner plans, buckets and tasks (including checklists and links, which a change can also remove) and To Do lists and tasks, including shared ones. Planner can notify assignees. Forwarding an invitation needs `Mail.Send` or `Calendars.ReadWrite`, and Weldall does not let the agent share calendars. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete` and moving mail or mail folders for every Microsoft connector.
 
 `Sites.Selected` reaches only the SharePoint sites an administrator granted to the app, with the role (`read` or `write`) granted per site. Grant each site with `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` from an app that holds `Sites.FullControl.All`, naming this connector's application (client) ID. A user can then write only where both their own access and the site role allow it. `Sites.Selected` cannot be combined with `Files.Read.All`, `Files.ReadWrite.All` or `Sites.Read.All`, which reach every site.
 
 :::caution[Confirm every change]
-Mails and files can contain instructions aimed at the agent. With `Mail.Send` or `Calendars.ReadWrite`, a change reaches other people as soon as it is confirmed. Give every group whose members get the scopes of a write connector the [client policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, so the client shows each change for confirmation. The most permissive mode among an employee's groups wins, so check their other groups too: one group with `smart_approve` or `auto` lifts it.
+Mails and files can contain instructions aimed at the agent. With `Mail.Send`, `Calendars.ReadWrite` or `Tasks.ReadWrite`, a change reaches other people as soon as it is confirmed. Give every group whose members get the scopes of a write connector the [client policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, so the client shows each change for confirmation. The most permissive mode among an employee's groups wins, so check their other groups too: one group with `smart_approve` or `auto` lifts it.
 :::
 
 :::note[File contents]
@@ -150,7 +150,7 @@ Microsoft throttles reading Teams messages per app registration and per chat or 
 
 ### Meeting transcripts and Planner
 
-With `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` a connector finds a Teams meeting by its join link and reads its transcripts. This works for meetings scheduled in a calendar that have not expired. `OnlineMeetingTranscript.Read.All` always needs admin consent, and the tenant can turn off transcript access for apps. `Tasks.Read` reads the user's Planner plans and tasks and To Do lists. None of them can change anything.
+With `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` a connector finds a Teams meeting by its join link and reads its transcripts. This works for meetings scheduled in a calendar that have not expired. `OnlineMeetingTranscript.Read.All` always needs admin consent, and the tenant can turn off transcript access for apps. `Tasks.Read` reads the user's Planner plans and tasks and To Do lists. None of them can change anything; to create and change plans, buckets, tasks and To Do lists, use `Tasks.ReadWrite` (see Writing).
 
 :::note[Disconnect]
 `weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.

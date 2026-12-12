@@ -140,6 +140,7 @@ describe("Microsoft configuration", () => {
       "Files.ReadWrite.All",
       "Mail.ReadWrite",
       "Mail.Send",
+      "Tasks.ReadWrite",
     ];
     expect(provider.parseConfiguration({ ...config, allowedScopes }).allowedScopes).toEqual(
       allowedScopes,
@@ -462,6 +463,28 @@ describe("Microsoft request boundary", () => {
       grant: provider.parseGrant({ scopes }),
     }).usage;
     expect(instructions.join(" ")).toMatch(/JoinWebUrl.*\/me\/planner\/tasks/);
+  });
+  it("lets a Tasks.ReadWrite connector create and change Planner tasks", () => {
+    const tasksConfig = { ...config, allowedScopes: ["Tasks.ReadWrite"] };
+    const scopes = canonicalizeScopes([...requiredScopes, "Tasks.ReadWrite"]);
+    const grant = provider.parseGrant({ scopes });
+    for (const [method, raw] of [
+      ["POST", "https://graph.microsoft.com/v1.0/planner/tasks"],
+      ["PATCH", "https://graph.microsoft.com/v1.0/planner/tasks/pjE0v3sJ0kWnY6Yb2mMg1WUAEeVq"],
+    ])
+      expect(
+        provider.resolveUpstreamUrl({
+          config: tasksConfig,
+          selection: { scopes },
+          requestedUrl: parseCanonicalHttps(raw),
+          method,
+          grant,
+        }).href,
+      ).toBe(raw);
+    const { instructions } = provider.describeConnection({ selection: { scopes }, grant }).usage;
+    expect(instructions.join(" ")).toMatch(
+      /POST \/planner\/tasks.*If-Match.*GET \/me\/planner\/tasks/,
+    );
   });
   describe("write connector", () => {
     const writeConfig = { ...config, allowedScopes: ["Files.ReadWrite.All", "Mail.ReadWrite"] };

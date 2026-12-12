@@ -89,6 +89,12 @@ export const microsoftProvider = {
                       "Cancel an event you organize with POST /me/events/{id}/cancel; answer invitations with POST /me/events/{id}/accept, /tentativelyAccept or /decline.",
                     ]
                   : []),
+                ...(grantedScopes.includes("Tasks.ReadWrite")
+                  ? [
+                      "Create Planner tasks with POST /planner/tasks (planId, title, optional bucketId and assignments); Planner can notify assignees.",
+                      "Change a Planner task with PATCH /planner/tasks/{id}, or its description and checklist with PATCH /planner/tasks/{id}/details; each needs an If-Match header carrying the @odata.etag of that resource, read with GET on the same URL.",
+                    ]
+                  : []),
               ]
             : ["This connection is read-only: only GET, HEAD and POST /v1.0/search/query."]),
           ...(scopeCatalog.some(({ id, group }) => group === "Teams" && grantedScopes.includes(id))
@@ -106,7 +112,7 @@ export const microsoftProvider = {
                 "Transcripts: GET /me/onlineMeetings/{meeting-id}/transcripts, then .../transcripts/{transcript-id}/content as WebVTT; on 403 SpeakerAttributionNotAllowed send Accept: application/vnd.microsoft.graph.transcript+text.",
               ]
             : []),
-          ...(grantedScopes.includes("Tasks.Read")
+          ...(grantedScopes.some((scope) => scope === "Tasks.Read" || scope === "Tasks.ReadWrite")
             ? [
                 "Planner: GET /me/planner/tasks, /me/planner/plans, /planner/plans/{plan-id}/tasks, /planner/tasks/{task-id}/details. To Do: GET /me/todo/lists.",
               ]
