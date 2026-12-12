@@ -728,6 +728,16 @@ describe("native discovery publication", () => {
       digest.mockRestore();
     }
   });
+  it("names the missing query or selector when catalogOnly comes alone", async () => {
+    const { cli, activation } = fixture();
+    await expect(
+      activation.call("discover_integrations", { catalogOnly: true }),
+    ).rejects.toMatchObject({
+      code: "discovery_target_missing",
+      message: expect.stringContaining("needs query or at least one of resources"),
+    });
+    expect(cli.run).not.toHaveBeenCalled();
+  });
   it("does not activate catalog-only results or accept missing/extra results", async () => {
     const { state, activation } = fixture();
     state.entries = [
