@@ -3,6 +3,7 @@ import { resolveWeldallConfig } from "./config.js";
 import { CliError } from "./errors.js";
 import { terminalDocument } from "./output.js";
 import { requestNativeMcp } from "./services/native-mcp.js";
+import { printLine } from "./stdio.js";
 
 const selection = {
   resource: {
@@ -50,7 +51,7 @@ async function execute(
       controller.signal,
     );
     const output = JSON.stringify(value, null, 2);
-    console.log(json ? output : terminalDocument(output));
+    printLine(json ? output : terminalDocument(output));
   } finally {
     process.removeListener("SIGINT", abort);
     process.removeListener("SIGTERM", abort);

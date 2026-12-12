@@ -74,6 +74,24 @@ export function capturedLauncher(
     const stderr = [];
     child.stdout.on("data", (chunk) => stdout.push(chunk));
     child.stderr.on("data", (chunk) => stderr.push(chunk));
+    // A slow reader: leave stdout unread until stderr reports that the child issued its write, so
+    // that output has to wait in a full pipe instead of being read as it arrives. Where pipe writes
+    // are synchronous (Windows), the write itself waits for the reader and cannot lose output, so
+    // the hold also ends after a bounded time instead of deadlocking.
+    const holdUntil = options.holdStdoutUntilStderr;
+    if (holdUntil !== undefined) {
+      child.stdout.pause();
+      let holdTimer;
+      const release = () => {
+        clearTimeout(holdTimer);
+        child.stdout.resume();
+      };
+      holdTimer = setTimeout(release, 2_000);
+      child.stderr.on("data", () => {
+        if (Buffer.concat(stderr).toString("utf8").includes(holdUntil)) release();
+      });
+      child.once("exit", release);
+    }
     let timedOut = false;
     let cleanupError;
     let cancelPromise;

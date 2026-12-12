@@ -1,5 +1,6 @@
 import { createServer, type Socket } from "node:net";
 import { describe, expect, it } from "vitest";
+import type { CliError } from "../src/errors.js";
 import {
   boundedJsonResponse,
   createHttpsDeadlineFetch,
@@ -74,6 +75,27 @@ describe("response errors", () => {
     await expect(read(response, "Native MCP")).rejects.toThrow("Native MCP failed with HTTP 500");
     expect(cancelled).toBe(true);
     expect(bytes).toBeLessThanOrEqual(128 * 1024);
+  });
+
+  it("keeps the complete failed body on the error only when asked", async () => {
+    const body = JSON.stringify({ message: "conflict", current: "x".repeat(200 * 1024) });
+    const failed = () =>
+      new Response(body, { status: 409, headers: { "content-type": "application/json" } });
+
+    const kept = await successfulResponseStream(failed(), "Deck", { keepErrorBody: true }).catch(
+      (error: unknown) => error as CliError,
+    );
+    expect(kept).toMatchObject({ message: "Deck failed with HTTP 409: conflict", httpStatus: 409 });
+    expect(kept.response?.status).toBe(409);
+    expect(kept.response?.headers.get("content-type")).toBe("application/json");
+    expect(await kept.response?.text()).toBe(body);
+
+    const bounded = await successfulResponseStream(failed(), "Deck").catch(
+      (error: unknown) => error as CliError,
+    );
+    // Bounded: the cut JSON no longer parses, so the summary falls back to its text.
+    expect(bounded.message).toMatch(/^Deck failed with HTTP 409: \{"message":"conflict"/);
+    expect(bounded.response).toBeUndefined();
   });
 
   it("keeps text bodies and bounds oversized JSON fallbacks", async () => {

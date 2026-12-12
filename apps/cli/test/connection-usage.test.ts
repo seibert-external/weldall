@@ -123,7 +123,7 @@ describe("provider-neutral connection usage", () => {
     expect(
       decode(encodeConnectionsToon({ connections: [mcp], issuer }), { delimiter: "\t" }),
     ).toMatchObject({ connections: [{ capabilities: ["mcp"] }] });
-    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     try {
       printConnectionDetails(mcp);
       const text = output.mock.calls.flat().join("\n");
@@ -141,7 +141,7 @@ describe("provider-neutral connection usage", () => {
     },
   );
   it("shows provider details, guidance, and commands in human output", () => {
-    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     try {
       printConnectionDetails(connection);
       const text = output.mock.calls.flat().join("\n");

@@ -19,6 +19,7 @@ const machineEnvironment = () => {
 };
 
 const renderHelp = async (args: string[], advertised: boolean) => {
+  // gunshi prints help itself, through console.log.
   const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
   try {
     await cli(args, define({ name: "weldall", description: "root", run: () => undefined }), {

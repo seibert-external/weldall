@@ -97,6 +97,18 @@ describe("native process launchers", () => {
     expect(observedOptions?.windowsVerbatimArguments).toBe(true);
   });
 
+  // On Windows the child's pipe write is synchronous and blocks until the bounded hold ends.
+  it("holds stdout unread until stderr reports the write, then captures all of it", async () => {
+    const bytes = 1024 * 1024;
+    const result = await capturedLauncher(process.execPath, [
+      "-e",
+      `process.stdout.write("x".repeat(${bytes})); process.stderr.write("stdout written\\n");`,
+    ])([], { cwd: ".", env: {}, holdStdoutUntilStderr: "stdout written" });
+    expect(result.status).toBe(0);
+    expect(result.stdout.length).toBe(bytes);
+    expect(result.stderr).toBe("stdout written\n");
+  }, 20_000);
+
   it("disposes native terminal subscriptions after the child exits", async () => {
     const disposeData = vi.fn();
     const disposeExit = vi.fn();

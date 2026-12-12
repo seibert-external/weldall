@@ -63,7 +63,7 @@ beforeEach(() => {
     connections: [],
     skillsInitialized: false,
   });
-  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -73,8 +73,8 @@ afterEach(() => {
 describe("status JSON organization context", () => {
   it("adds the live instructions verbatim while retaining existing fields", async () => {
     await runStatus();
-    expect(console.log).toHaveBeenCalledOnce();
-    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0])).toEqual({
+    expect(process.stdout.write).toHaveBeenCalledOnce();
+    expect(JSON.parse(vi.mocked(process.stdout.write).mock.calls[0]![0])).toEqual({
       identity,
       assignedScopes: ["reports:read"],
       grants: [],
@@ -94,7 +94,9 @@ describe("status JSON organization context", () => {
   it("distinguishes an explicitly empty configuration from failed loading", async () => {
     vi.mocked(settings.getCliAppendix).mockResolvedValue("");
     await runStatus();
-    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0]).organizationInstructions).toBe("");
+    expect(
+      JSON.parse(vi.mocked(process.stdout.write).mock.calls[0]![0]).organizationInstructions,
+    ).toBe("");
   });
 
   it.each(["network failure", "older server without CLI settings"])(
@@ -102,7 +104,7 @@ describe("status JSON organization context", () => {
     async (message) => {
       vi.mocked(settings.getCliAppendix).mockRejectedValue(new Error(message));
       await runStatus();
-      const output = vi.mocked(console.log).mock.calls[0]![0];
+      const output = vi.mocked(process.stdout.write).mock.calls[0]![0];
       expect(JSON.parse(output)).toEqual({
         identity,
         assignedScopes: ["reports:read"],
@@ -126,7 +128,7 @@ describe("status JSON organization context", () => {
       "https://weldall.example.com/api/me/policy",
       expect.anything(),
     );
-    const output = JSON.parse(vi.mocked(console.log).mock.calls[0]![0]);
+    const output = JSON.parse(vi.mocked(process.stdout.write).mock.calls[0]![0]);
     expect(output.organizationInstructions).toBe(organizationInstructions);
     expect(output.policy).toBeNull();
   });
@@ -137,7 +139,7 @@ describe("status JSON organization context", () => {
       result: { assignedScopes: [], resources: [] },
     });
     await expect(runStatus()).rejects.toThrow("account changed");
-    expect(console.log).not.toHaveBeenCalled();
+    expect(process.stdout.write).not.toHaveBeenCalled();
     expect(appendixCache.updateSnapshot).not.toHaveBeenCalled();
   });
 });

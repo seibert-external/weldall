@@ -195,7 +195,7 @@ describe("managed connection CLI", () => {
     );
   });
   it("gives provider-neutral recovery guidance for an unused grant", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     vi.stubGlobal(
       "fetch",
       vi

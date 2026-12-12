@@ -76,8 +76,9 @@ import { weldallConfigCache } from "./storage/config-cache.js";
 import { keychain } from "./storage/keychain.js";
 import { issuerPreferences } from "./storage/preferences.js";
 import { buildRequestPayload, isTextResponse, writeResponseBody } from "./transfers.js";
+import { printLine } from "./stdio.js";
 
-const jsonOutput = (value: unknown) => console.log(JSON.stringify(value, null, 2));
+const jsonOutput = (value: unknown) => printLine(JSON.stringify(value, null, 2));
 type Identity = Awaited<ReturnType<typeof whoAmI>>;
 type ScopeOverview = Awaited<ReturnType<typeof listScopes>>;
 type Skill = Awaited<ReturnType<typeof listSkills>>["items"][number];
@@ -279,7 +280,7 @@ export const loginCommand = define({
         ...(connectors === undefined ? {} : { connectors: connectors.map(connectorPreview) }),
         ...(connections === undefined ? {} : { connections: connections.map(connectionPreview) }),
       });
-      console.log();
+      printLine();
       printStatus(identity, permissions);
     } catch {
       warning({
@@ -437,7 +438,7 @@ export const scopesCommand = define({
       return;
     }
     if (!process.stdout.isTTY) {
-      for (const scope of permissions.assignedScopes) console.log(terminalText(scope));
+      for (const scope of permissions.assignedScopes) printLine(terminalText(scope));
       return;
     }
     printPermissions(permissions.resources, permissions.assignedScopes);
@@ -590,15 +591,30 @@ export const requestCommand = define({
       method: context.values.method,
       scopes,
       headers,
+      keepErrorBody: true,
       ...(payload.kind === "json"
         ? { json: payload.value }
         : payload.kind === "text" || payload.kind === "file" || payload.kind === "form"
           ? { body: payload.body }
           : {}),
     };
-    const response = context.values.connection
-      ? await requestConnection({ config, selector: context.values.connection, input })
-      : await resourceRequest(config, input);
+    let response: Response;
+    try {
+      response = context.values.connection
+        ? await requestConnection({ config, selector: context.values.connection, input })
+        : await resourceRequest(config, input);
+    } catch (error) {
+      if (!(error instanceof CliError) || error.response === undefined) throw error;
+      if (!(await printFailedResponseBody(error.response, context.values.output))) throw error;
+      throw new CliError(error.message, {
+        cause: error,
+        exitCode: error.exitCode,
+        ...(error.httpStatus === undefined ? {} : { httpStatus: error.httpStatus }),
+        hint: [error.hint, "The complete response body was written to stdout."]
+          .filter(Boolean)
+          .join(" "),
+      });
+    }
     if (context.values.output !== undefined) {
       await writeResponseBody(response, context.values.output);
       return;
@@ -608,11 +624,35 @@ export const requestCommand = define({
         hint: "Use --output <path> to save it or --output - to write it to stdout.",
       });
     }
-    const value = await responseValue(response);
-    if (typeof value === "string") console.log(terminalDocument(value));
-    else jsonOutput(value);
+    printResponseText(await responseValue(response));
   },
 });
+
+/** Prints a decoded response body: JSON indented, text as a terminal-safe document. */
+const printResponseText = (value: unknown) => {
+  if (typeof value === "string") printLine(terminalDocument(value));
+  else jsonOutput(value);
+};
+
+/**
+ * Prints the body of a failed `weldall request` to stdout, where a successful body would go, so an
+ * agent sees the whole error document (a 409 can carry the current state it needs to merge) and
+ * not just the stderr summary. `--output -` keeps raw bytes; `--output <path>` leaves the file as
+ * it was. Returns whether anything was printed: empty bodies, and binary ones without
+ * `--output -`, are not.
+ */
+const printFailedResponseBody = async (response: Response, output: string | undefined) => {
+  if (response.body === null) return false;
+  if (output === "-") {
+    await writeResponseBody(response, "-");
+    return true;
+  }
+  if (!isTextResponse(response)) return false;
+  const value = await responseValue(response);
+  if (value === null) return false;
+  printResponseText(value);
+  return true;
+};
 
 export const formatSkillWarning = (warning: SkillWarning): string => {
   const source = terminalText(warning.source);
@@ -1313,7 +1353,7 @@ export const agentsCommand = define({
       info("No shared agents are visible to this account.");
       return;
     }
-    for (const agent of result.items) console.log(formatAgentEntry(agent));
+    for (const agent of result.items) printLine(formatAgentEntry(agent));
   },
 });
 
@@ -1377,7 +1417,7 @@ export const appsCommand = define({
       info("No apps are visible to this account.");
       return;
     }
-    for (const app of result.items) console.log(formatAppEntry(app));
+    for (const app of result.items) printLine(formatAppEntry(app));
   },
 });
 
