@@ -135,6 +135,8 @@ const resourceSnapshot = z
     agentDiscoveryEnabled: z.boolean().optional(),
     // Absent in events written before app discovery existed.
     appDiscoveryEnabled: z.boolean().optional(),
+    // Absent in events written before automation discovery existed.
+    automationDiscoveryEnabled: z.boolean().optional(),
     ownerId: z.string().min(1).max(320),
     version: z.number().int().positive(),
   })

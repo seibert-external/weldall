@@ -145,6 +145,7 @@ export const desiredStateSchema = z
             skillDiscoveryEnabled: z.boolean().default(false),
             agentDiscoveryEnabled: z.boolean().optional(),
             appDiscoveryEnabled: z.boolean().optional(),
+            automationDiscoveryEnabled: z.boolean().optional(),
             requestPrefixes: z
               .array(canonicalUrl(normalizeRequestPrefix))
               .min(1)
@@ -154,13 +155,21 @@ export const desiredStateSchema = z
           })
           .strict()
           // The canonical form carries these fields only when they are on. A default would change
-          // the digest of every manifest without them, and clients that predate agent or app
-          // discovery compute that digest themselves.
-          .transform(({ agentDiscoveryEnabled, appDiscoveryEnabled, ...resource }) => ({
-            ...resource,
-            ...(agentDiscoveryEnabled ? { agentDiscoveryEnabled: true as const } : {}),
-            ...(appDiscoveryEnabled ? { appDiscoveryEnabled: true as const } : {}),
-          })),
+          // the digest of every manifest without them, and clients that predate agent, app or
+          // automation discovery compute that digest themselves.
+          .transform(
+            ({
+              agentDiscoveryEnabled,
+              appDiscoveryEnabled,
+              automationDiscoveryEnabled,
+              ...resource
+            }) => ({
+              ...resource,
+              ...(agentDiscoveryEnabled ? { agentDiscoveryEnabled: true as const } : {}),
+              ...(appDiscoveryEnabled ? { appDiscoveryEnabled: true as const } : {}),
+              ...(automationDiscoveryEnabled ? { automationDiscoveryEnabled: true as const } : {}),
+            }),
+          ),
       )
       .default({}),
     skills: z

@@ -726,6 +726,19 @@ describe("native YAML IaC contracts", () => {
     expect(digest(withApps(true))).not.toBe(digest(canonicalDefaults));
     expect(digest(withApps(true))).not.toBe(digest(withAgents(true)));
     expect(digest(withApps(true, true))).not.toBe(digest(withApps(true)));
+    const withAutomations = (automationDiscoveryEnabled: boolean) =>
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace: desired.workspace,
+        resources: {
+          api: { ...canonicalDefaults.resources.api!, automationDiscoveryEnabled },
+        },
+      });
+    expect(digest(withAutomations(false))).toBe(digest(canonicalDefaults));
+    expect(withAutomations(false).resources.api).not.toHaveProperty("automationDiscoveryEnabled");
+    expect(withAutomations(true).resources.api).toMatchObject({ automationDiscoveryEnabled: true });
+    expect(digest(withAutomations(true))).not.toBe(digest(canonicalDefaults));
+    expect(digest(withAutomations(true))).not.toBe(digest(withApps(true)));
     expect(() =>
       unmanageRequestSchema.parse({
         workspaceId: desired.workspace.id,

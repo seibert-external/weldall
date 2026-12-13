@@ -40,6 +40,9 @@ vi.mock("../src/server/agents/service", async (importOriginal) => ({
   agentsOffered: vi.fn().mockResolvedValue(true),
   getVisibleAgent: mocks.getVisibleAgent,
 }));
+vi.mock("../src/server/automations/service", () => ({
+  automationsOffered: vi.fn().mockResolvedValue(true),
+}));
 
 import { AppDirectory } from "../src/app/_components/app-directory";
 import AgentPage from "../src/app/agent/[id]/page";

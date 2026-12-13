@@ -22,7 +22,7 @@ import { useTRPC } from "@/trpc/react";
 import { HerocrumbsActions } from "../../_components/herocrumbs";
 import { useOperationToast } from "../../_components/use-operation-toast";
 import { listing } from "@/lib/listing";
-import { failedSides, reloadedKinds, sideReloadFailureDetail } from "./catalog-reload";
+import { failedSides, SIDE_ITEM, reloadedKinds, sideReloadFailureDetail } from "./catalog-reload";
 
 const catalogStatuses = {
   fresh: { icon: "success", color: "success", label: "Fresh" },
@@ -103,7 +103,7 @@ export function ResourceDetail({ resourceId }: { resourceId: string | null }) {
           outcome === "already_running"
             ? "A refresh is already running"
             : outcome === "unavailable"
-              ? "The resource is disabled, or discovers no skills, agents or apps"
+              ? "The resource is disabled, or discovers no skills, agents, apps or automations"
               : "The refresh failed; see the discovery status for details";
         operationToast.error(
           `Could not reload ${reloadLabel.toLowerCase()}`,
@@ -200,7 +200,8 @@ export function ResourceDetail({ resourceId }: { resourceId: string | null }) {
   }
   const scopeOptions = scopeOptionsQuery.data ?? [];
   const current = resourceQuery.data;
-  const discoversSides = Boolean(current?.agentDiscoveryEnabled || current?.appDiscoveryEnabled);
+  const discoveredKinds = current ? reloadedKinds(current) : [];
+  const discoversSides = discoveredKinds.some((kind) => kind !== "skills");
 
   return (
     <>
@@ -228,11 +229,7 @@ export function ResourceDetail({ resourceId }: { resourceId: string | null }) {
           <Button
             isDisabled={
               !current.enabled ||
-              !(
-                current.skillDiscoveryEnabled ||
-                current.agentDiscoveryEnabled ||
-                current.appDiscoveryEnabled
-              ) ||
+              discoveredKinds.length === 0 ||
               mutation.isPending ||
               deleteMutation.isPending
             }
@@ -308,14 +305,11 @@ export function ResourceDetail({ resourceId }: { resourceId: string | null }) {
                 </Text>
               </>
             ) : null}
-            {(["agents", "apps"] as const).map((kind) => {
+            {(["agents", "apps", "automations"] as const).map((kind) => {
               const side = current.catalogStatus?.[kind];
               if (!side) return null;
-              const item = kind === "agents" ? "agent" : "app";
-              const count =
-                kind === "agents"
-                  ? current.catalogStatus?.agentCount
-                  : current.catalogStatus?.appCount;
+              const item = SIDE_ITEM[kind];
+              const count = current.catalogStatus?.[`${item}Count` as const];
               return (
                 <Fragment key={kind}>
                   <HStack gap={2} vAlign="center">
@@ -325,7 +319,7 @@ export function ResourceDetail({ resourceId }: { resourceId: string | null }) {
                       size="sm"
                     />
                     <Text type="body">
-                      {item === "agent" ? "Agent" : "App"} discovery:{" "}
+                      {`${item.charAt(0).toUpperCase()}${item.slice(1)}`} discovery:{" "}
                       {catalogStatuses[side.state].label}
                     </Text>
                   </HStack>

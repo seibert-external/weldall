@@ -434,6 +434,7 @@ export async function mutateResource(
         skillDiscoveryEnabled: parsed.skillDiscoveryEnabled,
         agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
         appDiscoveryEnabled: parsed.appDiscoveryEnabled,
+        automationDiscoveryEnabled: parsed.automationDiscoveryEnabled,
         createdBy: actor.id,
         updatedBy: actor.id,
         scopes: { create: scopes.map((scope) => ({ scopeId: scope.id })) },
@@ -442,7 +443,8 @@ export async function mutateResource(
         },
         ...(parsed.skillDiscoveryEnabled ||
         parsed.agentDiscoveryEnabled ||
-        parsed.appDiscoveryEnabled
+        parsed.appDiscoveryEnabled ||
+        parsed.automationDiscoveryEnabled
           ? { discoveredCatalog: { create: { nextRefreshAt: new Date() } } }
           : {}),
       },
@@ -459,6 +461,7 @@ export async function mutateResource(
     current.skillDiscoveryEnabled === parsed.skillDiscoveryEnabled &&
     current.agentDiscoveryEnabled === parsed.agentDiscoveryEnabled &&
     current.appDiscoveryEnabled === parsed.appDiscoveryEnabled &&
+    current.automationDiscoveryEnabled === parsed.automationDiscoveryEnabled &&
     same(current.scopes.map(({ scope }) => scope.key).sort(), parsed.scopeKeys) &&
     same(current.requestPrefixes.map(({ urlPrefix }) => urlPrefix).sort(), parsed.requestPrefixes);
   if (unchanged) return current;
@@ -485,12 +488,18 @@ export async function mutateResource(
       skillDiscoveryEnabled: parsed.skillDiscoveryEnabled,
       agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
       appDiscoveryEnabled: parsed.appDiscoveryEnabled,
+      automationDiscoveryEnabled: parsed.automationDiscoveryEnabled,
       version: { increment: 1 },
       updatedBy: actor.id,
     },
   });
   if (write.count !== 1) conflict("resource");
-  if (parsed.skillDiscoveryEnabled || parsed.agentDiscoveryEnabled || parsed.appDiscoveryEnabled)
+  if (
+    parsed.skillDiscoveryEnabled ||
+    parsed.agentDiscoveryEnabled ||
+    parsed.appDiscoveryEnabled ||
+    parsed.automationDiscoveryEnabled
+  )
     await tx.discoveredSkillCatalog.upsert({
       where: { resourceId: current.id },
       create: { resourceId: current.id, nextRefreshAt: new Date() },
@@ -524,6 +533,7 @@ type ResourceMutableInput = {
   skillDiscoveryEnabled: boolean;
   agentDiscoveryEnabled: boolean;
   appDiscoveryEnabled: boolean;
+  automationDiscoveryEnabled: boolean;
   scopeKeys: string[];
   requestPrefixes: string[];
 };
@@ -1327,6 +1337,7 @@ async function resourceAudit(
     skillDiscoveryEnabled: item.skillDiscoveryEnabled,
     agentDiscoveryEnabled: item.agentDiscoveryEnabled,
     appDiscoveryEnabled: item.appDiscoveryEnabled,
+    automationDiscoveryEnabled: item.automationDiscoveryEnabled,
     ownerId: item.createdBy,
     version: item.version,
   });

@@ -559,6 +559,16 @@ describe("native YAML workspaces", () => {
     expect(canonicalManifestDigest(withApps(true))).not.toBe(
       canonicalManifestDigest(withAgents(true)),
     );
+    const withAutomations = (automationDiscoveryEnabled: boolean) => ({
+      ...canonical,
+      resources: { api: { ...canonical.resources.api, automationDiscoveryEnabled } },
+    });
+    expect(canonicalManifestDigest(withAutomations(false))).toBe(
+      canonicalManifestDigest(canonical),
+    );
+    expect(canonicalManifestDigest(withAutomations(true))).not.toBe(
+      canonicalManifestDigest(withApps(true)),
+    );
     // Preserve the pre-connector wire format and digest, even for an explicitly empty section.
     expect(canonicalManifestDigest({ ...canonical, connectors: {} })).toBe(
       canonicalManifestDigest(canonical),

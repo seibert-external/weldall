@@ -6,23 +6,20 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { DirectoryHeader } from "../../_components/directory-header";
 import { DirectoryUserMenu } from "../../_components/directory-user-menu";
+import { directoryMenu } from "../../_components/directory-menu";
 import { SkillContent } from "../../_components/skill-content";
 import { SkillIconTile } from "../../_components/skill-icon-tile";
 import { BackLink } from "../../_components/back-link";
 import { SkillBadge } from "../../_components/skill-badge";
-import { isAdminEmail } from "@/server/admin/service";
 import {
   agentContent,
-  agentsOffered,
   clientAgentHref,
   getVisibleAgent,
   sharedByLabel,
 } from "@/server/agents/service";
-import { appsOffered } from "@/server/apps/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { refreshDueCatalogs } from "@/server/skills/catalogs";
-import { canViewStatistics } from "@/server/statistics/access";
 
 export const dynamic = "force-dynamic";
 
@@ -40,12 +37,9 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
   if (!session?.user.email) redirect("/login");
 
   after(() => refreshDueCatalogs());
-  const [agent, isAdmin, canSeeStatistics, showAgents, showApps] = await Promise.all([
+  const [agent, menu] = await Promise.all([
     getVisibleAgent({ id: session.user.id, email: session.user.email }, decodeURIComponent(id)),
-    isAdminEmail(session.user.email),
-    canViewStatistics(session.user.email),
-    agentsOffered(),
-    appsOffered(),
+    directoryMenu(session.user.email),
   ]);
   if (!agent) notFound();
   const content = agentContent(agent.config);
@@ -62,13 +56,7 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
   return (
     <div className="skill-detail-page">
       <DirectoryHeader logoUrls={logoUrls}>
-        <DirectoryUserMenu
-          email={session.user.email}
-          isAdmin={isAdmin}
-          canViewStatistics={canSeeStatistics}
-          showAgents={showAgents}
-          showApps={showApps}
-        />
+        <DirectoryUserMenu email={session.user.email} {...menu} />
       </DirectoryHeader>
       <main className="skill-detail-main">
         <div className="skill-detail-layout">

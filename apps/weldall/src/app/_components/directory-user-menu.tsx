@@ -8,7 +8,14 @@ import { authClient } from "@/lib/auth-client";
 import { DirectoryPrimitiveSearch } from "./directory-primitive-search";
 
 type SectionKey =
-  "skills" | "agents" | "apps" | "resources" | "scopes" | "statistics" | "administration";
+  | "skills"
+  | "agents"
+  | "apps"
+  | "automations"
+  | "resources"
+  | "scopes"
+  | "statistics"
+  | "administration";
 
 export function DirectoryUserMenu({
   email,
@@ -16,6 +23,7 @@ export function DirectoryUserMenu({
   canViewStatistics,
   showAgents = false,
   showApps = false,
+  showAutomations = false,
 }: {
   email: string;
   isAdmin: boolean;
@@ -24,6 +32,8 @@ export function DirectoryUserMenu({
   showAgents?: boolean;
   /** A resource publishes apps (`appsOffered`): the Apps tab is shown. */
   showApps?: boolean;
+  /** A resource publishes automations (`automationsOffered`): the Automations tab is shown. */
+  showAutomations?: boolean;
 }) {
   const pathname = usePathname();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -61,6 +71,14 @@ export function DirectoryUserMenu({
             label="Apps"
             icon={<AppIcon />}
             isActive={activeSection === "apps"}
+          />
+        ) : null}
+        {showAutomations ? (
+          <DirectoryNavLink
+            href="/automations"
+            label="Automations"
+            icon={<AutomationIcon />}
+            isActive={activeSection === "automations"}
           />
         ) : null}
         <DirectoryNavLink
@@ -128,6 +146,7 @@ function getActiveSection(pathname: string): SectionKey | null {
     return "agents";
   if (pathname === "/apps" || pathname.startsWith("/apps/") || pathname.startsWith("/app/"))
     return "apps";
+  if (pathname === "/automations" || pathname.startsWith("/automations/")) return "automations";
   if (pathname === "/resources" || pathname.startsWith("/resources/")) return "resources";
   if (pathname === "/scopes" || pathname.startsWith("/scopes/")) return "scopes";
   if (pathname === "/statistics" || pathname.startsWith("/statistics/")) return "statistics";
@@ -223,6 +242,15 @@ function AppIcon(props: IconProps) {
       <path d="M4 5h16v14H4z" />
       <path d="M4 9h16" />
       <path d="M7 7h.01M10 7h.01" />
+    </IconBase>
+  );
+}
+
+function AutomationIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="13" r="8" />
+      <path d="M12 9v4l2.5 2.5M9 2h6" />
     </IconBase>
   );
 }

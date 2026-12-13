@@ -3,8 +3,9 @@ import { effectiveScopesFor } from "../policy/resources";
 import type { PageFields, PagedCatalog, PagedCatalogKind } from "./paged-catalog";
 
 /**
- * The sides of a resource's catalog besides its skills: shared agents and apps. Each is switched on
- * on its own (`agentDiscoveryEnabled`, `appDiscoveryEnabled`), read with the skills in one refresh
+ * The sides of a resource's catalog besides its skills: shared agents, apps and automations. Each is
+ * switched on on its own (`agentDiscoveryEnabled`, `appDiscoveryEnabled`,
+ * `automationDiscoveryEnabled`), read with the skills in one refresh
  * (`skills/catalogs.ts`), and kept apart from the skills and from each other: its own columns of
  * `DiscoveredSkillCatalog` (`<kind>SourceResourceVersion`, ...) say when it was last stored and why
  * its last read failed, so a side that cannot be read never takes the skills or another side
@@ -14,25 +15,31 @@ import type { PageFields, PagedCatalog, PagedCatalogKind } from "./paged-catalog
 export type CatalogSideKind = PagedCatalogKind;
 
 /** In the order a refresh reads them and messages name them. */
-export const CATALOG_SIDE_KINDS = ["agents", "apps"] as const satisfies readonly CatalogSideKind[];
+export const CATALOG_SIDE_KINDS = [
+  "agents",
+  "apps",
+  "automations",
+] as const satisfies readonly CatalogSideKind[];
 
 /** The switch of a resource that turns a side on. */
 export const SIDE_SWITCH = {
   agents: "agentDiscoveryEnabled",
   apps: "appDiscoveryEnabled",
+  automations: "automationDiscoveryEnabled",
 } as const satisfies Record<CatalogSideKind, keyof Prisma.DownstreamResourceSelect>;
 
 /** How messages and logs name one item of a side. */
-export const SIDE_ITEM = { agents: "agent", apps: "app" } as const satisfies Record<
-  CatalogSideKind,
-  string
->;
+export const SIDE_ITEM = {
+  agents: "agent",
+  apps: "app",
+  automations: "automation",
+} as const satisfies Record<CatalogSideKind, string>;
 
 /** A resource with this side switched on (and the resource itself enabled). */
-export const sideOnWhere = (kind: CatalogSideKind): Prisma.DownstreamResourceWhereInput =>
-  kind === "agents"
-    ? { enabled: true, agentDiscoveryEnabled: true }
-    : { enabled: true, appDiscoveryEnabled: true };
+export const sideOnWhere = (kind: CatalogSideKind): Prisma.DownstreamResourceWhereInput => ({
+  enabled: true,
+  [SIDE_SWITCH[kind]]: true,
+});
 
 /** What the catalog row records about one side. */
 export interface SideState {
