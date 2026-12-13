@@ -20,6 +20,7 @@ import { httpsHref } from "@/server/apps/href";
 import { useTRPC } from "@/trpc/react";
 import { HerocrumbsActions } from "../../_components/herocrumbs";
 import { OverflowFade, ResizableTableHeader } from "../resizable-table";
+import { neverExpires } from "@/lib/expiry";
 
 const PAGE_SIZE = 200;
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -54,9 +55,14 @@ const dateColumn = (
   minSize: 150,
   maxSize: 300,
   enableSorting: false,
-  cell: ({ getValue }) => (
-    <time className="whitespace-nowrap">{dateFormatter.format(new Date(getValue<string>()))}</time>
-  ),
+  cell: ({ getValue }) =>
+    neverExpires(getValue<string>()) ? (
+      "Never"
+    ) : (
+      <time className="whitespace-nowrap">
+        {dateFormatter.format(new Date(getValue<string>()))}
+      </time>
+    ),
 });
 
 /** A link Weldall renders only for an https URL (`httpsHref`); anything else is shown as text. */
