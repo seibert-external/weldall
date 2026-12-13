@@ -226,9 +226,15 @@ const throwResponseError = async (
   const value = await responseValue(
     new Response(keepBody ? body : body.subarray(0, MAX_ERROR_BODY_BYTES)),
   );
+  // A program reads the code; the text after it is for people and may change. The code is the
+  // answerer's: a resource server or a provider can name any code. On a connector route,
+  // x-weldall-error names Weldall's own code and wins over the body.
+  const named =
+    response.headers.get("x-weldall-error") ?? (isRecord(value) ? value.error : undefined);
+  const code = typeof named === "string" && /^[a-z_]{1,64}$/.test(named) ? named : undefined;
   const detail = describeResponseError(value);
   throw new CliError(
-    `${label} failed with HTTP ${response.status}${detail ? `: ${detail.slice(0, MAX_ERROR_DETAIL_CHARS)}` : ""}`,
+    `${label} failed with HTTP ${response.status}${code ? ` (${code})` : ""}${detail && detail !== code ? `: ${detail.slice(0, MAX_ERROR_DETAIL_CHARS)}` : ""}`,
     {
       httpStatus: response.status,
       ...(configurationHint !== undefined && (response.status === 404 || response.status === 410)

@@ -1646,13 +1646,52 @@ describe.skipIf(!approvedTarget)(
         where: { id: f.id },
         data: { rateWindow: new Date(), rateCount: 60 },
       });
-      await expect(execute()).rejects.toMatchObject({ code: "rate_limit" });
+      const limited = await execute().catch((error: unknown) => error);
+      expect(limited).toMatchObject({ code: "rate_limit", status: 429 });
+      expect((limited as { retryAfter: number }).retryAfter).toBeGreaterThanOrEqual(1);
+      expect((limited as { retryAfter: number }).retryAfter).toBeLessThanOrEqual(60);
       expect(fetcher).not.toHaveBeenCalled();
       await db.connection.update({ where: { id: f.id }, data: { rateCount: 0 } });
       expect((await execute()).status).toBe(401);
       expect((await db.connection.findUniqueOrThrow({ where: { id: f.id } })).status).toBe("READY");
       expect((await execute()).status).toBe(401);
       expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+    it("answers 409 connection_unavailable when another call starts a refresh during the call", async () => {
+      const f = await ready();
+      const fetcher = vi.fn(async () => Response.json({}));
+      vi.stubGlobal("fetch", fetcher);
+      // The body is read after the credentials and before the last check before dispatch.
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            await db.connection.update({
+              where: { id: f.id },
+              data: { status: "REFRESHING", refreshStartedAt: new Date() },
+            });
+            controller.enqueue(new TextEncoder().encode("{}"));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      await expect(
+        executeConnectionRequest({
+          request: new Request(`https://weldall.example.com/connectors/${f.key}`, {
+            method: "POST",
+            headers: {
+              "x-weldall-connection": f.id,
+              "x-weldall-upstream-url": "https://gmail.googleapis.com/arbitrary",
+              "content-type": "application/json",
+            },
+            body,
+            duplex: "half",
+          } as RequestInit),
+          actor,
+          connectorKey: f.key,
+        }),
+      ).rejects.toMatchObject({ code: "connection_unavailable", status: 409 });
+      expect(fetcher).not.toHaveBeenCalled();
     });
     it("reserves the last quota slot before decryption under concurrent requests", async () => {
       const f = await ready();

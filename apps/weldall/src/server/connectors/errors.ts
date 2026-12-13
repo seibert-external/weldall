@@ -5,6 +5,8 @@ export class ConnectorError extends Error {
     readonly code: string,
     message: string,
     readonly status = 400,
+    /** Seconds after which the same request can succeed, sent as Retry-After. */
+    readonly retryAfter?: number,
   ) {
     super(message);
   }
