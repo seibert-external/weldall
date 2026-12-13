@@ -79,3 +79,35 @@ export const prepareMicrosoftLeaseCall: LeaseRules["prepareCall"] = ({
   if (allowed.size === 0) throw denied();
   return { method, url, dailyLimit, recipients: [...allowed] };
 };
+
+/**
+ * Returns the body to forward: none for GET, the strictly parsed and rewritten mail for sendMail.
+ * The caller has matched `call` and applied the provider rules to the address; the only write a
+ * lease stores is sendMail.
+ */
+export const authorizeMicrosoftLeaseRequest: LeaseRules["authorizeRequest"] = ({
+  call,
+  method,
+  body,
+}) => {
+  if (method === "GET") return undefined;
+  if (!body) throw denied();
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+  } catch {
+    throw denied();
+  }
+  const mail = parseSendMail(value);
+  if (
+    listAddresses(mail).some(
+      (address) => !isAscii(address) || !call.recipients?.includes(address.toLowerCase()),
+    )
+  )
+    throw new ConnectorError(
+      "lease_recipient_denied",
+      "The connection lease does not allow this mail recipient.",
+      403,
+    );
+  return new TextEncoder().encode(JSON.stringify(mail));
+};

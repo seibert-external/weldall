@@ -123,6 +123,12 @@ export interface ConnectorProvider {
       dailyLimit: number;
       bodies?: unknown[] | undefined;
     }): StoredLeaseCall;
+    /** Checks a leased request against its call and returns the body to forward. */
+    authorizeRequest(input: {
+      call: StoredLeaseCall;
+      method: string;
+      body: Uint8Array | undefined;
+    }): Uint8Array | undefined;
   };
   /** Adds provider authorization after core header filtering. */
   buildUpstreamRequest(input: {

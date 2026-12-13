@@ -119,6 +119,13 @@ export function LeaseForm({ id }: { id: string }) {
           </li>
         ))}
       </ul>
+      {lease.calls.some((call) => call.url.includes("*")) && (
+        <Text as="p" color="secondary">
+          * stands for one part of the address, such as an ID. It never stands for delta or for a
+          part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads
+          as a function can stand there.
+        </Text>
+      )}
       {lease.calls.some((call) => call.method === "GET") && (
         <Text as="p" color="secondary">
           A read call is held to its address and the options listed under it. The automation can

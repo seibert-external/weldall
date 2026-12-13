@@ -263,6 +263,34 @@ export async function revokeLease({
   });
 }
 
+/** The machine's confirmed leases for one automation. The proxy decides expiry by the date. */
+export async function listLeasesForMachine({
+  actor,
+  automationId,
+}: {
+  actor: ConnectorActor;
+  automationId: string;
+}) {
+  const leases = await db.connectionLease.findMany({
+    // Only confirming sets expiresAt: open and declined requests are no leases for the machine.
+    where: { machineClientId: actor.id, automationId, expiresAt: { not: null } },
+    include: leaseInclude,
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
+  return {
+    leases: leases.map((lease) => ({
+      id: lease.id,
+      status: leaseStatus(lease),
+      fileHash: lease.fileHash,
+      expiresAt: lease.expiresAt,
+      connector: lease.connection.connector.key,
+      owner: lease.connection.owner.email,
+      ownerId: lease.ownerId,
+    })),
+  };
+}
+
 function writeLeaseAuditLog({
   tx,
   actor,

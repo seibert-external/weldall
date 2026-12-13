@@ -1,8 +1,15 @@
 import { db } from "@weldall/db";
+import { WeldallAuthError } from "@weldall/sdk";
 import { ConnectorError, type AuthorizedConnectorActor } from "../contracts";
 import { logger } from "../../observability/logger";
-import { fingerprintConnectorRequest, writeConnectorAuditLog } from "../audit";
+import {
+  fingerprintConnectorRequest,
+  writeConnectorAuditLog,
+  type ConnectorAuditDetails,
+} from "../audit";
 import { authorizeConnectionUse } from "./authorization";
+import { liveConnectorActor } from "./connection-access";
+import { matchLeaseCall, rebuildLeaseQuery } from "./lease-calls";
 import {
   assertHeaderSize,
   dispatchUpstream,
@@ -23,7 +30,7 @@ export async function executeConnectionRequest({
   connectorKey: string;
 }) {
   assertHeaderSize(request.headers);
-  const selector = request.headers.get("x-weldall-connection");
+  const selector = actor.lease?.connectionId ?? request.headers.get("x-weldall-connection");
   if (!selector || selector.length > 160)
     throw new ConnectorError(
       "connection_required",
@@ -33,11 +40,19 @@ export async function executeConnectionRequest({
     throw new ConnectorError("invalid_method", "Invalid request method.");
   const started = Date.now();
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
-  let connectionId = "unknown";
-  let details: { provider?: string; method: string; requestFingerprint?: string } = {
+  let connectionId = actor.lease?.connectionId ?? "unknown";
+  let details: ConnectorAuditDetails = {
     method: request.method,
+    ...(actor.lease && {
+      ownerId: actor.lease.ownerId,
+      authorizationSource: "lease",
+      leaseId: actor.lease.id,
+      automationId: actor.lease.automationId,
+    }),
   };
   try {
+    // A leased call always uses the lease's connection; x-weldall-connection is not read.
+    if (actor.lease) actor = await liveConnectorActor(actor);
     const requestedUrl = parseCanonicalHttps(request.headers.get("x-weldall-upstream-url") ?? "");
     details.requestFingerprint = fingerprintConnectorRequest({
       method: request.method,
@@ -51,15 +66,24 @@ export async function executeConnectionRequest({
       preflight(row, provider) {
         connectionId = row.id;
         details = { ...details, provider: provider.type };
-        provider.resolveUpstreamUrl({
+        const upstreamUrl = provider.resolveUpstreamUrl({
           requestedUrl,
           method: request.method,
           config: row.connector.providerConfig,
           selection: row.providerSelection,
           grant: provider.parseGrant(row.providerGrant),
         });
+        if (!actor.lease) return;
+        const leaseCallIndex = matchLeaseCall(actor.lease.calls, request.method, upstreamUrl);
+        if (leaseCallIndex < 0)
+          throw new ConnectorError(
+            "lease_call_denied",
+            "The connection lease does not allow this call.",
+            403,
+          );
+        return leaseCallIndex;
       },
-      async run({ row, provider, credentials, grant, assertCurrent }) {
+      async run({ row, provider, credentials, grant, leaseCallIndex, assertCurrent }) {
         const upstreamUrl = provider.resolveUpstreamUrl({
           requestedUrl,
           method: request.method,
@@ -67,11 +91,26 @@ export async function executeConnectionRequest({
           selection: row.providerSelection,
           grant,
         });
-        const body =
+        if (actor.lease) rebuildLeaseQuery(upstreamUrl);
+        let body =
           request.method === "GET" || request.method === "HEAD"
             ? undefined
             : await readBoundedBody({ response: request, maximum: TRANSFER_LIMIT, signal });
+        if (actor.lease) {
+          // A lease exists only on a connector whose provider has lease rules.
+          if (!provider.leases) throw new Error("The provider has no lease rules.");
+          body = provider.leases.authorizeRequest({
+            call: actor.lease.calls[leaseCallIndex!]!,
+            method: request.method,
+            body,
+          });
+        }
         const headers = filterProxyHeaders({ input: request.headers });
+        // The hook checked the body as UTF-8 JSON; the provider must read the bytes the same way.
+        if (actor.lease && body) {
+          headers.set("content-type", "application/json");
+          headers.delete("content-encoding");
+        }
         await assertCurrent();
         const response = await dispatchUpstream({
           upstreamUrl,
@@ -136,6 +175,12 @@ export async function executeConnectionRequest({
       },
     });
   } catch (error) {
+    // A leased call names every refusal: the automations service decides by these codes.
+    const leaseError = actor.lease
+      ? error instanceof ConnectorError || error instanceof WeldallAuthError
+        ? error.code
+        : "connector_unavailable"
+      : undefined;
     await writeConnectorAuditLog({
       tx: db,
       actor,
@@ -143,8 +188,11 @@ export async function executeConnectionRequest({
       subjectId: connectionId,
       operation: "proxy.request",
       outcome:
-        error instanceof ConnectorError && [403, 404].includes(error.status) ? "denied" : "failed",
-      details: { ...details, durationMs: Date.now() - started },
+        leaseError?.startsWith("lease_") ||
+        (error instanceof ConnectorError && [403, 404].includes(error.status))
+          ? "denied"
+          : "failed",
+      details: { ...details, ...(leaseError && { leaseError }), durationMs: Date.now() - started },
     });
     throw error;
   }

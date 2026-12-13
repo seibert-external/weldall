@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { matchLeaseCall, type StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
 import { ConnectorError } from "../src/server/connectors/errors";
 import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
 
 const graph = "https://graph.microsoft.com/v1.0";
 const sendMail = `${graph}/me/sendMail`;
-const { prepareCall } = microsoftProvider.leases!;
+const { prepareCall, authorizeRequest: authorize } = microsoftProvider.leases!;
 const prepare = ({ calls }: { calls: Parameters<typeof prepareCall>[0][] }) =>
   calls.map((call) => prepareCall(call));
 
@@ -16,8 +17,110 @@ const errorCode = (run: () => unknown) => {
   }
   return "no_error";
 };
+const get = (url: string): StoredLeaseCall => ({
+  method: "GET",
+  url,
+  dailyLimit: 6,
+  queries: [{}],
+});
+const match = (call: StoredLeaseCall, method: string, url: string) =>
+  matchLeaseCall([call], method, new URL(url));
 const mailTemplate = (message: object) => ({ message, saveToSentItems: true });
 const to = (address: string) => [{ emailAddress: { address, name: "Finance" } }];
+
+describe("matchLeaseCall", () => {
+  it("matches the exact call and returns its index", () => {
+    const calls = [get(`${graph}/me`), get(`${graph}/me/messages`)];
+    expect(matchLeaseCall(calls, "GET", new URL(`${graph}/me/messages`))).toBe(1);
+    expect(matchLeaseCall(calls, "GET", new URL(`${graph}/me/events`))).toBe(-1);
+  });
+
+  it("matches one segment with *", () => {
+    expect(match(get(`${graph}/me/messages/*`), "GET", `${graph}/me/messages/AAMk=`)).toBe(0);
+    expect(
+      match(get(`${graph}/drives/*/items/*:/content`), "GET", `${graph}/drives/d/items/i:/content`),
+    ).toBe(0);
+    expect(match(get(`${graph}/me/messages/*`), "GET", `${graph}/me/messages/`)).toBe(-1);
+  });
+
+  it("does not let * cross a segment", () => {
+    expect(match(get(`${graph}/me/messages/*`), "GET", `${graph}/me/messages/a/b`)).toBe(-1);
+  });
+
+  it("does not match a trailing slash or other case", () => {
+    const call = { method: "POST", url: sendMail, dailyLimit: 2 };
+    expect(match(call, "POST", `${sendMail}/`)).toBe(-1);
+    expect(match(call, "POST", `${graph}/me/sendmail`)).toBe(-1);
+    expect(match(call, "post", sendMail)).toBe(-1);
+  });
+
+  it("matches the host in any case", () => {
+    expect(match(get(`${graph}/me`), "GET", "https://GRAPH.microsoft.com/v1.0/me")).toBe(0);
+    expect(
+      match(get(`${graph}/me`), "GET", "https://graph.microsoft.com.evil.example/v1.0/me"),
+    ).toBe(-1);
+  });
+
+  it("never lets a * stand for delta or a part that begins with $, graph. or microsoft.graph.", () => {
+    const star = get(`${graph}/users/*`);
+    for (const value of [
+      "delta",
+      "Delta",
+      "delta()",
+      "$count",
+      "%24count",
+      "microsoft.graph.user",
+      "graph.delta()",
+      "Graph.User",
+    ])
+      expect(match(star, "GET", `${graph}/users/${value}`)).toBe(-1);
+    expect(match(get(`${graph}/users/*/messages`), "GET", `${graph}/users/$count/messages`)).toBe(
+      -1,
+    );
+    for (const value of ["a1b2", "deltas", "count", "anna@example.com"])
+      expect(match(star, "GET", `${graph}/users/${value}`)).toBe(0);
+    // The search goes on: a fixed call behind the * call is the file's own choice.
+    expect(
+      matchLeaseCall([star, get(`${graph}/users/delta`)], "GET", new URL(`${graph}/users/delta`)),
+    ).toBe(1);
+  });
+
+  it("holds a GET to its queries and allows none on POST", () => {
+    expect(match(get(`${graph}/me/messages`), "GET", `${graph}/me/messages?$top=5`)).toBe(-1);
+    const top = { ...get(`${graph}/me/messages`), queries: [{ $top: null }] };
+    expect(match(top, "GET", `${graph}/me/messages?$top=5`)).toBe(0);
+    const call = { method: "POST", url: sendMail, dailyLimit: 2 };
+    expect(match(call, "POST", sendMail)).toBe(0);
+    expect(match(call, "POST", `${sendMail}?a=b`)).toBe(-1);
+    expect(match(call, "POST", `${sendMail}?`)).toBe(-1);
+  });
+
+  it("rejects an encoded slash and matches dot segments only after URL normalization", () => {
+    expect(match(get(`${graph}/me/messages/*`), "GET", `${graph}/me/messages/a%2Fb`)).toBe(-1);
+    expect(match(get(`${graph}/me/messages/*`), "GET", `${graph}/me/messages/a%5cb`)).toBe(-1);
+    expect(
+      match(
+        get(`${graph}/me/messages/*/attachments`),
+        "GET",
+        `${graph}/me/messages/%2e%2e/events/attachments`,
+      ),
+    ).toBe(-1);
+    expect(match(get(`${graph}/me/*`), "GET", `${graph}/me/messages/..`)).toBe(-1);
+  });
+
+  it("answers at once for many * and a long segment", () => {
+    const started = performance.now();
+    expect(
+      match(get(`${graph}/sites/${"*a".repeat(8)}b`), "GET", `${graph}/sites/${"a".repeat(4000)}`),
+    ).toBe(-1);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("treats every pattern character other than * literally", () => {
+    expect(match(get(`${graph}/me/messages/a.b`), "GET", `${graph}/me/messages/aXb`)).toBe(-1);
+    expect(match(get(`${graph}/me/sendMail`), "GET", `${graph}/me/sendMai%6C`)).toBe(-1);
+  });
+});
 
 describe("prepareCall", () => {
   const mailCall = (...bodies: object[]) =>
@@ -171,5 +274,143 @@ describe("prepareCall", () => {
       expect(errorCode(() => prepare({ calls: [{ method: "GET", url, dailyLimit: 6 }] }))).toBe(
         "invalid_target",
       );
+  });
+});
+
+describe("authorizeRequest", () => {
+  const call: StoredLeaseCall = {
+    method: "POST",
+    url: sendMail,
+    dailyLimit: 2,
+    recipients: ["finance@example.com", "audit@example.com"],
+  };
+  const send = (body: string) =>
+    authorize({ call, method: "POST", body: new TextEncoder().encode(body) });
+  const message = (fields: object) =>
+    JSON.stringify(mailTemplate({ toRecipients: to("finance@example.com"), ...fields }));
+
+  it("rejects a foreign address in cc or bcc", () => {
+    expect(errorCode(() => send(message({ ccRecipients: to("attacker@example.com") })))).toBe(
+      "lease_recipient_denied",
+    );
+    expect(errorCode(() => send(message({ bccRecipients: to("attacker@example.com") })))).toBe(
+      "lease_recipient_denied",
+    );
+    expect(errorCode(() => send(message({ toRecipients: to("finance@example.com ") })))).toBe(
+      "lease_recipient_denied",
+    );
+  });
+
+  it("rejects keys outside the sendMail allow list", () => {
+    for (const body of [
+      message({ from: to("ceo@example.com")[0] }),
+      message({ replyTo: to("attacker@example.com") }),
+      message({
+        attachments: [
+          { "@odata.type": "#microsoft.graph.fileAttachment", name: "a", contentBytes: "AA==" },
+        ],
+      }),
+      JSON.stringify({ Message: { toRecipients: to("finance@example.com") } }),
+      JSON.stringify({ message: { ToRecipients: to("attacker@example.com") } }),
+      JSON.stringify({
+        message: {
+          toRecipients: [
+            { emailAddress: { address: "finance@example.com", Address: "x@example.com" } },
+          ],
+        },
+      }),
+      JSON.stringify({
+        message: { toRecipients: to("finance@example.com") },
+        saveToSentItems: false,
+        extra: 1,
+      }),
+      '{"message":{"__proto__":{"from":{"emailAddress":{"address":"ceo@example.com"}}},"toRecipients":[]}}',
+      JSON.stringify({
+        message: {
+          toRecipients: to("finance@example.com"),
+          body: { content: "x", contentType: "text", extra: 1 },
+        },
+      }),
+    ])
+      expect(errorCode(() => send(body))).toBe("lease_call_denied");
+  });
+
+  it("requires a JSON body", () => {
+    expect(errorCode(() => send("message=1"))).toBe("lease_call_denied");
+    expect(errorCode(() => send(`${message({})} trailing`))).toBe("lease_call_denied");
+    expect(errorCode(() => send("[]"))).toBe("lease_call_denied");
+    expect(
+      errorCode(() =>
+        authorize({
+          call,
+          method: "POST",
+          body: undefined,
+        }),
+      ),
+    ).toBe("lease_call_denied");
+    expect(
+      errorCode(() =>
+        authorize({
+          call,
+          method: "POST",
+          body: new Uint8Array([0x7b, 0xff, 0x7d]),
+        }),
+      ),
+    ).toBe("lease_call_denied");
+    expect(() => send(message({}))).not.toThrow();
+  });
+
+  it("rejects a non-ASCII address that lowercases onto an allowed one", () => {
+    expect(
+      errorCode(() =>
+        authorize({
+          call: { ...call, recipients: ["kasse@example.com"] },
+          method: "POST",
+          body: new TextEncoder().encode(
+            JSON.stringify(mailTemplate({ toRecipients: to("\u212Aasse@example.com") })),
+          ),
+        }),
+      ),
+    ).toBe("lease_recipient_denied");
+  });
+
+  it("accepts an allowed address in other case", () => {
+    expect(() =>
+      send(
+        message({ toRecipients: to("Finance@EXAMPLE.com"), ccRecipients: to("AUDIT@example.com") }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("forwards newly written JSON with exactly the allowed keys", () => {
+    const forwarded = send(
+      '{"message":{"subject":"Rechnungen","body":{"contentType":"text","content":"3 offen"},' +
+        '"toRecipients":[{"emailAddress":{"address":"finance@example.com","name":"Finance"}}],' +
+        '"importance":"high"},  "saveToSentItems":true}',
+    );
+    const parsed = JSON.parse(new TextDecoder().decode(forwarded));
+    expect(parsed).toEqual({
+      message: {
+        subject: "Rechnungen",
+        body: { contentType: "text", content: "3 offen" },
+        toRecipients: [{ emailAddress: { address: "finance@example.com", name: "Finance" } }],
+        importance: "high",
+      },
+      saveToSentItems: true,
+    });
+    expect(
+      errorCode(() => send(JSON.stringify({ ...JSON.parse(message({})), saveToSentItems: false }))),
+    ).toBe("lease_call_denied");
+    expect(new TextDecoder().decode(forwarded)).toBe(JSON.stringify(parsed));
+  });
+
+  it("forwards no body on GET", () => {
+    expect(
+      authorize({
+        call: get(`${graph}/me/messages`),
+        method: "GET",
+        body: undefined,
+      }),
+    ).toBeUndefined();
   });
 });
