@@ -55,8 +55,8 @@ const dateColumn = (
   maxSize: 300,
   enableSorting: false,
   cell: ({ getValue }) =>
-    neverExpires(getValue<string>()) ? (
-      "Never"
+    key === "expiresAt" && neverExpires(getValue<string>()) ? (
+      <Text color="secondary">Never</Text>
     ) : (
       <time className="whitespace-nowrap">
         {dateFormatter.format(new Date(getValue<string>()))}
