@@ -215,16 +215,20 @@ function validateManifest(value: Manifest) {
   if (count > MAX_OBJECTS) throw new CliError(`At most ${MAX_OBJECTS} objects are allowed`);
   for (const scope of Object.values(value.scopes ?? {}).map(record))
     if (
-      ["weldall:login", "weldall:administer", "weldall:iac", "weldall:mcp"].includes(
-        String(scope.key),
-      )
+      [
+        "weldall:login",
+        "weldall:administer",
+        "weldall:iac",
+        "weldall:mcp",
+        "weldall:automations",
+      ].includes(String(scope.key))
     )
       throw new CliError(`System scope ${scope.key} cannot be declared`);
   for (const assignment of [
     ...Object.values(value.emailAssignments ?? {}),
     ...Object.values(value.groupAssignments ?? {}),
   ].map(record))
-    for (const scope of ["weldall:iac", "weldall:mcp"])
+    for (const scope of ["weldall:iac", "weldall:mcp", "weldall:automations"])
       if (Array.isArray(assignment.scopes) && assignment.scopes.includes(scope))
         throw new CliError(`${scope} is machine-only`);
 }
@@ -346,6 +350,7 @@ function validatePrimitive({
       "enabled",
       "envelopeProvider",
       "requiredScopes",
+      "leases",
       "provider",
     ],
     scopes: ["key", "description"],
@@ -398,6 +403,7 @@ function validatePrimitive({
         "lastUpdatedAt",
         "mcpDependencies",
         "policy",
+        "leases",
       ].includes(field),
   );
   for (const field of required)
@@ -454,6 +460,18 @@ function validatePrimitive({
     const requiredScopes = validateStringList({ field: "requiredScopes" });
     if (!requiredScopes.every((scope) => /^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$/.test(scope)))
       throw new CliError("Invalid connectors.requiredScopes");
+    const leases = object.leases;
+    if (
+      leases !== undefined &&
+      !(
+        isRecord(leases) &&
+        Object.keys(leases).every((key) => key === "maxDays") &&
+        Number.isInteger(leases.maxDays) &&
+        Number(leases.maxDays) >= 1 &&
+        Number(leases.maxDays) <= 365
+      )
+    )
+      throw new CliError("Invalid connectors.leases");
     if (object.type === "atlassian") validateAtlassianConfiguration(object.provider);
     else if (object.type === "atlassian-mcp") {
       if (!atlassianMcpConfigSchema.safeParse(object.provider).success)

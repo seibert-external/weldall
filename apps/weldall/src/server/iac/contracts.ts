@@ -1,5 +1,10 @@
 import { createHash, createPublicKey } from "node:crypto";
-import { IAC_SCOPE_KEY, isMachineOnlySystemScope, SYSTEM_SCOPE_DEFINITIONS } from "@weldall/db";
+import {
+  AUTOMATIONS_SCOPE_KEY,
+  IAC_SCOPE_KEY,
+  isMachineOnlySystemScope,
+  SYSTEM_SCOPE_DEFINITIONS,
+} from "@weldall/db";
 import {
   FEDERATION_SUBJECT_PATTERN,
   normalizeAuthorizationServer,
@@ -290,6 +295,15 @@ export const desiredStateSchema = z
       if (machineOnlyScope)
         context.addIssue({ code: "custom", message: `${machineOnlyScope} is machine-only` });
     }
+    if (
+      Object.values(manifest.machines).filter(({ scopes }) =>
+        scopes.includes(AUTOMATIONS_SCOPE_KEY),
+      ).length > 1
+    )
+      context.addIssue({
+        code: "custom",
+        message: `${AUTOMATIONS_SCOPE_KEY} is limited to one machine`,
+      });
   });
 
 export type DesiredState = z.output<typeof desiredStateSchema>;

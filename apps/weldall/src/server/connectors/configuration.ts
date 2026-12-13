@@ -39,6 +39,13 @@ export function assertConfigurationVersion({
     throw new ConnectorError("conflict", "Configuration changed; reload and try again.", 409);
 }
 
+/**
+ * The stored lease switch as configuration fields. Without the key while off, so the state equals
+ * a manifest without the block and an unchanged save stays a no-op.
+ */
+export const storedLeases = (row: { leaseMaxDays: number | null }) =>
+  row.leaseMaxDays === null ? {} : { leases: { maxDays: row.leaseMaxDays } };
+
 /** Explicit allowlist keeps the fixed-encrypted, write-only client secret out of UI and IaC. */
 export function buildConnectorState(row: ConnectorWithRequiredScopes): ConnectorConfig {
   return connectorConfig.parse({
@@ -48,6 +55,7 @@ export function buildConnectorState(row: ConnectorWithRequiredScopes): Connector
     enabled: row.enabled,
     envelopeProvider: row.envelopeProvider,
     requiredScopes: getConnectorRequiredScopeKeys(row),
+    ...storedLeases(row),
     provider: getConnectorProvider(row.providerType).parseConfiguration(row.providerConfig),
   });
 }
@@ -184,8 +192,20 @@ export async function saveConnectorConfiguration({
     isDeepStrictEqual(buildConnectorState(current), config)
   )
     return current;
-  const { type, provider: _provider, requiredScopes: _requiredScopes, ...coreConfig } = config;
-  const data = { ...coreConfig, providerType: type, providerConfig, encryptedProviderSecrets };
+  const {
+    type,
+    provider: _provider,
+    requiredScopes: _requiredScopes,
+    leases,
+    ...coreConfig
+  } = config;
+  const data = {
+    ...coreConfig,
+    providerType: type,
+    providerConfig,
+    encryptedProviderSecrets,
+    leaseMaxDays: leases?.maxDays ?? null,
+  };
   const row = current
     ? await tx.connector.update({
         where: { id: current.id, version: expectedVersion! },

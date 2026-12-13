@@ -355,6 +355,20 @@
               "pattern": "^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$"
             }
           },
+          "leases": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["maxDays"],
+            "description": "Lets people lease their connections to the automations machine. Omitted means off. Takes effect only on a connector whose provider has lease rules, today Microsoft 365.",
+            "properties": {
+              "maxDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365,
+                "description": "Longest lease a person can grant, in days."
+              }
+            }
+          },
           "provider": {
             "oneOf": [
               {

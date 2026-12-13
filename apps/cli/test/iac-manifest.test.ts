@@ -578,6 +578,53 @@ describe("native YAML workspaces", () => {
     );
   });
 
+  it("sends connector leases and rejects automations grants to people", () => {
+    const manifest = {
+      apiVersion: "weldall.dev/v1" as const,
+      workspace: {
+        id: "67ade6dc-0000-4000-8000-000000000000",
+        name: "platform",
+        issuer: "https://weldall.example.com",
+      },
+      connectors: {
+        google: {
+          key: "google",
+          name: "Google",
+          type: "google",
+          enabled: false,
+          envelopeProvider: "LOCAL_ENV",
+          requiredScopes: [],
+          provider: {
+            clientId: "test.apps.googleusercontent.com",
+            allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+            defaultScopes: [],
+          },
+        },
+      },
+    };
+    const lock = newLock(manifest);
+    const withLeases = (leases: unknown) => ({
+      ...manifest,
+      connectors: { google: { ...manifest.connectors.google, leases } },
+    });
+    expect(
+      serverManifest(withLeases({ maxDays: 365 }) as any, lock).connectors.google,
+    ).toMatchObject({ leases: { maxDays: 365 } });
+    for (const leases of [{ maxDays: 400 }, { maxDays: 0 }, {}, { enabled: true, maxDays: 90 }])
+      expect(() => serverManifest(withLeases(leases) as any, lock)).toThrow(/leases/);
+    for (const assignments of [
+      { emailAssignments: { a: { email: "a@example.com", scopes: ["weldall:automations"] } } },
+      {
+        groupAssignments: {
+          g: { provider: "entra", groupId: "staff", scopes: ["weldall:automations"] },
+        },
+      },
+    ])
+      expect(() => serverManifest({ ...manifest, ...assignments } as any, lock)).toThrow(
+        "weldall:automations is machine-only",
+      );
+  });
+
   it("reconstructs the complete lock from authoritative state, including no-op objects", () => {
     const manifest = {
       apiVersion: "weldall.dev/v1" as const,
