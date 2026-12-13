@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { define } from "gunshi";
 import { Box, Text } from "ink";
 import {
@@ -15,7 +16,7 @@ import {
 } from "./connection-usage.js";
 import { discoverIssuer, resolveWeldallConfig, selectIssuer } from "./config.js";
 import { CliError } from "./errors.js";
-import { responseValue } from "./http.js";
+import { isRecord, responseValue } from "./http.js";
 import {
   Card,
   IdentityCard,
@@ -1293,6 +1294,78 @@ const cancelConnectionCommand = define({
   },
 });
 
+const leaseRequestCommand = define({
+  name: "lease-request",
+  description: "Request a connection lease for an automation and print its confirmation link",
+  args: {
+    input: { type: "string", required: true, description: "JSON file with the lease request" },
+    json: jsonArgument,
+  },
+  examples:
+    "weldall connections lease-request --input lease.json\nweldall connections lease-request --input lease.json --json",
+  run: async ({ values }) => {
+    let body: unknown;
+    try {
+      body = JSON.parse(await readFile(values.input, "utf8"));
+    } catch {
+      throw new CliError(`Cannot read a JSON lease request from ${values.input}`);
+    }
+    const result = await requestConnectionApi({
+      config: await resolveWeldallConfig(),
+      path: "connection-leases",
+      method: "POST",
+      body,
+    });
+    if (!isRecord(result) || typeof result.id !== "string" || typeof result.confirmUrl !== "string")
+      throw new CliError("Weldall returned an invalid lease request");
+    if (values.json) jsonOutput(result);
+    else {
+      success(`Requested lease ${terminalText(result.id)}.`);
+      info(`Confirm it within 15 minutes: ${terminalText(result.confirmUrl)}`);
+    }
+  },
+});
+
+const leasesCommand = define({
+  name: "leases",
+  description: "List your connection leases",
+  args: { json: jsonArgument },
+  examples: "weldall connections leases\nweldall connections leases --json",
+  run: async ({ values }) => {
+    const result = await requestConnectionApi({
+      config: await resolveWeldallConfig(),
+      path: "connection-leases",
+    });
+    if (!isRecord(result) || !Array.isArray(result.leases))
+      throw new CliError("Weldall returned an invalid lease list");
+    const leases = result.leases as Record<string, string | null>[];
+    if (values.json) jsonOutput(leases);
+    else if (leases.length === 0) info("No connection leases.");
+    else
+      for (const lease of leases)
+        printLine(
+          [lease.id, lease.title, lease.status, lease.expiresAt ?? "not confirmed"]
+            .map((value) => terminalText(String(value)))
+            .join("  ·  "),
+        );
+  },
+});
+
+const leaseRevokeCommand = define({
+  name: "lease-revoke",
+  description: "Revoke one of your connection leases",
+  args: { lease: { type: "positional", required: true, description: "Lease ID" } },
+  examples: "weldall connections lease-revoke <lease-id>",
+  run: async ({ values }) => {
+    await requestConnectionApi({
+      config: await resolveWeldallConfig(),
+      path: `connection-leases/${encodeURIComponent(values.lease)}/revoke`,
+      method: "POST",
+    });
+    success(`Revoked lease ${terminalText(values.lease)}.`);
+  },
+});
+
 export const connectionsCommand = define({
   name: "connections",
   description: "Manage owner-only connections and use them for provider API requests",
@@ -1310,6 +1383,9 @@ export const connectionsCommand = define({
     disconnect: disconnectCommand,
     status: connectionStatusCommand,
     cancel: cancelConnectionCommand,
+    "lease-request": leaseRequestCommand,
+    leases: leasesCommand,
+    "lease-revoke": leaseRevokeCommand,
   },
   run: (context) =>
     printConnections({ asJson: context.values.json, asAgentic: context.values.agentic }),

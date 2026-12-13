@@ -175,6 +175,12 @@ export function AdminFrame({ children }: { children: ReactNode }) {
                 isSelected={selected("/admin/connections")}
               />
               <SectionNavItem
+                label="Connection leases"
+                href="/admin/connection-leases"
+                icon={UserIcon}
+                isSelected={selected("/admin/connection-leases")}
+              />
+              <SectionNavItem
                 label="Login providers"
                 href="/admin/login-providers"
                 icon={GroupIcon}

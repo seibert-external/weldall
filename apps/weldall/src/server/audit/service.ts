@@ -306,6 +306,14 @@ const connectorMetadata = z
     toolName: z.string().max(64).optional(),
     ownerId: z.string().max(191).optional(),
     authorizationSource: z.enum(["owner", "scope"]).optional(),
+    automationId: z.string().max(200).optional(),
+    fileHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    machineClientId: z.string().max(191).optional(),
+    expiresAt: z.string().datetime().optional(),
+    replacedBy: z.string().max(191).optional(),
     actorType: z.enum(["user", "machine"]).optional(),
     actorId: z.string().max(191).optional(),
     clientId: z.string().max(191).optional(),
