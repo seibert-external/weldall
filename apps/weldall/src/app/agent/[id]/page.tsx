@@ -23,6 +23,7 @@ import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { refreshDueCatalogs } from "@/server/skills/catalogs";
 import { canViewStatistics } from "@/server/statistics/access";
+import { neverExpires } from "@/lib/expiry";
 
 export const dynamic = "force-dynamic";
 
@@ -169,10 +170,12 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                       <dt>Last changed</dt>
                       <dd>{agent.updatedAt.slice(0, 10)}</dd>
                     </div>
-                    <div>
-                      <dt>{agent.expired ? "Expired" : "Expires"}</dt>
-                      <dd>{agent.expiresAt.slice(0, 10)}</dd>
-                    </div>
+                    {neverExpires(agent.expiresAt) ? null : (
+                      <div>
+                        <dt>{agent.expired ? "Expired" : "Expires"}</dt>
+                        <dd>{agent.expiresAt.slice(0, 10)}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>Agent ID</dt>
                       <dd>
