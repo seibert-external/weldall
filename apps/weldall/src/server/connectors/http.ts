@@ -126,18 +126,25 @@ export function createConnectorErrorResponse(error: unknown) {
   if (error instanceof ConnectorError)
     return Response.json(
       { error: error.code, error_description: error.message },
-      { status: error.status, headers: privateHeaders },
+      {
+        status: error.status,
+        headers: {
+          ...privateHeaders,
+          "x-weldall-error": error.code,
+          ...(error.retryAfter && { "retry-after": String(error.retryAfter) }),
+        },
+      },
     );
   if (error instanceof WeldallAuthError)
     return Response.json(
       { error: error.code, error_description: "Weldall authentication failed." },
-      { status: error.status, headers: privateHeaders },
+      { status: error.status, headers: { ...privateHeaders, "x-weldall-error": error.code } },
     );
   return Response.json(
     {
       error: "connector_unavailable",
       error_description: "Connector operation could not complete. Reload status before retrying.",
     },
-    { status: 503, headers: privateHeaders },
+    { status: 503, headers: { ...privateHeaders, "x-weldall-error": "connector_unavailable" } },
   );
 }

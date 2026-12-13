@@ -27,12 +27,12 @@ export function mcpErrorResponse(error: unknown) {
   if (error instanceof McpBoundaryError)
     return Response.json(
       { error: error.code, error_description: error.message },
-      { status: error.status, headers: privateHeaders },
+      { status: error.status, headers: { ...privateHeaders, "x-weldall-error": error.code } },
     );
   if (error instanceof z.ZodError)
     return Response.json(
       { error: "invalid_request", error_description: "Invalid MCP request." },
-      { status: 400, headers: privateHeaders },
+      { status: 400, headers: { ...privateHeaders, "x-weldall-error": "invalid_request" } },
     );
   return createConnectorErrorResponse(error);
 }

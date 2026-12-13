@@ -32,6 +32,25 @@ describe("response errors", () => {
     );
   });
 
+  it("takes the code from x-weldall-error when set and prints a bare code once", async () => {
+    await expect(
+      successfulResponse(
+        Response.json(
+          { error: "connection_unavailable", error_description: "Retry." },
+          { status: 409, headers: { "x-weldall-error": "conflict" } },
+        ),
+        "Weldall connection request",
+      ),
+    ).rejects.toThrow("Weldall connection request failed with HTTP 409 (conflict): Retry.");
+    const bare = successfulResponse(
+      Response.json({ error: "connection_denied" }, { status: 403 }),
+      "Weldall connection request",
+    );
+    await expect(bare).rejects.toThrow(
+      /^Weldall connection request failed with HTTP 403 \(connection_denied\)$/,
+    );
+  });
+
   it("prefers OAuth error_description and falls back to a compact JSON body", async () => {
     await expect(
       successfulResponse(
@@ -41,7 +60,9 @@ describe("response errors", () => {
         ),
         "Weldall token endpoint",
       ),
-    ).rejects.toThrow("Weldall token endpoint failed with HTTP 403: scope not granted");
+    ).rejects.toThrow(
+      "Weldall token endpoint failed with HTTP 403 (invalid_scope): scope not granted",
+    );
     await expect(
       successfulResponse(
         Response.json({ code: "E_VALIDATION", invalid: ["sort"] }, { status: 400 }),
