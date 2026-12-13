@@ -1,5 +1,11 @@
 # @weldall/weldall
 
+## 0.19.1
+
+### Patch Changes
+
+- 0343e43: The share dialog offers only audiences a registry can check, so saving no longer fails with `scope_not_checkable`.
+
 ## 0.19.0
 
 ### Minor Changes
