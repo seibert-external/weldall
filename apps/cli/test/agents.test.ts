@@ -173,6 +173,16 @@ describe("agent list output", () => {
     );
   });
 
+  it("shows no expiry date when the registry lets nothing expire", () => {
+    expect(formatAgentEntry({ ...agent, expiresAt: "9999-12-31T00:00:00.000Z" })).toBe(
+      [
+        "registry.agt_1  ·  Intranet helper  ·  by Olivia Owner  ·  shared with intranet:user" +
+          "  ·  created 2026-11-19 09:30 UTC",
+        "  Answers questions about the intranet",
+      ].join("\n"),
+    );
+  });
+
   it("marks own and expired agents and leaves out an empty purpose", () => {
     const line = formatAgentEntry({
       ...agent,
