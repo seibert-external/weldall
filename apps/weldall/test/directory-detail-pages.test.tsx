@@ -44,6 +44,7 @@ vi.mock("../src/server/agents/service", async (importOriginal) => ({
 import { AppDirectory } from "../src/app/_components/app-directory";
 import AgentPage from "../src/app/agent/[id]/page";
 import AppPage from "../src/app/app/[id]/page";
+import { clientAgentHref } from "../src/server/agents/service";
 
 const source = { type: "resource" as const, key: "registry", name: "Registry" };
 const app = {
@@ -145,6 +146,23 @@ describe("agent detail page", () => {
     const html = renderToStaticMarkup(await AgentPage({ params }));
     expect(html).toContain('href="weldall-desktop://shared-agent?id=registry.agt_1"');
     expect(html).toMatch(/<h2>Use it<\/h2><p>In the desktop client, on the Agents page\.<\/p>/);
+  });
+
+  it("opens the client the instance names by its URL scheme", async () => {
+    mocks.getVisibleAgent.mockReset().mockResolvedValue(agent);
+    vi.stubEnv("WELDALL_CLIENT_URL_SCHEME", "seibert-desktop");
+    try {
+      const html = renderToStaticMarkup(await AgentPage({ params }));
+      expect(html).toContain('href="seibert-desktop://shared-agent?id=registry.agt_1"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("refuses a client URL scheme that is none", () => {
+    expect(() =>
+      clientAgentHref("a", { WELDALL_CLIENT_URL_SCHEME: "javascript:alert(1)//" }),
+    ).toThrow("WELDALL_CLIENT_URL_SCHEME");
   });
 
   it("shows the expiry date, and none when nothing expires", async () => {

@@ -197,9 +197,19 @@ export async function listVisibleAgents(user: {
 export const sharedByLabel = (agent: Pick<VisibleAgent, "own" | "ownerName">): string =>
   agent.own ? "You" : (agent.ownerName ?? "Unknown");
 
-/** Opens the agent on the Agents page of the desktop client, by the scheme the Weldall client registers. */
-export const clientAgentHref = (id: string): string =>
-  `weldall-desktop://shared-agent?id=${encodeURIComponent(id)}`;
+/** A URL scheme as RFC 3986 defines it. */
+const URL_SCHEME = /^[a-z][a-z0-9+.-]*$/i;
+
+/**
+ * Opens the agent on the Agents page of the desktop client. A branded client registers its own scheme;
+ * `WELDALL_CLIENT_URL_SCHEME` names the one this instance's people use, the Weldall client's by default.
+ */
+export function clientAgentHref(id: string, env: NodeJS.ProcessEnv = process.env): string {
+  const scheme = env.WELDALL_CLIENT_URL_SCHEME?.trim() || "weldall-desktop";
+  if (!URL_SCHEME.test(scheme))
+    throw new Error("WELDALL_CLIENT_URL_SCHEME must be a URL scheme, e.g. weldall-desktop");
+  return `${scheme}://shared-agent?id=${encodeURIComponent(id)}`;
+}
 
 /** One agent the person may use, by its id (`<resource key>.<id at the resource>`). */
 export async function getVisibleAgent(
