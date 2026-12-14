@@ -6,7 +6,12 @@ import { calculateJwkThumbprint } from "jose";
 import { applyIac, planIac, getIacState } from "../src/server/iac/service";
 import { mutateSkill } from "../src/server/domain/primitive-mutations";
 import { executeMcpOperation, listMcpConnectors } from "../src/server/mcp/broker";
-import { listConnectors, listConnections } from "../src/server/connectors/core/connections";
+import {
+  listConnectors,
+  listConnections,
+  startConnection,
+  submitScopeSelection,
+} from "../src/server/connectors/core/connections";
 import {
   runConnectorTransaction,
   saveConnectorConfiguration,
@@ -183,6 +188,7 @@ describe.skipIf(!approved)(
     afterAll(async () => {
       await upstream?.close();
       await db.skill.deleteMany({ where: { createdBy: actor.id } });
+      await db.connectionAuthorization.deleteMany({ where: { ownerId: actor.id } });
       await db.connection.deleteMany({ where: { ownerId: actor.id } });
       await db.connector.deleteMany({ where: { key: { startsWith: prefix } } });
       await db.encryptedValue.deleteMany({ where: { id: { in: encryptedIds } } });
@@ -983,30 +989,39 @@ describe.skipIf(!approved)(
           503,
         ),
       );
-      await expect(ensureConnectorRegistration(connector, callback)).rejects.toMatchObject({
+      const attempt = await startConnection({ actor, input: { connector: key, name: key } });
+      const signIn = () =>
+        submitScopeSelection({ actor, id: attempt.id, selection: { scopes: [] } });
+      await expect(signIn()).rejects.toMatchObject({
         message: "An administrator must enter an OAuth client ID.",
       });
-      await expect(ensureConnectorRegistration(connector, callback)).rejects.toMatchObject({
-        code: "registration_unavailable",
-      });
+      await expect(signIn()).rejects.toMatchObject({ code: "registration_unavailable" });
       expect(readConnectorSecrets(connector)).toEqual({});
+      const withClient = {
+        ...value,
+        provider: {
+          ...value.provider,
+          clientId: "manual-client",
+          authorizationServer: "https://auth.example.com/",
+        },
+      };
+      const plan = await planIac({
+        apiVersion: "weldall.dev/v1",
+        workspace: { id: randomUUID(), name: key, issuer: "https://weldall.example.com" },
+        connectors: { generic: withClient },
+      });
+      expect(plan.blockers).not.toContainEqual(expect.objectContaining({ code: "CLIENT_IN_USE" }));
       const updated = await transaction((tx) =>
         saveConnectorConfiguration({
           tx,
-          value: {
-            ...value,
-            provider: {
-              ...value.provider,
-              clientId: "manual-client",
-              authorizationServer: "https://auth.example.com/",
-            },
-          },
+          value: withClient,
           id: connector.id,
           expectedVersion: connector.version,
           actor,
           providerSecrets: { clientSecret: "admin-entered-secret" },
         }),
       );
+      await expect(signIn()).rejects.toMatchObject({ code: "stale_attempt" });
       await expect(ensureConnectorRegistration(updated, callback)).resolves.toEqual({
         clientId: "manual-client",
       });

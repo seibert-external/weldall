@@ -371,7 +371,10 @@ export async function loadPlanningState({
     ]);
   const connectors = await tx.connector.findMany({
     include: {
-      _count: { select: { connections: true, attempts: true } },
+      // Attempts without a payload do not block, as in saveConnectorConfiguration.
+      _count: {
+        select: { connections: true, attempts: { where: { payloadId: { not: null } } } },
+      },
       ...connectorScopeInclude,
     },
   });

@@ -3,7 +3,8 @@ import { ConnectorError } from "../errors";
 import { getConnectorProvider } from "../registry";
 
 /** One database claim per connector, across workers. Never reclaim an ambiguous POST after a
- * crash or timeout: an administrator must explicitly remove the failed connector to register anew.
+ * crash or timeout: an administrator must explicitly change the server or OAuth client, or remove
+ * the failed connector, to register anew.
  * Only the public client ID is stored. OAuth attempts/tokens use the selected envelope provider.
  */
 export async function ensureConnectorRegistration(connector: Connector, callbackUrl: string) {

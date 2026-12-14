@@ -148,11 +148,14 @@ export async function saveConnectorConfiguration({
     provider.getConfigurationIdentity(current.providerConfig) !==
       provider.getConfigurationIdentity(providerConfig),
   );
+  // Attempts without a payload never reached the OAuth client; the version bump makes them stale.
   if (
     current &&
     clientIdChanged &&
     ((await tx.connection.count({ where: { connectorId: current.id } })) ||
-      (await tx.connectionAuthorization.count({ where: { connectorId: current.id } })))
+      (await tx.connectionAuthorization.count({
+        where: { connectorId: current.id, payloadId: { not: null } },
+      })))
   )
     throw new ConnectorError(
       "in_use",
