@@ -17,6 +17,7 @@ import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { refreshDueCatalogs } from "@/server/skills/catalogs";
 import { canViewStatistics } from "@/server/statistics/access";
+import { neverExpires } from "@/lib/expiry";
 
 export const dynamic = "force-dynamic";
 
@@ -149,13 +150,15 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
                       <dt>Last changed</dt>
                       <dd>{app.updatedAt.slice(0, 10)}</dd>
                     </div>
-                    <div>
-                      <dt>{app.expired ? "Review due since" : "Review by"}</dt>
-                      <dd>
-                        {app.expiresAt.slice(0, 10)}
-                        {reviewDueSoon(app) ? " (due soon)" : null}
-                      </dd>
-                    </div>
+                    {neverExpires(app.expiresAt) ? null : (
+                      <div>
+                        <dt>{app.expired ? "Review due since" : "Review by"}</dt>
+                        <dd>
+                          {app.expiresAt.slice(0, 10)}
+                          {reviewDueSoon(app) ? " (due soon)" : null}
+                        </dd>
+                      </div>
+                    )}
                     <div>
                       <dt>App ID</dt>
                       <dd>

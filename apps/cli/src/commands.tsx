@@ -1315,6 +1315,9 @@ export const connectionsCommand = define({
     printConnections({ asJson: context.values.json, asAgentic: context.values.agentic }),
 });
 
+/** A registry where nothing expires stores the date 9999-12-31: there is no date to show. */
+const neverExpires = (value: string) => new Date(value).getUTCFullYear() >= 9999;
+
 /** One shared agent for the terminal: who owns it, what it is for, and when it was made and expires. */
 export const formatAgentEntry = (agent: AgentSummary) => {
   const summary = [
@@ -1323,7 +1326,9 @@ export const formatAgentEntry = (agent: AgentSummary) => {
     agent.own ? "yours" : `by ${agent.ownerName ?? "unknown"}`,
     `shared with ${agent.scopes.join(", ") || "nobody"}`,
     `created ${formatShortTimestamp(agent.createdAt)}`,
-    `${agent.expired ? "expired" : "expires"} ${formatShortTimestamp(agent.expiresAt)}`,
+    ...(neverExpires(agent.expiresAt)
+      ? []
+      : [`${agent.expired ? "expired" : "expires"} ${formatShortTimestamp(agent.expiresAt)}`]),
   ]
     // Every part carries server text (an unparsable timestamp is shown as sent).
     .map(terminalText)
@@ -1388,7 +1393,7 @@ export const formatAppEntry = (app: AppSummary, now: Date = new Date()) => {
     `shared with ${app.scopes.join(", ") || "nobody"}`,
     `created ${formatShortTimestamp(app.createdAt)}`,
     // A flag only: an app past its review date is listed and reachable as before.
-    `${review} ${formatShortTimestamp(app.expiresAt)}`,
+    ...(neverExpires(app.expiresAt) ? [] : [`${review} ${formatShortTimestamp(app.expiresAt)}`]),
   ]
     // Every part carries server text (an unparsable timestamp is shown as sent).
     .map(terminalText)

@@ -168,6 +168,17 @@ describe("app list output", () => {
     );
   });
 
+  it("shows no review date when the registry lets nothing expire", () => {
+    expect(formatAppEntry({ ...app, expiresAt: "9999-12-31T00:00:00.000Z" }, listedAt)).toBe(
+      [
+        "registry.app_1  ·  Expense tracker  ·  https://expenses.example.com/  ·  owner Olivia Owner" +
+          "  ·  repository finance/expenses  ·  shared with finance:user" +
+          "  ·  created 2026-11-19 09:30 UTC",
+        "  Tracks travel expenses",
+      ].join("\n"),
+    );
+  });
+
   it("marks an app due soon by its resource's rule, and only with one", () => {
     const now = new Date("2027-02-10T10:00:00.000Z");
     const review = (entry: typeof app | typeof appWithoutRule) =>
