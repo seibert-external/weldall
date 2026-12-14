@@ -124,7 +124,7 @@ export async function discoverIssuer(
 ): Promise<WeldallConfig> {
   const issuer = normalizeIssuer(rawIssuer);
   const fetcher = options.fetcher ?? fetch;
-  // Long enough for a server that starts on its first request (Cloud Run scaled to zero: up to 17 s).
+  // Long enough for a server that starts on its first request.
   const timeoutMs = options.timeoutMs ?? 30_000;
   const [metadata, protectedResource] = await Promise.all([
     fetchMetadata(

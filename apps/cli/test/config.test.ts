@@ -85,9 +85,12 @@ describe("issuer configuration", () => {
 
   it("waits 30 s for discovery, long enough for a server that starts on demand", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
-    await discoverIssuer(issuer, { fetcher: discoveryFetch() });
-    expect(timeout.mock.calls).toEqual([[30_000], [30_000]]);
-    timeout.mockRestore();
+    try {
+      await discoverIssuer(issuer, { fetcher: discoveryFetch() });
+      expect(timeout.mock.calls).toEqual([[30_000], [30_000]]);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("rejects discovery documents for a different issuer", async () => {
