@@ -34,6 +34,9 @@ export interface ConnectorProvider {
   };
   /** Set when an owner may name the site to connect, kept as `site` in the selection. */
   readonly sites?: true;
+  /** Set when every connector of this provider is a different service: each gets its own
+   * callback address, and none is selected through the provider type. */
+  readonly standalone?: true;
   readonly mcp?: {
     getEndpoint(config: unknown): URL;
     validateEndpoint(input: { endpoint: URL; config: unknown }): void;
