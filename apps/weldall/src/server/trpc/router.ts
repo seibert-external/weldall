@@ -108,6 +108,7 @@ import {
   getConnectionDetails,
   deleteConnection,
 } from "../connectors/core/connections";
+import { listLeasesForAdmin, revokeLease } from "../connectors/core/leases";
 
 const trpc = initTRPC.context<TrpcContext>().create();
 const loggedProcedure = trpc.procedure.use(async ({ path, type, next }) => {
@@ -253,6 +254,12 @@ export const appRouter = trpc.router({
       connection: adminProcedure
         .input(z.object({ id: z.string().min(1) }).strict())
         .query(({ input }) => mapDomainErrors(() => getConnectionDetails(input.id))),
+      leases: adminProcedure.query(() => listLeasesForAdmin()),
+      revokeLease: adminProcedure
+        .input(z.object({ id: z.string().min(1) }).strict())
+        .mutation(({ input, ctx }) =>
+          mapDomainErrors(() => revokeLease({ actor: ctx.adminActor, id: input.id, admin: true })),
+        ),
       saveConnector: adminProcedure
         .input(
           z

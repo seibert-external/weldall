@@ -19,6 +19,7 @@ import {
 } from "./oauth";
 import { parseMicrosoftGrant, validateMicrosoftGrant } from "./credentials";
 import { resolveMicrosoftUpstreamUrl } from "./urls";
+import { prepareMicrosoftLeaseCall } from "./leases";
 
 const attemptSchema = z
   .object({ verifier: z.string().min(32), nonce: z.string().min(32) })
@@ -240,6 +241,7 @@ export const microsoftProvider = {
       scopes: requested,
     });
   },
+  leases: { prepareCall: prepareMicrosoftLeaseCall },
   /** Only the adapter adds provider authorization; method overrides are removed. */
   buildUpstreamRequest({ credentials, request, signal }) {
     const headers = new Headers(request.headers);
