@@ -84,7 +84,7 @@ Wähle unter **Administration → Connectors** den Eintrag **Other MCP server** 
 
 Ohne Client-ID ermittelt Weldall den Autorisierungsserver aus den OAuth-Metadaten des Servers, wie es die MCP-Autorisierungsspezifikation beschreibt, und verwendet immer PKCE. Ein Server ohne OAuth-Metadaten oder ohne PKCE lässt sich nicht anbinden. **Required Weldall scopes** schränken ein, wer den Connector verwenden darf. Du kannst den Connector auch per [IaC](../infrastructure-as-code/) deklarieren. Das Client-Secret gibst du nur in der UI ein.
 
-Wer später die Server-URL, die Client-ID oder den Autorisierungsserver ändert, muss vorher die Verbindungen des Connectors löschen. Scheitert die erste Verbindung, weil der Server keine Registrierung anbietet, trag eine Client-ID und ihren Autorisierungsserver ein. Das Speichern setzt die Registrierung zurück.
+Wer später die Server-URL, die Client-ID oder den Autorisierungsserver ändert, muss vorher die Verbindungen des Connectors löschen. Die Änderung löscht auch das gespeicherte Client-Secret, wenn du es nicht erneut eingibst. Änderst du später die OAuth-Scopes, muss sich jeder Nutzer neu verbinden. Scheitert die erste Verbindung, weil der Server keine Registrierung anbietet, trag eine Client-ID und ihren Autorisierungsserver ein. Das Speichern setzt die Registrierung zurück.
 
 ### 2. Persönliches Konto verbinden
 

@@ -153,7 +153,7 @@ export function McpServerConnectorDialog({
                 <TextInput
                   label="Client secret"
                   type="password"
-                  description="Only for a confidential OAuth app. Stored encrypted and never shown again; IaC manages public configuration only."
+                  description="Only for a confidential OAuth app. Stored encrypted and never shown again; IaC manages public configuration only. Changing the server URL, client ID or authorization server clears the stored secret unless you enter it again."
                   value={secret}
                   onChange={setSecret}
                   placeholder={
