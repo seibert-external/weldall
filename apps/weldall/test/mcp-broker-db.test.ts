@@ -1065,7 +1065,7 @@ describe.skipIf(!approved)(
       try {
         expect((await listConnectors(actor)).find((c) => c.key === f.connector.key)).toMatchObject({
           type: "mcp",
-          standalone: true,
+          ownService: true,
         });
         expect(await f.call("tools")).toMatchObject({
           tools: [{ name: "fixture.read" }, { name: "fixture.write" }],

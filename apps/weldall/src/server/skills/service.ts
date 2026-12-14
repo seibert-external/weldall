@@ -360,7 +360,7 @@ async function accessibleMcpConnectorKeys(
       canAccessConnector({ connector, actor: { scopeKeys: grants } }),
     )) {
       accessible.add(`connector:${connector.key}`);
-      if (!getConnectorProvider(connector.providerType).standalone)
+      if (!getConnectorProvider(connector.providerType).ownService)
         accessible.add(`connector-type:${connector.providerType}`);
     }
   }

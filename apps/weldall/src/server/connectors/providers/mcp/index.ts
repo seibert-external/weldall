@@ -83,7 +83,7 @@ function toCredentials(token: McpTokenSet) {
  */
 export const mcpServerProvider: ConnectorProvider = {
   type: "mcp",
-  standalone: true,
+  ownService: true,
   registration: {
     binding: ({ callbackUrl, config }) =>
       createHash("sha256")

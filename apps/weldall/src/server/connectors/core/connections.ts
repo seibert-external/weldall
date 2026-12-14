@@ -84,12 +84,12 @@ async function readSecret({
     context,
   });
 }
-/** Callback routing is fixed by the reviewed provider discriminator and, for a standalone
+/** Callback routing is fixed by the reviewed provider discriminator and, for an `ownService`
  * provider, the stored connector key, never caller input. */
 const buildCallbackUrl = (connector: Connector) => {
-  const { type, standalone } = getConnectorProvider(connector.providerType);
+  const { type, ownService } = getConnectorProvider(connector.providerType);
   const callback = `${WELDALL_ISSUER}/api/connectors/${type}/callback`;
-  return standalone ? `${callback}/${connector.key}` : callback;
+  return ownService ? `${callback}/${connector.key}` : callback;
 };
 /** Serializes opaque provider objects without teaching persistence their internal shape. */
 const serializeProviderJson = (value: object): Prisma.InputJsonObject =>
@@ -308,7 +308,7 @@ export async function listConnectors(actor: AuthorizedConnectorActor) {
       name: connector.name,
       type: getConnectorProvider(connector.providerType).type,
       capabilities: connectorCapabilities(getConnectorProvider(connector.providerType)),
-      ...(getConnectorProvider(connector.providerType).standalone ? { standalone: true } : {}),
+      ...(getConnectorProvider(connector.providerType).ownService ? { ownService: true } : {}),
       requiredScopes: getConnectorRequiredScopeKeys(connector),
       ...getConnectorProvider(connector.providerType).describeSetup({
         config: connector.providerConfig,

@@ -261,7 +261,7 @@ describe("connectors that are each a different service", () => {
     ...connector(key),
     name,
     type: "mcp",
-    standalone: true,
+    ownService: true,
   });
   beforeEach(() => {
     vi.mocked(listConnectors).mockResolvedValue([
