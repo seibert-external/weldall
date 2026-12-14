@@ -31,6 +31,8 @@ weldall discover --resource expenses --catalog-only --json
 
 Eine Suche liefert nur Resources und Katalogeinträge, für die der Mitarbeiter berechtigt ist. `--catalog-only` liefert Beschreibungen ohne Tool-Schemas und holt kein Token. Jede Quelle meldet ihr eigenes Ergebnis, etwa `resolved`, `selection_required` oder `unavailable`. Eine fehlerhafte Quelle verdeckt die anderen also nicht.
 
+Ein als **Other MCP server** angelegter Connector ist eine eigene Quelle, und eine Suche findet ihn über seinen Namen oder Key. `--connector-type mcp` wird nicht unterstützt, weil dieser Typ keinen einzelnen Server benennt.
+
 Hat ein Mitarbeiter mehrere Konten für einen Connector, wählt Weldall keines davon aus. Das Ergebnis bietet die Konten an, und der Agent wiederholt den Aufruf mit dem gewählten:
 
 ```sh

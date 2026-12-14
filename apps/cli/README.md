@@ -223,7 +223,8 @@ Failures carry sanitized codes; independent failures preserve successful sources
 paginates search hits, not dependencies; use `--cursor` with the same query. Query search includes
 only authorized resource advertisements and connector/skill catalog entries, matching their keys,
 names, descriptions and skill metadata. Old servers without this opt-in metadata omit native search
-hits; existing HTTP/connector commands remain unchanged.
+hits; existing HTTP/connector commands remain unchanged. Each generic MCP server (`type: mcp`) is a
+source of its own, found by a query for its key or name; `--connector-type mcp` is not supported.
 
 Ambiguous connector accounts return recognizable choices. Continue with the same selectors plus
 `--selection '{"connectorKey":"work","connection":"<offered-id>"}'`. The extension manages

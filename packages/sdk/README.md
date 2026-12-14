@@ -177,6 +177,8 @@ authorize automatic retries. Weldall preserves supplied hints without inserting 
 Skills can declare `mcpDependencies: [{ kind: "resource", resourceKey: "billing" },
 { kind: "connector", connectorType: "atlassian-mcp" }]`. These select whole available catalogs;
 existing `{ connectorKey, tools, includeResources }` entries still select only those exact tools.
+The `connectorType` form does not apply to generic MCP servers (`type: mcp`), where every
+connector is a different server; depend on one of those through its `connectorKey`.
 No skill dependency selects an account. New-form administrative configuration uses the existing
 IaC skill field and requires server feature `mcp-discovery-v1`. Registration identity, enabled
 state, supported scopes and request prefixes remain existing IaC resource fields; SDK metadata
