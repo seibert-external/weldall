@@ -224,6 +224,14 @@ const cases: Record<string, [unknown, boolean, boolean]> = {
     false,
     true,
   ],
+  "endpoint models beyond what models allows": [
+    {
+      ...withModelAccess({ provider: "org", models: [model, { ...model, name: "other" }] }),
+      models: { provider: "org", allowed: [model] },
+    },
+    false,
+    false,
+  ],
   "endpoint provider restricted by models of another provider": [
     {
       ...withModelAccess({ provider: "org", models: [model] }),

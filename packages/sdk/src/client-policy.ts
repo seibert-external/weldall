@@ -212,10 +212,14 @@ export const defaultClientPolicySchema = z
   .refine(
     ({ modelAccess, models }) =>
       !(modelAccess && "provider" in modelAccess && modelAccess.provider && models) ||
-      models.provider === modelAccess.provider,
+      (models.provider === modelAccess.provider &&
+        (modelAccess.models ?? []).every((offered) =>
+          models.allowed.some((allowed) => allowed.name === offered.name),
+        )),
     {
-      path: ["models", "provider"],
-      message: "Must name the provider of modelAccess, or people could not choose its models.",
+      path: ["models"],
+      message:
+        "Must name the provider of modelAccess and allow each of its models, or people could not choose them.",
     },
   );
 
