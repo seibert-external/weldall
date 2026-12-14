@@ -1,5 +1,21 @@
 # @weldall/weldall
 
+## 0.19.1
+
+### Patch Changes
+
+- 0343e43: The share dialog offers only audiences a registry can check, so saving no longer fails with `scope_not_checkable`.
+
+## 0.19.0
+
+### Minor Changes
+
+- 359aa0f: Error answers of the connector routes carry their code in `x-weldall-error`, `429` `rate_limit` carries `Retry-After`, and a call that another call's token refresh overtakes after the credentials were read answers `409` `connection_unavailable` where it answered `403` `connection_denied`. A failed CLI request names the error code of the answer, `<label> failed with HTTP <status> (<code>): <description>`, and prefers `x-weldall-error` over the code in the body.
+
+### Patch Changes
+
+- e38a898: Agents and apps from a registry where nothing expires show no expiry or review date instead of 9999-12-31: in `weldall agents` and `weldall apps`, on the agent and app pages, and in the admin tables, which say "Never".
+
 ## 0.18.0
 
 ### Minor Changes

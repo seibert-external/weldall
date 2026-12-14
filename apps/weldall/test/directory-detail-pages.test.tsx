@@ -130,6 +130,16 @@ describe("app detail page", () => {
     expect(html).toContain("Back to apps overview");
     expect(html).toMatch(/skill-detail-title-row"><[^>]*skill-icon-tile/);
   });
+
+  it("shows the review date, and none when nothing expires", async () => {
+    expect(renderToStaticMarkup(await AppPage({ params }))).toContain(
+      "<dt>Review by</dt><dd>2027-07-24",
+    );
+    mocks.getVisibleApp.mockResolvedValue({ ...app, expiresAt: "9999-12-31T00:00:00.000Z" });
+    const html = renderToStaticMarkup(await AppPage({ params }));
+    expect(html).not.toContain("Review by");
+    expect(html).not.toContain("9999");
+  });
 });
 
 describe("agent detail page", () => {
@@ -138,5 +148,16 @@ describe("agent detail page", () => {
     const html = renderToStaticMarkup(await AgentPage({ params }));
     expect(html).toContain('href="weldall-desktop://shared-agent?id=registry.agt_1"');
     expect(html).toMatch(/<h2>Use it<\/h2><p>In the desktop client, on the Agents page\.<\/p>/);
+  });
+
+  it("shows the expiry date, and none when nothing expires", async () => {
+    mocks.getVisibleAgent.mockReset().mockResolvedValue(agent);
+    const html = renderToStaticMarkup(await AgentPage({ params }));
+    expect(html).not.toContain("<dt>Expires</dt>");
+    expect(html).not.toContain("9999");
+    mocks.getVisibleAgent.mockResolvedValue({ ...agent, expiresAt: "2027-10-27T00:00:00.000Z" });
+    expect(renderToStaticMarkup(await AgentPage({ params }))).toContain(
+      "<dt>Expires</dt><dd>2027-10-27",
+    );
   });
 });

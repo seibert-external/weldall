@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { decodeJwt, decodeProtectedHeader } from "jose";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { db } from "@weldall/db";
+import { db, SUBJECT_SCOPES_CHECK_SCOPE_KEY } from "@weldall/db";
 import { generateEs256KeyPair } from "@weldall/sdk";
 import { sideReloadFailureDetail } from "../src/app/admin/resources/catalog-reload.js";
 import { getResource, updateResource } from "../src/server/admin/service.js";
@@ -184,7 +184,8 @@ afterAll(async () => {
   await db.emailScopeAssignment.deleteMany({
     where: { normalizedEmail: { in: [colleague.email, admin.email] } },
   });
-  await db.downstreamResource.deleteMany({ where: { id: resource.id } });
+  await db.machineClient.deleteMany({ where: { clientId: `machine-${key}` } });
+  await db.downstreamResource.deleteMany({ where: { key: { in: [key, `${key}-team`] } } });
   await db.scope.deleteMany({ where: { key: { in: [intranetScope, salesScope] } } });
   await db.user.deleteMany({ where: { id: owner.id } });
   for (const [name, value] of [
@@ -327,7 +328,7 @@ describe("agent discovery", () => {
     ]);
     // The permission to use the registry is not a group to share with.
     expect(allowed.shareableScopes).toEqual([]);
-    const team = await db.emailScopeGrant.create({
+    const { id: grantId } = await db.emailScopeGrant.create({
       data: {
         id: randomUUID(),
         createdBy: by,
@@ -335,10 +336,45 @@ describe("agent discovery", () => {
         assignment: { connect: { normalizedEmail: colleague.email } },
       },
     });
+    // Held, but no machine client of the registry can check it: the registry would refuse it.
+    expect((await listVisibleAgents(colleague)).shareableScopes).toEqual([]);
+    // The registry's machine client may ask about another resource that has the scope.
+    const team = await db.downstreamResource.create({
+      data: {
+        key: `${key}-team`,
+        name: "Agent catalog test team",
+        resourceIdentifier: `${origin}/team`,
+        authorizationServer: origin,
+        downstreamClientId: `client-${key}-team`,
+        enabled: true,
+        createdBy: by,
+        updatedBy: by,
+        scopes: { create: { scopeId: scopeIds[intranetScope]! } },
+      },
+    });
+    const checkScope = await db.scope.findUniqueOrThrow({
+      where: { key: SUBJECT_SCOPES_CHECK_SCOPE_KEY },
+    });
+    const machine = await db.machineClient.create({
+      data: {
+        clientId: `machine-${key}`,
+        name: "Agent catalog test registry",
+        createdBy: by,
+        updatedBy: by,
+        allowedResources: { create: [{ resourceId: resource.id }, { resourceId: team.id }] },
+      },
+    });
+    // Without the permission to check people's scopes it checks nothing.
+    expect((await listVisibleAgents(colleague)).shareableScopes).toEqual([]);
+    await db.machineAllowedScope.create({
+      data: { machineClientId: machine.id, scopeId: checkScope.id },
+    });
     expect((await listVisibleAgents(colleague)).shareableScopes).toEqual([
       { key: intranetScope, description: "Agent catalog test" },
     ]);
-    await db.emailScopeGrant.delete({ where: { id: team.id } });
+    await db.machineClient.delete({ where: { id: machine.id } });
+    await db.downstreamResource.delete({ where: { id: team.id } });
+    await db.emailScopeGrant.delete({ where: { id: grantId } });
     const other = await listVisibleAgents(owner);
     expect(other.registries).toMatchObject([{ key, allowed: false }]);
     expect(other.shareableScopes).toEqual([]);
