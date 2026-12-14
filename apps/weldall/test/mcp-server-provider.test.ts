@@ -20,7 +20,7 @@ function fixture(options: { resourceMetadata?: boolean } = {}) {
       token_endpoint: `${issuer}/token`,
       registration_endpoint: `${issuer}/register` as string | undefined,
       response_types_supported: ["code"],
-      code_challenge_methods_supported: ["S256"],
+      code_challenge_methods_supported: ["S256"] as string[] | undefined,
       token_endpoint_auth_methods_supported: ["none", "client_secret_basic"],
     },
     token: {
@@ -81,6 +81,14 @@ describe("generic MCP server OAuth (no live requests)", () => {
     });
   });
 
+  it("reports unusable metadata as such instead of a failed registration", async () => {
+    const { server, state } = fixture();
+    state.metadata.issuer = "https://trusted.example.com";
+    await expect(
+      registerMcpClient(server, { callbackUrl, clientName: "Weldall" }),
+    ).rejects.toMatchObject({ code: "provider_unavailable" });
+  });
+
   it("starts PKCE with the resource indicator and omits scope when none is configured", async () => {
     const { server } = fixture();
     const started = await beginMcpAuthorization(server, {
@@ -109,7 +117,7 @@ describe("generic MCP server OAuth (no live requests)", () => {
 
   it("refuses servers without PKCE S256 or with metadata for another resource", async () => {
     const pkce = fixture();
-    pkce.state.metadata.code_challenge_methods_supported = ["plain"];
+    pkce.state.metadata.code_challenge_methods_supported = undefined;
     const other = fixture();
     other.state.resource.resource = "https://elsewhere.example.com/mcp";
     // Metadata served by one host that claims another issuer would defeat the issuer pin.

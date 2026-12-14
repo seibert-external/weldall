@@ -125,11 +125,14 @@ export async function registerMcpClient(
   server: McpOAuthServer,
   input: { callbackUrl: string; clientName: string },
 ) {
-  let offered = true;
+  const { issuer, metadata } = await discoverMcpAuthorizationServer(server, []);
+  if (!metadata.registration_endpoint)
+    throw new ConnectorError(
+      "registration_failed",
+      "This MCP server does not offer client registration. An administrator must enter an OAuth client ID.",
+      503,
+    );
   try {
-    const { issuer, metadata } = await discoverMcpAuthorizationServer(server, []);
-    offered = Boolean(metadata.registration_endpoint);
-    if (!offered) throw new Error();
     const value = await registerClient(issuer, {
       metadata,
       fetchFn: server.fetchFn,
@@ -153,9 +156,7 @@ export async function registerMcpClient(
   } catch {
     throw new ConnectorError(
       "registration_failed",
-      offered
-        ? "MCP client registration failed. An administrator must review its state before retrying."
-        : "This MCP server does not offer client registration. An administrator must enter an OAuth client ID.",
+      "MCP client registration failed. An administrator must review its state before retrying.",
       503,
     );
   }
