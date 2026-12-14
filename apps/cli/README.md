@@ -106,6 +106,9 @@ weldall request --connection my-google \
   https://www.googleapis.com/calendar/v3/calendars/primary/events
 weldall connections reconnect my-google
 weldall connections disconnect my-google
+weldall connections lease-request --input lease.json
+weldall connections leases
+weldall connections lease-revoke <lease-id>
 ```
 
 These commands use the existing Weldall API session, not downstream token exchange. Use `--connection` without `--scope`; normal resource requests still require `--scope`. Google pagination uses `pageToken` in subsequent provider URLs, not `--paginate offset`. Connector transfers use bounded buffering up to 10 MiB. Arbitrary paths and query parameters are accepted only on server-reviewed Google origins; Google authorizes operations using the exact granted scopes. The CLI sends the provider URL as untrusted metadata to Weldall, never as a direct authenticated fetch target. Disconnect blocks requests, attempts provider revocation, then always deletes the connection and encrypted retry material so its name can be reused immediately. It exits nonzero and directs the user to Google account settings if revocation is unconfirmed. Google revocation may affect other authorizations for the same account/client.
@@ -114,7 +117,7 @@ Atlassian Cloud connectors support Jira and Confluence through `api.atlassian.co
 
 Microsoft 365 connectors support Microsoft Graph `v1.0` in one Entra tenant with the administrator's permission set. Disconnect is local, as for Atlassian.
 
-`connections status <attempt-id>` recovers setup status after interruption; `connections cancel <attempt-id>` cancels or retries cleanup of an unused grant. `connections show <name-or-id>` reports selected/granted permissions and health. Administrative deletion is local-only and does not revoke provider access; ask owners to disconnect first when best-effort revocation is desired. Connection lists render as terminal tables by default. Connector discovery renders one card per connector with grouped permission descriptions and the signed-in owner's current connections. Use `--json` for stable machine-readable data or `--agentic` for compact TOON. `show` and `status` support the same output flags. Existing Weldall login/session storage is unchanged.
+`connections lease-request` requests a connection lease for one automation file and prints the link where the owner confirms it; `connections leases` lists your leases and `connections lease-revoke` ends one. `connections status <attempt-id>` recovers setup status after interruption; `connections cancel <attempt-id>` cancels or retries cleanup of an unused grant. `connections show <name-or-id>` reports selected/granted permissions and health. Administrative deletion is local-only and does not revoke provider access; ask owners to disconnect first when best-effort revocation is desired. Connection lists render as terminal tables by default. Connector discovery renders one card per connector with grouped permission descriptions and the signed-in owner's current connections. Use `--json` for stable machine-readable data or `--agentic` for compact TOON. `show` and `status` support the same output flags. Existing Weldall login/session storage is unchanged.
 
 ## Commands
 

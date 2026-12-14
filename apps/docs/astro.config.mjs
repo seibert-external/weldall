@@ -96,6 +96,7 @@ export default defineConfig({
             },
             { slug: "admin-ui" },
             { slug: "connectors" },
+            { slug: "connection-leases" },
             { slug: "mcp" },
             { slug: "machine-authentication" },
             { slug: "group-provider-http-interface" },

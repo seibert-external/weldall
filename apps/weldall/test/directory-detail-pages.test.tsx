@@ -150,6 +150,17 @@ describe("agent detail page", () => {
     expect(html).toMatch(/<h2>Use it<\/h2><p>In the desktop client, on the Agents page\.<\/p>/);
   });
 
+  it("uses the instance's client URL scheme", async () => {
+    mocks.getVisibleAgent.mockReset().mockResolvedValue(agent);
+    vi.stubEnv("WELDALL_CLIENT_URL_SCHEME", "seibert-desktop");
+    try {
+      const html = renderToStaticMarkup(await AgentPage({ params }));
+      expect(html).toContain('href="seibert-desktop://shared-agent?id=registry.agt_1"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("shows the expiry date, and none when nothing expires", async () => {
     mocks.getVisibleAgent.mockReset().mockResolvedValue(agent);
     const html = renderToStaticMarkup(await AgentPage({ params }));
