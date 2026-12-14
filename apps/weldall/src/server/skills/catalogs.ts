@@ -3,6 +3,7 @@ import { db, type Prisma } from "@weldall/db";
 import { parseSkillCatalog, SKILL_ASSERTION_TYPE, type SkillCatalog } from "@weldall/sdk";
 import { agentSide } from "../agents/discovery";
 import { appSide } from "../apps/discovery";
+import { automationSide } from "../automations/discovery";
 import {
   CATALOG_SIDE_KINDS,
   SIDE_ITEM,
@@ -70,10 +71,15 @@ export interface CatalogRefreshSource {
   skillDiscoveryEnabled: boolean;
   agentDiscoveryEnabled: boolean;
   appDiscoveryEnabled: boolean;
+  automationDiscoveryEnabled: boolean;
 }
 
 /** Every side besides the skills, in `CATALOG_SIDE_KINDS` order. */
-const SIDES: ReadonlyArray<CatalogSide<CatalogSideKind, unknown>> = [agentSide, appSide];
+const SIDES: ReadonlyArray<CatalogSide<CatalogSideKind, unknown>> = [
+  agentSide,
+  appSide,
+  automationSide,
+];
 
 const sideOn = (source: CatalogRefreshSource, kind: CatalogSideKind): boolean =>
   source[SIDE_SWITCH[kind]];
@@ -84,7 +90,7 @@ class CatalogRefreshError extends Error {
   }
 }
 
-/** What the log calls a refresh: by what it reads (skills, agents, apps, or several of them). */
+/** What the log calls a refresh: by what it reads (skills, agents, apps, automations, or several). */
 const catalogLabel = (source: CatalogRefreshSource): string => {
   const label =
     listing([
@@ -476,7 +482,14 @@ const sideCopyMessage = (kind: CatalogSideKind, copy: SideCopyState): string =>
  * has one) and every other side were stored.
  * `failed`: nothing was stored (the refresh failed as a whole, or the resource changed meanwhile).
  */
-export type CatalogSideFailure = "agents_failed" | "apps_failed" | "agents_and_apps_failed";
+export type CatalogSideFailure =
+  | "agents_failed"
+  | "apps_failed"
+  | "automations_failed"
+  | "agents_and_apps_failed"
+  | "agents_and_automations_failed"
+  | "apps_and_automations_failed"
+  | "agents_and_apps_and_automations_failed";
 export type CatalogRefreshResult = "succeeded" | CatalogSideFailure | "failed";
 
 const capitalized = (value: string) => `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
@@ -530,6 +543,7 @@ export async function refreshCatalog(
           skillDiscoveryEnabled: true,
           agentDiscoveryEnabled: true,
           appDiscoveryEnabled: true,
+          automationDiscoveryEnabled: true,
           version: true,
           key: true,
         },
@@ -559,6 +573,7 @@ export async function refreshCatalog(
           retryCount: true,
           ...sideColumnsSelect("agents"),
           ...sideColumnsSelect("apps"),
+          ...sideColumnsSelect("automations"),
         },
       });
       await tx.discoveredSkill.deleteMany({ where: { catalogId } });
@@ -813,6 +828,7 @@ const refreshSourceSelect = {
   skillDiscoveryEnabled: true,
   agentDiscoveryEnabled: true,
   appDiscoveryEnabled: true,
+  automationDiscoveryEnabled: true,
 } as const satisfies Prisma.DownstreamResourceSelect;
 
 export async function refreshDueCatalogs(
@@ -830,6 +846,7 @@ export async function refreshDueCatalogs(
           { skillDiscoveryEnabled: true },
           { agentDiscoveryEnabled: true },
           { appDiscoveryEnabled: true },
+          { automationDiscoveryEnabled: true },
         ],
       },
     },

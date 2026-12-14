@@ -1,7 +1,6 @@
 import { after } from "next/server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { isAdminEmail } from "@/server/admin/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { resolveLucideIconNode } from "@/server/skills/appearance-icons";
@@ -9,11 +8,9 @@ import { resolveBrandIcon } from "@/server/skills/brand-icons";
 import { refreshDueCatalogs } from "@/server/skills/catalogs";
 import { listVisibleSkills } from "@/server/skills/service";
 import { getSkillRetrievalCountsBySlugs } from "@/server/skills/retrieval-metrics";
-import { agentsOffered } from "@/server/agents/service";
-import { appsOffered } from "@/server/apps/service";
-import { canViewStatistics } from "@/server/statistics/access";
 import { DirectoryHeader } from "../_components/directory-header";
 import { DirectoryUserMenu } from "../_components/directory-user-menu";
+import { directoryMenu } from "../_components/directory-menu";
 import { SkillDirectory } from "../_components/skill-directory";
 
 export const dynamic = "force-dynamic";
@@ -26,12 +23,9 @@ export default async function SkillsPage() {
   if (!session?.user.email) redirect("/login");
 
   after(() => refreshDueCatalogs());
-  const [{ items: skills }, isAdmin, canSeeStatistics, showAgents, showApps] = await Promise.all([
+  const [{ items: skills }, menu] = await Promise.all([
     listVisibleSkills(session.user.email),
-    isAdminEmail(session.user.email),
-    canViewStatistics(session.user.email),
-    agentsOffered(),
-    appsOffered(),
+    directoryMenu(session.user.email),
   ]);
   const retrievalCounts = await getSkillRetrievalCountsBySlugs(skills.map(({ slug }) => slug));
 
@@ -50,13 +44,7 @@ export default async function SkillsPage() {
   return (
     <div className="skill-directory-page">
       <DirectoryHeader logoUrls={logoUrls}>
-        <DirectoryUserMenu
-          email={session.user.email}
-          isAdmin={isAdmin}
-          canViewStatistics={canSeeStatistics}
-          showAgents={showAgents}
-          showApps={showApps}
-        />
+        <DirectoryUserMenu email={session.user.email} {...menu} />
       </DirectoryHeader>
       <main className="skill-directory-main">
         <SkillDirectory retrievalCounts={retrievalCounts} skills={directorySkills} />

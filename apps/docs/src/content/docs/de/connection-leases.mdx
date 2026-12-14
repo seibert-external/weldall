@@ -1,0 +1,95 @@
+---
+title: Verbindungsfreigaben
+description: Den Automations-Dienst die Verbindung einer Person für die Aufrufe nutzen lassen, die sie für eine Automation bestätigt hat.
+---
+
+Eine Automation läuft nach Zeitplan, während niemand am Rechner sitzt. Eine Verbindungsfreigabe lässt den Automations-Dienst die Verbindung einer Person für eine Automationsdatei nutzen: nur für die Aufrufe, die die Person bestätigt hat, je bis zu einem Tageslimit und bis die Freigabe abläuft. Das Provider-Token bleibt auf dem Server; der Dienst ruft den Proxy von Weldall auf. Der Automations-Dienst führt Automationsdateien außerhalb von Weldall nach Zeitplan aus und meldet sich als der eine Maschinen-Client mit `weldall:automations` an.
+
+Freigaben gibt es für Microsoft-365-Connectors.
+
+## Freigaben einschalten
+
+Ein Administrator schaltet Freigaben je Connector im [Manifest](../infrastructure-as-code/) ein:
+
+```yaml
+connectors:
+  microsoft:
+    # ...
+    leases:
+      maxDays: 90
+```
+
+Ohne den Block sind Freigaben aus. Der Block wirkt nur bei einem Connector, dessen Provider Regeln für Freigaben hat, heute Microsoft 365. `maxDays` ist die längste Freigabe, die der Connector erlaubt, von 1 bis 365 Tagen. Der Wert gilt bei der Anfrage; wird er später gesenkt, bleiben bestehende Freigaben, wie sie sind. Genau ein aktiver Machine Client muss den Scope `weldall:automations` haben; sonst antwortet eine Anfrage mit `leases_disabled`.
+
+## Anfragen, bestätigen, widerrufen
+
+```sh
+weldall connections lease-request --input lease.json
+weldall connections leases
+weldall connections lease-revoke <id>
+```
+
+Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, die Anzahl der Tage und die Aufrufe. Weldall antwortet mit einem Link. Die Person öffnet ihn innerhalb von 15 Minuten und bestätigt oder lehnt die Aufrufe so ab, wie Weldall sie gespeichert hat. Eine bestätigte Freigabe läuft die angefragten Tage, höchstens `maxDays`, gerechnet ab der Anfrage, und ersetzt eine ältere Freigabe der Person für dieselbe Automation. Administratoren sehen aktive Freigaben unter **Connection leases** und können sie widerrufen.
+
+Eine Freigabe ist `pending`, `active`, `expired` oder `revoked`. Eine abgelehnte Anfrage ist `revoked`.
+
+Jeder Aufruf besteht aus Methode, Adresse und Tageslimit je UTC-Tag. Eine Anfrage passt zu einem Aufruf, wenn die Herkunft gleich ist und der Pfad Segment für Segment passt; `*` steht für ein oder mehr Zeichen ohne `/` innerhalb eines Segments. Bei Microsoft 365 steht `*` für einen Teil der Adresse, etwa eine ID: Ein Teil, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt (dort ohne Rücksicht auf Groß- und Kleinschreibung), passt nicht zu diesem Aufruf, und der Proxy sucht beim nächsten Aufruf weiter. Andere Namen, die Microsoft als Funktion liest, können an der Stelle eines `*` stehen. Ein Name, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt, etwa eine Liste namens `Delta`, muss in der Adresse selbst stehen. Groß- und Kleinschreibung zählt. Die Adresse eines Aufrufs enthält keine Query.
+
+Ein lesender Aufruf (`GET`) nennt seine Queries in `queries`:
+
+- 1 bis 20 verschiedene Einträge mit je höchstens 20 Namen. Jeder ordnet einem Optionsnamen den genauen Text zu, den ein Lauf sendet, oder `null` für einen Wert, der bei jedem Lauf gewählt wird; `{}` steht für keine Query.
+- Ein Name hat 1 bis 100 druckbare ASCII-Zeichen ohne Leerzeichen und ist nicht `__proto__`. Ein fester Wert hat höchstens 1000 Zeichen.
+- Werte, Titel und Automation-IDs enthalten keine Steuerzeichen, Zeilen- oder Absatztrenner und keine unsichtbaren oder richtungsändernden Zeichen; erlaubt sind das weiche Trennzeichen und die Verbinder U+200C und U+200D.
+- Eine Anfrage nennt höchstens 50 Aufrufe mit je einem Tageslimit von höchstens 10.000. Ein abgelehntes `queries` beantwortet Weldall mit `invalid_request` und der Regel in `error_description`.
+- Eine Anfrage passt zu einem Eintrag, wenn jeder Name, den sie sendet, im Eintrag steht, jeder feste Name mit genau seinem Text vorkommt und kein Name doppelt ist. Eine Option mit dem Wert `null` kann jeden Wert tragen oder fehlen. Namen werden nach dem Prozent-Dekodieren genau verglichen; `expand` oder `$Expand` passen also nicht zu `$expand`, und `+` bleibt ein Plus. Der Proxy sendet die geprüften Namen und Werte, je prozentkodiert, nicht die Schreibweise des Aufrufers.
+- Die Automation kann genau lesen, was diese Aufrufe liefern; ohne `null`-Option nichts daneben. Ein `null` bei `$expand` oder `$select` reicht an verknüpfte Ressourcen und jede Eigenschaft, ein `null` bei `$filter` an die ganze Sammlung.
+
+Ein schreibender Aufruf hat keine Query und keine `queries`.
+
+Die Bestätigungsseite listet die Optionen unter jedem lesenden Aufruf. Eine Mail geht nur an die Empfänger, die die Person bestätigt hat, je eine einfache Adresse, und behält ihre Kopie in den gesendeten Elementen; Betreff und Text sendet die Automation, wie sie will. Der Proxy sendet eine Mail als `application/json` in UTF-8.
+
+## Aufrufe über den Proxy
+
+Der Dienst ruft den Proxy mit einem Maschinen-Token mit `weldall:automations` auf:
+
+```
+<METHOD> /connectors/<connector>
+x-weldall-lease: <leaseId>
+x-weldall-file-hash: <sha256>
+x-weldall-upstream-url: <Adresse mit Query>
+x-correlation-id: <runId>
+```
+
+Die Freigabe nennt die Verbindung; `x-weldall-connection` wird nicht gelesen. Jede Antwort, die der Proxy selbst gibt, trägt `x-weldall-error` mit dem Code. Eine Antwort des Providers trägt ihn nie, auch wenn der Provider ihn sendet.
+
+| `x-weldall-error`                             | Status | Bedeutung                                                      |
+| --------------------------------------------- | ------ | -------------------------------------------------------------- |
+| `lease_revoked`, `lease_expired`              | 403    | Die Freigabe gilt nicht mehr.                                  |
+| `lease_hash_mismatch`                         | 409    | Die Datei weicht von der bestätigten ab.                       |
+| `leases_disabled`, `connection_denied`        | 403    | Freigaben sind aus oder die Verbindung ist nicht verfügbar.    |
+| `reconnect_required`                          | 409    | Die Person muss die Verbindung neu verbinden.                  |
+| `lease_call_denied`, `lease_recipient_denied` | 403    | Die Freigabe erlaubt diesen Aufruf oder Empfänger nicht.       |
+| `lease_limit_reached`, `rate_limit`           | 429    | Ein Tages- oder Minutenlimit ist erreicht.                     |
+| `refresh_failed`                              | 502    | Weldall konnte das Token der Person nicht erneuern.            |
+| `connection_unavailable`, `conflict`          | 409    | Ein anderer Aufruf erneuert oder ändert gerade die Verbindung. |
+| `connector_unavailable`                       | 503    | Weldall konnte den Aufruf nicht abschließen.                   |
+
+`rate_limit` trägt `Retry-After` mit den Sekunden, die in der Minute der Verbindung noch bleiben. `connection_unavailable`, `conflict` und `refresh_failed` kommen, bevor der Aufruf Weldall verlässt: Ein lesender Aufruf darf wiederholt werden, und ein abgelehnter schreibender Aufruf wurde nicht gesendet. Ein 503 `connector_unavailable` kann auch kommen, nachdem Microsoft den Aufruf angenommen hat, ebenso 502 `redirect_denied` und 413 `too_large`: Ein lesender Aufruf darf wiederholt werden, ein schreibender gilt als möglicherweise gesendet.
+
+## Abfrage des Dienstes
+
+```
+GET /api/machine/v1/connection-leases?automationId=<id>
+-> { "leases": [{ "id", "status", "fileHash", "expiresAt", "connector", "owner", "ownerId" }] }
+```
+
+Die Abfrage braucht ein Maschinen-Token mit `weldall:automations` und liefert nur die Freigaben an diese Maschine, die neuesten 200. Offene und abgelehnte Anfragen fehlen. Das Token einer Person bekommt `401`, eine Maschine ohne `weldall:automations` bekommt `403` `insufficient_scope`. Eine Freigabe nach ihrem Datum lautet `expired`, und der Proxy lehnt sie ab.
+
+## Audit
+
+Freigaben stehen unter **Audit logs**:
+
+- `connector.request` für jeden Aufruf mit Freigabe: Akteur ist die Maschine, die Correlation-ID ist die `x-correlation-id`, und die Metadaten enthalten `ownerId`, `authorizationSource: "lease"`, `leaseId` und `automationId`. Jede Ablehnung nennt ihren Code in `leaseError`; eine mit einem `lease_`-Code ist `denied`, auch bei Status 409 und 429. Eine Freigabe-ID, die die Route des Connectors nicht findet, hinterlässt ebenfalls ein `denied`-Ereignis der Maschine.
+- `connector.lifecycle` mit dem Subjekt `connection_lease`, mit `ownerId`, `automationId` und `connectionId`: `lease.grant`, wenn die Person bestätigt, mit dem bestätigten `fileHash`, der `machineClientId` und `expiresAt`; `lease.decline`, wenn die Person eine Anfrage ablehnt; `lease.revoke`, wenn die Person oder ein Administrator widerruft oder eine neue Bestätigung die Freigabe ersetzt, dann mit der neuen Freigabe in `replacedBy`.
+
+Das Audit-Log enthält keine Antwortinhalte, Request-Bodies, Tokens oder Mailinhalte.

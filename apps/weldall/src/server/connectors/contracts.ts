@@ -5,6 +5,7 @@ import { atlassianConfigSchema } from "./providers/atlassian/config";
 import { atlassianMcpConfigSchema } from "./providers/atlassian-mcp/config";
 import { microsoftConfigSchema } from "./providers/microsoft/config";
 import { scopeKeySchema, type ScopeKey } from "../policy/scope-key";
+import type { StoredLeaseCall } from "./core/lease-calls";
 export { ConnectorError } from "./errors";
 
 const identity = mcpConnectorKeySchema;
@@ -44,4 +45,13 @@ export interface ConnectorActor {
 }
 export interface AuthorizedConnectorActor extends ConnectorActor {
   scopeKeys: readonly ScopeKey[];
+  /** Set for a leased call: `scopeKeys` are the owner's. */
+  lease?: {
+    id: string;
+    connectionId: string;
+    ownerId: string;
+    automationId: string;
+    presentedFileHash: string;
+    calls: StoredLeaseCall[];
+  };
 }

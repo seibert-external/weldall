@@ -1,4 +1,8 @@
-import { authenticateConnectorActor, createConnectorErrorResponse } from "@/server/connectors/http";
+import {
+  authenticateConnectorActor,
+  authenticateConnectorLeaseActor,
+  createConnectorErrorResponse,
+} from "@/server/connectors/http";
 import { executeConnectionRequest } from "@/server/connectors/core/execution";
 
 type Context = { params: Promise<{ key: string }> };
@@ -6,8 +10,10 @@ type Context = { params: Promise<{ key: string }> };
 /** Executes one framework-routed request through Weldall's owner-scoped managed connector proxy. */
 async function handleConnectorRoute({ request, context }: { request: Request; context: Context }) {
   try {
-    const actor = await authenticateConnectorActor({ request });
     const { key } = await context.params;
+    const actor = request.headers.has("x-weldall-lease")
+      ? await authenticateConnectorLeaseActor({ request, connectorKey: key })
+      : await authenticateConnectorActor({ request });
     return await executeConnectionRequest({
       request,
       actor,

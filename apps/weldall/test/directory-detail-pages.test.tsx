@@ -40,6 +40,9 @@ vi.mock("../src/server/agents/service", async (importOriginal) => ({
   agentsOffered: vi.fn().mockResolvedValue(true),
   getVisibleAgent: mocks.getVisibleAgent,
 }));
+vi.mock("../src/server/automations/service", () => ({
+  automationsOffered: vi.fn().mockResolvedValue(true),
+}));
 
 import { AppDirectory } from "../src/app/_components/app-directory";
 import AgentPage from "../src/app/agent/[id]/page";
@@ -145,6 +148,17 @@ describe("agent detail page", () => {
     const html = renderToStaticMarkup(await AgentPage({ params }));
     expect(html).toContain('href="weldall-desktop://shared-agent?id=registry.agt_1"');
     expect(html).toMatch(/<h2>Use it<\/h2><p>In the desktop client, on the Agents page\.<\/p>/);
+  });
+
+  it("uses the instance's client URL scheme", async () => {
+    mocks.getVisibleAgent.mockReset().mockResolvedValue(agent);
+    vi.stubEnv("WELDALL_CLIENT_URL_SCHEME", "seibert-desktop");
+    try {
+      const html = renderToStaticMarkup(await AgentPage({ params }));
+      expect(html).toContain('href="seibert-desktop://shared-agent?id=registry.agt_1"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("shows the expiry date, and none when nothing expires", async () => {

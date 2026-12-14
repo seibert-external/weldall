@@ -1,5 +1,6 @@
 import type { ConnectionDisplay, ConnectorSetupDisplay } from "./display";
 import type { ConnectorCapability } from "@weldall/sdk";
+import type { StoredLeaseCall } from "./core/lease-calls";
 
 /** Derived from implemented transport support, never persisted or administrator-configurable. */
 export function connectorCapabilities(provider: ConnectorProvider): ConnectorCapability[] {
@@ -113,6 +114,22 @@ export interface ConnectorProvider {
   resolveUpstreamUrl(
     input: ProviderContext & { requestedUrl: URL; method: string; grant: ProviderGrant },
   ): ProviderUpstreamUrl;
+  /** Rules for connection leases; a provider without them has no leases. */
+  leases?: {
+    /** Validates one requested lease call before the owner confirms it. */
+    prepareCall(call: {
+      method: string;
+      url: string;
+      dailyLimit: number;
+      bodies?: unknown[] | undefined;
+    }): StoredLeaseCall;
+    /** Checks a leased request against its call and returns the body to forward. */
+    authorizeRequest(input: {
+      call: StoredLeaseCall;
+      method: string;
+      body: Uint8Array | undefined;
+    }): Uint8Array | undefined;
+  };
   /** Adds provider authorization after core header filtering. */
   buildUpstreamRequest(input: {
     upstreamUrl: ProviderUpstreamUrl;

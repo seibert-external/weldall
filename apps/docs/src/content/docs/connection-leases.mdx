@@ -1,0 +1,95 @@
+---
+title: Connection leases
+description: Let the automations service use a person's connection for the calls they confirmed for one automation.
+---
+
+An automation runs on a schedule while nobody is at the keyboard. A connection lease lets the automations service use one person's connection for one automation file: only the calls the person confirmed, up to a daily limit each, until the lease expires. The provider token stays on the server; the service calls the Weldall proxy. The automations service runs automation files on a schedule outside Weldall and signs in as the one machine client that holds `weldall:automations`.
+
+Leases are available for Microsoft 365 connectors.
+
+## Turn leases on
+
+An administrator turns leases on per connector in the [manifest](../infrastructure-as-code/):
+
+```yaml
+connectors:
+  microsoft:
+    # ...
+    leases:
+      maxDays: 90
+```
+
+Without the block leases are off. The block takes effect only on a connector whose provider has lease rules, today Microsoft 365. `maxDays` is the longest lease the connector allows, from 1 to 365 days. It applies when a lease is requested; lowering it later leaves existing leases as they are. Exactly one enabled machine client must hold the scope `weldall:automations`; otherwise a request answers `leases_disabled`.
+
+## Request, confirm, revoke
+
+```sh
+weldall connections lease-request --input lease.json
+weldall connections leases
+weldall connections lease-revoke <id>
+```
+
+The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request, and replaces the person's earlier lease for the same automation. Administrators see active leases under **Connection leases** and can revoke them.
+
+A lease is `pending`, `active`, `expired` or `revoked`. A declined request is `revoked`.
+
+Each call is a method, a URL and a daily limit per UTC day. A request matches a call when the origin is the same and the path matches segment by segment; `*` stands for one or more characters other than `/` within a segment. For Microsoft 365, `*` stands for one part of the address, such as an ID: a part that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.` (case does not count there) does not match that call, and the proxy goes on to the next call. Other names Microsoft reads as a function can stand in a `*` position. A name that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.`, such as a list called `Delta`, must stand in the address itself. Case counts. The URL of a call holds no query.
+
+A read call (`GET`) names its queries in `queries`:
+
+- 1 to 20 different entries of at most 20 names each. Each maps an option name to the exact text a run sends, or to `null` for a value chosen at every run; `{}` stands for no query.
+- A name is 1 to 100 printable ASCII characters without a space, and not `__proto__`. A fixed value has at most 1000 characters.
+- Values, titles and automation ids hold no control characters, line or paragraph separators, or invisible or direction-changing characters; the soft hyphen and the joiners U+200C and U+200D are allowed.
+- A request names at most 50 calls, each with a daily limit of at most 10,000. A refused `queries` answers `invalid_request` with the rule in `error_description`.
+- A request fits an entry when every name it sends is in the entry, every fixed name is present with exactly its text, and no name repeats. An option whose value is `null` can carry any value or be left out. Names are compared exactly after percent-decoding, so `expand` or `$Expand` do not fit `$expand`, and `+` stays a plus. The proxy sends the checked names and values, each percent-encoded, not the caller's spelling of the query.
+- The automation can read exactly what these calls return; with no `null` option, nothing next to it. A `null` `$expand` or `$select` reaches related resources and every property, a `null` `$filter` the whole collection.
+
+A write call takes no query and no `queries`.
+
+The confirmation page lists the options under each read call. A mail can go only to the recipients the person confirmed, each one plain address, and keeps its copy in Sent Items; subject and text are whatever the automation sends. The proxy sends a mail as `application/json` in UTF-8.
+
+## Calls through the proxy
+
+The service calls the proxy with a machine token that holds `weldall:automations`:
+
+```
+<METHOD> /connectors/<connector>
+x-weldall-lease: <leaseId>
+x-weldall-file-hash: <sha256>
+x-weldall-upstream-url: <URL with query>
+x-correlation-id: <runId>
+```
+
+The lease names the connection; `x-weldall-connection` is not read. Every answer the proxy gives itself carries `x-weldall-error` with the code. An answer from the provider never carries it, even if the provider sends it.
+
+| `x-weldall-error`                             | Status | Meaning                                               |
+| --------------------------------------------- | ------ | ----------------------------------------------------- |
+| `lease_revoked`, `lease_expired`              | 403    | The lease no longer applies.                          |
+| `lease_hash_mismatch`                         | 409    | The file differs from the one the person confirmed.   |
+| `leases_disabled`, `connection_denied`        | 403    | Leases are off or the connection is not available.    |
+| `reconnect_required`                          | 409    | The person must reconnect the connection.             |
+| `lease_call_denied`, `lease_recipient_denied` | 403    | The lease does not allow this call or recipient.      |
+| `lease_limit_reached`, `rate_limit`           | 429    | A daily or per-minute limit is reached.               |
+| `refresh_failed`                              | 502    | Weldall could not refresh the person's token.         |
+| `connection_unavailable`, `conflict`          | 409    | Another call is refreshing or changed the connection. |
+| `connector_unavailable`                       | 503    | Weldall could not complete the call.                  |
+
+`rate_limit` carries `Retry-After` with the seconds left in the connection's minute. `connection_unavailable`, `conflict` and `refresh_failed` are answered before the call leaves Weldall: a read call may be repeated, and a refused write call was not sent. A 503 `connector_unavailable` can also come after Microsoft took the call, and so can 502 `redirect_denied` and 413 `too_large`: a read call may be repeated, and a write call must be treated as possibly sent.
+
+## The service's lease query
+
+```
+GET /api/machine/v1/connection-leases?automationId=<id>
+-> { "leases": [{ "id", "status", "fileHash", "expiresAt", "connector", "owner", "ownerId" }] }
+```
+
+The query needs a machine token with `weldall:automations` and answers only the leases given to that machine, the newest 200. Open and declined requests are not listed. A person's token gets `401`, a machine without `weldall:automations` gets `403` `insufficient_scope`. A lease past its date reads `expired`, and the proxy refuses it.
+
+## Audit
+
+Leases appear under **Audit logs**:
+
+- `connector.request` for each leased call: the actor is the machine, the correlation ID is the `x-correlation-id`, and the metadata holds `ownerId`, `authorizationSource: "lease"`, `leaseId` and `automationId`. Every refusal names its code in `leaseError`; one with a `lease_` code is `denied`, also at status 409 and 429. A lease id the connector's route cannot find leaves a `denied` event of the machine as well.
+- `connector.lifecycle` on the subject `connection_lease`, with `ownerId`, `automationId` and `connectionId`: `lease.grant` when the person confirms, with the confirmed `fileHash`, the `machineClientId` and `expiresAt`; `lease.decline` when the person declines a request; `lease.revoke` when the owner or an administrator revokes, or a new confirmation replaces the lease, then with the new lease in `replacedBy`.
+
+The audit log holds no response contents, request bodies, tokens or mail contents.

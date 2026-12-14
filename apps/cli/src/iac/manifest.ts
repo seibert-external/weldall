@@ -364,6 +364,7 @@ function validatePrimitive({
       "skillDiscoveryEnabled",
       "agentDiscoveryEnabled",
       "appDiscoveryEnabled",
+      "automationDiscoveryEnabled",
       "requestPrefixes",
       "scopes",
     ],
@@ -397,6 +398,7 @@ function validatePrimitive({
         "skillDiscoveryEnabled",
         "agentDiscoveryEnabled",
         "appDiscoveryEnabled",
+        "automationDiscoveryEnabled",
         "publicKeys",
         "federationSubject",
         "meta",
@@ -506,6 +508,11 @@ function validatePrimitive({
     // The same for app discovery.
     if (object.appDiscoveryEnabled !== undefined && typeof object.appDiscoveryEnabled !== "boolean")
       throw new CliError(`${section}.appDiscoveryEnabled must be boolean`);
+    if (
+      object.automationDiscoveryEnabled !== undefined &&
+      typeof object.automationDiscoveryEnabled !== "boolean"
+    )
+      throw new CliError(`${section}.automationDiscoveryEnabled must be boolean`);
     if (
       canonicalHttpsUrl(
         validateText({ field: "resourceIdentifier", max: 2000 }),
@@ -749,10 +756,11 @@ export function canonicalServerManifest(manifest: Record<string, any>) {
     scopes: canonicalRecords("scopes", (value) => value),
     resources: canonicalRecords(
       "resources",
-      ({ agentDiscoveryEnabled, appDiscoveryEnabled, ...value }) => ({
+      ({ agentDiscoveryEnabled, appDiscoveryEnabled, automationDiscoveryEnabled, ...value }) => ({
         ...value,
         ...(agentDiscoveryEnabled ? { agentDiscoveryEnabled: true } : {}),
         ...(appDiscoveryEnabled ? { appDiscoveryEnabled: true } : {}),
+        ...(automationDiscoveryEnabled ? { automationDiscoveryEnabled: true } : {}),
         skillDiscoveryEnabled: value.skillDiscoveryEnabled ?? false,
         requestPrefixes: canonicalSet(value.requestPrefixes),
         scopes: canonicalSet(value.scopes),

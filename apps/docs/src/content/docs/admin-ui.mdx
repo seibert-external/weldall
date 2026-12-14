@@ -25,7 +25,7 @@ The badge appears on resources, scopes, email and group assignments, group provi
 
 A resource is a service that Weldall issues tokens for. **Create resource** registers its key, name, resource identifier, authorization server, downstream client ID, request prefixes and supported scopes. [How to: Integrate a service](../service-configuration/#2-register-the-resource) explains each field.
 
-Three switches decide whether Weldall trusts the resource to publish skills, shared agents and apps. The **Reload** button fetches them again immediately. A disabled resource is hidden from the CLI and rejected during token exchange. Deleting a resource also removes its request prefixes and everything it published.
+Three switches decide whether Weldall trusts the resource to publish skills, shared agents and apps. The **Reload** button fetches them again immediately. The switch for automations is set through IaC only; the page shows its state, and **Reload** reads the automations too. A disabled resource is hidden from the CLI and rejected during token exchange. Deleting a resource also removes its request prefixes and everything it published.
 
 ## Scopes
 

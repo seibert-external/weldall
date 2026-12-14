@@ -1436,6 +1436,7 @@ describe("IaC database transaction contracts", () => {
       identifier: string,
       agentDiscoveryEnabled?: boolean,
       appDiscoveryEnabled?: boolean,
+      automationDiscoveryEnabled?: boolean,
     ) =>
       parseDesiredState({
         apiVersion: "weldall.dev/v1",
@@ -1451,6 +1452,7 @@ describe("IaC database transaction contracts", () => {
             skillDiscoveryEnabled: false,
             ...(agentDiscoveryEnabled === undefined ? {} : { agentDiscoveryEnabled }),
             ...(appDiscoveryEnabled === undefined ? {} : { appDiscoveryEnabled }),
+            ...(automationDiscoveryEnabled === undefined ? {} : { automationDiscoveryEnabled }),
             requestPrefixes: [identifier],
             scopes: [],
           },
@@ -1522,6 +1524,27 @@ describe("IaC database transaction contracts", () => {
     expect(await appState()).toMatchObject({
       appDiscoveryEnabled: false,
       version: off.version + 2,
+    });
+
+    const automationState = () =>
+      db.downstreamResource.findUniqueOrThrow({
+        where: { key: `${prefix}-api` },
+        select: { automationDiscoveryEnabled: true, version: true, discoveredCatalog: true },
+      });
+    const automationsOff = await automationState();
+    expect(automationsOff).toMatchObject({ automationDiscoveryEnabled: false });
+    await apply(resource(newIdentifier, undefined, undefined, true));
+    expect(await automationState()).toMatchObject({
+      automationDiscoveryEnabled: true,
+      version: automationsOff.version + 1,
+      discoveredCatalog: expect.anything(),
+    });
+    const automationReplan = await planIac(resource(newIdentifier, false, false, true));
+    expect(automationReplan.actions.filter((action) => action.action !== "noop")).toEqual([]);
+    await apply(resource(newIdentifier));
+    expect(await automationState()).toMatchObject({
+      automationDiscoveryEnabled: false,
+      version: automationsOff.version + 2,
     });
   });
 

@@ -20,6 +20,7 @@ type AdminRoute =
   | "resources"
   | "connectors"
   | "connections"
+  | "connection-leases"
   | "machines"
   | "scopes"
   | "assignments"
@@ -35,6 +36,7 @@ type AdminRoute =
 const adminSectionTitles: Record<AdminRoute, string> = {
   connectors: "Connectors",
   connections: "Managed connections",
+  "connection-leases": "Connection leases",
   audit: "Audit logs",
   cli: "CLI",
   machines: "Machine clients",
@@ -61,6 +63,7 @@ export function AdminPageChrome({ children }: { children: ReactNode }) {
   const route = useMemo<AdminRoute>(() => {
     if (pathname.startsWith("/admin/connectors")) return "connectors";
     if (pathname.startsWith("/admin/connections")) return "connections";
+    if (pathname.startsWith("/admin/connection-leases")) return "connection-leases";
     if (pathname.startsWith("/admin/audit")) return "audit";
     if (pathname.startsWith("/admin/client-policies")) return "client-policies";
     if (pathname.startsWith("/admin/cli")) return "cli";

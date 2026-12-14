@@ -135,6 +135,8 @@ const resourceSnapshot = z
     agentDiscoveryEnabled: z.boolean().optional(),
     // Absent in events written before app discovery existed.
     appDiscoveryEnabled: z.boolean().optional(),
+    // Absent in events written before automation discovery existed.
+    automationDiscoveryEnabled: z.boolean().optional(),
     ownerId: z.string().min(1).max(320),
     version: z.number().int().positive(),
   })
@@ -305,7 +307,20 @@ const connectorMetadata = z
     connectorKey: z.string().max(120).optional(),
     toolName: z.string().max(64).optional(),
     ownerId: z.string().max(191).optional(),
-    authorizationSource: z.enum(["owner", "scope"]).optional(),
+    authorizationSource: z.enum(["owner", "scope", "lease"]).optional(),
+    leaseId: z.string().max(191).optional(),
+    automationId: z.string().max(200).optional(),
+    leaseError: z
+      .string()
+      .regex(/^[a-z_]{1,64}$/)
+      .optional(),
+    fileHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    machineClientId: z.string().max(191).optional(),
+    expiresAt: z.string().datetime().optional(),
+    replacedBy: z.string().max(191).optional(),
     actorType: z.enum(["user", "machine"]).optional(),
     actorId: z.string().max(191).optional(),
     clientId: z.string().max(191).optional(),

@@ -214,7 +214,7 @@ app.get("/api/expenses", weldall.protect({ scopes: ["expenses-b:read"] }), (cont
 
 `protect` checks the token and required scopes before the handler runs. `getAuth` tells the handler whether the caller is a user or a machine. Most routes only need their scope policy; check `auth.identity.type` when the response or business logic needs caller details such as an email address or machine client ID.
 
-Machine tokens never contain a user's email address and cannot impersonate a user.
+Machine tokens never contain a user's email address and cannot impersonate a user. A machine with `weldall:automations` uses a person's connection only through a [connection lease](../connection-leases/) that the person confirmed.
 
 ## Rotate or revoke a key
 

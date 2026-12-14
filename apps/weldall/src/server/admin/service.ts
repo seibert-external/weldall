@@ -8,7 +8,11 @@ import {
 import { z } from "zod";
 import { agentCatalogStatus, type AgentCatalogStatus } from "../agents/service";
 import { appCatalogStatus, type AppCatalogStatus } from "../apps/service";
-import { leastHealthy } from "../discovery/catalog-sides";
+import {
+  catalogSideStatus,
+  leastHealthy,
+  type CatalogSideStatus,
+} from "../discovery/catalog-sides";
 import { parseCliLogoUrl } from "../branding";
 import { listAuditEvents, prismaAuditWriter, type AuditEventType } from "../audit/service";
 import {
@@ -46,7 +50,7 @@ const resourceInclude = {
   scopes: { include: { scope: { select: { id: true, key: true } } } },
   requestPrefixes: { orderBy: { urlPrefix: "asc" as const } },
   discoveredCatalog: {
-    include: { _count: { select: { skills: true, agents: true, apps: true } } },
+    include: { _count: { select: { skills: true, agents: true, apps: true, automations: true } } },
   },
   iacBinding: managementBindingInclude,
 } as const;
@@ -216,22 +220,25 @@ export interface ResourceDto {
   skillDiscoveryEnabled: boolean;
   agentDiscoveryEnabled: boolean;
   appDiscoveryEnabled: boolean;
+  automationDiscoveryEnabled: boolean;
   catalogStatus: {
     state: "disabled" | "pending" | "fresh" | "stale" | "expired" | "failed";
     skillCount: number;
     agentCount: number;
     appCount: number;
+    automationCount: number;
     lastAttemptAt: string | null;
     lastSuccessfulRefreshAt: string | null;
     lastFailureCategory: string | null;
     lastFailureAt: string | null;
     /**
-     * The agent and app sides of discovery, each read and failing on its own; null with its switch
-     * off. `state` above is the skill side's; for a resource that discovers no skills it is the
-     * state of its one other side, or the less healthy of both.
+     * The agent, app and automation sides of discovery, each read and failing on its own; null
+     * with its switch off. `state` above is the skill side's; for a resource that discovers no
+     * skills it is the state of its one other side, or the least healthy of them.
      */
     agents: AgentCatalogStatus | null;
     apps: AppCatalogStatus | null;
+    automations: CatalogSideStatus | null;
   } | null;
   version: number;
   scopeIds: string[];
@@ -603,6 +610,8 @@ export async function createResource(
                 skillDiscoveryEnabled: parsed.skillDiscoveryEnabled,
                 agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
                 appDiscoveryEnabled: parsed.appDiscoveryEnabled,
+                // Set through IaC only.
+                automationDiscoveryEnabled: false,
                 scopeKeys: (await validateResourceScopes(tx, parsed.scopeIds)).map(
                   ({ key }) => key,
                 ),
@@ -674,6 +683,8 @@ export async function updateResource(
                 skillDiscoveryEnabled: parsed.skillDiscoveryEnabled,
                 agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
                 appDiscoveryEnabled: parsed.appDiscoveryEnabled,
+                // Set through IaC only, so a save in the UI keeps the stored switch.
+                automationDiscoveryEnabled: current.automationDiscoveryEnabled,
                 scopeKeys: (await validateResourceScopes(tx, parsed.scopeIds)).map(
                   ({ key }) => key,
                 ),
@@ -1270,6 +1281,7 @@ function serializeResource(resource: {
   skillDiscoveryEnabled: boolean;
   agentDiscoveryEnabled: boolean;
   appDiscoveryEnabled: boolean;
+  automationDiscoveryEnabled: boolean;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -1295,7 +1307,13 @@ function serializeResource(resource: {
     appsLastFailureCategory: string | null;
     appsLastFailureAt: Date | null;
     appsSkippedCount: number;
-    _count: { skills: number; agents: number; apps: number };
+    automationsSourceResourceVersion: number | null;
+    automationsLastSuccessfulRefreshAt: Date | null;
+    automationsStaleAfter: Date | null;
+    automationsLastFailureCategory: string | null;
+    automationsLastFailureAt: Date | null;
+    automationsSkippedCount: number;
+    _count: { skills: number; agents: number; apps: number; automations: number };
   } | null;
   iacBinding?: {
     address: string;
@@ -1308,9 +1326,15 @@ function serializeResource(resource: {
     catalog && resource.agentDiscoveryEnabled ? agentCatalogStatus(resource, catalog, now) : null;
   const appStatus =
     catalog && resource.appDiscoveryEnabled ? appCatalogStatus(resource, catalog, now) : null;
-  const sideStates = [agentStatus, appStatus].flatMap((status) => (status ? [status.state] : []));
+  const automationStatus =
+    catalog && resource.automationDiscoveryEnabled
+      ? catalogSideStatus("automations", resource, catalog, now)
+      : null;
+  const sideStates = [agentStatus, appStatus, automationStatus].flatMap((status) =>
+    status ? [status.state] : [],
+  );
   // Without a skill side the other sides are the whole of discovery, so their state is the
-  // resource's: that of the one side, or the less healthy of both.
+  // resource's: that of the one side, or the least healthy of them.
   const catalogState =
     resource.enabled && !resource.skillDiscoveryEnabled && sideStates.length
       ? leastHealthy(sideStates)
@@ -1318,7 +1342,8 @@ function serializeResource(resource: {
           !(
             resource.skillDiscoveryEnabled ||
             resource.agentDiscoveryEnabled ||
-            resource.appDiscoveryEnabled
+            resource.appDiscoveryEnabled ||
+            resource.automationDiscoveryEnabled
           )
         ? "disabled"
         : !catalog?.lastSuccessfulRefreshAt
@@ -1343,6 +1368,7 @@ function serializeResource(resource: {
     skillDiscoveryEnabled: resource.skillDiscoveryEnabled,
     agentDiscoveryEnabled: resource.agentDiscoveryEnabled,
     appDiscoveryEnabled: resource.appDiscoveryEnabled,
+    automationDiscoveryEnabled: resource.automationDiscoveryEnabled,
     catalogStatus: catalog
       ? {
           state: catalogState,
@@ -1350,12 +1376,14 @@ function serializeResource(resource: {
           skillCount: resource.skillDiscoveryEnabled ? catalog._count.skills : 0,
           agentCount: resource.agentDiscoveryEnabled ? catalog._count.agents : 0,
           appCount: resource.appDiscoveryEnabled ? catalog._count.apps : 0,
+          automationCount: resource.automationDiscoveryEnabled ? catalog._count.automations : 0,
           lastAttemptAt: catalog.lastAttemptAt?.toISOString() ?? null,
           lastSuccessfulRefreshAt: catalog.lastSuccessfulRefreshAt?.toISOString() ?? null,
           lastFailureCategory: catalog.lastFailureCategory,
           lastFailureAt: catalog.lastFailureAt?.toISOString() ?? null,
           agents: agentStatus,
           apps: appStatus,
+          automations: automationStatus,
         }
       : null,
     version: resource.version,
