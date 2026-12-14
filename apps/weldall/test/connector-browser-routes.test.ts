@@ -19,6 +19,8 @@ vi.mock("../src/server/connectors/core/connections", () => ({
 import { GET as googleCallback } from "../src/app/api/connectors/google/callback/route";
 import { GET as atlassianCallback } from "../src/app/api/connectors/atlassian/callback/route";
 import { GET as microsoftCallback } from "../src/app/api/connectors/microsoft/callback/route";
+import { GET as mcpCallback } from "../src/app/api/connectors/mcp/callback/route";
+import { GET as atlassianMcpCallback } from "../src/app/api/connectors/atlassian-mcp/callback/route";
 import { POST as submit } from "../src/app/api/connectors/setup/[id]/route";
 import { WELDALL_ISSUER } from "../src/server/oauth/constants";
 import { EnvelopeEncryptionError } from "../src/server/connectors/envelope-errors";
@@ -96,6 +98,7 @@ describe.each([
       state: "state",
       code: "code",
       cancelled: false,
+      callbackPath: `/api/connectors/${type}/callback`,
     });
     expect(response.headers.get("location")).toBe(`${WELDALL_ISSUER}/connections/result/success`);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -133,6 +136,7 @@ describe.each([
       state: "state",
       code: null,
       cancelled: true,
+      callbackPath: `/api/connectors/${type}/callback`,
     });
     expect(response.headers.get("location")).toMatch(/\/cancelled$/);
   });
@@ -167,4 +171,16 @@ describe.each([
     expect(untrusted.status).toBe(403);
     expect(mocks.submitScopeSelection).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  ["mcp", mcpCallback],
+  ["atlassian-mcp", atlassianMcpCallback],
+] as const)("completes the %s callback with its own route path", async (type, callback) => {
+  await callback(
+    new Request(`${WELDALL_ISSUER}/api/connectors/${type}/callback?state=state&code=code`),
+  );
+  expect(mocks.completeConnection).toHaveBeenCalledWith(
+    expect.objectContaining({ callbackPath: `/api/connectors/${type}/callback` }),
+  );
 });

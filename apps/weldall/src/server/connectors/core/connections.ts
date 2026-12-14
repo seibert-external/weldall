@@ -566,11 +566,13 @@ export async function completeConnection({
   state,
   code,
   cancelled,
+  callbackPath,
 }: {
   browser: Pick<ConnectorActor, "id">;
   state: string;
   code: string | null;
   cancelled: boolean;
+  callbackPath: string;
 }) {
   const pending = await db.connectionAuthorization.findUnique({
     where: { stateHash: hashValue(state) },
@@ -584,7 +586,9 @@ export async function completeConnection({
     !pending.owner.emailVerified ||
     pending.status !== "AUTHORIZING" ||
     pending.expiresAt <= new Date() ||
-    pending.connectorVersion !== pending.connector.version
+    pending.connectorVersion !== pending.connector.version ||
+    // A code received on another provider's route must not reach this connector's token endpoint.
+    callbackPath !== new URL(buildCallbackUrl(pending.connector)).pathname
   )
     throw new ConnectorError("stale_attempt", "Authorization expired or already used.", 409);
   assertConnectionOwner({ ownerId: pending.ownerId, actorId: browser.id });

@@ -297,7 +297,13 @@ afterEach(() => {
 });
 const setup = () => submitScopeSelection({ actor, id: attempt.id, selection });
 const complete = () =>
-  completeConnection({ browser: actor, state, code: "code", cancelled: false });
+  completeConnection({
+    browser: actor,
+    state,
+    code: "code",
+    cancelled: false,
+    callbackPath: "/api/connectors/google/callback",
+  });
 const execute = () =>
   executeConnectionRequest({
     actor,

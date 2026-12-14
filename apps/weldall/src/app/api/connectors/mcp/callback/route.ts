@@ -24,6 +24,7 @@ export async function GET(request: Request) {
         state,
         code: query.has("error") ? null : query.get("code"),
         cancelled: query.get("error") === "access_denied",
+        callbackPath: new URL(request.url).pathname,
       });
     }
     return new Response(null, {

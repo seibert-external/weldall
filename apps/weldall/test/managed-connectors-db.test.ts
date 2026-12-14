@@ -98,10 +98,11 @@ const actor = {
   email: `${prefix}@example.com`,
   scopeKeys: [],
 };
+const callbackPath = "/api/connectors/google/callback";
 /** Existing lifecycle cases return as the authenticated setup owner. */
 const completeConnection = (
-  input: Omit<Parameters<typeof completeBrowserConnection>[0], "browser">,
-) => completeBrowserConnection({ ...input, browser: actor });
+  input: Omit<Parameters<typeof completeBrowserConnection>[0], "browser" | "callbackPath">,
+) => completeBrowserConnection({ ...input, browser: actor, callbackPath });
 const read = "https://www.googleapis.com/auth/gmail.readonly",
   calendar = "https://www.googleapis.com/auth/calendar.readonly";
 const selected = [...requiredScopes, calendar];
@@ -427,6 +428,7 @@ describe.skipIf(!approvedTarget)(
             state,
             code: "code",
             cancelled,
+            callbackPath,
           }),
         ).rejects.toMatchObject({ code: "not_found", status: 404 });
       expect(completeGoogle).not.toHaveBeenCalled();
@@ -442,6 +444,28 @@ describe.skipIf(!approvedTarget)(
       });
       expect(await completeConnection({ state, code: "code", cancelled: false })).toBe("success");
       expect(completeGoogle).toHaveBeenCalledOnce();
+    });
+
+    it("rejects a callback on another provider's route before exchanging a code", async () => {
+      const f = await fixture();
+      const { state } = await authorize({ key: f.key, name: f.key });
+      await expect(
+        completeBrowserConnection({
+          browser: actor,
+          state,
+          code: "code",
+          cancelled: false,
+          callbackPath: "/api/connectors/mcp/callback",
+        }),
+      ).rejects.toMatchObject({ code: "stale_attempt" });
+      expect(completeGoogle).not.toHaveBeenCalled();
+
+      vi.mocked(completeGoogle).mockResolvedValueOnce({
+        accountId: "owner-account",
+        accountName: "owner@example.com",
+        credentials: credentials(),
+      });
+      expect(await completeConnection({ state, code: "code", cancelled: false })).toBe("success");
     });
 
     it("retains unverified identity tokens only for explicit revocation and retries failed cleanup", async () => {
