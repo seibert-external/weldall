@@ -12,6 +12,7 @@ const requiredScopeKeys = z
   .array(scopeKeySchema)
   .max(100)
   .transform((values) => [...new Set(values)].sort());
+const leasesSchema = z.object({ maxDays: z.number().int().min(1).max(365) }).strict();
 const connectorBase = z
   .object({
     key: identity,
@@ -19,6 +20,7 @@ const connectorBase = z
     enabled: z.boolean(),
     envelopeProvider: z.enum(["LOCAL_ENV", "OPENBAO"]),
     requiredScopes: requiredScopeKeys,
+    leases: leasesSchema.optional(),
   })
   .strict();
 export const connectorConfig = z.discriminatedUnion("type", [

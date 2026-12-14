@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { db, IAC_SCOPE_KEY, Prisma } from "@weldall/db";
 import { calculateJwkThumbprint } from "jose";
-import { generateEs256KeyPair } from "@weldall/sdk";
+import { generateEs256KeyPair, requestMachineToken } from "@weldall/sdk";
 import { digest, parseDesiredState } from "../src/server/iac/contracts";
 import {
   applyIac,
@@ -27,6 +27,13 @@ import {
   deleteGroupProvider,
   updateGroupProvider,
 } from "../src/server/group-providers/service";
+import {
+  deleteConnectorConfiguration,
+  runConnectorTransaction,
+} from "../src/server/connectors/configuration";
+import { deleteConnectionState } from "../src/server/connectors/core/deletion";
+import { WELDALL_ISSUER, WELDALL_RESOURCE } from "../src/server/oauth/constants";
+import { tokenFacade } from "../src/server/oauth/facade";
 
 const runId = randomUUID().replaceAll("-", "");
 const prefix = `iacdb-${runId}`;
@@ -37,6 +44,29 @@ const actor: MutationActor = {
   requestId: `${prefix}-request`,
   source: "weldall_up",
 };
+/** The apply runner registered by an earlier test. */
+async function applyRunner(requestId: string): Promise<IacActor> {
+  const runner = await db.machineClient.findUniqueOrThrow({
+    where: { clientId: `${prefix}-apply-runner` },
+    include: { keys: true },
+  });
+  const [key] = runner.keys;
+  return { clientId: runner.clientId, keyId: key!.kid, keyThumbprint: key!.thumbprint, requestId };
+}
+async function applyManifest(manifest: ReturnType<typeof parseDesiredState>, iacActor: IacActor) {
+  const plan = await planIac(manifest);
+  expect(plan.blockers).toEqual([]);
+  await applyIac(
+    {
+      manifest,
+      plannedRevision: plan.revision,
+      configDigest: plan.configDigest,
+      planDigest: plan.digest,
+      operationId: randomUUID(),
+    },
+    iacActor,
+  );
+}
 
 afterAll(async () => {
   if (originalCliLogoUrls)
@@ -686,6 +716,170 @@ describe("IaC database transaction contracts", () => {
       iacActor,
     );
     await expect(db.skill.findUnique({ where: { slug: `${prefix}.review` } })).resolves.toBeNull();
+  });
+
+  it("leaves an unchanged connector alone on a second apply, with and without leases", async () => {
+    const iacActor = await applyRunner(`${prefix}-leases-noop`);
+    const connector = (key: string) => ({
+      key,
+      name: "Google",
+      type: "google",
+      enabled: false,
+      envelopeProvider: "LOCAL_ENV",
+      requiredScopes: [],
+      provider: {
+        clientId: "test.apps.googleusercontent.com",
+        allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+        defaultScopes: [],
+      },
+    });
+    const off = `${prefix}-leases-off`;
+    const on = `${prefix}-leases-on`;
+    const manifest = parseDesiredState({
+      apiVersion: "weldall.dev/v1",
+      workspace: { id: randomUUID(), name: off, issuer: "https://weldall.example.com" },
+      connectors: {
+        off: connector(off),
+        on: { ...connector(on), leases: { maxDays: 30 } },
+      },
+    });
+    await applyManifest(manifest, iacActor);
+    const versions = async () =>
+      (
+        await db.connector.findMany({ where: { key: { in: [off, on] } }, orderBy: { key: "asc" } })
+      ).map(({ key, version }) => [key, version]);
+    const first = await versions();
+    await applyManifest(manifest, iacActor);
+    expect(await versions()).toEqual(first);
+  });
+
+  it("writes connector lease columns and deletes leases with their connection or connector", async () => {
+    const iacActor = await applyRunner(`${prefix}-leases-request`);
+    const key = `${prefix}-leases`;
+    const manifest = parseDesiredState({
+      apiVersion: "weldall.dev/v1",
+      workspace: { id: randomUUID(), name: key, issuer: "https://weldall.example.com" },
+      connectors: {
+        google: {
+          key,
+          name: "Google",
+          type: "google",
+          enabled: false,
+          envelopeProvider: "LOCAL_ENV",
+          requiredScopes: [],
+          provider: {
+            clientId: "test.apps.googleusercontent.com",
+            allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+            defaultScopes: [],
+          },
+          leases: { maxDays: 120 },
+        },
+      },
+    });
+    await applyManifest(manifest, iacActor);
+    const connector = await db.connector.findUniqueOrThrow({ where: { key } });
+    expect(connector).toMatchObject({ leaseMaxDays: 120 });
+    expect((await planIac(manifest)).actions[0]?.action).toBe("noop");
+
+    const owner = await db.user.create({
+      data: {
+        id: `${prefix}-lease-owner`,
+        name: "Lease owner",
+        email: `${runId}-lease-owner@example.com`,
+        emailVerified: true,
+      },
+    });
+    const machine = await db.machineClient.findUniqueOrThrow({
+      where: { clientId: `${prefix}-apply-runner` },
+    });
+    const leaseIds: string[] = [];
+    const leasedConnection = async (name: string) => {
+      const connection = await db.connection.create({
+        data: {
+          ownerId: owner.id,
+          connectorId: connector.id,
+          name,
+          accountId: name,
+          accountName: `${name}@example.com`,
+          providerSelection: {},
+          providerGrant: {},
+        },
+      });
+      const lease = await db.connectionLease.create({
+        data: {
+          id: randomUUID(),
+          connectionId: connection.id,
+          ownerId: owner.id,
+          machineClientId: machine.id,
+          automationId: "finance/open-invoices",
+          title: "Open invoices",
+          fileHash: "0".repeat(64),
+          calls: [],
+          status: "ACTIVE",
+          confirmBy: new Date(),
+          days: 90,
+          usages: { create: { callIndex: 0, day: new Date("2026-12-12"), count: 1 } },
+        },
+      });
+      leaseIds.push(lease.id);
+      return connection;
+    };
+    const connectorActor = { id: actor.id, requestId: actor.requestId, type: "machine" as const };
+    const first = await leasedConnection("first");
+    await runConnectorTransaction((tx) =>
+      deleteConnectionState({ tx, target: { connectionId: first.id }, actor: connectorActor }),
+    );
+    await expect(db.connectionLease.count({ where: { id: leaseIds[0] } })).resolves.toBe(0);
+    await leasedConnection("second");
+    await runConnectorTransaction((tx) =>
+      deleteConnectorConfiguration({
+        tx,
+        id: connector.id,
+        version: connector.version,
+        actor: connectorActor,
+      }),
+    );
+    await expect(db.connectionLease.count({ where: { id: { in: leaseIds } } })).resolves.toBe(0);
+    await expect(
+      db.connectionLeaseUsage.count({ where: { leaseId: { in: leaseIds } } }),
+    ).resolves.toBe(0);
+  });
+
+  it("issues a weldall:automations machine token without weldall:mcp", async () => {
+    const iacActor = await applyRunner(`${prefix}-automations-request`);
+    const keys = await generateEs256KeyPair();
+    const clientId = `${prefix}-automations`;
+    await applyManifest(
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace: {
+          id: randomUUID(),
+          name: `${prefix}-automations`,
+          issuer: "https://weldall.example.com",
+        },
+        machines: {
+          automations: {
+            clientId,
+            name: "Automations",
+            enabled: true,
+            publicKeys: { current: keys.publicJwk },
+            resources: [],
+            scopes: ["weldall:automations"],
+          },
+        },
+      }),
+      iacActor,
+    );
+    const token = await requestMachineToken({
+      issuer: WELDALL_ISSUER,
+      resource: WELDALL_RESOURCE,
+      clientId,
+      kid: "current",
+      key: keys,
+      scopes: ["weldall:automations"],
+      fetch: async (url, init) => tokenFacade(new Request(url, init)),
+    });
+    expect(token.scope).toBe("weldall:automations");
   });
 
   it("keeps a unique live federation subject through legacy applies and key rotation; null and deletion release it", async () => {
