@@ -308,6 +308,7 @@ export async function listConnectors(actor: AuthorizedConnectorActor) {
       name: connector.name,
       type: getConnectorProvider(connector.providerType).type,
       capabilities: connectorCapabilities(getConnectorProvider(connector.providerType)),
+      ...(getConnectorProvider(connector.providerType).standalone ? { standalone: true } : {}),
       requiredScopes: getConnectorRequiredScopeKeys(connector),
       ...getConnectorProvider(connector.providerType).describeSetup({
         config: connector.providerConfig,

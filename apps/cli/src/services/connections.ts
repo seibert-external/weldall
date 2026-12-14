@@ -30,6 +30,8 @@ export interface ConnectorSummary {
   key: string;
   name: string;
   type: string;
+  /** Set when every connector of this type is a different service. Absent otherwise. */
+  standalone?: boolean;
   requiredScopes: string[];
   scopes: ConnectorScopeSummary[];
   defaultScopes: string[];
@@ -170,6 +172,7 @@ const isConnectorSummary = (value: unknown): value is ConnectorSummary =>
   typeof value.key === "string" &&
   typeof value.name === "string" &&
   typeof value.type === "string" &&
+  (value.standalone === undefined || typeof value.standalone === "boolean") &&
   (value.capabilities === undefined ||
     connectorCapabilitiesSchema.safeParse(value.capabilities).success) &&
   isStringArray(value.requiredScopes) &&

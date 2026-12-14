@@ -284,9 +284,9 @@ describe.skipIf(!approved)(
         name: f.connector.name,
         capabilities: ["mcp"],
       });
-      expect((await listConnectors(actor)).find((c) => c.key === f.connector.key)).toMatchObject({
-        capabilities: ["mcp"],
-      });
+      const row = (await listConnectors(actor)).find((c) => c.key === f.connector.key);
+      expect(row).toMatchObject({ capabilities: ["mcp"] });
+      expect(row).not.toHaveProperty("standalone");
       expect((await listConnections(actor)).find((c) => c.id === f.connection.id)).toMatchObject({
         capabilities: ["mcp"],
       });
@@ -1063,6 +1063,10 @@ describe.skipIf(!approved)(
         return fetch(upstream.endpoint, { ...init, headers });
       });
       try {
+        expect((await listConnectors(actor)).find((c) => c.key === f.connector.key)).toMatchObject({
+          type: "mcp",
+          standalone: true,
+        });
         expect(await f.call("tools")).toMatchObject({
           tools: [{ name: "fixture.read" }, { name: "fixture.write" }],
         });
