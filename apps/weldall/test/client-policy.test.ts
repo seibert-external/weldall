@@ -120,6 +120,28 @@ describe("client policy", () => {
     expect(clientPolicySchema.safeParse({ version: 1, modelAccess }).success).toBe(false);
   });
 
+  it("lets a group's models of another list replace the endpoint's own models", () => {
+    const model = (name: string) => ({ name, context_limit: 1, supports_vision: false });
+    const endpoint = {
+      endpoint: "https://vllm.example.com/v1",
+      api: "openai" as const,
+      credential: "user" as const,
+    };
+    const modelAccess = { ...endpoint, provider: "org", models: [model("a"), model("b")] };
+    const own = mergeClientPolicies({ version: 1, modelAccess }, [
+      { version: 1, models: { provider: "org", allowed: [model("a"), model("b")] } },
+    ]);
+    expect(own.modelAccess).toEqual(modelAccess);
+    for (const models of [
+      { provider: "org", allowed: [model("a")] },
+      { provider: "other", allowed: [model("a"), model("b")] },
+    ]) {
+      const merged = mergeClientPolicies({ version: 1, modelAccess }, [{ version: 1, models }]);
+      expect(merged.modelAccess).toEqual(endpoint);
+      expect(merged.models).toEqual(models);
+    }
+  });
+
   it("rejects a model key in a group policy", () => {
     const modelKey = { url: "https://vllm.example.com/key", hosts: ["vllm.example.com"] };
     expect(clientPolicySchema.safeParse({ version: 1, modelKey }).success).toBe(false);

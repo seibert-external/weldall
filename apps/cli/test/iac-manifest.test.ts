@@ -166,6 +166,30 @@ describe("native YAML workspaces", () => {
     });
   });
 
+  it("accepts an endpoint's own provider and models, and refuses one without the other", async () => {
+    const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
+    const policy = (extra: string) =>
+      'cli:\n  logoUrl: ""\n  policy:\n    version: 1\n    modelAccess:\n' +
+      "      endpoint: https://litellm.example.com/v1\n      api: openai\n      credential: user\n" +
+      extra;
+    const models =
+      "      models:\n        - name: big\n          context_limit: 1048576\n          supports_vision: true\n";
+    await workspace(root, policy("      provider: org\n" + models));
+    const loaded = await loadWorkspace(root);
+    expect(serverManifest(loaded.manifest, newLock(loaded.manifest)).cli?.policy).toEqual({
+      version: 1,
+      modelAccess: {
+        endpoint: "https://litellm.example.com/v1",
+        api: "openai",
+        credential: "user",
+        provider: "org",
+        models: [{ name: "big", context_limit: 1048576, supports_vision: true }],
+      },
+    });
+    await workspace(root, policy(models));
+    await expect(loadWorkspace(root)).rejects.toThrow(/cli.policy/);
+  });
+
   it("sends a null default policy to clear it", async () => {
     const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
     await workspace(root, 'cli:\n  logoUrl: ""\n  policy: null\n');
