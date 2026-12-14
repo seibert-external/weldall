@@ -45,12 +45,12 @@ function reportOpenBaoTokenRenewal(outcome: OpenBaoTokenRenewal): void {
   if (outcome.ok)
     logger.info(
       { event: "connector.openbao_token.renewed", ttlSeconds: outcome.ttlSeconds },
-      "OpenBao token renewed",
+      "Renewed the OpenBao deployment token",
     );
   else
     logger.warn(
       { event: "connector.openbao_token.renewal_failed", reason: outcome.reason },
-      "OpenBao token renewal failed",
+      "Failed to renew the OpenBao deployment token",
     );
 }
 

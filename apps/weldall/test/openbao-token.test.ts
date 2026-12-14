@@ -118,7 +118,7 @@ describe("OpenBao token renewal schedule", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(info).toHaveBeenCalledExactlyOnceWith(
       { event: "connector.openbao_token.renewed", ttlSeconds: 2_592_000 },
-      "OpenBao token renewed",
+      "Renewed the OpenBao deployment token",
     );
     await vi.advanceTimersByTimeAsync(DAY_MS - 1);
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -129,13 +129,25 @@ describe("OpenBao token renewal schedule", () => {
     expect(logged()).not.toContain(token);
   });
 
+  it("words its log messages so the logger's credential masking leaves them readable", () => {
+    // The app logger redacts "token <word>" in any string, so the noun must end the message.
+    const masked = /\b(?:Bearer|DPoP|Token)\s+[A-Za-z0-9._~+/=-]+/i;
+    fetcher.mockImplementationOnce(async () => new Response("private", { status: 503 }));
+    startOpenBaoTokenRenewal();
+    return vi.advanceTimersByTimeAsync(3_600_000).then(() => {
+      const messages = [...info.mock.calls, ...warn.mock.calls].map(([, message]) => message);
+      expect(messages).toHaveLength(2);
+      for (const message of messages) expect(message).not.toMatch(masked);
+    });
+  });
+
   it("retries a transient failure within the hour and recovers without a restart", async () => {
     fetcher.mockRejectedValueOnce(new TypeError("private network detail"));
     startOpenBaoTokenRenewal();
     await vi.advanceTimersByTimeAsync(0);
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       { event: "connector.openbao_token.renewal_failed", reason: "openbao_unavailable" },
-      "OpenBao token renewal failed",
+      "Failed to renew the OpenBao deployment token",
     );
     await vi.advanceTimersByTimeAsync(HOUR_MS);
     expect(fetcher).toHaveBeenCalledTimes(2);
@@ -170,7 +182,7 @@ describe("OpenBao token renewal schedule", () => {
     await vi.advanceTimersByTimeAsync(DAY_MS);
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       { event: "connector.openbao_token.renewal_failed", reason: "openbao_configuration_invalid" },
-      "OpenBao token renewal failed",
+      "Failed to renew the OpenBao deployment token",
     );
     expect(fetcher).not.toHaveBeenCalled();
   });
