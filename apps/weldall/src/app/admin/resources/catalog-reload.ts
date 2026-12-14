@@ -2,11 +2,15 @@ import type { ResourceDto } from "@/server/admin/service";
 import type { ResourceCatalogRefreshOutcome } from "@/server/skills/catalogs";
 import { listing } from "@/lib/listing";
 
-type SideKind = "agents" | "apps";
-const SIDE_KINDS: readonly SideKind[] = ["agents", "apps"];
-const ITEM: Record<SideKind, string> = { agents: "agent", apps: "app" };
+type SideKind = "agents" | "apps" | "automations";
+const SIDE_KINDS: readonly SideKind[] = ["agents", "apps", "automations"];
+export const SIDE_ITEM = {
+  agents: "agent",
+  apps: "app",
+  automations: "automation",
+} as const satisfies Record<SideKind, string>;
 
-/** The sides a reload left as they were (`agents_failed`, `apps_failed`, `agents_and_apps_failed`). */
+/** The sides a reload left as they were (`agents_failed`, `agents_and_apps_failed`, ...). */
 export const failedSides = (outcome: ResourceCatalogRefreshOutcome): SideKind[] =>
   outcome.endsWith("_failed") && outcome !== "failed"
     ? SIDE_KINDS.filter((kind) => outcome.split("_").includes(kind))
@@ -16,12 +20,16 @@ export const failedSides = (outcome: ResourceCatalogRefreshOutcome): SideKind[] 
 export const reloadedKinds = (
   resource: Pick<
     ResourceDto,
-    "skillDiscoveryEnabled" | "agentDiscoveryEnabled" | "appDiscoveryEnabled"
+    | "skillDiscoveryEnabled"
+    | "agentDiscoveryEnabled"
+    | "appDiscoveryEnabled"
+    | "automationDiscoveryEnabled"
   >,
 ): string[] => [
   ...(resource.skillDiscoveryEnabled ? ["skills"] : []),
   ...(resource.agentDiscoveryEnabled ? ["agents"] : []),
   ...(resource.appDiscoveryEnabled ? ["apps"] : []),
+  ...(resource.automationDiscoveryEnabled ? ["automations"] : []),
 ];
 
 /**
@@ -33,7 +41,11 @@ export function sideReloadFailureDetail(
   resource:
     | Pick<
         ResourceDto,
-        "skillDiscoveryEnabled" | "agentDiscoveryEnabled" | "appDiscoveryEnabled" | "catalogStatus"
+        | "skillDiscoveryEnabled"
+        | "agentDiscoveryEnabled"
+        | "appDiscoveryEnabled"
+        | "automationDiscoveryEnabled"
+        | "catalogStatus"
       >
     | null
     | undefined,
@@ -55,5 +67,5 @@ export function sideReloadFailureDetail(
             : `People keep seeing the last copy of the ${kind}. `;
     })
     .join("");
-  return `${done}${copies}See the ${listing(failed.map((kind) => ITEM[kind]))} discovery status for details`;
+  return `${done}${copies}See the ${listing(failed.map((kind) => SIDE_ITEM[kind]))} discovery status for details`;
 }

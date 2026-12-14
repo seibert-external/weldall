@@ -683,6 +683,35 @@ describe("admin scope service", () => {
     ).resolves.toMatchObject({ id: scope.id });
   });
 
+  it("keeps the automation switch, which only IaC sets, when an administrator saves a resource", async () => {
+    const scope = await db.scope.findUniqueOrThrow({ where: { key: "expenses:read" } });
+    const created = await createResource(resourceInput("automations", scope.id), primaryActor);
+    const switchedOn = await db.downstreamResource.update({
+      where: { id: created.id },
+      data: { automationDiscoveryEnabled: true },
+    });
+    await updateResource(
+      {
+        id: created.id,
+        name: "Renamed",
+        authorizationServer: created.authorizationServer,
+        downstreamClientId: created.downstreamClientId,
+        enabled: true,
+        skillDiscoveryEnabled: false,
+        agentDiscoveryEnabled: false,
+        appDiscoveryEnabled: false,
+        scopeIds: [scope.id],
+        requestPrefixes: created.requestPrefixes,
+        expectedVersion: switchedOn.version,
+      },
+      primaryActor,
+    );
+    await expect(
+      db.downstreamResource.findUniqueOrThrow({ where: { id: created.id } }),
+    ).resolves.toMatchObject({ name: "Renamed", automationDiscoveryEnabled: true });
+    await deleteResource({ id: created.id, expectedVersion: switchedOn.version + 1 }, primaryActor);
+  });
+
   it("deletes a resource and its discovered catalog with an audit event", async () => {
     const scope = await db.scope.findUniqueOrThrow({
       where: { key: "expenses:read" },

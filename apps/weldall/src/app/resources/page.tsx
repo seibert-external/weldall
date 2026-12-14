@@ -1,15 +1,12 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { isAdminEmail } from "@/server/admin/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { listDirectoryResources } from "@/server/directory/search";
-import { agentsOffered } from "@/server/agents/service";
-import { appsOffered } from "@/server/apps/service";
-import { canViewStatistics } from "@/server/statistics/access";
 import { DirectoryHeader } from "../_components/directory-header";
 import { ResourceDirectoryTable } from "../_components/directory-table";
 import { DirectoryUserMenu } from "../_components/directory-user-menu";
+import { directoryMenu } from "../_components/directory-menu";
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +21,9 @@ export default async function ResourcesPage({
   ]);
   if (!session?.user.email) redirect("/login");
 
-  const [resources, isAdmin, canSeeStatistics, showAgents, showApps, params] = await Promise.all([
+  const [resources, menu, params] = await Promise.all([
     listDirectoryResources(),
-    isAdminEmail(session.user.email),
-    canViewStatistics(session.user.email),
-    agentsOffered(),
-    appsOffered(),
+    directoryMenu(session.user.email),
     searchParams,
   ]);
   const selectedKey = typeof params.resource === "string" ? params.resource : undefined;
@@ -37,13 +31,7 @@ export default async function ResourcesPage({
   return (
     <div className="public-page">
       <DirectoryHeader logoUrls={logoUrls}>
-        <DirectoryUserMenu
-          email={session.user.email}
-          isAdmin={isAdmin}
-          canViewStatistics={canSeeStatistics}
-          showAgents={showAgents}
-          showApps={showApps}
-        />
+        <DirectoryUserMenu email={session.user.email} {...menu} />
       </DirectoryHeader>
       <main className="public-page-main">
         <ResourceDirectoryTable resources={resources} selectedKey={selectedKey} />

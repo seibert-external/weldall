@@ -731,6 +731,7 @@ async function upsertObject({
       skillDiscoveryEnabled: state.skillDiscoveryEnabled,
       agentDiscoveryEnabled: state.agentDiscoveryEnabled === true,
       appDiscoveryEnabled: state.appDiscoveryEnabled === true,
+      automationDiscoveryEnabled: state.automationDiscoveryEnabled === true,
       scopeKeys: state.scopes,
       requestPrefixes: state.requestPrefixes,
     };
@@ -1675,6 +1676,7 @@ async function findNatural({
                     skillDiscoveryEnabled: row.skillDiscoveryEnabled,
                     ...(row.agentDiscoveryEnabled ? { agentDiscoveryEnabled: true } : {}),
                     ...(row.appDiscoveryEnabled ? { appDiscoveryEnabled: true } : {}),
+                    ...(row.automationDiscoveryEnabled ? { automationDiscoveryEnabled: true } : {}),
                     requestPrefixes: row.requestPrefixes.map((item: any) => item.urlPrefix).sort(),
                     scopes: row.scopes.map((item: any) => item.scope.key).sort(),
                   }

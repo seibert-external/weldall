@@ -1423,6 +1423,10 @@
             "type": "boolean",
             "default": false
           },
+          "automationDiscoveryEnabled": {
+            "type": "boolean",
+            "default": false
+          },
           "requestPrefixes": {
             "type": "array",
             "minItems": 1,

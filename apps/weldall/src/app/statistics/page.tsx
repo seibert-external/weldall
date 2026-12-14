@@ -1,11 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { isAdminEmail } from "@/server/admin/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
-import { agentsOffered } from "@/server/agents/service";
-import { appsOffered } from "@/server/apps/service";
-import { canViewStatistics } from "@/server/statistics/access";
 import {
   STATISTICS_INTERVAL_COOKIE,
   resolveStatisticsInterval,
@@ -13,6 +9,7 @@ import {
 import { getUsageStatistics } from "@/server/statistics/service";
 import { DirectoryHeader } from "../_components/directory-header";
 import { DirectoryUserMenu } from "../_components/directory-user-menu";
+import { directoryMenu } from "../_components/directory-menu";
 import { StatisticsAccessDenied, StatisticsDashboard } from "../_components/statistics-dashboard";
 
 export const dynamic = "force-dynamic";
@@ -28,11 +25,8 @@ export default async function StatisticsPage({
   ]);
   if (!session?.user.email) redirect("/login");
 
-  const [isAdmin, canSeeStatistics, showAgents, showApps, params, cookieStore] = await Promise.all([
-    isAdminEmail(session.user.email),
-    canViewStatistics(session.user.email),
-    agentsOffered(),
-    appsOffered(),
+  const [menu, params, cookieStore] = await Promise.all([
+    directoryMenu(session.user.email),
     searchParams,
     cookies(),
   ]);
@@ -41,21 +35,17 @@ export default async function StatisticsPage({
     cookieStore.get(STATISTICS_INTERVAL_COOKIE)?.value,
   );
   // A failed server render leaves the first load to the client query instead of failing the page.
-  const statistics = canSeeStatistics ? await getUsageStatistics(interval).catch(() => null) : null;
+  const statistics = menu.canViewStatistics
+    ? await getUsageStatistics(interval).catch(() => null)
+    : null;
 
   return (
     <div className="public-page">
       <DirectoryHeader logoUrls={logoUrls}>
-        <DirectoryUserMenu
-          email={session.user.email}
-          isAdmin={isAdmin}
-          canViewStatistics={canSeeStatistics}
-          showAgents={showAgents}
-          showApps={showApps}
-        />
+        <DirectoryUserMenu email={session.user.email} {...menu} />
       </DirectoryHeader>
       <main className="public-page-main">
-        {canSeeStatistics ? (
+        {menu.canViewStatistics ? (
           <StatisticsDashboard initialInterval={interval} initialStatistics={statistics} />
         ) : (
           <StatisticsAccessDenied />
