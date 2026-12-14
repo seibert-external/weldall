@@ -30,6 +30,26 @@ export function fingerprintConnectorRequest({
   }
 }
 
+export interface ConnectorAuditDetails {
+  connectorId?: string;
+  accountId?: string;
+  durationMs?: number;
+  status?: number;
+  provider?: string;
+  method?: string;
+  requestFingerprint?: string;
+  ownerId?: string;
+  authorizationSource?: "lease";
+  leaseId?: string;
+  automationId?: string;
+  leaseError?: string;
+  connectionId?: string;
+  fileHash?: string;
+  machineClientId?: string;
+  expiresAt?: string;
+  replacedBy?: string;
+}
+
 interface WriteConnectorAuditLogInput {
   tx: Prisma.TransactionClient;
   actor: ConnectorActor;
@@ -37,15 +57,7 @@ interface WriteConnectorAuditLogInput {
   subjectId: string;
   operation: string;
   outcome?: "success" | "failed" | "denied";
-  details?: {
-    connectorId?: string;
-    accountId?: string;
-    durationMs?: number;
-    status?: number;
-    provider?: string;
-    method?: string;
-    requestFingerprint?: string;
-  };
+  details?: ConnectorAuditDetails;
 }
 
 /**
@@ -68,12 +80,15 @@ export function writeConnectorAuditLog({
       actorId: actor.id,
       ...(actor.email ? { actorEmail: actor.email } : {}),
       requestId: actor.requestId,
+      ...(actor.correlationId ? { correlationId: actor.correlationId } : {}),
       subjectType:
         event === "configuration"
           ? "connector"
           : operation.startsWith("authorization.")
             ? "connection_authorization"
-            : "connection",
+            : operation.startsWith("lease.")
+              ? "connection_lease"
+              : "connection",
       subjectId,
       outcome,
       ...(outcome !== "success" ? { reasonCode: "invalid_request" as const } : {}),

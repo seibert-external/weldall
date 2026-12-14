@@ -71,11 +71,12 @@ If you choose `OPENBAO` for a connector, it uses the two OpenBao variables below
 
 Optional variables – leave both OpenBao variables unset if you do not use OpenBao:
 
-| Variable                | Purpose                                                                                   |
-| ----------------------- | ----------------------------------------------------------------------------------------- |
-| `WELDALL_OPENBAO_HOST`  | OpenBao server address without a path, e.g. `https://openbao.example.com`.                |
-| `WELDALL_OPENBAO_TOKEN` | Access token for OpenBao. Used only on the server; never written to the database or logs. |
-| `LOG_LEVEL`             | Controls how much detail Weldall logs. Defaults to `INFO`.                                |
+| Variable                    | Purpose                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `WELDALL_OPENBAO_HOST`      | OpenBao server address without a path, e.g. `https://openbao.example.com`.                             |
+| `WELDALL_OPENBAO_TOKEN`     | Access token for OpenBao. Used only on the server; never written to the database or logs.              |
+| `LOG_LEVEL`                 | Controls how much detail Weldall logs. Defaults to `INFO`.                                             |
+| `WELDALL_CLIENT_URL_SCHEME` | URL scheme of the desktop client your people use, for "Open in client". Defaults to `weldall-desktop`. |
 
 ## Generate the secrets
 

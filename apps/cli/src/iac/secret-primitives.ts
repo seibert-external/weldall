@@ -11,6 +11,11 @@ const httpsUrl = z
     return url.protocol === "https:" && !url.username && !url.password && !url.hash;
   });
 const name = z.string().trim().min(1).max(200);
+const guid = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 const scope = z
   .string()
   .regex(/^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$/)
@@ -34,13 +39,23 @@ export const secretPrimitiveSchemas = {
       cloudIds: set(z.uuid()),
     }),
   }),
-  groupProviders: z.strictObject({
-    key: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,119}$/),
-    name,
-    adapterType: z.literal("management-api-v1"),
-    baseUrl: httpsUrl.refine((value) => new URL(value).origin === value),
-    enabled: z.boolean(),
-  }),
+  groupProviders: z.discriminatedUnion("adapterType", [
+    z.strictObject({
+      key: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,119}$/),
+      name,
+      adapterType: z.literal("management-api-v1"),
+      baseUrl: httpsUrl.refine((value) => new URL(value).origin === value),
+      enabled: z.boolean(),
+    }),
+    z.strictObject({
+      key: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,119}$/),
+      name,
+      adapterType: z.literal("entra-id"),
+      tenantId: guid,
+      clientId: guid,
+      enabled: z.boolean(),
+    }),
+  ]),
   loginProviders: z.strictObject({
     id: z.uuid(),
     name: z.string().trim().min(1).max(100),

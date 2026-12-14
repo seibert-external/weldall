@@ -7,7 +7,7 @@ sidebar:
 
 Um unterschiedliche Active-Directory- und LDAP-Umgebungen anbinden zu können, liest Weldall Gruppen und aktuelle Mitgliedschaften über eine kleine HTTP-Schnittstelle. Der dafür eingesetzte Webservice implementiert die unten beschriebenen REST-Pfade und liefert die gezeigten JSON-Antworten.
 
-Administratoren hinterlegen den HTTPS-Origin und ein Token unter **Group providers**.
+Administratoren hinterlegen den HTTPS-Origin und ein Token unter **Group providers**. Für Microsoft Entra ID braucht es keinen solchen Dienst: Weldall liest es direkt, siehe [How to: Entra ID](../entra-id/#scopes-an-entra-id-gruppen-vergeben).
 
 :::note[Active Directory und LDAP]
 Die HTTP-Schnittstelle ist bewusst klein gehalten, damit unterschiedliche Active-Directory- und LDAP-Varianten angebunden werden können. Bietet das Verzeichnis diese REST-Pfade nicht selbst an, übersetzt ein zusätzlicher Proxy zwischen der Schnittstelle und LDAP.

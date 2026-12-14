@@ -106,6 +106,9 @@ weldall request --connection my-google \
   https://www.googleapis.com/calendar/v3/calendars/primary/events
 weldall connections reconnect my-google
 weldall connections disconnect my-google
+weldall connections lease-request --input lease.json
+weldall connections leases
+weldall connections lease-revoke <lease-id>
 ```
 
 These commands use the existing Weldall API session, not downstream token exchange. Use `--connection` without `--scope`; normal resource requests still require `--scope`. Google pagination uses `pageToken` in subsequent provider URLs, not `--paginate offset`. Connector transfers use bounded buffering up to 10 MiB. Arbitrary paths and query parameters are accepted only on server-reviewed Google origins; Google authorizes operations using the exact granted scopes. The CLI sends the provider URL as untrusted metadata to Weldall, never as a direct authenticated fetch target. Disconnect blocks requests, attempts provider revocation, then always deletes the connection and encrypted retry material so its name can be reused immediately. It exits nonzero and directs the user to Google account settings if revocation is unconfirmed. Google revocation may affect other authorizations for the same account/client.
@@ -114,7 +117,7 @@ Atlassian Cloud connectors support Jira and Confluence through `api.atlassian.co
 
 Microsoft 365 connectors support Microsoft Graph `v1.0` in one Entra tenant with the administrator's permission set. Disconnect is local, as for Atlassian.
 
-`connections status <attempt-id>` recovers setup status after interruption; `connections cancel <attempt-id>` cancels or retries cleanup of an unused grant. `connections show <name-or-id>` reports selected/granted permissions and health. Administrative deletion is local-only and does not revoke provider access; ask owners to disconnect first when best-effort revocation is desired. Connection lists render as terminal tables by default. Connector discovery renders one card per connector with grouped permission descriptions and the signed-in owner's current connections. Use `--json` for stable machine-readable data or `--agentic` for compact TOON. `show` and `status` support the same output flags. Existing Weldall login/session storage is unchanged.
+`connections lease-request` requests a connection lease for one automation file and prints the link where the owner confirms it; `connections leases` lists your leases and `connections lease-revoke` ends one. `connections status <attempt-id>` recovers setup status after interruption; `connections cancel <attempt-id>` cancels or retries cleanup of an unused grant. `connections show <name-or-id>` reports selected/granted permissions and health. Administrative deletion is local-only and does not revoke provider access; ask owners to disconnect first when best-effort revocation is desired. Connection lists render as terminal tables by default. Connector discovery renders one card per connector with grouped permission descriptions and the signed-in owner's current connections. Use `--json` for stable machine-readable data or `--agentic` for compact TOON. `show` and `status` support the same output flags. Existing Weldall login/session storage is unchanged.
 
 ## Commands
 
@@ -155,8 +158,12 @@ Use `-o, --output <path>` to stream any successful response body to a file witho
 The destination is replaced atomically only after the complete response has been written. Use
 `--output -` for binary-safe stdout, for example when piping to another process. Binary responses
 without `--output` are rejected instead of being printed to a terminal.
-For non-2xx responses, the error includes the HTTP status and a bounded readable detail from the
-response body when one is available.
+For non-2xx responses, the command exits with status 1 and still writes the complete response body
+to stdout, so a script or agent can read the whole error document, for example the current state a
+`409 Conflict` returns. Text and JSON bodies print as a successful one would; `--output -` writes the
+raw bytes. With `--output <path>`, the file is left untouched and a text body goes to stdout instead.
+Binary error bodies without `--output -` are not printed. The stderr error names the HTTP status and a
+bounded readable detail from the body.
 
 Before token exchange, the CLI requires the exact origin and path segments to match one active Resource
 Registry prefix, then checks supported and granted scopes. It never follows redirects. Unregistered or

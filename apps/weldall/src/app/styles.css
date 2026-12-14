@@ -1467,7 +1467,9 @@
     background: #b34841;
   }
 
+  /* A block of its own, so a long badge wraps inside its pill instead of across two pills. */
   .skill-scope-list .skill-badge {
+    display: inline-block;
     padding: 0.25rem 0.625rem;
     font-size: 0.75rem;
     line-height: 1.25;
@@ -1836,6 +1838,10 @@
 
   .skill-markdown > :last-child {
     margin-bottom: 0;
+  }
+
+  .skill-markdown + .skill-markdown {
+    margin-top: 2rem;
   }
 
   .skill-markdown h1,

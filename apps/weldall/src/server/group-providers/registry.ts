@@ -1,3 +1,4 @@
+import { EntraIdAdapter } from "./entra-id";
 import { ManagementApiV1Adapter } from "./management-api-v1";
 import type {
   GroupProviderAdapter,
@@ -7,6 +8,7 @@ import type {
 
 export const GROUP_PROVIDER_ADAPTER_TYPES = [
   "management-api-v1",
+  "entra-id",
 ] as const satisfies readonly GroupProviderAdapterType[];
 
 /**
@@ -20,5 +22,32 @@ export function createGroupProviderAdapter(
   switch (config.adapterType) {
     case "management-api-v1":
       return new ManagementApiV1Adapter(config);
+    case "entra-id":
+      return new EntraIdAdapter({
+        tenantId: config.tenantId,
+        clientId: config.clientId,
+        clientSecret: config.token,
+      });
   }
+}
+
+export function adapterConfigFor(
+  provider: {
+    adapterType: string;
+    baseUrl: string;
+    tenantId: string | null;
+    clientId: string | null;
+  },
+  token: string,
+): GroupProviderAdapterConfig {
+  if (provider.adapterType === "management-api-v1")
+    return { adapterType: "management-api-v1", baseUrl: provider.baseUrl, token };
+  if (provider.adapterType === "entra-id" && provider.tenantId && provider.clientId)
+    return {
+      adapterType: "entra-id",
+      tenantId: provider.tenantId,
+      clientId: provider.clientId,
+      token,
+    };
+  throw new Error("unsupported_adapter");
 }

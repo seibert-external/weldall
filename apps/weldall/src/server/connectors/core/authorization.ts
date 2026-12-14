@@ -16,6 +16,8 @@ export interface AuthorizedConnectionUse {
   authorizationSource: "owner" | "scope";
   credentialManagerId: string;
   actor: AuthorizedConnectorActor;
+  /** For a leased actor, the index of the lease call that preflight matched. */
+  leaseCallIndex?: number;
   signal: AbortSignal;
   /** Fresh state checks before dispatch/return. Shared discovery supplies its own lifetime signal. */
   assertCurrent(signal?: AbortSignal): Promise<void>;
@@ -27,7 +29,8 @@ export async function authorizeConnectionUse<T>(input: {
   selector: string;
   connectorKey: string;
   signal: AbortSignal;
-  preflight?: (row: Row, provider: ConnectorProvider) => void | Promise<void>;
+  /** For a leased actor, returns the index of the lease call the request matched. */
+  preflight?: (row: Row, provider: ConnectorProvider) => void | number | Promise<void | number>;
   run: (context: AuthorizedConnectionUse) => Promise<T>;
 }): Promise<T> {
   const { actor, signal } = input;
@@ -49,7 +52,7 @@ export async function authorizeConnectionUse<T>(input: {
       !row.enabled ||
       !row.credentialId ||
       !row.connector.enabled ||
-      (row.status !== "READY" && !(allowRefreshing && row.status === "REFRESHING")) ||
+      (row.status !== "READY" && row.status !== "REFRESHING") ||
       row.connector.key !== input.connectorKey
     )
       throw new ConnectorError(
@@ -57,13 +60,20 @@ export async function authorizeConnectionUse<T>(input: {
         "Connection is not available to this caller.",
         403,
       );
+    // Another call's refresh ends by itself; the caller may repeat a read.
+    if (row.status === "REFRESHING" && !allowRefreshing)
+      throw new ConnectorError(
+        "connection_unavailable",
+        "Connection is not ready. Retry after an in-progress refresh or reconnect.",
+        409,
+      );
     provider.validateSetupInput({
       config: row.connector.providerConfig,
       value: row.providerSelection,
     });
   };
   authorize(initial, true);
-  await input.preflight?.(initial, provider);
+  const leaseCallIndex = (await input.preflight?.(initial, provider)) ?? undefined;
   signal.throwIfAborted();
   const resolve = await prepareConnectionAccess(actor);
   await runConnectorTransaction(async (tx) => {
@@ -75,6 +85,7 @@ export async function authorizeConnectionUse<T>(input: {
         "rate_limit",
         "Weldall connection request limit exceeded. Retry next minute.",
         429,
+        Math.max(1, Math.ceil((row.rateWindow.getTime() + 60_000 - Date.now()) / 1000)),
       );
     await tx.connection.update({
       where: { id: row.id, version: row.version },
@@ -83,6 +94,24 @@ export async function authorizeConnectionUse<T>(input: {
         rateCount: reset ? 1 : { increment: 1 },
       },
     });
+    if (actor.lease) {
+      const key = {
+        leaseId: actor.lease.id,
+        callIndex: leaseCallIndex!,
+        day: new Date(new Date().toISOString().slice(0, 10)),
+      };
+      const { count } = await tx.connectionLeaseUsage.upsert({
+        where: { leaseId_callIndex_day: key },
+        create: { ...key, count: 1 },
+        update: { count: { increment: 1 } },
+      });
+      if (!(count <= actor.lease.calls[key.callIndex]!.dailyLimit))
+        throw new ConnectorError(
+          "lease_limit_reached",
+          "The daily limit of this connection lease is reached. Retry tomorrow.",
+          429,
+        );
+    }
   });
   const { credentials, row } = await accessCredentials({ actor, selector: initial.id });
   authorize(row);
@@ -131,6 +160,7 @@ export async function authorizeConnectionUse<T>(input: {
     authorizationSource,
     credentialManagerId: row.ownerId,
     actor,
+    ...(leaseCallIndex !== undefined && { leaseCallIndex }),
     signal,
     assertCurrent: async (dispatchSignal = signal) => {
       check((await resolveUsableConnection({ selector: row.id, actor })).row, dispatchSignal);

@@ -59,12 +59,34 @@ beforeEach(async () => {
   process.chdir(root);
   await writeFile(join(root, "weldall.yml"), stringify(base));
   await writeLock(root, newLock(base));
-  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 });
 afterEach(async () => {
   process.chdir(previous);
   vi.restoreAllMocks();
   await rm(root, { recursive: true, force: true });
+});
+
+it("canonicalizes an Entra ID group provider identically to the server", async () => {
+  const value = {
+    key: "entra",
+    name: "Entra ID",
+    adapterType: "entra-id",
+    tenantId: "00000000-0000-4000-8000-00000000AAAA",
+    clientId: "00000000-0000-4000-8000-00000000bbbb",
+    enabled: false,
+  };
+  await writeFile(
+    join(root, "weldall.yml"),
+    stringify({ ...base, groupProviders: { entra: value } }),
+  );
+  const loaded = await loadWorkspace(root);
+  const wire = serverManifest(loaded.manifest, loaded.lock!);
+  expect(wire).toHaveProperty("groupProviders.entra", groupProviderConfigSchema.parse(value));
+  expect(wire).toHaveProperty(
+    "groupProviders.entra.tenantId",
+    "00000000-0000-4000-8000-00000000aaaa",
+  );
 });
 
 it("distinguishes omitted capabilities from explicitly empty deletion sections", async () => {

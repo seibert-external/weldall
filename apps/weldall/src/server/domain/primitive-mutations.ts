@@ -21,6 +21,7 @@ import {
   type MergedClientPolicy,
 } from "../policy/client-policy";
 import { scopeKeySchema } from "../policy/scope-key";
+import { entraObjectIdSchema } from "./secret-primitive-contracts";
 
 export type MutationSource =
   "admin_api" | "weldall_up" | "static_manifest_import" | "scope_delete_cascade";
@@ -433,6 +434,7 @@ export async function mutateResource(
         skillDiscoveryEnabled: parsed.skillDiscoveryEnabled,
         agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
         appDiscoveryEnabled: parsed.appDiscoveryEnabled,
+        automationDiscoveryEnabled: parsed.automationDiscoveryEnabled,
         createdBy: actor.id,
         updatedBy: actor.id,
         scopes: { create: scopes.map((scope) => ({ scopeId: scope.id })) },
@@ -441,7 +443,8 @@ export async function mutateResource(
         },
         ...(parsed.skillDiscoveryEnabled ||
         parsed.agentDiscoveryEnabled ||
-        parsed.appDiscoveryEnabled
+        parsed.appDiscoveryEnabled ||
+        parsed.automationDiscoveryEnabled
           ? { discoveredCatalog: { create: { nextRefreshAt: new Date() } } }
           : {}),
       },
@@ -458,6 +461,7 @@ export async function mutateResource(
     current.skillDiscoveryEnabled === parsed.skillDiscoveryEnabled &&
     current.agentDiscoveryEnabled === parsed.agentDiscoveryEnabled &&
     current.appDiscoveryEnabled === parsed.appDiscoveryEnabled &&
+    current.automationDiscoveryEnabled === parsed.automationDiscoveryEnabled &&
     same(current.scopes.map(({ scope }) => scope.key).sort(), parsed.scopeKeys) &&
     same(current.requestPrefixes.map(({ urlPrefix }) => urlPrefix).sort(), parsed.requestPrefixes);
   if (unchanged) return current;
@@ -484,12 +488,18 @@ export async function mutateResource(
       skillDiscoveryEnabled: parsed.skillDiscoveryEnabled,
       agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
       appDiscoveryEnabled: parsed.appDiscoveryEnabled,
+      automationDiscoveryEnabled: parsed.automationDiscoveryEnabled,
       version: { increment: 1 },
       updatedBy: actor.id,
     },
   });
   if (write.count !== 1) conflict("resource");
-  if (parsed.skillDiscoveryEnabled || parsed.agentDiscoveryEnabled || parsed.appDiscoveryEnabled)
+  if (
+    parsed.skillDiscoveryEnabled ||
+    parsed.agentDiscoveryEnabled ||
+    parsed.appDiscoveryEnabled ||
+    parsed.automationDiscoveryEnabled
+  )
     await tx.discoveredSkillCatalog.upsert({
       where: { resourceId: current.id },
       create: { resourceId: current.id, nextRefreshAt: new Date() },
@@ -523,6 +533,7 @@ type ResourceMutableInput = {
   skillDiscoveryEnabled: boolean;
   agentDiscoveryEnabled: boolean;
   appDiscoveryEnabled: boolean;
+  automationDiscoveryEnabled: boolean;
   scopeKeys: string[];
   requestPrefixes: string[];
 };
@@ -682,6 +693,15 @@ export async function mutateGroupAssignment(
         "INVALID_PROVIDER",
         `Provider ${input.providerKey} was not found.`,
       );
+    // Graph reports object IDs in lowercase; any other spelling would never match a membership.
+    if (
+      provider.adapterType === "entra-id" &&
+      entraObjectIdSchema.safeParse(groupId).data !== groupId
+    )
+      throw new PrimitiveMutationError(
+        "INVALID_GROUP",
+        `Entra ID group ${groupId} must be the group's object ID in lowercase.`,
+      );
     const scopes = await scopesByKeys(tx, keys);
     const duplicate = await tx.groupScopeAssignment.findUnique({
       where: { providerId_groupId: { providerId: provider.id, groupId } },
@@ -794,6 +814,7 @@ export async function reconcileMachine(
   input: {
     id?: string;
     clientId: string;
+    federationSubject?: string | null;
     name: string;
     enabled: boolean;
     resourceKeys: string[];
@@ -842,6 +863,7 @@ export async function reconcileMachine(
       data: {
         clientId,
         name,
+        federationSubject: input.federationSubject ?? null,
         enabled: input.enabled,
         deactivatedAt: input.enabled ? null : new Date(),
         createdBy: actor.id,
@@ -850,12 +872,19 @@ export async function reconcileMachine(
       include: machineInclude,
     });
     await machineAudit(tx, actor, "machine_client.created", machine);
-  } else if (machine.name !== name || machine.enabled !== input.enabled) {
+  } else if (
+    machine.name !== name ||
+    machine.enabled !== input.enabled ||
+    (input.federationSubject !== undefined && machine.federationSubject !== input.federationSubject)
+  ) {
     const write = await tx.machineClient.updateMany({
       where: { id: machine.id, version: machine.version },
       data: {
         name,
         enabled: input.enabled,
+        ...(input.federationSubject !== undefined
+          ? { federationSubject: input.federationSubject }
+          : {}),
         deactivatedAt: input.enabled ? null : (machine.deactivatedAt ?? new Date()),
         version: { increment: 1 },
         updatedBy: actor.id,
@@ -1308,6 +1337,7 @@ async function resourceAudit(
     skillDiscoveryEnabled: item.skillDiscoveryEnabled,
     agentDiscoveryEnabled: item.agentDiscoveryEnabled,
     appDiscoveryEnabled: item.appDiscoveryEnabled,
+    automationDiscoveryEnabled: item.automationDiscoveryEnabled,
     ownerId: item.createdBy,
     version: item.version,
   });
@@ -1412,6 +1442,7 @@ async function machineAudit(
   await basicAudit(tx, actor, eventType, "machine_client", machine.id, {
     clientId: machine.clientId,
     name: machine.name,
+    federationSubject: machine.federationSubject,
     enabled: machine.enabled,
     version: machine.version,
     source: actor.source,

@@ -55,6 +55,7 @@ const machineClientMetadata = z
     clientId: z.string().min(1).max(128),
     name: z.string().min(1).max(200),
     enabled: z.boolean(),
+    federationSubject: z.string().max(127).nullable().optional(),
     version: z.number().int().positive(),
     source: mutationSource.optional(),
   })
@@ -86,6 +87,7 @@ const machineTokenRequestedMetadata = z
     kid: z.string().min(1).max(128).nullable(),
     audience: z.string().max(2_000).nullable(),
     requestedScopes: scopeArray,
+    tokenUse: z.literal("workload_federation").optional(),
   })
   .strict();
 const machineTokenIssuedMetadata = machineTokenRequestedMetadata.extend({
@@ -133,6 +135,8 @@ const resourceSnapshot = z
     agentDiscoveryEnabled: z.boolean().optional(),
     // Absent in events written before app discovery existed.
     appDiscoveryEnabled: z.boolean().optional(),
+    // Absent in events written before automation discovery existed.
+    automationDiscoveryEnabled: z.boolean().optional(),
     ownerId: z.string().min(1).max(320),
     version: z.number().int().positive(),
   })
@@ -261,8 +265,10 @@ const skillDeletedMetadata = skillCreatedMetadata;
 const providerMetadata = z
   .object({
     providerKey: z.string().min(1).max(120),
-    adapterType: z.literal("management-api-v1"),
+    adapterType: z.enum(["management-api-v1", "entra-id"]),
     baseUrl: z.string().url().max(2_000),
+    tenantId: z.string().max(100).optional(),
+    clientId: z.string().max(100).optional(),
     enabled: z.boolean(),
     version: z.number().int().positive(),
     credentialChanged: z.boolean(),
@@ -301,7 +307,20 @@ const connectorMetadata = z
     connectorKey: z.string().max(120).optional(),
     toolName: z.string().max(64).optional(),
     ownerId: z.string().max(191).optional(),
-    authorizationSource: z.enum(["owner", "scope"]).optional(),
+    authorizationSource: z.enum(["owner", "scope", "lease"]).optional(),
+    leaseId: z.string().max(191).optional(),
+    automationId: z.string().max(200).optional(),
+    leaseError: z
+      .string()
+      .regex(/^[a-z_]{1,64}$/)
+      .optional(),
+    fileHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    machineClientId: z.string().max(191).optional(),
+    expiresAt: z.string().datetime().optional(),
+    replacedBy: z.string().max(191).optional(),
     actorType: z.enum(["user", "machine"]).optional(),
     actorId: z.string().max(191).optional(),
     clientId: z.string().max(191).optional(),
@@ -349,7 +368,14 @@ const metadataSchemas = {
   "machine_key.registered": machineKeyMetadata,
   "machine_key.revoked": machineKeyMetadata,
   "machine_access.replaced": machineAccessMetadata,
-  "machine_token.issued": machineTokenIssuedMetadata,
+  "machine_token.issued": z.union([
+    machineTokenIssuedMetadata,
+    machineTokenIssuedMetadata.extend({
+      tokenUse: z.literal("workload_federation"),
+      federationSubject: z.string().min(1).max(127),
+      grantedScopes: scopeArray.length(0),
+    }),
+  ]),
   "machine_token.denied": machineTokenRequestedMetadata,
   "machine_token.failed": machineTokenRequestedMetadata,
   "user_scopes.created": userScopesMetadata,

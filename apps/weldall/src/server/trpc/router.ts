@@ -99,6 +99,7 @@ import {
   deleteConnectorConfiguration,
   listManagedConnectorConfiguration,
   runConnectorTransaction,
+  storedLeases,
   saveConnectorSecrets,
   saveConnectorConfiguration,
 } from "../connectors/configuration";
@@ -107,6 +108,7 @@ import {
   getConnectionDetails,
   deleteConnection,
 } from "../connectors/core/connections";
+import { listLeasesForAdmin, revokeLease } from "../connectors/core/leases";
 
 const trpc = initTRPC.context<TrpcContext>().create();
 const loggedProcedure = trpc.procedure.use(async ({ path, type, next }) => {
@@ -190,6 +192,12 @@ const statisticsProcedure = loggedProcedure.use(async ({ ctx, next }) => {
   return next();
 });
 
+const groupProviderCreateFields = {
+  key: z.string().max(120),
+  name: z.string().max(200),
+  token: z.string().max(10_000).default(""),
+  enabled: z.boolean(),
+};
 export const appRouter = trpc.router({
   status: loggedProcedure.query(({ ctx }) => ({
     authenticated: Boolean(ctx.session),
@@ -246,6 +254,12 @@ export const appRouter = trpc.router({
       connection: adminProcedure
         .input(z.object({ id: z.string().min(1) }).strict())
         .query(({ input }) => mapDomainErrors(() => getConnectionDetails(input.id))),
+      leases: adminProcedure.query(() => listLeasesForAdmin()),
+      revokeLease: adminProcedure
+        .input(z.object({ id: z.string().min(1) }).strict())
+        .mutation(({ input, ctx }) =>
+          mapDomainErrors(() => revokeLease({ actor: ctx.adminActor, id: input.id, admin: true })),
+        ),
       saveConnector: adminProcedure
         .input(
           z
@@ -260,9 +274,14 @@ export const appRouter = trpc.router({
         .mutation(({ input, ctx }) =>
           mapDomainErrors(() =>
             runConnectorTransaction(async (tx) => {
+              // Leases are set through IaC only, so a UI save keeps the stored switch.
+              const { leases: _leases, ...config } = input.config;
+              const stored = input.id
+                ? await tx.connector.findUnique({ where: { id: input.id } })
+                : null;
               const row = await saveConnectorConfiguration({
                 tx,
-                value: input.config,
+                value: { ...config, ...(stored && storedLeases(stored)) },
                 ...(input.providerSecrets !== undefined
                   ? { providerSecrets: input.providerSecrets }
                   : {}),
@@ -703,16 +722,19 @@ export const appRouter = trpc.router({
         .query(({ input }) => mapDomainErrors(() => getGroupProvider(input.id))),
       create: adminProcedure
         .input(
-          z
-            .object({
-              key: z.string().max(120),
-              name: z.string().max(200),
+          z.discriminatedUnion("adapterType", [
+            z.strictObject({
+              ...groupProviderCreateFields,
               adapterType: z.literal("management-api-v1"),
               baseUrl: z.string().max(2_000),
-              token: z.string().max(10_000).default(""),
-              enabled: z.boolean(),
-            })
-            .strict(),
+            }),
+            z.strictObject({
+              ...groupProviderCreateFields,
+              adapterType: z.literal("entra-id"),
+              tenantId: z.string().max(100),
+              clientId: z.string().max(100),
+            }),
+          ]),
         )
         .mutation(({ input, ctx }) =>
           mapDomainErrors(() => createGroupProvider(input, ctx.adminActor)),
@@ -723,7 +745,9 @@ export const appRouter = trpc.router({
             .object({
               id: z.string().min(1).max(191),
               name: z.string().max(200),
-              baseUrl: z.string().max(2_000),
+              baseUrl: z.string().max(2_000).optional(),
+              tenantId: z.string().max(100).optional(),
+              clientId: z.string().max(100).optional(),
               token: z.string().max(10_000).optional(),
               enabled: z.boolean(),
               expectedVersion: z.number().int().positive(),
@@ -740,17 +764,24 @@ export const appRouter = trpc.router({
               .object({
                 id: z.string().min(1).max(191),
                 baseUrl: z.string().max(2_000).optional(),
+                tenantId: z.string().max(100).optional(),
+                clientId: z.string().max(100).optional(),
                 token: z.string().max(10_000).optional(),
               })
               .strict(),
-            z
-              .object({
-                key: z.string().max(120),
-                adapterType: z.literal("management-api-v1"),
-                baseUrl: z.string().max(2_000),
-                token: z.string().min(1).max(10_000),
-              })
-              .strict(),
+            z.strictObject({
+              key: z.string().max(120),
+              adapterType: z.literal("management-api-v1"),
+              baseUrl: z.string().max(2_000),
+              token: z.string().min(1).max(10_000),
+            }),
+            z.strictObject({
+              key: z.string().max(120),
+              adapterType: z.literal("entra-id"),
+              tenantId: z.string().max(100),
+              clientId: z.string().max(100),
+              token: z.string().min(1).max(10_000),
+            }),
           ]),
         )
         .mutation(({ input, ctx }) =>

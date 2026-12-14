@@ -1,5 +1,6 @@
 import type { ConnectionDisplay, ConnectorSetupDisplay } from "./display";
 import type { ConnectorCapability } from "@weldall/sdk";
+import type { StoredLeaseCall } from "./core/lease-calls";
 
 /** Derived from implemented transport support, never persisted or administrator-configurable. */
 export function connectorCapabilities(provider: ConnectorProvider): ConnectorCapability[] {
@@ -31,6 +32,8 @@ export interface ConnectorProvider {
     binding(input: { callbackUrl: string; config: unknown }): string;
     register(input: { callbackUrl: string; config: unknown }): Promise<{ clientId: string }>;
   };
+  /** Set when an owner may name the site to connect, kept as `site` in the selection. */
+  readonly sites?: true;
   readonly mcp?: {
     getEndpoint(config: unknown): URL;
     validateEndpoint(input: { endpoint: URL; config: unknown }): void;
@@ -57,7 +60,11 @@ export interface ConnectorProvider {
   /** Validates untrusted owner selection against current policy. */
   validateSetupInput(input: { config: unknown; value: unknown }): object;
   /** Creates the initial selection, retaining only still-offered previous choices. */
-  buildInitialSelection(input: { config: unknown; previousSelection?: unknown }): object;
+  buildInitialSelection(input: {
+    config: unknown;
+    previousSelection?: unknown;
+    site?: string | undefined;
+  }): object;
   /** Creates provider redirect and opaque attempt data; core binds the returned state to its owner. */
   beginAuthorization(
     input: ProviderContext & {
@@ -73,6 +80,10 @@ export interface ConnectorProvider {
       callback: URLSearchParams;
       attempt: unknown;
       callbackUrl: string;
+      /** The owner's connections on this connector, so a provider can tell a new consent from earlier ones. */
+      connections: { accountId: string; grant: ProviderGrant }[];
+      /** Set when reconnecting an existing connection. */
+      previousGrant?: ProviderGrant | undefined;
     },
   ): Promise<{ accountId: string; accountName: string; credentials: object; grant: ProviderGrant }>;
   /** Parses decrypted private state before use. */
@@ -103,6 +114,22 @@ export interface ConnectorProvider {
   resolveUpstreamUrl(
     input: ProviderContext & { requestedUrl: URL; method: string; grant: ProviderGrant },
   ): ProviderUpstreamUrl;
+  /** Rules for connection leases; a provider without them has no leases. */
+  leases?: {
+    /** Validates one requested lease call before the owner confirms it. */
+    prepareCall(call: {
+      method: string;
+      url: string;
+      dailyLimit: number;
+      bodies?: unknown[] | undefined;
+    }): StoredLeaseCall;
+    /** Checks a leased request against its call and returns the body to forward. */
+    authorizeRequest(input: {
+      call: StoredLeaseCall;
+      method: string;
+      body: Uint8Array | undefined;
+    }): Uint8Array | undefined;
+  };
   /** Adds provider authorization after core header filtering. */
   buildUpstreamRequest(input: {
     upstreamUrl: ProviderUpstreamUrl;

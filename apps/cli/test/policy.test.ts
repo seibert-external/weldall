@@ -39,8 +39,8 @@ beforeEach(() => {
   vi.spyOn(config, "resolveWeldallConfig").mockResolvedValue({
     issuer: "https://weldall.example.com",
   } as config.WeldallConfig);
-  vi.spyOn(console, "log").mockImplementation(() => undefined);
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  vi.spyOn(process.stderr, "write").mockImplementation(() => true);
   vi.spyOn(appendixCache, "updateSnapshot").mockResolvedValue({} as CliHeaderSnapshot);
   vi.spyOn(appendixCache, "readSnapshotForSubject").mockResolvedValue(null);
   vi.spyOn(keychain, "get").mockResolvedValue({
@@ -60,7 +60,7 @@ describe("weldall policy", () => {
     await runPolicy("--json");
     expect(fetcher.mock.calls[0]![0]).toBe("https://weldall.example.com/api/me/policy");
     expect(fetcher.mock.calls[0]![1].headers.authorization).toBe("DPoP weldall-token");
-    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0])).toEqual({
+    expect(JSON.parse(vi.mocked(process.stdout.write).mock.calls[0]![0])).toEqual({
       ...response,
       cached: false,
     });
@@ -80,11 +80,13 @@ describe("weldall policy", () => {
       "https://weldall.example.com",
       "user-1",
     );
-    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0])).toEqual({
+    expect(JSON.parse(vi.mocked(process.stdout.write).mock.calls[0]![0])).toEqual({
       ...response,
       cached: true,
     });
-    expect(String(vi.mocked(console.error).mock.calls[0]![0])).toContain("cached client policy");
+    expect(String(vi.mocked(process.stderr.write).mock.calls[0]![0])).toContain(
+      "cached client policy",
+    );
   });
 
   it("fails on a server without the endpoint", async () => {
@@ -93,7 +95,7 @@ describe("weldall policy", () => {
       vi.fn().mockResolvedValue(Response.json({ error: "not_found" }, { status: 404 })),
     );
     await expect(runPolicy("--json")).rejects.toThrow();
-    expect(console.log).not.toHaveBeenCalled();
+    expect(process.stdout.write).not.toHaveBeenCalled();
   });
 
   it("rejects a response without version 1", async () => {
@@ -102,6 +104,6 @@ describe("weldall policy", () => {
       vi.fn().mockResolvedValue(Response.json({ ...response, policy: { version: 2 } })),
     );
     await expect(runPolicy("--json")).rejects.toThrow("Weldall returned an invalid client policy");
-    expect(console.log).not.toHaveBeenCalled();
+    expect(process.stdout.write).not.toHaveBeenCalled();
   });
 });

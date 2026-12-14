@@ -817,9 +817,10 @@ describe.skipIf(!approvedTarget)(
           credentials: { ...credentials(), grantedScopes: scopes },
         });
         expect(await completeConnection({ state, code: "code", cancelled: false })).toBe("failed");
-        expect((await getAuthorizationAttempt({ actor, id: attempt.id })).status).toBe(
-          "NEEDS_REVOCATION",
-        );
+        expect(await getAuthorizationAttempt({ actor, id: attempt.id })).toMatchObject({
+          status: "NEEDS_REVOCATION",
+          failure: { code: "grant_mismatch", message: "Provider grant differs from the request." },
+        });
         expect(
           await db.connection.findFirst({ where: { connectorId: f.connector.id } }),
         ).toBeNull();
@@ -827,6 +828,7 @@ describe.skipIf(!approvedTarget)(
     );
     it("keeps stable identity on reconnect and rejects replay or account switching", async () => {
       const f = await ready();
+      const providerCompletion = vi.spyOn(googleProvider, "completeAuthorization");
       const next = await authorize({ key: f.key, name: f.key, reconnect: f.id });
       vi.mocked(completeGoogle).mockResolvedValueOnce({
         accountId: "other-account",
@@ -836,10 +838,21 @@ describe.skipIf(!approvedTarget)(
       expect(await completeConnection({ state: next.state, code: "code", cancelled: false })).toBe(
         "failed",
       );
-      expect((await db.connection.findUniqueOrThrow({ where: { id: f.id } })).status).toBe("READY");
-      expect((await getAuthorizationAttempt({ actor, id: next.attempt.id })).status).toBe(
-        "NEEDS_REVOCATION",
+      expect(providerCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          connections: [{ accountId: "google-account", grant: expect.anything() }],
+          previousGrant: expect.anything(),
+        }),
       );
+      providerCompletion.mockRestore();
+      expect((await db.connection.findUniqueOrThrow({ where: { id: f.id } })).status).toBe("READY");
+      expect(await getAuthorizationAttempt({ actor, id: next.attempt.id })).toMatchObject({
+        status: "NEEDS_REVOCATION",
+        failure: {
+          code: "stale_connection",
+          message: "Connection changed or a different provider account was selected.",
+        },
+      });
       const successful = await authorize({ key: f.key, name: f.key, reconnect: f.id });
       vi.mocked(completeGoogle).mockResolvedValueOnce({
         accountId: "google-account",
@@ -856,6 +869,56 @@ describe.skipIf(!approvedTarget)(
         completeConnection({ state: successful.state, code: "code", cancelled: false }),
       ).rejects.toThrow("already used");
     });
+    it("rejects a site for a connector without sites", async () => {
+      const f = await fixture();
+      await expect(
+        startConnection({
+          actor,
+          input: { connector: f.key, name: f.key, site: "company.atlassian.net" },
+        }),
+      ).rejects.toMatchObject({ code: "site_unsupported" });
+    });
+    it.each([
+      ["with sites fails", true, "failed"],
+      ["without sites completes", false, "success"],
+    ] as const)(
+      "a provider %s a new connection when its owner gained one meanwhile",
+      async (_, sites, outcome) => {
+        const f = await fixture();
+        const { attempt, state } = await authorize({ key: f.key, name: f.key });
+        // Google stands in for a provider whose owners name sites.
+        const provider = googleProvider as { sites?: true };
+        if (sites) provider.sites = true;
+        vi.mocked(completeGoogle).mockImplementationOnce(async () => {
+          await db.connection.create({
+            data: {
+              ownerId: actor.id,
+              connectorId: f.connector.id,
+              name: `${f.key}-parallel`,
+              accountId: "google-account",
+              accountName: "google@example.com",
+              providerSelection: { scopes: selected },
+              providerGrant: { scopes: selected },
+            },
+          });
+          return {
+            accountId: "google-account",
+            accountName: "google@example.com",
+            credentials: credentials(),
+          };
+        });
+        try {
+          expect(await completeConnection({ state, code: "code", cancelled: false })).toBe(outcome);
+        } finally {
+          delete provider.sites;
+        }
+        if (sites)
+          expect(await getAuthorizationAttempt({ actor, id: attempt.id })).toMatchObject({
+            status: "NEEDS_REVOCATION",
+            failure: { code: "conflict" },
+          });
+      },
+    );
     it("owner disconnect deletes local state even when Google revocation is unconfirmed", async () => {
       const f = await ready();
       const row = await db.connection.findUniqueOrThrow({ where: { id: f.id } });
@@ -1583,13 +1646,52 @@ describe.skipIf(!approvedTarget)(
         where: { id: f.id },
         data: { rateWindow: new Date(), rateCount: 60 },
       });
-      await expect(execute()).rejects.toMatchObject({ code: "rate_limit" });
+      const limited = await execute().catch((error: unknown) => error);
+      expect(limited).toMatchObject({ code: "rate_limit", status: 429 });
+      expect((limited as { retryAfter: number }).retryAfter).toBeGreaterThanOrEqual(1);
+      expect((limited as { retryAfter: number }).retryAfter).toBeLessThanOrEqual(60);
       expect(fetcher).not.toHaveBeenCalled();
       await db.connection.update({ where: { id: f.id }, data: { rateCount: 0 } });
       expect((await execute()).status).toBe(401);
       expect((await db.connection.findUniqueOrThrow({ where: { id: f.id } })).status).toBe("READY");
       expect((await execute()).status).toBe(401);
       expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+    it("answers 409 connection_unavailable when another call starts a refresh during the call", async () => {
+      const f = await ready();
+      const fetcher = vi.fn(async () => Response.json({}));
+      vi.stubGlobal("fetch", fetcher);
+      // The body is read after the credentials and before the last check before dispatch.
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            await db.connection.update({
+              where: { id: f.id },
+              data: { status: "REFRESHING", refreshStartedAt: new Date() },
+            });
+            controller.enqueue(new TextEncoder().encode("{}"));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      await expect(
+        executeConnectionRequest({
+          request: new Request(`https://weldall.example.com/connectors/${f.key}`, {
+            method: "POST",
+            headers: {
+              "x-weldall-connection": f.id,
+              "x-weldall-upstream-url": "https://gmail.googleapis.com/arbitrary",
+              "content-type": "application/json",
+            },
+            body,
+            duplex: "half",
+          } as RequestInit),
+          actor,
+          connectorKey: f.key,
+        }),
+      ).rejects.toMatchObject({ code: "connection_unavailable", status: 409 });
+      expect(fetcher).not.toHaveBeenCalled();
     });
     it("reserves the last quota slot before decryption under concurrent requests", async () => {
       const f = await ready();

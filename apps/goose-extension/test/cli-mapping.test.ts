@@ -103,6 +103,25 @@ describe("mapped request arguments", () => {
     },
   );
 
+  it.each([
+    {
+      label: "serialized object",
+      json: '{"fields":{"summary":"Prüfung"}}',
+      sent: { fields: { summary: "Prüfung" } },
+    },
+    { label: "plain string", json: "hello", sent: "hello" },
+    { label: "serialized scalar", json: "3", sent: "3" },
+  ])("sends a $label in json as $sent", async ({ json, sent }) => {
+    const cli = { run: vi.fn().mockResolvedValue("{}") };
+    const result = await callTool(cli, "send", { url, method: "POST", scope: "items:write", json });
+    expect(result.isError).not.toBe(true);
+    expect(cli.run).toHaveBeenCalledWith(
+      ["request", "--method=POST", "--scope=items:write", `--json=${JSON.stringify(sent)}`, url],
+      undefined,
+      REQUEST_TIMEOUT,
+    );
+  });
+
   it("preserves --data as literal text", async () => {
     const cli = { run: vi.fn().mockResolvedValue("{}") };
     const text = "first line\n'quoted' & $(not-a-command)";

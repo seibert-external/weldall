@@ -24,7 +24,7 @@ const resultContent = {
   },
   failed: {
     title: "Authorization failed",
-    message: "Return to the CLI to check the status and any required cleanup before trying again.",
+    message: "Return to the CLI to see why and any required cleanup before trying again.",
     icon: "error",
     color: "error",
   },

@@ -34,6 +34,28 @@ const importContext = {
 };
 
 describe("native YAML workspaces", () => {
+  it("preserves omitted, cleared and configured machine subjects on the wire", async () => {
+    const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
+    const machine =
+      "machines:\n  app:\n    name: Worker\n    clientId: worker\n    enabled: true\n    resources: []\n    scopes: []\n";
+    try {
+      for (const subject of [undefined, null, "example-workload@weldall.example"]) {
+        await workspace(
+          root,
+          machine + (subject === undefined ? "" : `    federationSubject: ${subject}\n`),
+        );
+        const { manifest } = await loadWorkspace(root);
+        const wire = serverManifest(manifest, newLock(manifest)).machines.app;
+        if (subject === undefined) expect(wire).not.toHaveProperty("federationSubject");
+        else expect(wire).toHaveProperty("federationSubject", subject);
+      }
+      await workspace(root, machine + "    federationSubject: bad/subject\n");
+      await expect(loadWorkspace(root)).rejects.toThrow(/federationSubject/);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+
   it("serializes a CLI logo declaration without defaulting empty values", async () => {
     const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
     await workspace(
@@ -117,6 +139,31 @@ describe("native YAML workspaces", () => {
     });
     await workspace(root, group + modelKey("      "));
     await expect(loadWorkspace(root)).rejects.toThrow(/groupAssignments.policy/);
+  });
+
+  it("accepts model access in the default policy", async () => {
+    const root = await mkdtemp(join(tmpdir(), "weldall-iac-"));
+    const modelAccess = (indent: string) =>
+      [
+        "modelAccess:",
+        "  endpoint: https://litellm.example.com/v1",
+        "  api: openai",
+        "  credential:",
+        "    route: https://litellm.example.com/weldall/key",
+        "    scope: litellm:key",
+      ]
+        .map((line) => `${indent}${line}\n`)
+        .join("");
+    await workspace(root, 'cli:\n  logoUrl: ""\n  policy:\n    version: 1\n' + modelAccess("    "));
+    const loaded = await loadWorkspace(root);
+    expect(serverManifest(loaded.manifest, newLock(loaded.manifest)).cli?.policy).toEqual({
+      version: 1,
+      modelAccess: {
+        endpoint: "https://litellm.example.com/v1",
+        api: "openai",
+        credential: { route: "https://litellm.example.com/weldall/key", scope: "litellm:key" },
+      },
+    });
   });
 
   it("sends a null default policy to clear it", async () => {
@@ -512,6 +559,16 @@ describe("native YAML workspaces", () => {
     expect(canonicalManifestDigest(withApps(true))).not.toBe(
       canonicalManifestDigest(withAgents(true)),
     );
+    const withAutomations = (automationDiscoveryEnabled: boolean) => ({
+      ...canonical,
+      resources: { api: { ...canonical.resources.api, automationDiscoveryEnabled } },
+    });
+    expect(canonicalManifestDigest(withAutomations(false))).toBe(
+      canonicalManifestDigest(canonical),
+    );
+    expect(canonicalManifestDigest(withAutomations(true))).not.toBe(
+      canonicalManifestDigest(withApps(true)),
+    );
     // Preserve the pre-connector wire format and digest, even for an explicitly empty section.
     expect(canonicalManifestDigest({ ...canonical, connectors: {} })).toBe(
       canonicalManifestDigest(canonical),
@@ -529,6 +586,53 @@ describe("native YAML workspaces", () => {
     expect(serverManifest({ ...omittedAndUnsorted, connectors: {} } as any, lock)).toEqual(
       canonical,
     );
+  });
+
+  it("sends connector leases and rejects automations grants to people", () => {
+    const manifest = {
+      apiVersion: "weldall.dev/v1" as const,
+      workspace: {
+        id: "67ade6dc-0000-4000-8000-000000000000",
+        name: "platform",
+        issuer: "https://weldall.example.com",
+      },
+      connectors: {
+        google: {
+          key: "google",
+          name: "Google",
+          type: "google",
+          enabled: false,
+          envelopeProvider: "LOCAL_ENV",
+          requiredScopes: [],
+          provider: {
+            clientId: "test.apps.googleusercontent.com",
+            allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+            defaultScopes: [],
+          },
+        },
+      },
+    };
+    const lock = newLock(manifest);
+    const withLeases = (leases: unknown) => ({
+      ...manifest,
+      connectors: { google: { ...manifest.connectors.google, leases } },
+    });
+    expect(
+      serverManifest(withLeases({ maxDays: 365 }) as any, lock).connectors.google,
+    ).toMatchObject({ leases: { maxDays: 365 } });
+    for (const leases of [{ maxDays: 400 }, { maxDays: 0 }, {}, { enabled: true, maxDays: 90 }])
+      expect(() => serverManifest(withLeases(leases) as any, lock)).toThrow(/leases/);
+    for (const assignments of [
+      { emailAssignments: { a: { email: "a@example.com", scopes: ["weldall:automations"] } } },
+      {
+        groupAssignments: {
+          g: { provider: "entra", groupId: "staff", scopes: ["weldall:automations"] },
+        },
+      },
+    ])
+      expect(() => serverManifest({ ...manifest, ...assignments } as any, lock)).toThrow(
+        "weldall:automations is machine-only",
+      );
   });
 
   it("reconstructs the complete lock from authoritative state, including no-op objects", () => {
@@ -559,7 +663,7 @@ describe("native YAML workspaces", () => {
   });
 
   it("prints deterministic human plans without key coordinates", () => {
-    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const plan = {
       actions: [
         { action: "update", address: "scope.z", identity: "z:read" },
@@ -586,10 +690,10 @@ describe("native YAML workspaces", () => {
     });
     expect(output.mock.calls.map(([line]) => line)).toEqual(first);
     expect(first).toEqual([
-      "register_key machine.a (runner)",
-      "update       scope.z (z:read)",
-      "blocked      scope.a: first",
-      "blocked      scope.z: later",
+      "register_key machine.a (runner)\n",
+      "update       scope.z (z:read)\n",
+      "blocked      scope.a: first\n",
+      "blocked      scope.z: later\n",
     ]);
     expect(JSON.stringify(first)).not.toMatch(/public-thumbprint|\"x\"|\"y\"|\"d\"/);
     output.mockRestore();

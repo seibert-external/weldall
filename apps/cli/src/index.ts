@@ -31,6 +31,7 @@ import { runTestRuntimeHook } from "./test-runtime.js";
 import { phaseTiming, timingNow } from "./timing.js";
 import { printUpdateAdvice, runUpdateCheck, shouldRunUpdateCheck } from "./update-check.js";
 import { printFriendlyValidation } from "./validation.js";
+import { printErrorLine } from "./stdio.js";
 
 interface LocalHeader extends CliHeaderSnapshot {
   issuer: string | null;
@@ -146,7 +147,7 @@ export async function runCli(argv = process.argv.slice(2)) {
     const cliError = error instanceof CliError ? error : undefined;
     printError({ message: errorMessage(error), hint: cliError?.hint });
     if (process.env.WELDALL_DEBUG && error instanceof Error && error.stack)
-      console.error(`\n${terminalDocument(error.stack)}`);
+      printErrorLine(`\n${terminalDocument(error.stack)}`);
     process.exitCode = cliError?.exitCode ?? 1;
   }
   phaseTiming("total", totalStartedAt);

@@ -6,11 +6,13 @@ export const MCP_SCOPE_KEY = "weldall:mcp";
 export const IAC_SCOPE_KEY = "weldall:iac";
 export const SUBJECT_SCOPES_CHECK_SCOPE_KEY = "weldall:subject-scopes-check";
 export const STATISTICS_SCOPE_KEY = "weldall:statistics";
+export const AUTOMATIONS_SCOPE_KEY = "weldall:automations";
 
 export const MACHINE_ONLY_SYSTEM_SCOPE_KEYS = [
   IAC_SCOPE_KEY,
   MCP_SCOPE_KEY,
   SUBJECT_SCOPES_CHECK_SCOPE_KEY,
+  AUTOMATIONS_SCOPE_KEY,
 ] as const;
 
 export function isMachineOnlySystemScope(key: string): boolean {
@@ -47,6 +49,11 @@ export const SYSTEM_SCOPE_DEFINITIONS = [
     id: "scope-weldall-statistics",
     key: STATISTICS_SCOPE_KEY,
     description: "View org-wide Weldall usage statistics.",
+  },
+  {
+    id: "scope-weldall-automations",
+    key: AUTOMATIONS_SCOPE_KEY,
+    description: "Run automations on connections that people lease to this machine.",
   },
 ] as const;
 

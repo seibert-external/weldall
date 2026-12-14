@@ -1,16 +1,14 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { isAdminEmail } from "@/server/admin/service";
-import { agentsOffered } from "@/server/agents/service";
-import { appsOffered, listVisibleApps, ownerLabel, reviewDueSoon } from "@/server/apps/service";
+import { listVisibleApps, ownerLabel, reviewDueSoon } from "@/server/apps/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { refreshDueCatalogs } from "@/server/skills/catalogs";
-import { canViewStatistics } from "@/server/statistics/access";
 import { AppDirectory } from "../_components/app-directory";
 import { DirectoryHeader } from "../_components/directory-header";
 import { DirectoryUserMenu } from "../_components/directory-user-menu";
+import { directoryMenu } from "../_components/directory-menu";
 
 export const dynamic = "force-dynamic";
 
@@ -26,24 +24,15 @@ export default async function AppsPage() {
   if (!session?.user.email) redirect("/login");
 
   after(() => refreshDueCatalogs());
-  const [{ items }, isAdmin, canSeeStatistics, showAgents, showApps] = await Promise.all([
+  const [{ items }, menu] = await Promise.all([
     listVisibleApps({ id: session.user.id, email: session.user.email }),
-    isAdminEmail(session.user.email),
-    canViewStatistics(session.user.email),
-    agentsOffered(),
-    appsOffered(),
+    directoryMenu(session.user.email),
   ]);
 
   return (
     <div className="public-page">
       <DirectoryHeader logoUrls={logoUrls}>
-        <DirectoryUserMenu
-          email={session.user.email}
-          isAdmin={isAdmin}
-          canViewStatistics={canSeeStatistics}
-          showAgents={showAgents}
-          showApps={showApps}
-        />
+        <DirectoryUserMenu email={session.user.email} {...menu} />
       </DirectoryHeader>
       <main className="public-page-main">
         <AppDirectory

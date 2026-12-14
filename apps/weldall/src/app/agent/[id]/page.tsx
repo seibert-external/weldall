@@ -1,26 +1,26 @@
 import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
-import type { SVGProps } from "react";
 import { after } from "next/server";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { DirectoryHeader } from "../../_components/directory-header";
 import { DirectoryUserMenu } from "../../_components/directory-user-menu";
+import { directoryMenu } from "../../_components/directory-menu";
 import { SkillContent } from "../../_components/skill-content";
 import { SkillIconTile } from "../../_components/skill-icon-tile";
+import { BackLink } from "../../_components/back-link";
 import { SkillBadge } from "../../_components/skill-badge";
-import { isAdminEmail } from "@/server/admin/service";
 import {
   agentContent,
-  agentsOffered,
+  clientAgentHref,
   getVisibleAgent,
   sharedByLabel,
 } from "@/server/agents/service";
-import { appsOffered } from "@/server/apps/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { refreshDueCatalogs } from "@/server/skills/catalogs";
-import { canViewStatistics } from "@/server/statistics/access";
+import { neverExpires } from "@/lib/expiry";
 
 export const dynamic = "force-dynamic";
 
@@ -38,12 +38,9 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
   if (!session?.user.email) redirect("/login");
 
   after(() => refreshDueCatalogs());
-  const [agent, isAdmin, canSeeStatistics, showAgents, showApps] = await Promise.all([
+  const [agent, menu] = await Promise.all([
     getVisibleAgent({ id: session.user.id, email: session.user.email }, decodeURIComponent(id)),
-    isAdminEmail(session.user.email),
-    canViewStatistics(session.user.email),
-    agentsOffered(),
-    appsOffered(),
+    directoryMenu(session.user.email),
   ]);
   if (!agent) notFound();
   const content = agentContent(agent.config);
@@ -60,13 +57,7 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
   return (
     <div className="skill-detail-page">
       <DirectoryHeader logoUrls={logoUrls}>
-        <DirectoryUserMenu
-          email={session.user.email}
-          isAdmin={isAdmin}
-          canViewStatistics={canSeeStatistics}
-          showAgents={showAgents}
-          showApps={showApps}
-        />
+        <DirectoryUserMenu email={session.user.email} {...menu} />
       </DirectoryHeader>
       <main className="skill-detail-main">
         <div className="skill-detail-layout">
@@ -85,10 +76,7 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
             <div className="skill-detail-intro">
               <Card padding={8}>
                 <div className="skill-detail-toolbar">
-                  <a className="skill-detail-back" href="/agents">
-                    <ArrowLeftIcon aria-hidden="true" />
-                    Back to agents overview
-                  </a>
+                  <BackLink href="/agents" label="Back to agents overview" />
                 </div>
 
                 <header className="skill-detail-hero">
@@ -99,6 +87,16 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                   {agent.description && agent.description !== agent.name ? (
                     <p className="skill-detail-muted">{agent.description}</p>
                   ) : null}
+                  <div className="mt-4">
+                    <Button
+                      href={clientAgentHref(agent.id)}
+                      label="Open in client"
+                      variant="primary"
+                    />
+                    <p className="skill-detail-muted mt-2">
+                      No client installed? Ask your administrator.
+                    </p>
+                  </div>
                 </header>
 
                 <div className="skill-detail-instructions">
@@ -160,10 +158,12 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                       <dt>Last changed</dt>
                       <dd>{agent.updatedAt.slice(0, 10)}</dd>
                     </div>
-                    <div>
-                      <dt>{agent.expired ? "Expired" : "Expires"}</dt>
-                      <dd>{agent.expiresAt.slice(0, 10)}</dd>
-                    </div>
+                    {neverExpires(agent.expiresAt) ? null : (
+                      <div>
+                        <dt>{agent.expired ? "Expired" : "Expires"}</dt>
+                        <dd>{agent.expiresAt.slice(0, 10)}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>Agent ID</dt>
                       <dd>
@@ -171,6 +171,10 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
                       </dd>
                     </div>
                   </dl>
+                </section>
+                <section>
+                  <h2>Use it</h2>
+                  <p>In the desktop client, on the Agents page.</p>
                 </section>
                 <section>
                   <h2>Shared with holders of any of</h2>
@@ -228,21 +232,5 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
         </div>
       </main>
     </div>
-  );
-}
-
-function ArrowLeftIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      <path d="M19 12H5M12 19l-7-7 7-7" />
-    </svg>
   );
 }

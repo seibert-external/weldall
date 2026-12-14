@@ -1,19 +1,19 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { Card } from "@astryxdesign/core/Card";
-import type { SVGProps } from "react";
 import { after } from "next/server";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { CopySkillPromptButton, SkillPromptTerminal } from "../../_components/copy-skill-prompt";
 import { DirectoryHeader } from "../../_components/directory-header";
 import { DirectoryUserMenu } from "../../_components/directory-user-menu";
+import { directoryMenu } from "../../_components/directory-menu";
 import { SkillRetrievalSummarySection } from "../../_components/skill-retrieval-summary";
 import { SkillRetrievalFlame } from "../../_components/skill-retrieval-flame";
 import { SkillContent } from "../../_components/skill-content";
 import { formatTagLabel } from "../../_components/format-tag";
+import { BackLink } from "../../_components/back-link";
 import { SkillBadge } from "../../_components/skill-badge";
 import { SkillIconTile } from "../../_components/skill-icon-tile";
-import { isAdminEmail } from "@/server/admin/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { resolveLucideIconNode } from "@/server/skills/appearance-icons";
@@ -21,9 +21,6 @@ import { resolveBrandIcon } from "@/server/skills/brand-icons";
 import { refreshDueCatalogs } from "@/server/skills/catalogs";
 import { getSkillRetrievalSummaryBySlug } from "@/server/skills/retrieval-metrics";
 import { getVisibleSkill } from "@/server/skills/service";
-import { agentsOffered } from "@/server/agents/service";
-import { appsOffered } from "@/server/apps/service";
-import { canViewStatistics } from "@/server/statistics/access";
 
 export const dynamic = "force-dynamic";
 
@@ -38,15 +35,11 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
 
   after(() => refreshDueCatalogs());
   const retrievalSummaryPromise = getSkillRetrievalSummaryBySlug(slug).catch(() => null);
-  const [skill, isAdmin, canSeeStatistics, showAgents, showApps, retrievalSummary] =
-    await Promise.all([
-      getVisibleSkill(session.user.email, slug),
-      isAdminEmail(session.user.email),
-      canViewStatistics(session.user.email),
-      agentsOffered(),
-      appsOffered(),
-      retrievalSummaryPromise,
-    ]);
+  const [skill, menu, retrievalSummary] = await Promise.all([
+    getVisibleSkill(session.user.email, slug),
+    directoryMenu(session.user.email),
+    retrievalSummaryPromise,
+  ]);
   if (!skill) notFound();
   const iconNode = await resolveLucideIconNode(skill.meta?.appearance?.icon);
   const brand = resolveBrandIcon(skill.meta?.appearance?.brandIcon);
@@ -54,13 +47,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
   return (
     <div className="skill-detail-page">
       <DirectoryHeader logoUrls={logoUrls}>
-        <DirectoryUserMenu
-          email={session.user.email}
-          isAdmin={isAdmin}
-          canViewStatistics={canSeeStatistics}
-          showAgents={showAgents}
-          showApps={showApps}
-        />
+        <DirectoryUserMenu email={session.user.email} {...menu} />
       </DirectoryHeader>
       <main className="skill-detail-main">
         <div className="skill-detail-layout">
@@ -79,10 +66,7 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
             <div className="skill-detail-intro">
               <Card padding={8}>
                 <div className="skill-detail-toolbar">
-                  <a className="skill-detail-back" href="/skills">
-                    <ArrowLeftIcon aria-hidden="true" />
-                    Back to skills overview
-                  </a>
+                  <BackLink href="/skills" label="Back to skills overview" />
                   <CopySkillPromptButton slug={skill.slug} title={skill.title} />
                 </div>
 
@@ -197,21 +181,5 @@ export default async function SkillPage({ params }: { params: Promise<{ slug: st
         </div>
       </main>
     </div>
-  );
-}
-
-function ArrowLeftIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      <path d="M19 12H5M12 19l-7-7 7-7" />
-    </svg>
   );
 }

@@ -21,6 +21,7 @@ Die Weldall-URL im ersten Argument bleibt die Identität, die das SDK erwartet. 
 Für die meisten Deployments empfehlen wir den mitgelieferten [Nginx-Discovery-Proxy](https://github.com/seibert-external/weldall/tree/main/apps/discovery-proxy). Seine [Nginx-Konfiguration](https://github.com/seibert-external/weldall/blob/main/apps/discovery-proxy/default.conf.template) lässt nur diese `GET`-Endpunkte zu und leitet ihre JSON-Antworten unverändert weiter:
 
 - `/.well-known/oauth-authorization-server`
+- `/workloads/.well-known/openid-configuration` für Workload-Federation
 - den in den Metadaten angegebenen JWKS-Pfad, derzeit `/api/oauth/jwks`
 
 Setze den Proxy nur ein, wenn der Service den Issuer nicht direkt erreichen kann. Er muss per HTTPS erreichbar und vertrauenswürdig sein.

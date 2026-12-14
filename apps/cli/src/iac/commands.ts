@@ -17,6 +17,7 @@ import {
   writeLock,
   type Lockfile,
 } from "./manifest.js";
+import { printLine } from "../stdio.js";
 
 const jsonArgument = {
   type: "boolean",
@@ -42,18 +43,18 @@ export const printPlan = (plan: any) => {
     .sort((left: any, right: any) =>
       `${left.address}:${left.action}`.localeCompare(`${right.address}:${right.action}`),
     ))
-    console.log(`${action.action.padEnd(12)} ${action.address} (${action.identity})`);
+    printLine(`${action.action.padEnd(12)} ${action.address} (${action.identity})`);
   for (const blocker of [...plan.blockers].sort((left: any, right: any) =>
     `${left.address ?? "workspace"}:${left.code ?? ""}`.localeCompare(
       `${right.address ?? "workspace"}:${right.code ?? ""}`,
     ),
   ))
-    console.log(`blocked      ${blocker.address ?? "workspace"}: ${blocker.message}`);
+    printLine(`blocked      ${blocker.address ?? "workspace"}: ${blocker.message}`);
   if (plan.actions.some((item: any) => item.requiresAuthorityConfirmation))
-    console.log(
+    printLine(
       `Identity authority change: explicitly approve this plan with --acknowledge-authority ${plan.digest}`,
     );
-  if (!plan.actions.some((item: any) => item.action !== "noop")) console.log("No changes.");
+  if (!plan.actions.some((item: any) => item.action !== "noop")) printLine("No changes.");
 };
 const lockWithDiscovery = (lock: Lockfile, installationId: string) => ({
   ...lock,
@@ -164,7 +165,7 @@ export const iacInitCommand = define({
     await mkdir(join(root, "weldall"), { recursive: true });
     await writeFile(join(root, MANIFEST_FILE), stringify(manifest), { flag: "wx" });
     await writeLock(root, newLock(manifest));
-    console.log(`Created ${MANIFEST_FILE} and weldall.lock.yml`);
+    printLine(`Created ${MANIFEST_FILE} and weldall.lock.yml`);
   },
 });
 export const iacValidateCommand = define({
@@ -190,9 +191,9 @@ export const iacValidateCommand = define({
       ),
       workspace: workspace.manifest.workspace,
     };
-    if (context.values.json) console.log(JSON.stringify(value));
+    if (context.values.json) printLine(JSON.stringify(value));
     else
-      console.log(
+      printLine(
         `Valid native Weldall YAML for ${value.workspace.name} (${value.objectCount} objects).`,
       );
   },
@@ -209,7 +210,7 @@ export const iacPlanCommand = define({
     const plan = await client.request("/plan", "POST", {
       manifest: serverManifest(workspace.manifest, workspace.lock),
     });
-    if (context.values.json) console.log(JSON.stringify(plan));
+    if (context.values.json) printLine(JSON.stringify(plan));
     else printPlan(plan);
     if (context.values.detailedExitCode && plan.actions.some((item: any) => item.action !== "noop"))
       process.exitCode = 2;
@@ -268,7 +269,7 @@ export const iacUpCommand = define({
     const state = await client.request(`/workspaces/${workspace.lock.workspace.id}/state`, "GET");
     const lock = lockFromState(workspace.lock, client.installationId, state);
     await writeLock(workspace.root, lock);
-    console.log(`Applied revision ${result.resultingRevision}.`);
+    printLine(`Applied revision ${result.resultingRevision}.`);
   },
 });
 const importKinds = [
@@ -357,7 +358,7 @@ export const iacImportCommand = define({
     const state = await client.request(`/workspaces/${workspace.lock.workspace.id}/state`, "GET");
     const repaired = lockFromState(workspace.lock, client.installationId, state);
     await writeLock(workspace.root, repaired);
-    console.log(`Imported ${context.values.identity} as ${context.values.as}.`);
+    printLine(`Imported ${context.values.identity} as ${context.values.as}.`);
   },
 });
 export const iacUnmanageCommand = define({
@@ -402,7 +403,7 @@ export const iacUnmanageCommand = define({
     workspace.lock.workspace.observedRevision = result.revision;
     delete workspace.lock.objects[context.values.address];
     await writeLock(workspace.root, lockWithDiscovery(workspace.lock, client.installationId));
-    console.log(`Unmanaged ${context.values.address}.`);
+    printLine(`Unmanaged ${context.values.address}.`);
   },
 });
 const statePull = define({
@@ -428,7 +429,7 @@ const statePull = define({
     const state = await client.request(`/workspaces/${lock.workspace.id}/state`, "GET");
     const recovered = lockFromState(lock, client.installationId, state);
     await writeLock(workspace.root, recovered);
-    console.log(`Pulled revision ${state.workspace.revision}.`);
+    printLine(`Pulled revision ${state.workspace.revision}.`);
   },
 });
 const stateMove = define({
@@ -464,14 +465,14 @@ const stateMove = define({
       delete workspace.lock.objects[context.values.from];
     }
     await writeLock(workspace.root, lockWithDiscovery(workspace.lock, client.installationId));
-    console.log(`Moved ${context.values.from} to ${context.values.to}.`);
+    printLine(`Moved ${context.values.from} to ${context.values.to}.`);
   },
 });
 export const iacStateCommand = define({
   name: "state",
   description: "Recover or move native Weldall workspace state",
   subCommands: { pull: statePull, mv: stateMove },
-  run: () => console.log("Run `weldall state --help`."),
+  run: () => printLine("Run `weldall state --help`."),
 });
 
 /** Native IaC commands keyed by the name users type. */

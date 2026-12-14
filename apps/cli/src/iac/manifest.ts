@@ -2,8 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createPublicKey } from "node:crypto";
-import { parseDocument } from "yaml";
+import { isAlias, isNode, parseDocument, visit } from "yaml";
 import {
+  FEDERATION_SUBJECT_PATTERN,
   SKILL_TAG_LENGTH_LIMIT,
   SKILL_TAG_LIMIT,
   clientPolicySchema,
@@ -123,8 +124,15 @@ function parseYaml(source: string, path: string): unknown {
   const document = parseDocument(source, { uniqueKeys: true, prettyErrors: true, strict: true });
   if (document.errors.length)
     throw new CliError(`Invalid YAML in ${path}: ${document.errors[0]!.message}`);
-  if (/[*&!][A-Za-z0-9_-]/.test(source))
-    throw new CliError(`YAML aliases and custom tags are forbidden in ${path}`);
+  // Check the parsed nodes, not the text: `&`, `*` and `!` are ordinary characters in strings.
+  let forbidden = false;
+  visit(document, (_key, node) => {
+    if (isAlias(node) || (isNode(node) && (node.anchor || node.tag))) {
+      forbidden = true;
+      return visit.BREAK;
+    }
+  });
+  if (forbidden) throw new CliError(`YAML anchors, aliases and tags are forbidden in ${path}`);
   return document.toJS({ maxAliasCount: 0 });
 }
 
@@ -202,20 +210,29 @@ function validateManifest(value: Manifest) {
       const composite = `${section}:${identity}`;
       if (identities.has(composite)) throw new CliError(`Duplicate natural identity ${identity}`);
       identities.add(composite);
+      if (section === "machines" && typeof object.federationSubject === "string") {
+        const subject = `federationSubject:${object.federationSubject}`;
+        if (identities.has(subject)) throw new CliError("Duplicate federation subject");
+        identities.add(subject);
+      }
     }
   if (count > MAX_OBJECTS) throw new CliError(`At most ${MAX_OBJECTS} objects are allowed`);
   for (const scope of Object.values(value.scopes ?? {}).map(record))
     if (
-      ["weldall:login", "weldall:administer", "weldall:iac", "weldall:mcp"].includes(
-        String(scope.key),
-      )
+      [
+        "weldall:login",
+        "weldall:administer",
+        "weldall:iac",
+        "weldall:mcp",
+        "weldall:automations",
+      ].includes(String(scope.key))
     )
       throw new CliError(`System scope ${scope.key} cannot be declared`);
   for (const assignment of [
     ...Object.values(value.emailAssignments ?? {}),
     ...Object.values(value.groupAssignments ?? {}),
   ].map(record))
-    for (const scope of ["weldall:iac", "weldall:mcp"])
+    for (const scope of ["weldall:iac", "weldall:mcp", "weldall:automations"])
       if (Array.isArray(assignment.scopes) && assignment.scopes.includes(scope))
         throw new CliError(`${scope} is machine-only`);
 }
@@ -293,6 +310,10 @@ function validateMicrosoftConfiguration(value: unknown) {
     "Channel.ReadBasic.All",
     "Chat.Read",
     "ChannelMessage.Read.All",
+    "OnlineMeetings.Read",
+    "OnlineMeetingTranscript.Read.All",
+    "Tasks.Read",
+    "Tasks.ReadWrite",
   ]);
   const allowed = value.allowedScopes;
   if (
@@ -333,6 +354,7 @@ function validatePrimitive({
       "enabled",
       "envelopeProvider",
       "requiredScopes",
+      "leases",
       "provider",
     ],
     scopes: ["key", "description"],
@@ -346,6 +368,7 @@ function validatePrimitive({
       "skillDiscoveryEnabled",
       "agentDiscoveryEnabled",
       "appDiscoveryEnabled",
+      "automationDiscoveryEnabled",
       "requestPrefixes",
       "scopes",
     ],
@@ -359,7 +382,15 @@ function validatePrimitive({
       "lastUpdatedAt",
       "mcpDependencies",
     ],
-    machines: ["clientId", "name", "enabled", "publicKeys", "resources", "scopes"],
+    machines: [
+      "federationSubject",
+      "clientId",
+      "name",
+      "enabled",
+      "publicKeys",
+      "resources",
+      "scopes",
+    ],
     emailAssignments: ["email", "scopes"],
     groupAssignments: ["provider", "groupId", "scopes", "policy"],
   };
@@ -371,11 +402,14 @@ function validatePrimitive({
         "skillDiscoveryEnabled",
         "agentDiscoveryEnabled",
         "appDiscoveryEnabled",
+        "automationDiscoveryEnabled",
         "publicKeys",
+        "federationSubject",
         "meta",
         "lastUpdatedAt",
         "mcpDependencies",
         "policy",
+        "leases",
       ].includes(field),
   );
   for (const field of required)
@@ -432,6 +466,18 @@ function validatePrimitive({
     const requiredScopes = validateStringList({ field: "requiredScopes" });
     if (!requiredScopes.every((scope) => /^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$/.test(scope)))
       throw new CliError("Invalid connectors.requiredScopes");
+    const leases = object.leases;
+    if (
+      leases !== undefined &&
+      !(
+        isRecord(leases) &&
+        Object.keys(leases).every((key) => key === "maxDays") &&
+        Number.isInteger(leases.maxDays) &&
+        Number(leases.maxDays) >= 1 &&
+        Number(leases.maxDays) <= 365
+      )
+    )
+      throw new CliError("Invalid connectors.leases");
     if (object.type === "atlassian") validateAtlassianConfiguration(object.provider);
     else if (object.type === "atlassian-mcp") {
       if (!atlassianMcpConfigSchema.safeParse(object.provider).success)
@@ -469,6 +515,11 @@ function validatePrimitive({
     // The same for app discovery.
     if (object.appDiscoveryEnabled !== undefined && typeof object.appDiscoveryEnabled !== "boolean")
       throw new CliError(`${section}.appDiscoveryEnabled must be boolean`);
+    if (
+      object.automationDiscoveryEnabled !== undefined &&
+      typeof object.automationDiscoveryEnabled !== "boolean"
+    )
+      throw new CliError(`${section}.automationDiscoveryEnabled must be boolean`);
     if (
       canonicalHttpsUrl(
         validateText({ field: "resourceIdentifier", max: 2000 }),
@@ -542,6 +593,8 @@ function validatePrimitive({
   } else if (section === "machines") {
     validateText({ field: "clientId", max: 128, pattern: /^[A-Za-z0-9._:-]+$/ });
     validateText({ field: "name", max: 200 });
+    if (object.federationSubject != null)
+      validateText({ field: "federationSubject", max: 127, pattern: FEDERATION_SUBJECT_PATTERN });
     if (typeof object.enabled !== "boolean") throw new CliError("machines.enabled must be boolean");
     validateStringList({ field: "resources" });
     validateStringList({ field: "scopes" });
@@ -713,10 +766,11 @@ export function canonicalServerManifest(manifest: Record<string, any>) {
     scopes: canonicalRecords("scopes", (value) => value),
     resources: canonicalRecords(
       "resources",
-      ({ agentDiscoveryEnabled, appDiscoveryEnabled, ...value }) => ({
+      ({ agentDiscoveryEnabled, appDiscoveryEnabled, automationDiscoveryEnabled, ...value }) => ({
         ...value,
         ...(agentDiscoveryEnabled ? { agentDiscoveryEnabled: true } : {}),
         ...(appDiscoveryEnabled ? { appDiscoveryEnabled: true } : {}),
+        ...(automationDiscoveryEnabled ? { automationDiscoveryEnabled: true } : {}),
         skillDiscoveryEnabled: value.skillDiscoveryEnabled ?? false,
         requestPrefixes: canonicalSet(value.requestPrefixes),
         scopes: canonicalSet(value.scopes),

@@ -76,6 +76,9 @@ model GroupProvider {
   name                 String
   adapterType          String
   baseUrl              String
+  /// Entra ID adapter only: directory (tenant) ID and application (client) ID.
+  tenantId             String?
+  clientId             String?
   encryptedToken       String?
   encryptionKeyVersion Int
   enabled              Boolean                @default(true)
@@ -182,6 +185,7 @@ model DownstreamResource {
   skillDiscoveryEnabled Boolean                  @default(false)
   agentDiscoveryEnabled Boolean                  @default(false)
   appDiscoveryEnabled   Boolean                  @default(false)
+  automationDiscoveryEnabled Boolean             @default(false)
   version               Int                      @default(1)
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @updatedAt
@@ -230,6 +234,14 @@ model DiscoveredSkillCatalog {
   /// Within how many days before an app's review date the resource counts it as expiring soon, as
   /// its app pages said (`expiringSoonDays`); null when they said none or disagreed.
   appsExpiringSoonDays          Int?
+  /// The automation side of the last refresh, with the same meaning as the agent side above and
+  /// kept apart from the other sides.
+  automationsSourceResourceVersion Int?
+  automationsLastSuccessfulRefreshAt DateTime?
+  automationsStaleAfter         DateTime?
+  automationsLastFailureCategory String?
+  automationsLastFailureAt      DateTime?
+  automationsSkippedCount       Int                @default(0)
   lastAttemptAt                 DateTime?
   lastSuccessfulRefreshAt       DateTime?
   nextRefreshAt                 DateTime           @default(now())
@@ -245,6 +257,7 @@ model DiscoveredSkillCatalog {
   skills                        DiscoveredSkill[]
   agents                        DiscoveredAgent[]
   apps                          DiscoveredApp[]
+  automations                   DiscoveredAutomation[]
 
   @@index([nextRefreshAt, refreshLeaseUntil])
 }
@@ -312,6 +325,31 @@ model DiscoveredApp {
   @@index([ownerId])
 }
 
+/// An automation a resource published through automation discovery (`automationDiscoveryEnabled`):
+/// a valid automation file in the resource's Git repository. Read-only in Weldall, which runs
+/// nothing: a copy, refreshed together with the resource's skill catalog (with its own freshness,
+/// see `DiscoveredSkillCatalog.automations*`). `ownerEmail` is the address written in the file; a
+/// person sees an automation when they hold any one of `scopes`.
+model DiscoveredAutomation {
+  id             String                 @id @default(cuid())
+  catalogId      String
+  localId        String
+  canonicalId    String                 @unique
+  title          String
+  ownerEmail     String
+  scopes         String[]               @default([])
+  cron           String
+  timezone       String
+  repositoryName String
+  repositoryUrl  String
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  catalog        DiscoveredSkillCatalog @relation(fields: [catalogId], references: [id], onDelete: Cascade)
+
+  @@unique([catalogId, localId])
+  @@index([catalogId])
+}
+
 model DiscoveredSkill {
   id              String                 @id @default(cuid())
   catalogId       String
@@ -354,20 +392,22 @@ model ResourceRequestPrefix {
 }
 
 model MachineClient {
-  id               String                   @id @default(cuid())
-  clientId         String                   @unique
-  name             String
-  enabled          Boolean                  @default(true)
-  deactivatedAt    DateTime?
-  version          Int                      @default(1)
-  createdAt        DateTime                 @default(now())
-  updatedAt        DateTime                 @updatedAt
-  createdBy        String
-  updatedBy        String
-  keys             MachineClientKey[]
-  allowedResources MachineAllowedResource[]
-  allowedScopes    MachineAllowedScope[]
-  iacBinding       IacObjectBinding?
+  id                String                   @id @default(cuid())
+  clientId          String                   @unique
+  federationSubject String?                  @unique @db.VarChar(127)
+  name              String
+  enabled           Boolean                  @default(true)
+  deactivatedAt     DateTime?
+  version           Int                      @default(1)
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  createdBy         String
+  updatedBy         String
+  keys              MachineClientKey[]
+  allowedResources  MachineAllowedResource[]
+  allowedScopes     MachineAllowedScope[]
+  iacBinding        IacObjectBinding?
+  connectionLeases  ConnectionLease[]
 
   @@index([enabled])
   @@index([updatedAt])
@@ -520,6 +560,8 @@ model Connector {
   providerConfig           Json
   envelopeProvider         EnvelopeProvider
   encryptedProviderSecrets String?
+  /// Set while connection leases are on: the longest lease in days.
+  leaseMaxDays             Int?
   version                  Int                       @default(1)
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
@@ -606,6 +648,7 @@ model Connection {
   connector         Connector                 @relation(fields: [connectorId], references: [id], onDelete: Restrict)
   credential        EncryptedValue?           @relation(fields: [credentialId], references: [id], onDelete: Restrict)
   attempts          ConnectionAuthorization[]
+  leases            ConnectionLease[]
 
   @@index([ownerId, name])
   @@index([connectorId, status])
@@ -620,6 +663,8 @@ model ConnectionAuthorization {
   connectorVersion  Int
   name              String
   status            String          @default("SETUP")
+  failureCode       String?
+  failureMessage    String?
   providerSelection Json
   stateHash         String?         @unique
   payloadId         String?         @unique
@@ -631,6 +676,47 @@ model ConnectionAuthorization {
   payload           EncryptedValue? @relation(fields: [payloadId], references: [id], onDelete: Restrict)
 
   @@index([expiresAt])
+}
+
+enum ConnectionLeaseStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+}
+
+/// `expiresAt` is set when the owner confirms; a declined request is stored as REVOKED without it.
+model ConnectionLease {
+  id              String                 @id
+  connectionId    String
+  connection      Connection             @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  ownerId         String
+  machineClientId String
+  machineClient   MachineClient          @relation(fields: [machineClientId], references: [id], onDelete: Cascade)
+  automationId    String
+  title           String
+  fileHash        String
+  calls           Json
+  status          ConnectionLeaseStatus
+  confirmBy       DateTime
+  days            Int
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  revokedById     String?
+  createdAt       DateTime               @default(now())
+  usages          ConnectionLeaseUsage[]
+
+  @@index([machineClientId, automationId, status])
+  @@index([ownerId])
+}
+
+model ConnectionLeaseUsage {
+  leaseId   String
+  lease     ConnectionLease @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  callIndex Int
+  day       DateTime        @db.Date
+  count     Int
+
+  @@id([leaseId, callIndex, day])
 }
 
 model ReplayMarker {

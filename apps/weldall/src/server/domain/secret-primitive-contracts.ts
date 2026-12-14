@@ -10,16 +10,56 @@ export const loginProviderConfigSchema = publicLoginConfigSchema.extend({
   id: z.uuid(),
   enabled: z.boolean(),
 });
-export const groupProviderConfigSchema = z.strictObject({
+const groupProviderIdentity = {
   key: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,119}$/),
   name: z.string().trim().min(1).max(200),
-  adapterType: z.literal("management-api-v1"),
-  baseUrl: z.url().refine((value) => {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password && value === url.origin;
-  }, "Use a canonical HTTPS origin"),
   enabled: z.boolean(),
-});
+};
+/** A Microsoft Entra object ID (tenant, application, user or group), normalized to lowercase. */
+export const entraObjectIdSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "Use a GUID");
+export const groupProviderConfigSchema = z.discriminatedUnion("adapterType", [
+  z.strictObject({
+    ...groupProviderIdentity,
+    adapterType: z.literal("management-api-v1"),
+    baseUrl: z.url().refine((value) => {
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password && value === url.origin;
+    }, "Use a canonical HTTPS origin"),
+  }),
+  z.strictObject({
+    ...groupProviderIdentity,
+    adapterType: z.literal("entra-id"),
+    tenantId: entraObjectIdSchema,
+    clientId: entraObjectIdSchema,
+  }),
+]);
+export type GroupProviderConfig = z.output<typeof groupProviderConfigSchema>;
+/** Entra ID providers always call Microsoft Graph; the column records that real destination. */
+const ENTRA_ID_GRAPH_ORIGIN = "https://graph.microsoft.com";
+
+export function groupProviderColumns(
+  config: GroupProviderConfig,
+): GroupProviderConfig & { baseUrl: string; tenantId: string | null; clientId: string | null } {
+  switch (config.adapterType) {
+    case "management-api-v1":
+      return { ...config, tenantId: null, clientId: null };
+    case "entra-id":
+      return { ...config, baseUrl: ENTRA_ID_GRAPH_ORIGIN };
+  }
+}
+
+/** Where the stored credential is sent. Changing it requires a replacement credential. */
+export function groupProviderDestination(row: {
+  baseUrl: string;
+  tenantId?: string | null;
+  clientId?: string | null;
+}): string {
+  return [row.baseUrl, row.tenantId ?? "", row.clientId ?? ""].join(" ");
+}
 export const sharedSelectionSchema = z.strictObject({
   kind: z.literal("service-account-api-key"),
   cloudIds: z
@@ -47,10 +87,16 @@ export function publicGroupProvider(row: {
   name: string;
   adapterType: string;
   baseUrl: string;
+  tenantId: string | null;
+  clientId: string | null;
   enabled: boolean;
-}) {
-  const { key, name, adapterType, baseUrl, enabled } = row;
-  return groupProviderConfigSchema.parse({ key, name, adapterType, baseUrl, enabled });
+}): GroupProviderConfig {
+  const { key, name, adapterType, baseUrl, tenantId, clientId, enabled } = row;
+  return groupProviderConfigSchema.parse(
+    adapterType === "entra-id"
+      ? { key, name, adapterType, tenantId, clientId, enabled }
+      : { key, name, adapterType, baseUrl, enabled },
+  );
 }
 export function publicLoginProvider(row: {
   id: string;

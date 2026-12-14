@@ -67,10 +67,28 @@ const selectionTool: Tool = {
   },
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 };
+function withoutQueryBesideSelectors(input: unknown): unknown {
+  if (!input || typeof input !== "object") return input;
+  const { query, ...rest } = input as Record<string, unknown>;
+  const selected = ["resources", "connectorTypes", "skills"].some(
+    (key) => Array.isArray(rest[key]) && rest[key].length > 0,
+  );
+  return query !== undefined && selected ? rest : input;
+}
+function hasTarget(input: unknown): boolean {
+  if (!input || typeof input !== "object") return false;
+  const request = input as Record<string, unknown>;
+  return (
+    (typeof request["query"] === "string" && request["query"].trim() !== "") ||
+    ["resources", "connectorTypes", "skills", "dependencies"].some(
+      (key) => Array.isArray(request[key]) && request[key].length > 0,
+    )
+  );
+}
 const discoveryTool: Tool = {
   name: "discover_integrations",
   description:
-    "Primary entry point for company-service tasks and capability questions unless suitable tools are already active or organization instructions require another workflow. Search with a focused query, or select known resources, connector types and skills, never both in one call; activate by default without a preliminary skill search. Successful sources become tools for the next model request. Use catalogOnly only for an explicitly requested catalog-only overview without activation. Follow nextCursor only when relevant; ask the user to choose ambiguous accounts. Activation does not authorize writes.",
+    "Primary entry point for company-service tasks and capability questions unless suitable tools are already active or organization instructions require another workflow. Search with a focused query, or select known resources, connector types and skills, never both in one call; activate by default without a preliminary skill search. Successful sources become tools for the next model request. Every call needs query or at least one selector. Use catalogOnly only beside them, for an explicitly requested catalog-only overview without activation. Follow nextCursor only when relevant; ask the user to choose ambiguous accounts. Activation does not authorize writes.",
   inputSchema: {
     type: "object",
     properties: {
@@ -95,7 +113,10 @@ const discoveryTool: Tool = {
       },
       query: { type: "string" },
       cursor: { type: "string" },
-      catalogOnly: { type: "boolean" },
+      catalogOnly: {
+        type: "boolean",
+        description: "Only beside query or a selector: list matches without activating them",
+      },
     },
     additionalProperties: false,
   },
@@ -224,9 +245,10 @@ export class McpActivation {
       this.sharedDiscovery = undefined;
       return this.exclusive(() => this.discoverNative(input, signal));
     }
-    // A query and selectors exclude each other; the model hears so instead of cli_failed.
-    const parsed = nativeDiscoveryRequestSchema.safeParse(input);
-    if (!parsed.success) throw new ExtensionError("invalid_request");
+    // Models often add a query to selectors; the selectors are more specific, so they win.
+    const parsed = nativeDiscoveryRequestSchema.safeParse(withoutQueryBesideSelectors(input));
+    if (!parsed.success)
+      throw new ExtensionError(hasTarget(input) ? "invalid_request" : "discovery_target_missing");
     const request = parsed.data;
     const key = JSON.stringify(request);
     let shared = this.sharedDiscovery;

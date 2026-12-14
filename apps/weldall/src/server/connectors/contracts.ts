@@ -5,6 +5,7 @@ import { atlassianConfigSchema } from "./providers/atlassian/config";
 import { atlassianMcpConfigSchema } from "./providers/atlassian-mcp/config";
 import { microsoftConfigSchema } from "./providers/microsoft/config";
 import { scopeKeySchema, type ScopeKey } from "../policy/scope-key";
+import type { StoredLeaseCall } from "./core/lease-calls";
 export { ConnectorError } from "./errors";
 
 const identity = mcpConnectorKeySchema;
@@ -12,6 +13,7 @@ const requiredScopeKeys = z
   .array(scopeKeySchema)
   .max(100)
   .transform((values) => [...new Set(values)].sort());
+const leasesSchema = z.object({ maxDays: z.number().int().min(1).max(365) }).strict();
 const connectorBase = z
   .object({
     key: identity,
@@ -19,6 +21,7 @@ const connectorBase = z
     enabled: z.boolean(),
     envelopeProvider: z.enum(["LOCAL_ENV", "OPENBAO"]),
     requiredScopes: requiredScopeKeys,
+    leases: leasesSchema.optional(),
   })
   .strict();
 export const connectorConfig = z.discriminatedUnion("type", [
@@ -43,4 +46,13 @@ export interface ConnectorActor {
 }
 export interface AuthorizedConnectorActor extends ConnectorActor {
   scopeKeys: readonly ScopeKey[];
+  /** Set for a leased call: `scopeKeys` are the owner's. */
+  lease?: {
+    id: string;
+    connectionId: string;
+    ownerId: string;
+    automationId: string;
+    presentedFileHash: string;
+    calls: StoredLeaseCall[];
+  };
 }

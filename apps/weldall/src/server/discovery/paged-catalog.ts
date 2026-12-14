@@ -5,7 +5,8 @@ import { signWeldallJwt } from "../oauth/jwt";
 
 /**
  * A paged catalog a resource publishes next to its skill catalog: shared agents
- * (`agents/discovery.ts`) and apps (`apps/discovery.ts`). Both are read the same way, so only what
+ * (`agents/discovery.ts`), apps (`apps/discovery.ts`) and automations
+ * (`automations/discovery.ts`). All are read the same way, so only what
  * they publish differs: each kind names the metadata key of its endpoint, the type and purpose of
  * the assertion Weldall signs for it, and the schema of one item.
  *
@@ -22,7 +23,7 @@ import { signWeldallJwt } from "../oauth/jwt";
  * The assertion's `purpose` (`agents:read`, `apps:read`) is a JWT claim, not an OAuth scope: it
  * has no `weldall:` prefix because it is never granted, requested or consented to.
  */
-export type PagedCatalogKind = "agents" | "apps";
+export type PagedCatalogKind = "agents" | "apps" | "automations";
 
 export const PAGED_CATALOG_SCHEMA_VERSION = 1 as const;
 
@@ -68,6 +69,31 @@ export const INT4_MAX = 2_147_483_647;
 const UNSTORABLE_TEXT = /\u0000|\p{Cs}/u;
 export const storableText = (value: string): boolean => !UNSTORABLE_TEXT.test(value);
 export const text = () => z.string().refine(storableText, "contains text that cannot be stored");
+
+/** No line break or other control character: the value is shown on one line. */
+const SINGLE_LINE = /^[^\p{Cc}\u2028\u2029]*$/u;
+export const singleLine = (max: number) => text().min(1).max(max).regex(SINGLE_LINE);
+
+/**
+ * An https URL without credentials, stored in the form Weldall parsed. It is rendered as a link, so
+ * nothing but https may pass (`httpsHref` checks it again where it is rendered).
+ */
+export const httpsUrl = text()
+  .max(2_000)
+  .transform((value, context) => {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      context.addIssue({ code: "custom", message: "not a URL" });
+      return z.NEVER;
+    }
+    if (url.protocol !== "https:" || url.username || url.password) {
+      context.addIssue({ code: "custom", message: "not an https URL without credentials" });
+      return z.NEVER;
+    }
+    return url.href;
+  });
 
 /** The fields every kind of item carries, checked the same way. */
 export const itemFields = {

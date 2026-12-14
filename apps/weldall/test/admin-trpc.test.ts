@@ -231,6 +231,50 @@ describe("admin tRPC middleware", () => {
     },
   );
 
+  it("keeps the IaC lease switch when an administrator saves a connector", async () => {
+    const provider = {
+      clientId: "test.apps.googleusercontent.com",
+      allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+      defaultScopes: [],
+    };
+    const connector = await db.connector.create({
+      data: {
+        key: `trpc-${runId}-leases`,
+        name: "Google",
+        providerType: "google",
+        providerConfig: provider,
+        envelopeProvider: "LOCAL_ENV",
+        leaseMaxDays: 90,
+        createdBy: adminUserId,
+        updatedBy: adminUserId,
+      },
+    });
+    try {
+      const config = {
+        key: connector.key,
+        name: "Renamed in the UI",
+        type: "google" as const,
+        enabled: false,
+        envelopeProvider: "LOCAL_ENV" as const,
+        requiredScopes: [],
+        provider,
+      };
+      await caller(adminUserId).admin.managed.saveConnector({
+        id: connector.id,
+        version: connector.version,
+        config: { ...config, leases: { maxDays: 5 } },
+      });
+      await expect(
+        db.connector.findUniqueOrThrow({ where: { id: connector.id } }),
+      ).resolves.toMatchObject({
+        name: "Renamed in the UI",
+        leaseMaxDays: 90,
+      });
+    } finally {
+      await db.connector.deleteMany({ where: { id: connector.id } });
+    }
+  });
+
   it("lists users and resolves user details for administrators", async () => {
     await expect(
       caller(adminUserId).admin.users.list({
@@ -387,6 +431,34 @@ describe("admin tRPC middleware", () => {
         sort: "occurredAt.desc",
       }),
     ).resolves.toMatchObject({ total: 1 });
+  });
+
+  it("creates and edits an Entra ID provider with the fields the admin dialog sends", async () => {
+    const tenantId = "00000000-0000-4000-8000-00000000aaaa";
+    const clientId = "00000000-0000-4000-8000-00000000bbbb";
+    const created = await caller(adminUserId).admin.groupProviders.create({
+      key: `trpc-entra-${runId}`,
+      name: "Entra ID",
+      adapterType: "entra-id",
+      tenantId,
+      clientId,
+      token: "",
+      enabled: false,
+    });
+    expect(created).toMatchObject({ adapterType: "entra-id", tenantId, clientId, hasToken: false });
+    const updated = await caller(adminUserId).admin.groupProviders.update({
+      id: created.id,
+      name: "Entra ID tenant",
+      tenantId,
+      clientId,
+      enabled: false,
+      expectedVersion: created.version,
+    });
+    expect(updated).toMatchObject({ name: "Entra ID tenant", tenantId, clientId });
+    await caller(adminUserId).admin.groupProviders.delete({
+      id: updated.id,
+      expectedVersion: updated.version,
+    });
   });
 
   it("exposes provider administration without ever returning the credential", async () => {

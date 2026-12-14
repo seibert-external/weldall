@@ -4,6 +4,7 @@ import chalk from "chalk";
 import { Box, Text, renderToString } from "ink";
 import { CONNECTION_USAGE_DISCOVERY_HINT, connectionMcpToolsCommand } from "./connection-usage.js";
 import type { ConnectorCapability } from "@weldall/sdk";
+import { printErrorLine, printLine } from "./stdio.js";
 
 export const palette = {
   primary: "blue",
@@ -76,9 +77,9 @@ export const renderUi = ({
   stream?: OutputStream;
 }) => renderUiAtWidth({ node, width: frameColumns(columns), stream });
 
-export const printUi = (node: ReactNode) => console.log(renderUi({ node }));
+export const printUi = (node: ReactNode) => printLine(renderUi({ node }));
 export const printWideUi = (node: ReactNode) =>
-  console.log(renderUiAtWidth({ node, width: Math.max(1, terminalColumns()), stream: "stdout" }));
+  printLine(renderUiAtWidth({ node, width: Math.max(1, terminalColumns()), stream: "stdout" }));
 
 export function Card({
   title,
@@ -430,8 +431,8 @@ const printNotice = ({
     columns: Math.min(terminalColumns(stream), contentWidth),
     stream,
   });
-  if (stream === "stderr") console.error(output);
-  else console.log(output);
+  if (stream === "stderr") printErrorLine(output);
+  else printLine(output);
 };
 
 export const success = (message: string) => printNotice({ kind: "success", message });

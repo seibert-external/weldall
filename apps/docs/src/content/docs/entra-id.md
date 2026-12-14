@@ -117,6 +117,44 @@ The issuer cannot be changed after the provider is saved. To correct it, add a n
 
 Run **Test login** with an account of the tenant before you save or complete the installation.
 
+## Grant scopes to Entra ID groups
+
+Weldall can grant scopes and the client policy to Entra ID groups. It reads a person's groups from Microsoft Graph at every new authorization decision, so someone who leaves a group loses its scopes without signing in again. Nested groups count: a member of a group inside an assigned group receives the assignment too.
+
+1. Register a second application with **Single tenant only**, for example `Weldall groups`. Do not reuse the login application: its client secret would gain read access to the whole directory.
+2. Open **API permissions** > **Add a permission** > **Microsoft Graph** > **Application permissions** and add `User.Read.All` and `GroupMember.Read.All`. Select **Grant admin consent for &lt;tenant&gt;**. Weldall needs `User.Read.All` to find a person by email address and to read whether the account is enabled and a member, and `GroupMember.Read.All` to list groups and a person's memberships.
+3. Create a client secret for this application as in step 2 and note its expiry. Rotate it under **Group providers** with **Replacement client secret**.
+4. In Weldall, open **Group providers** > **Add group provider**, choose the adapter **Microsoft Entra ID** and enter the **Directory (tenant) ID**, the **Application (client) ID** and the client secret. **Test connection** shows the number of groups in the tenant. Save, then enable the provider.
+5. Under **Group assignments**, search the groups by name and assign scopes or a client policy.
+
+With [infrastructure as code](../infrastructure-as-code/), declare the provider without a secret and reference groups by their object ID:
+
+```yaml
+groupProviders:
+  entra:
+    key: entra
+    name: Entra ID
+    adapterType: entra-id
+    tenantId: 00000000-0000-0000-0000-000000000000
+    clientId: 22222222-2222-2222-2222-222222222222
+    enabled: false
+groupAssignments:
+  finance:
+    provider: entra
+    groupId: 33333333-3333-3333-3333-333333333333
+    scopes: [weldall:login]
+```
+
+Enter the client secret under **Group providers**, then set `enabled: true` and apply again. Changing `tenantId` or `clientId` later needs a new client secret in the UI.
+
+Limits:
+
+- **Same tenant as the login provider.** Weldall matches people by email address. Point the group provider at the tenant your employees sign in with, otherwise an address could belong to a different person there.
+- **Email address.** Weldall finds the person by the `mail` attribute, the same address the login uses.
+- **Members only.** Guests, invited (B2B) accounts and disabled accounts receive no group scopes, even when an invited account has the user type Member; only scopes assigned to their email address apply.
+- **Client secrets only.** Certificates and federated credentials are not supported yet.
+- At most 10,000 groups per person.
+
 ## Troubleshooting
 
 The login page shows a specific message for three Entra ID rules. **Test login** in the installer and in the administration interface shows the same message on its result page, and so does the installer when the first administrator login fails:

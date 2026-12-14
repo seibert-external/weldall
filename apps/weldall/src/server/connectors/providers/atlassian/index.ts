@@ -9,14 +9,22 @@ import {
   requiredScopes,
   scopeCatalog,
   selectionSchema,
+  siteHostSchema,
   validateSelection,
 } from "./config";
 import { credentialsSchema, exchangeToken, getAtlassianJson, getResources } from "./oauth";
 import { parseGrant, resolveUpstream, validateResources } from "./grant";
 import { describeAtlassianUsage } from "./usage";
 
+function parseSite(value: string) {
+  const site = siteHostSchema.safeParse(value);
+  if (!site.success)
+    throw new ConnectorError("invalid_site", "Name the site as company.atlassian.net.");
+  return site.data;
+}
 export const atlassianProvider = {
   type: "atlassian",
+  sites: true,
   parseConfiguration: (value) => atlassianConfigSchema.parse(value),
   parseSecrets: (value) => atlassianSecretsSchema.parse(value),
   getConfigurationIdentity: (value) => atlassianConfigSchema.parse(value).clientId,
@@ -69,7 +77,7 @@ export const atlassianProvider = {
       ],
     };
   },
-  buildInitialSelection({ config, previousSelection }) {
+  buildInitialSelection({ config, previousSelection, site }) {
     const policy = atlassianConfigSchema.parse(config);
     const prior =
       previousSelection === undefined ? undefined : selectionSchema.parse(previousSelection);
@@ -80,6 +88,7 @@ export const atlassianProvider = {
           ? prior.scopes.filter((scope) => policy.allowedScopes.includes(scope))
           : policy.defaultScopes),
       ]),
+      ...(site === undefined ? {} : { site: parseSite(site) }),
     };
   },
   validateSetupInput: ({ config, value }) => validateSelection(config, value),
@@ -100,7 +109,15 @@ export const atlassianProvider = {
     }).toString();
     return { state, url: url.toString(), attempt: {} };
   },
-  async completeAuthorization({ config, secrets, selection, callback, callbackUrl }) {
+  async completeAuthorization({
+    config,
+    secrets,
+    selection,
+    callback,
+    callbackUrl,
+    connections,
+    previousGrant,
+  }) {
     const policy = atlassianConfigSchema.parse(config);
     const selected = validateSelection(policy, selection);
     const credentials = await exchangeToken(
@@ -122,10 +139,17 @@ export const atlassianProvider = {
         selection,
         credentials,
         resources: await getResources(credentials.accessToken),
+        expectedCloudId: previousGrant && parseGrant(previousGrant).cloudId,
+        connectedCloudIds: connections
+          .filter((connection) => connection.accountId === identity.account_id)
+          .map((connection) => parseGrant(connection.grant).cloudId),
       });
       return { accountId: identity.account_id, accountName: identity.name, credentials, grant };
-    } catch {
-      throw new RejectedProviderCredentials({ credentials });
+    } catch (error) {
+      throw new RejectedProviderCredentials({
+        credentials,
+        ...(error instanceof ConnectorError ? { failure: error } : {}),
+      });
     }
   },
   parseCredentials: (value) => credentialsSchema.parse(value),

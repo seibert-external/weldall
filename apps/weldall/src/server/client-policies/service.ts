@@ -16,6 +16,7 @@ import {
   type ClientPolicy,
   type DefaultClientPolicy,
 } from "../policy/client-policy";
+import { modelAccessProblem } from "../policy/model-access";
 
 export interface DefaultClientPolicyDto {
   policy: DefaultClientPolicy | null;
@@ -66,6 +67,9 @@ export async function updateDefaultClientPolicy(
     if (current.version !== input.expectedVersion) throw conflict(current.version);
     if (canonicalPolicyJson(current.policy) === canonicalPolicyJson(input.policy))
       return serializeDefault(current);
+    const problem =
+      input.policy?.modelAccess && (await modelAccessProblem(tx, input.policy.modelAccess));
+    if (problem) throw new AdminDomainError("INVALID_CLI_SETTINGS", `modelAccess: ${problem}`);
     const write = await tx.cliSettings.updateMany({
       where: { id: current.id, version: input.expectedVersion },
       data: {

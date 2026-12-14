@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { CatalogSide } from "../discovery/catalog-sides";
-import { itemFields, pagedCatalog, text } from "../discovery/paged-catalog";
+import { httpsUrl, itemFields, pagedCatalog, singleLine, text } from "../discovery/paged-catalog";
 
 /**
  * App discovery: a resource an administrator switched it on for (`appDiscoveryEnabled`) publishes
@@ -12,31 +12,6 @@ import { itemFields, pagedCatalog, text } from "../discovery/paged-catalog";
 export const APP_CATALOG_METADATA_KEY = "weldall_apps_endpoint" as const;
 export const APP_ASSERTION_TYPE = "weldall-apps+jwt" as const;
 export const APP_ASSERTION_PURPOSE = "apps:read" as const;
-
-/** No line break or other control character: the value is shown on one line. */
-const SINGLE_LINE = /^[^\p{Cc}\u2028\u2029]*$/u;
-const singleLine = (max: number) => text().min(1).max(max).regex(SINGLE_LINE);
-
-/**
- * An https URL without credentials, stored in the form Weldall parsed. It is rendered as a link, so
- * nothing but https may pass (`httpsHref` checks it again where it is rendered).
- */
-const httpsUrl = text()
-  .max(2_000)
-  .transform((value, context) => {
-    let url: URL;
-    try {
-      url = new URL(value);
-    } catch {
-      context.addIssue({ code: "custom", message: "not a URL" });
-      return z.NEVER;
-    }
-    if (url.protocol !== "https:" || url.username || url.password) {
-      context.addIssue({ code: "custom", message: "not an https URL without credentials" });
-      return z.NEVER;
-    }
-    return url.href;
-  });
 
 /**
  * Fields Weldall does not know are ignored and not stored, so a resource can add fields without

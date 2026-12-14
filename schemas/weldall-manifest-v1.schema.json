@@ -148,32 +148,67 @@
         "pattern": "^[a-z][a-z0-9_-]{0,119}$"
       },
       "additionalProperties": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,119}$"
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,119}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "adapterType": {
+                "type": "string",
+                "const": "management-api-v1"
+              },
+              "baseUrl": {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": ["key", "name", "adapterType", "baseUrl", "enabled"],
+            "additionalProperties": false
           },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "adapterType": {
-            "type": "string",
-            "const": "management-api-v1"
-          },
-          "baseUrl": {
-            "type": "string",
-            "maxLength": 2048,
-            "format": "uri"
-          },
-          "enabled": {
-            "type": "boolean"
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,119}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "adapterType": {
+                "type": "string",
+                "const": "entra-id"
+              },
+              "tenantId": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              },
+              "clientId": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": ["key", "name", "adapterType", "tenantId", "clientId", "enabled"],
+            "additionalProperties": false
           }
-        },
-        "required": ["key", "name", "adapterType", "baseUrl", "enabled"],
-        "additionalProperties": false
+        ]
       },
       "maxProperties": 1000
     },
@@ -318,6 +353,20 @@
               "minLength": 1,
               "maxLength": 160,
               "pattern": "^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$"
+            }
+          },
+          "leases": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["maxDays"],
+            "description": "Lets people lease their connections to the automations machine. Omitted means off. Takes effect only on a connector whose provider has lease rules, today Microsoft 365.",
+            "properties": {
+              "maxDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365,
+                "description": "Longest lease a person can grant, in days."
+              }
             }
           },
           "provider": {
@@ -1198,7 +1247,11 @@
                         "Team.ReadBasic.All",
                         "Channel.ReadBasic.All",
                         "Chat.Read",
-                        "ChannelMessage.Read.All"
+                        "ChannelMessage.Read.All",
+                        "OnlineMeetings.Read",
+                        "OnlineMeetingTranscript.Read.All",
+                        "Tasks.Read",
+                        "Tasks.ReadWrite"
                       ]
                     }
                   }
@@ -1426,6 +1479,10 @@
             "type": "boolean",
             "default": false
           },
+          "automationDiscoveryEnabled": {
+            "type": "boolean",
+            "default": false
+          },
           "requestPrefixes": {
             "type": "array",
             "minItems": 1,
@@ -1607,6 +1664,12 @@
           "enabled": {
             "type": "boolean"
           },
+          "federationSubject": {
+            "description": "Workload federation subject. Omit to preserve; null disables federation and releases the name.",
+            "type": ["string", "null"],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._@-]{0,126}$",
+            "maxLength": 127
+          },
           "publicKeys": {
             "type": "object",
             "propertyNames": {
@@ -1748,10 +1811,18 @@
         }
       }
     },
+    "modelAccessUrl": {
+      "type": "string",
+      "maxLength": 2000,
+      "pattern": "^https://[^/?#@\\s]+(/[^?#\\s]*)?$"
+    },
     "defaultClientPolicy": {
       "type": "object",
       "additionalProperties": false,
       "required": ["version"],
+      "not": {
+        "required": ["modelAccess", "modelKey"]
+      },
       "properties": {
         "version": {
           "const": 1
@@ -1822,7 +1893,64 @@
             "maxLength": 200
           }
         },
+        "modelAccess": {
+          "description": "How the client reaches the organization's models: the model app, an endpoint whose key the client fetches from a route with the person's Weldall sign-in, or an endpoint with each person's own key. Never holds a credential.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["app"],
+              "properties": {
+                "app": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "pattern": "^https://[^/?#@\\s]+$"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["endpoint", "api", "credential"],
+              "properties": {
+                "endpoint": {
+                  "$ref": "#/$defs/modelAccessUrl"
+                },
+                "api": {
+                  "enum": ["openai", "anthropic"]
+                },
+                "header": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9-]{1,100}$"
+                },
+                "credential": {
+                  "oneOf": [
+                    {
+                      "const": "user"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["route", "scope"],
+                      "properties": {
+                        "route": {
+                          "$ref": "#/$defs/modelAccessUrl"
+                        },
+                        "scope": {
+                          "type": "string",
+                          "maxLength": 160,
+                          "pattern": "^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
         "modelKey": {
+          "description": "Deprecated: use modelAccess.",
           "type": "object",
           "additionalProperties": false,
           "required": ["url", "hosts"],

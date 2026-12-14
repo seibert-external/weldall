@@ -25,6 +25,27 @@ const manifest = () =>
   });
 
 describe("native YAML IaC contracts", () => {
+  it("validates federation subjects independently of client IDs", () => {
+    const machine = {
+      clientId: "worker",
+      name: "Worker",
+      enabled: true,
+      resources: [],
+      scopes: [],
+    };
+    const desired = (machines: Record<string, unknown>) =>
+      parseDesiredState({ ...manifest(), machines });
+    for (const bad of ["", " Human", "bad/subject", "é", "a".repeat(128), 17])
+      expect(() => desired({ worker: { ...machine, federationSubject: bad } })).toThrow();
+    expect(() =>
+      desired({
+        worker: { ...machine, federationSubject: "same" },
+        dev: { ...machine, clientId: "dev", federationSubject: "same" },
+      }),
+    ).toThrow(/Duplicate federation subject/);
+    expect(desired({ worker: machine }).machines.worker).not.toHaveProperty("federationSubject");
+  });
+
   it("plans canonical CLI logo updates and preserves an empty value", () => {
     const desired = parseDesiredState({
       ...manifest(),
@@ -347,6 +368,69 @@ describe("native YAML IaC contracts", () => {
     }
   });
 
+  it("reserves weldall:automations for exactly one machine", () => {
+    const workspace = { id: crypto.randomUUID(), name: "x", issuer: "https://weldall.example.com" };
+    const machine = (clientId: string) => ({
+      clientId,
+      name: clientId,
+      enabled: true,
+      resources: [],
+      scopes: ["weldall:automations"],
+    });
+    expect(
+      parseDesiredState({ apiVersion: "weldall.dev/v1", workspace, machines: { a: machine("a") } })
+        .machines.a,
+    ).toMatchObject({ scopes: ["weldall:automations"] });
+    expect(() =>
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace,
+        machines: { a: machine("a"), b: machine("b") },
+      }),
+    ).toThrow(/weldall:automations/);
+    expect(() =>
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace,
+        groupAssignments: {
+          staff: { provider: "entra", groupId: "staff", scopes: ["weldall:automations"] },
+        },
+      }),
+    ).toThrow(/machine-only/);
+  });
+
+  it("bounds connector leases", () => {
+    const google = {
+      key: "google",
+      name: "Google",
+      type: "google",
+      enabled: false,
+      envelopeProvider: "LOCAL_ENV",
+      requiredScopes: [],
+      provider: {
+        clientId: "test.apps.googleusercontent.com",
+        allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+        defaultScopes: [],
+      },
+    };
+    const withConnector = (connector: Record<string, unknown>) =>
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace: {
+          id: "67ade6dc-0000-4000-8000-000000000000",
+          name: "platform",
+          issuer: "https://weldall.example.com",
+        },
+        connectors: { google: connector },
+      });
+    const leased = withConnector({ ...google, leases: { maxDays: 365 } });
+    expect(leased.connectors.google).toMatchObject({ leases: { maxDays: 365 } });
+    expect(digest(leased)).not.toBe(digest(withConnector(google)));
+    for (const maxDays of [0, 400, 1.5])
+      expect(() => withConnector({ ...google, leases: { maxDays } })).toThrow(/"maxDays"/);
+    expect(() => withConnector({ ...google, leases: { enabled: true, maxDays: 90 } })).toThrow();
+  });
+
   it("scopes logical addresses to the current workspace while collisions remain global", () => {
     const desired = manifest();
     const plan = createPlan(desired, {
@@ -642,6 +726,19 @@ describe("native YAML IaC contracts", () => {
     expect(digest(withApps(true))).not.toBe(digest(canonicalDefaults));
     expect(digest(withApps(true))).not.toBe(digest(withAgents(true)));
     expect(digest(withApps(true, true))).not.toBe(digest(withApps(true)));
+    const withAutomations = (automationDiscoveryEnabled: boolean) =>
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace: desired.workspace,
+        resources: {
+          api: { ...canonicalDefaults.resources.api!, automationDiscoveryEnabled },
+        },
+      });
+    expect(digest(withAutomations(false))).toBe(digest(canonicalDefaults));
+    expect(withAutomations(false).resources.api).not.toHaveProperty("automationDiscoveryEnabled");
+    expect(withAutomations(true).resources.api).toMatchObject({ automationDiscoveryEnabled: true });
+    expect(digest(withAutomations(true))).not.toBe(digest(canonicalDefaults));
+    expect(digest(withAutomations(true))).not.toBe(digest(withApps(true)));
     expect(() =>
       unmanageRequestSchema.parse({
         workspaceId: desired.workspace.id,
