@@ -4,6 +4,17 @@ import { z } from "zod";
 export const CLIENT_POLICY_APPROVAL_MODES = ["chat", "approve", "smart_approve", "auto"] as const;
 export type ClientPolicyApprovalMode = (typeof CLIENT_POLICY_APPROVAL_MODES)[number];
 
+/** A model with its context limit in tokens and whether it reads images. */
+const modelSchema = z
+  .object({
+    name: z.string().min(1).max(200),
+    context_limit: z.number().int().positive(),
+    supports_vision: z.boolean(),
+  })
+  .strict();
+
+const modelListSchema = z.array(modelSchema).min(1).max(200);
+
 const policyFields = {
   version: z.literal(1),
   approvalMode: z.enum(CLIENT_POLICY_APPROVAL_MODES).optional(),
@@ -16,18 +27,7 @@ const policyFields = {
   models: z
     .object({
       provider: z.string().min(1).max(100),
-      allowed: z
-        .array(
-          z
-            .object({
-              name: z.string().min(1).max(200),
-              context_limit: z.number().int().positive(),
-              supports_vision: z.boolean(),
-            })
-            .strict(),
-        )
-        .min(1)
-        .max(200),
+      allowed: modelListSchema,
     })
     .strict()
     .optional(),
@@ -123,8 +123,19 @@ const endpointAccessSchema = z
         })
         .strict(),
     ]),
+    /**
+     * The name of the provider the client sets up for this endpoint, and its models. They are
+     * offered beside every other model the person may choose; `models` restricts the choice.
+     * Without them the client takes both from `models`.
+     */
+    provider: z.string().min(1).max(100).optional(),
+    models: modelListSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ provider, models }) => (provider === undefined) === (models === undefined), {
+    path: ["provider"],
+    message: "Set provider and models together.",
+  });
 
 /**
  * How the client reaches the organization's models. Organization-wide only. Never holds a
@@ -197,7 +208,16 @@ export const defaultClientPolicySchema = z
   .refine((policy) => !(policy.modelAccess && policy.modelKey), {
     path: ["modelKey"],
     message: "Set modelAccess or modelKey, not both. modelAccess replaces modelKey.",
-  });
+  })
+  .refine(
+    ({ modelAccess, models }) =>
+      !(modelAccess && "provider" in modelAccess && modelAccess.provider && models) ||
+      models.provider === modelAccess.provider,
+    {
+      path: ["models", "provider"],
+      message: "Must name the provider of modelAccess, or people could not choose its models.",
+    },
+  );
 
 export type ClientPolicy = z.infer<typeof clientPolicySchema>;
 export type DefaultClientPolicy = z.infer<typeof defaultClientPolicySchema>;
