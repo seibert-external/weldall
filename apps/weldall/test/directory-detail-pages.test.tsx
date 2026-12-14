@@ -147,7 +147,7 @@ describe("agent detail page", () => {
     expect(html).toMatch(/<h2>Use it<\/h2><p>In the desktop client, on the Agents page\.<\/p>/);
   });
 
-  it("opens the client the instance names by its URL scheme", async () => {
+  it("uses the instance's client URL scheme", async () => {
     mocks.getVisibleAgent.mockReset().mockResolvedValue(agent);
     vi.stubEnv("WELDALL_CLIENT_URL_SCHEME", "seibert-desktop");
     try {
