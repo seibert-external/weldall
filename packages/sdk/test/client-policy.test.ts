@@ -199,6 +199,47 @@ const cases: Record<string, [unknown, boolean, boolean]> = {
   "unknown model access field": [withModelAccess({ apiKey: "sk-secret" }), false, false],
   "header with a space": [withModelAccess({ header: "api key" }), false, false],
   "model access and model key": [{ version: 1, modelAccess: keyRoute, modelKey }, false, false],
+  "endpoint with its provider and models": [
+    withModelAccess({ provider: "org", models: [model] }),
+    false,
+    true,
+  ],
+  "endpoint provider without models": [withModelAccess({ provider: "org" }), false, false],
+  "endpoint models without a provider": [withModelAccess({ models: [model] }), false, false],
+  "endpoint with an empty model list": [
+    withModelAccess({ provider: "org", models: [] }),
+    false,
+    false,
+  ],
+  "endpoint model without its limit": [
+    withModelAccess({ provider: "org", models: [{ name: "gpt", supports_vision: true }] }),
+    false,
+    false,
+  ],
+  "endpoint provider restricted by models of the same provider": [
+    {
+      ...withModelAccess({ provider: "org", models: [model] }),
+      models: { provider: "org", allowed: [model] },
+    },
+    false,
+    true,
+  ],
+  "endpoint models beyond what models allows": [
+    {
+      ...withModelAccess({ provider: "org", models: [model, { ...model, name: "other" }] }),
+      models: { provider: "org", allowed: [model] },
+    },
+    false,
+    false,
+  ],
+  "endpoint provider restricted by models of another provider": [
+    {
+      ...withModelAccess({ provider: "org", models: [model] }),
+      models: { provider: "other", allowed: [model] },
+    },
+    false,
+    false,
+  ],
 };
 
 describe("client policy schemas", () => {
@@ -216,6 +257,12 @@ describe("model access", () => {
   });
 
   const legacy = keyRoute as ModelAccess;
+  it("derives the old clients' model key with the endpoint's provider and models too", () => {
+    expect(
+      legacyModelKeyFor({ ...legacy, provider: "org", models: [model] } as ModelAccess),
+    ).toEqual(legacyModelKeyFor(legacy));
+  });
+
   it("derives the old clients' model key from the launcher route", () => {
     expect(legacyModelKeyFor(legacy)).toEqual({
       url: "https://llm.example.com/launcher/v1/weldall/key",
