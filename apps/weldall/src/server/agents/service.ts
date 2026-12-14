@@ -184,8 +184,9 @@ export async function listVisibleAgents(user: {
       ),
     warnings,
     registries,
-    // Only audiences a registry can check (else `scope_not_checkable` on save); a registry's own
-    // scope says who may use it, not a group of colleagues, and is no audience.
+    // Only audiences a registry can check (else `scope_not_checkable` on save). A registry's own
+    // scope is an audience too (everyone who may use that registry), but it is already in
+    // `registries`, so it is not listed again here.
     shareableScopes: audienceScopes.filter(
       ({ key }) =>
         checkableAudiences.has(key) && !registries.some((registry) => registry.scope === key),

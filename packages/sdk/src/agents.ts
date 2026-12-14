@@ -218,8 +218,8 @@ export type AgentRegistry = z.output<typeof agentRegistrySchema>;
  * registry can check. Choosing it makes the agent visible to that scope's holders. Nothing is
  * delegated: sharing gives nobody a permission, and the list is only what a client offers to
  * choose from. The resource that stores the agent has to check the audience itself when it saves
- * one. A registry's own scope (`AgentRegistry.scope`) is not offered: it says who may use the
- * registry, not an audience.
+ * one. A registry's own scope (`AgentRegistry.scope`) is an audience too (everyone who may use
+ * that registry), but it is not repeated here: a client finds it in `registries`.
  */
 export const agentAudienceScopeSchema = z.object({
   key: z.string(),
