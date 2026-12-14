@@ -57,16 +57,20 @@ beforeEach(() => {
 });
 
 describe("connection lease confirmation page", () => {
-  it("says what a read call and a mail allow, each only when the lease has one", async () => {
+  it("says what a read call, a mail and * allow, each only when the lease has one", async () => {
     const read =
       "A read call is held to its address and the options listed under it. The automation can read exactly what these calls return";
     const mail = "Subject and text of a mail are whatever the automation sends.";
+    const star =
+      "* stands for one part of the address, such as an ID. It never stands for delta or for a part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads as a function can stand there.";
     const html = await render();
     expect(html).toContain(read);
     expect(html).toContain(mail);
+    expect(html).not.toContain(star);
     const only = (calls: typeof lease.calls) =>
       mocks.useQuery.mockReturnValue({ isPending: false, error: null, data: { ...lease, calls } });
-    only([lease.calls[0]!]);
+    only([{ ...lease.calls[0]!, url: `${lease.calls[0]!.url}/*` }]);
+    expect(await render()).toContain(star);
     expect(await render()).not.toContain(mail);
     only([lease.calls[1]!]);
     expect(await render()).not.toContain(read);

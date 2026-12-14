@@ -39,7 +39,10 @@ export interface ConnectorAuditDetails {
   method?: string;
   requestFingerprint?: string;
   ownerId?: string;
+  authorizationSource?: "lease";
+  leaseId?: string;
   automationId?: string;
+  leaseError?: string;
   connectionId?: string;
   fileHash?: string;
   machineClientId?: string;
@@ -77,6 +80,7 @@ export function writeConnectorAuditLog({
       actorId: actor.id,
       ...(actor.email ? { actorEmail: actor.email } : {}),
       requestId: actor.requestId,
+      ...(actor.correlationId ? { correlationId: actor.correlationId } : {}),
       subjectType:
         event === "configuration"
           ? "connector"

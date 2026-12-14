@@ -138,6 +138,8 @@ Ein Connector mit `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` ode
 Mails und Dateien können Anweisungen an den Agenten enthalten. Mit `Mail.Send`, `Calendars.ReadWrite` oder `Tasks.ReadWrite` erreicht eine Änderung andere Menschen, sobald sie bestätigt ist. Setze für jede Gruppe, deren Mitglieder die Scopes eines Schreib-Connectors bekommen, in der [Client-Policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, damit der Client jede Änderung zur Bestätigung zeigt. Unter den Gruppen einer Person gewinnt der freizügigste Modus, prüfe also auch ihre anderen Gruppen: Eine Gruppe mit `smart_approve` oder `auto` hebt es auf.
 :::
 
+Eine Automation kann die Microsoft-365-Verbindung einer Person für die Aufrufe nutzen, die die Person bestätigt hat: siehe [Verbindungsfreigaben](../connection-leases/).
+
 :::note[Dateiinhalte]
 Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `/content` mit einer Weiterleitung auf einen anderen Host, und Weldall folgt Weiterleitungen des Providers nicht.
 :::

@@ -1,9 +1,14 @@
 import { ConnectorError } from "../errors";
+import { parseCanonicalHttps } from "./transport";
 
 /** name -> the exact text a run sends for a fixed value; null when the value is computed at run time. */
 export type LeaseQuery = Record<string, string | null>;
 
-/** One upstream call a connection lease allows. `*` in the path stands for one or more characters other than `/`. */
+/**
+ * One upstream call a connection lease allows. `*` in the path stands for one or more characters
+ * other than `/`, but never for `delta` or for a part that begins with `$`, `graph.` or
+ * `microsoft.graph.`.
+ */
 export type StoredLeaseCall = {
   method: string;
   url: string;
@@ -72,4 +77,93 @@ export function checkLeaseQueries(method: string, queries: unknown): LeaseQuery[
     seen.add(key);
   }
   return queries as LeaseQuery[];
+}
+
+/** The decoded name and value pairs of a query, in order. `+` stays a plus. */
+function parseQuery(search: string): [string, string][] {
+  if (!search) return [];
+  return search
+    .slice(1)
+    .split("&")
+    .map((pair) => {
+      const at = pair.includes("=") ? pair.indexOf("=") : pair.length;
+      return [decodeURIComponent(pair.slice(0, at)), decodeURIComponent(pair.slice(at + 1))];
+    });
+}
+
+/** Every name known, every fixed name present with exactly its text, no name twice. */
+function fitsQuery(pairs: [string, string][], entry: LeaseQuery) {
+  const names = pairs.map(([name]) => name);
+  return (
+    new Set(names).size === names.length &&
+    pairs.every(
+      ([name, value]) => Object.hasOwn(entry, name) && (entry[name] ?? value) === value,
+    ) &&
+    Object.entries(entry).every(([name, text]) => text === null || names.includes(name))
+  );
+}
+
+/**
+ * The address with its query rebuilt from the checked pairs, so that no difference between this
+ * parser and Microsoft's can let through a query that was not checked.
+ */
+export function rebuildLeaseQuery(url: URL) {
+  url.search = parseQuery(url.search)
+    .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
+    .join("&");
+}
+
+/**
+ * Linear time: a regular expression with several `*` in one segment backtracks exponentially, and
+ * the caller chooses the segment. The leftmost place for each fixed part is the right one.
+ */
+function matchesSegment(pattern: string, segment: string) {
+  const parts = pattern.split("*");
+  if (parts.length === 1) return pattern === segment;
+  const last = parts.pop()!;
+  if (!segment.startsWith(parts[0]!)) return false;
+  let at = parts[0]!.length;
+  for (const part of parts.slice(1)) {
+    // Each * takes at least one character.
+    const found = segment.indexOf(part, at + 1);
+    if (found < at + 1) return false;
+    at = found + part.length;
+  }
+  return segment.length - last.length >= at + 1 && segment.endsWith(last);
+}
+
+// Microsoft Graph, the one provider with leases, reads these in an ID position as the whole
+// collection or as a cast of it (graph. is the alias of the namespace).
+const notAnId = /^(\$|delta(\(|$)|(microsoft\.)?graph\.)/i;
+
+/** Returns the index of the first call that allows the request, or -1. Only GET may carry a query. */
+export function matchLeaseCall(calls: StoredLeaseCall[], method: string, upstreamUrl: URL): number {
+  let url: URL;
+  try {
+    // An encoded slash would let one placeholder value reach several segments upstream. Dot
+    // segments are already resolved in href, so the normalized path is what gets matched.
+    url = parseCanonicalHttps(upstreamUrl.href);
+  } catch {
+    return -1;
+  }
+  const path = url.pathname.split("/");
+  // parseCanonicalHttps has decoded the whole address once, so every pair decodes.
+  const pairs = parseQuery(url.search);
+  return calls.findIndex((call) => {
+    const allowed = new URL(call.url);
+    const pattern = allowed.pathname.split("/");
+    return (
+      call.method === method &&
+      allowed.origin === url.origin &&
+      (method === "GET"
+        ? (call.queries ?? []).some((entry) => fitsQuery(pairs, entry))
+        : !url.href.includes("?")) &&
+      pattern.length === path.length &&
+      pattern.every(
+        (segment, index) =>
+          matchesSegment(segment, path[index]!) &&
+          !(segment.includes("*") && notAnId.test(decodeURIComponent(path[index]!))),
+      )
+    );
+  });
 }

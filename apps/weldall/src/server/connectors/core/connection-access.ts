@@ -1,4 +1,4 @@
-import { db, Prisma } from "@weldall/db";
+import { AUTOMATIONS_SCOPE_KEY, db, Prisma } from "@weldall/db";
 import { prepareEffectiveScopesRequiringSystemScopeFor } from "../../policy/resources";
 import { ConnectorError, type AuthorizedConnectorActor } from "../contracts";
 import { canAccessConnector, connectorScopeInclude } from "../access";
@@ -14,6 +14,7 @@ export function connectionDenied(): never {
 
 export function canUseConnection(
   row: {
+    id: string;
     ownerId: string;
     accessMode: "OWNER_ONLY" | "SCOPED";
     key: string | null;
@@ -21,6 +22,12 @@ export function canUseConnection(
   },
   actor: AuthorizedConnectorActor,
 ): boolean {
+  if (actor.lease)
+    return (
+      row.accessMode === "OWNER_ONLY" &&
+      row.id === actor.lease.connectionId &&
+      row.ownerId === actor.lease.ownerId
+    );
   if (row.accessMode === "OWNER_ONLY")
     return (
       actor.type !== "machine" &&
@@ -35,25 +42,65 @@ export function canUseConnection(
   );
 }
 
+/** The machine as stored now: enabled, not deactivated, and still holding the token's key. */
+async function liveMachine(tx: Prisma.TransactionClient, actor: AuthorizedConnectorActor) {
+  const machine = await tx.machineClient.findUnique({
+    where: { id: actor.id },
+    include: { keys: true, allowedScopes: { include: { scope: true } } },
+  });
+  if (
+    !machine?.enabled ||
+    machine.deactivatedAt ||
+    machine.clientId !== actor.clientId ||
+    !machine.keys.some(
+      (key) => key.kid === actor.keyId && key.thumbprint === actor.keyThumbprint && !key.revokedAt,
+    )
+  )
+    connectionDenied();
+  return machine;
+}
+
 /** Preparation performs remote I/O without holding a transaction or a database connection. */
 async function prepareConnectorActor(actor: AuthorizedConnectorActor) {
+  const { lease } = actor;
+  if (lease) {
+    const readOwner = await prepareConnectorActor({
+      id: lease.ownerId,
+      requestId: actor.requestId,
+      scopeKeys: [],
+    });
+    return async (tx: Prisma.TransactionClient): Promise<AuthorizedConnectorActor> => {
+      const machine = await liveMachine(tx, actor);
+      if (!machine.allowedScopes.some(({ scope }) => scope.key === AUTOMATIONS_SCOPE_KEY))
+        connectionDenied();
+      const row = await tx.connectionLease.findUnique({
+        where: { id: lease.id },
+        include: { connection: { select: { connector: { select: { leaseMaxDays: true } } } } },
+      });
+      if (row?.machineClientId !== machine.id) connectionDenied();
+      if (row.status === "ACTIVE" && row.expiresAt! <= new Date())
+        throw new ConnectorError("lease_expired", "The connection lease has expired.", 403);
+      if (row.status !== "ACTIVE")
+        throw new ConnectorError("lease_revoked", "The connection lease was revoked.", 403);
+      if (row.fileHash !== lease.presentedFileHash)
+        throw new ConnectorError(
+          "lease_hash_mismatch",
+          "The automation file differs from the one the owner confirmed.",
+          409,
+        );
+      if (row.connection.connector.leaseMaxDays === null)
+        throw new ConnectorError(
+          "leases_disabled",
+          "Connection leases are not enabled for this connector.",
+          403,
+        );
+      return { ...actor, scopeKeys: (await readOwner(tx)).scopeKeys };
+    };
+  }
   if (actor.type === "machine")
     return async (tx: Prisma.TransactionClient): Promise<AuthorizedConnectorActor> => {
+      const machine = await liveMachine(tx, actor);
       // Token scopes remain an upper bound on current database assignments.
-      const machine = await tx.machineClient.findUnique({
-        where: { id: actor.id },
-        include: { keys: true, allowedScopes: { include: { scope: true } } },
-      });
-      if (
-        !machine?.enabled ||
-        machine.deactivatedAt ||
-        machine.clientId !== actor.clientId ||
-        !machine.keys.some(
-          (key) =>
-            key.kid === actor.keyId && key.thumbprint === actor.keyThumbprint && !key.revokedAt,
-        )
-      )
-        connectionDenied();
       const scopeKeys = actor.scopeKeys.filter((key) =>
         machine.allowedScopes.some(({ scope }) => scope.key === key),
       );
@@ -102,14 +149,14 @@ export async function prepareConnectionAccess(actor: AuthorizedConnectorActor) {
       (await tx.connection.findUnique({ where: { key: selector }, include: connectionUseInclude }));
     if (!row) connectionDenied();
     const live = await readActor(tx);
-    if (
-      !canUseConnection(row, live) ||
-      !row.enabled ||
-      !row.credentialId ||
-      !row.connector.enabled ||
-      !["READY", "REFRESHING"].includes(row.status) ||
-      !canAccessConnector({ connector: row.connector, actor: live })
-    )
+    const usable =
+      canUseConnection(row, live) &&
+      row.enabled &&
+      row.connector.enabled &&
+      canAccessConnector({ connector: row.connector, actor: live });
+    if (usable && actor.lease && row.status === "RECONNECT_REQUIRED")
+      throw new ConnectorError("reconnect_required", "Reconnect this connection.", 409);
+    if (!usable || !row.credentialId || !["READY", "REFRESHING"].includes(row.status))
       connectionDenied();
     return {
       row,

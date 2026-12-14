@@ -2,15 +2,19 @@ import { decodeProtectedHeader } from "jose";
 import { authenticateWeldallMachineApiRequest } from "../oauth/machine-api";
 import { scopeKeySchema } from "../policy/scope-key";
 import { MACHINE_TOKEN_TYP, WeldallAuthError } from "@weldall/sdk";
+import { AUTOMATIONS_SCOPE_KEY, db } from "@weldall/db";
 import { z } from "zod";
 import { auth } from "../auth/auth";
 import { isTrustedBrowserRequest } from "../auth/browser-request";
 import { authenticateCliApiRequest } from "../oauth/cli-api";
 import { WELDALL_ISSUER } from "../oauth/constants";
 import { auditRequestIdentifiers } from "../audit/service";
+import { writeConnectorAuditLog } from "./audit";
 import { effectiveScopesRequiringSystemScopeFor } from "../policy/resources";
 import { ConnectorError, type AuthorizedConnectorActor } from "./contracts";
 import { readBoundedBody } from "./core/transport";
+import { connectionDenied } from "./core/connection-access";
+import type { StoredLeaseCall } from "./core/lease-calls";
 
 export const privateHeaders = {
   "cache-control": "no-store",
@@ -30,6 +34,55 @@ export async function authenticateConnectorActor({
       requiredScope: "weldall:scopes",
     }),
   });
+}
+/**
+ * Authenticates the automations machine acting on the connection a person leased to it. The
+ * live lease check runs in executeConnectionRequest, which audits its refusals. A lease that is
+ * not found gives no actor that could reach it, so that refusal is audited here.
+ */
+export async function authenticateConnectorLeaseActor({
+  request,
+  connectorKey,
+}: {
+  request: Request;
+  connectorKey: string;
+}): Promise<AuthorizedConnectorActor> {
+  const machine = await authenticateWeldallMachineApiRequest(request, AUTOMATIONS_SCOPE_KEY);
+  const id = request.headers.get("x-weldall-lease") ?? "";
+  const lease = await db.connectionLease.findFirst({
+    where: { id, connection: { connector: { key: connectorKey } } },
+  });
+  if (!lease) {
+    // Ids only: the presented one when it fits the audit record.
+    await writeConnectorAuditLog({
+      tx: db,
+      actor: { ...machine, type: "machine" },
+      event: "request",
+      subjectId: "unknown",
+      operation: "proxy.request",
+      outcome: "denied",
+      details: {
+        method: request.method,
+        authorizationSource: "lease",
+        ...(id.length <= 191 && { leaseId: id }),
+        leaseError: "connection_denied",
+      },
+    });
+    connectionDenied();
+  }
+  return {
+    ...machine,
+    type: "machine",
+    scopeKeys: [],
+    lease: {
+      id,
+      connectionId: lease.connectionId,
+      ownerId: lease.ownerId,
+      automationId: lease.automationId,
+      presentedFileHash: request.headers.get("x-weldall-file-hash") ?? "",
+      calls: lease.calls as StoredLeaseCall[],
+    },
+  };
 }
 /** Token type selects a verifier, never a fallback after failed authentication. */
 export async function authenticateConnectorRuntimeActor({

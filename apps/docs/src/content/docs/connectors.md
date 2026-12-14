@@ -138,6 +138,8 @@ A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `
 Mails and files can contain instructions aimed at the agent. With `Mail.Send`, `Calendars.ReadWrite` or `Tasks.ReadWrite`, a change reaches other people as soon as it is confirmed. Give every group whose members get the scopes of a write connector the [client policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, so the client shows each change for confirmation. The most permissive mode among an employee's groups wins, so check their other groups too: one group with `smart_approve` or `auto` lifts it.
 :::
 
+An automation can use a person's Microsoft 365 connection for the calls the person confirmed: see [Connection leases](../connection-leases/).
+
 :::note[File contents]
 Download files with `/contentStream` instead of `/content`: Graph answers `/content` with a redirect to another host, and Weldall does not follow provider redirects.
 :::

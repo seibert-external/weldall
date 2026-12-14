@@ -1188,7 +1188,8 @@ export async function accessCredentials({
           row.refreshStartedAt?.getTime() === claim.row.refreshStartedAt?.getTime();
         if (!pending && (row.status !== "REFRESHING" || row.version !== claim.row.version))
           throw new ConnectorError("conflict", "Connection changed during refresh.", 409);
-        assertConnectionOwner({ ownerId: row.ownerId, actorId: actor.id });
+        // The lease was read in the claim; the token is stored even if it was revoked since.
+        assertConnectionOwner({ ownerId: row.ownerId, actorId: actor.lease?.ownerId ?? actor.id });
         if (
           row.connectorId !== claim.row.connectorId ||
           row.credentialId !== claim.row.credentialId

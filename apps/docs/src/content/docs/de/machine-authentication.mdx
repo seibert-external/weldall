@@ -214,7 +214,7 @@ app.get("/api/expenses", weldall.protect({ scopes: ["expenses-b:read"] }), (cont
 
 `protect` prüft das Token und die benötigten Scopes, bevor der Handler ausgeführt wird. Mit `getAuth` lässt sich anschließend erkennen, ob ein Benutzer oder ein Machine Client aufruft. Für die meisten Routen reicht die Scope-Prüfung aus. `auth.identity.type` wird nur benötigt, wenn die Geschäftslogik Angaben wie die E-Mail-Adresse oder Client-ID des Aufrufers verwendet.
 
-Machine Clients treten nicht im Namen eines Benutzers auf. Ihre Tokens enthalten deshalb keine E-Mail-Adresse.
+Machine Clients treten nicht im Namen eines Benutzers auf. Ihre Tokens enthalten deshalb keine E-Mail-Adresse. Ein Machine Client mit `weldall:automations` nutzt die Verbindung einer Person nur über eine [Verbindungsfreigabe](../connection-leases/), die die Person bestätigt hat.
 
 ## Schlüssel rotieren oder Zugriff entziehen
 
