@@ -180,7 +180,9 @@ This is not an IaC feature project. IaC only needs to accept and round-trip the 
 Primary files and responsibilities:
 
 - `apps/weldall/src/server/connectors/envelope-providers.ts`
-  - OpenBao configuration parsing, strict wrapped-DEK schema, client calls, connector-key derivation, and provider selection
+  - Strict wrapped-DEK schema, Transit calls, connector-key derivation, and provider selection
+- `apps/weldall/src/server/connectors/openbao-client.ts`
+  - OpenBao configuration parsing and the bounded request shared by Transit and token renewal
 - `apps/weldall/src/server/connectors/envelope-errors.ts`
   - Fixed OpenBao diagnostic codes and safe messages
 - `apps/weldall/src/server/connectors/encryption.ts`

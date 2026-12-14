@@ -28,6 +28,7 @@ const errorMessages = {
 } as const;
 
 type EnvelopeErrorCode = keyof typeof errorMessages;
+export type OpenBaoFailure = Extract<EnvelopeErrorCode, `openbao_${string}`>;
 export type EnvelopeOperation = "encrypt" | "decrypt" | "wrap" | "unwrap" | "select_provider";
 export type EnvelopeField = "wrappedDek" | "ciphertext" | "nonce" | "tag";
 

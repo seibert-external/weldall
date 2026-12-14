@@ -4,7 +4,7 @@ import {
   renewOpenBaoToken,
   startOpenBaoTokenRenewal,
 } from "../src/server/connectors/openbao-token";
-import { logger } from "../src/server/observability/logger";
+import { createAppLogger, logger } from "../src/server/observability/logger";
 
 const token = "private-openbao-token";
 const HOUR_MS = 3_600_000;
@@ -129,16 +129,20 @@ describe("OpenBao token renewal schedule", () => {
     expect(logged()).not.toContain(token);
   });
 
-  it("words its log messages so the logger's credential masking leaves them readable", () => {
+  it("words its log messages so the logger's credential masking leaves them readable", async () => {
     // The app logger redacts "token <word>" in any string, so the noun must end the message.
-    const masked = /\b(?:Bearer|DPoP|Token)\s+[A-Za-z0-9._~+/=-]+/i;
     fetcher.mockImplementationOnce(async () => new Response("private", { status: 503 }));
     startOpenBaoTokenRenewal();
-    return vi.advanceTimersByTimeAsync(3_600_000).then(() => {
-      const messages = [...info.mock.calls, ...warn.mock.calls].map(([, message]) => message);
-      expect(messages).toHaveLength(2);
-      for (const message of messages) expect(message).not.toMatch(masked);
-    });
+    await vi.advanceTimersByTimeAsync(HOUR_MS);
+    const messages = [...info.mock.calls, ...warn.mock.calls].map(([, message]) => message);
+    expect(messages).toHaveLength(2);
+    const written: unknown[] = [];
+    const appLogger = createAppLogger({ type: "hidden" });
+    appLogger.attachTransport((record) => written.push(record));
+    for (const message of ["OpenBao token renewed", ...messages]) appLogger.info({}, message);
+    const [masked, ...readable] = written.map((record) => JSON.stringify(record));
+    expect(masked).not.toContain("OpenBao token renewed");
+    messages.forEach((message, index) => expect(readable[index]).toContain(message));
   });
 
   it("retries a transient failure within the hour and recovers without a restart", async () => {

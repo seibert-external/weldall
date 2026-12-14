@@ -207,7 +207,7 @@ path "transit/encrypt/weldall-connector-*" { capabilities = ["create", "update"]
 path "transit/decrypt/weldall-connector-*" { capabilities = ["update"] }
 ```
 
-Use a renewable token, ideally a [periodic token](https://openbao.org/docs/concepts/tokens/#periodic-tokens). Weldall renews it at startup and at least once a day, so it stays valid while Weldall runs. Renewal needs the `default` policy or:
+Use a renewable token, ideally a [periodic token](https://openbao.org/docs/concepts/tokens/#periodic-tokens). Weldall renews it at startup and then daily, so it stays valid while Weldall runs. Renewal needs the `default` policy or:
 
 ```hcl
 path "auth/token/renew-self" { capabilities = ["update"] }

@@ -1,13 +1,12 @@
 import { z } from "zod";
 import { logger } from "../observability/logger";
-import { openBaoPost, readOpenBaoConfiguration, type OpenBaoFailure } from "./envelope-providers";
+import { openBaoPost, readOpenBaoConfiguration, type OpenBaoFailed } from "./openbao-client";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-export type OpenBaoTokenRenewal =
-  { ok: true; ttlSeconds: number } | { ok: false; reason: OpenBaoFailure };
+export type OpenBaoTokenRenewal = { ok: true; ttlSeconds: number } | OpenBaoFailed;
 
 // The response repeats the token in `auth.client_token`; read only the lifetime.
 const renewalResponse = z.object({
@@ -53,31 +52,26 @@ function reportOpenBaoTokenRenewal(outcome: OpenBaoTokenRenewal): void {
     );
 }
 
-const started = Symbol.for("weldall.openbao-token-renewal");
+const renewalStartedKey = Symbol.for("weldall.openbao-token-renewal");
 
 /**
  * Keeps a periodic token alive while the server runs. Returns before the first renewal settles, so
  * OpenBao cannot delay or fail startup.
  */
 export function startOpenBaoTokenRenewal(): void {
-  const state = globalThis as { [started]?: true };
-  if (state[started]) return;
+  const processState = globalThis as { [renewalStartedKey]?: true };
+  if (processState[renewalStartedKey]) return;
   const configuration = readOpenBaoConfiguration();
   if (!configuration.ok) {
     if (configuration.reason !== "openbao_configuration_missing")
       reportOpenBaoTokenRenewal(configuration);
     return;
   }
-  state[started] = true;
+  processState[renewalStartedKey] = true;
   const run = async (): Promise<void> => {
-    const delay = await renewOpenBaoToken().then(
-      (outcome) => {
-        reportOpenBaoTokenRenewal(outcome);
-        return nextOpenBaoTokenRenewalDelay(outcome);
-      },
-      () => HOUR_MS,
-    );
-    setTimeout(() => void run(), delay).unref();
+    const outcome = await renewOpenBaoToken();
+    setTimeout(() => void run(), nextOpenBaoTokenRenewalDelay(outcome)).unref();
+    reportOpenBaoTokenRenewal(outcome);
   };
   void run();
 }
