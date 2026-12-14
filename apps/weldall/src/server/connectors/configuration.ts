@@ -148,7 +148,8 @@ export async function saveConnectorConfiguration({
     provider.getConfigurationIdentity(current.providerConfig) !==
       provider.getConfigurationIdentity(providerConfig),
   );
-  // Attempts without a payload never reached the OAuth client; the version bump makes them stale.
+  // Only attempts that still hold a payload block. The others never reached the OAuth client or
+  // are finished, and the version bump makes the unfinished ones stale.
   if (
     current &&
     clientIdChanged &&
@@ -237,7 +238,8 @@ export async function saveConnectorConfiguration({
         },
         include: connectorScopeInclude,
       });
-  // A new server or OAuth client needs a new registration. No connection or attempt uses the old one.
+  // A new server or OAuth client needs a new registration. No connection or attempt that still
+  // holds a payload uses the old one.
   if (clientIdChanged)
     await tx.connectorRegistration.deleteMany({ where: { connectorId: row.id } });
   await writeConnectorAuditLog({
