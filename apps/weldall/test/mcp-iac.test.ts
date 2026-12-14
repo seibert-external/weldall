@@ -111,6 +111,31 @@ describe("MCP connector and skill IaC graph", () => {
       expect.objectContaining({ code: "UNRESOLVED_MCP_DEPENDENCY" }),
     );
   });
+  it("resolves a generic MCP server by its key, never through the connector type", () => {
+    const input = source();
+    const plan = (dependency: unknown) =>
+      createPlan(
+        parseDesiredState({
+          ...input,
+          connectors: {
+            notes: {
+              ...input.connectors.atlassian,
+              key: "notes",
+              type: "mcp",
+              provider: { url: "https://notes.example.com/mcp", scopes: [] },
+            },
+          },
+          skills: { review: { ...input.skills.review, mcpDependencies: [dependency] } },
+        }),
+        { revision: 0, objects: [] },
+      );
+    expect(
+      plan({ connectorKey: "notes", tools: ["search"], includeResources: false }).blockers,
+    ).toEqual([]);
+    expect(plan({ kind: "connector", connectorType: "mcp" }).blockers).toContainEqual(
+      expect.objectContaining({ code: "UNRESOLVED_MCP_DEPENDENCY" }),
+    );
+  });
   it("rejects account selectors, wildcard tools and malformed new dependencies", () => {
     for (const dependency of [
       { kind: "resource", resourceKey: "billing", connectionId: "secret-choice" },

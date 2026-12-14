@@ -811,7 +811,7 @@ function mcpGraphBlockers(manifest: DesiredState, current: CurrentObject[]): Iac
         getConnectorProvider(config.type).mcp &&
         ("connectorKey" in dep
           ? object.identity === dep.connectorKey
-          : config.type === dep.connectorType)
+          : config.type === dep.connectorType && !getConnectorProvider(config.type).standalone)
       );
     });
   const blockers: IacBlocker[] = [];

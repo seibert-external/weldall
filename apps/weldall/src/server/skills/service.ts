@@ -1,7 +1,7 @@
 import { ADMIN_SCOPE_KEY, db } from "@weldall/db";
 import { canAccessConnector, connectorScopeInclude } from "../connectors/access";
 import { connectorCapabilities } from "../connectors/provider";
-import { connectorProviders } from "../connectors/registry";
+import { connectorProviders, getConnectorProvider } from "../connectors/registry";
 import { logger } from "../observability/logger";
 import { effectiveScopesFor } from "../policy/resources";
 
@@ -360,7 +360,8 @@ async function accessibleMcpConnectorKeys(
       canAccessConnector({ connector, actor: { scopeKeys: grants } }),
     )) {
       accessible.add(`connector:${connector.key}`);
-      accessible.add(`connector-type:${connector.providerType}`);
+      if (!getConnectorProvider(connector.providerType).standalone)
+        accessible.add(`connector-type:${connector.providerType}`);
     }
   }
   if (resourceKeys.length) {
