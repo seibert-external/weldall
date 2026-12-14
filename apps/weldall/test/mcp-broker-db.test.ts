@@ -7,6 +7,7 @@ import { applyIac, planIac, getIacState } from "../src/server/iac/service";
 import { mutateSkill } from "../src/server/domain/primitive-mutations";
 import { executeMcpOperation, listMcpConnectors } from "../src/server/mcp/broker";
 import {
+  completeConnection,
   listConnectors,
   listConnections,
   startConnection,
@@ -981,7 +982,7 @@ describe.skipIf(!approved)(
       const connector = await transaction((tx) =>
         saveConnectorConfiguration({ tx, value, id: undefined, expectedVersion: null, actor }),
       );
-      const callback = "https://weldall.example.com/api/connectors/mcp/callback";
+      const callback = `https://weldall.example.com/api/connectors/mcp/callback/${key}`;
       vi.mocked(registerMcpClient).mockRejectedValueOnce(
         new ConnectorError(
           "registration_failed",
@@ -1068,6 +1069,81 @@ describe.skipIf(!approved)(
         expect(
           await f.call("call", { name: "fixture.read", arguments: { key: "generic" } }),
         ).toMatchObject({ structuredContent: { key: "generic" } });
+      } finally {
+        network.fetch.mockImplementation(previous);
+      }
+    });
+    it("completes a generic MCP sign-in only on that connector's own callback path", async () => {
+      const issuer = "https://auth.example.com";
+      const connector = (key: string) =>
+        transaction((tx) =>
+          saveConnectorConfiguration({
+            tx,
+            value: {
+              key,
+              name: "Any MCP server",
+              type: "mcp",
+              enabled: true,
+              envelopeProvider: "LOCAL_ENV",
+              requiredScopes: [],
+              provider: {
+                url: "https://mcp.example.com/mcp",
+                scopes: [],
+                clientId: "manual-client",
+                authorizationServer: issuer,
+              },
+            },
+            id: undefined,
+            expectedVersion: null,
+            actor,
+          }),
+        );
+      const own = await connector(`${prefix}-own`);
+      const other = await connector(`${prefix}-other`);
+      const path = ({ key }: { key: string }) => `/api/connectors/mcp/callback/${key}`;
+      const previous = network.fetch.getMockImplementation()!;
+      let tokenRequests = 0;
+      network.fetch.mockImplementation(async (target) => {
+        if (String(target) === `${issuer}/.well-known/oauth-authorization-server`)
+          return Response.json({
+            issuer,
+            authorization_endpoint: `${issuer}/authorize`,
+            token_endpoint: `${issuer}/token`,
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+          });
+        if (String(target) !== `${issuer}/token`) return new Response(null, { status: 404 });
+        tokenRequests++;
+        return Response.json({ access_token: "generic-access-token", token_type: "Bearer" });
+      });
+      try {
+        const attempt = await startConnection({
+          actor,
+          input: { connector: own.key, name: own.key },
+        });
+        const { url } = await submitScopeSelection({
+          actor,
+          id: attempt.id,
+          selection: { scopes: [] },
+        });
+        const authorization = new URL(url).searchParams;
+        expect(new URL(authorization.get("redirect_uri")!).pathname).toBe(path(own));
+        const complete = (callbackPath: string) =>
+          completeConnection({
+            browser: actor,
+            state: authorization.get("state")!,
+            code: "code",
+            cancelled: false,
+            callbackPath,
+          });
+        await expect(complete(path(other))).rejects.toMatchObject({ code: "stale_attempt" });
+        expect(tokenRequests).toBe(0);
+        expect(await complete(path(own))).toBe("success");
+        expect(tokenRequests).toBe(1);
+        const connection = await db.connection.findFirstOrThrow({
+          where: { connectorId: own.id },
+        });
+        encryptedIds.push(connection.credentialId!);
       } finally {
         network.fetch.mockImplementation(previous);
       }

@@ -455,7 +455,7 @@ describe.skipIf(!approvedTarget)(
           state,
           code: "code",
           cancelled: false,
-          callbackPath: "/api/connectors/mcp/callback",
+          callbackPath: "/api/connectors/microsoft/callback",
         }),
       ).rejects.toMatchObject({ code: "stale_attempt" });
       expect(completeGoogle).not.toHaveBeenCalled();

@@ -71,10 +71,38 @@ describe("connector dialog presentation", () => {
       "Client secret",
     ])
       expect(html).toContain(label);
-    expect(html).toContain("/api/connectors/mcp/callback");
+    expect(html).toContain("the redirect URI shown here once the connector key is entered");
+    expect(html).not.toContain("/api/connectors/mcp/callback");
     const password = html.match(/<input[^>]*type="password"[^>]*>/)?.[0];
     expect(password).toBeDefined();
     expect(password).not.toContain("required");
+  });
+  it("shows the redirect URI of an MCP server connector with its key", () => {
+    const html = renderToStaticMarkup(
+      <McpServerConnectorDialog
+        {...props}
+        connector={{
+          id: "id",
+          version: 1,
+          config: {
+            key: "my-mcp-server",
+            name: "My MCP server",
+            type: "mcp",
+            enabled: true,
+            envelopeProvider: "LOCAL_ENV",
+            requiredScopes: [],
+            provider: { url: "https://mcp.example.com/mcp", scopes: [] },
+          },
+          capabilities: ["mcp"],
+          staticProvisioning: false,
+          managed: false,
+          secretConfigured: false,
+        }}
+      />,
+    );
+    expect(html).toContain(
+      "the redirect URI https://&lt;weldall&gt;/api/connectors/mcp/callback/my-mcp-server<",
+    );
   });
   it("configures MCP without an endpoint, client ID or client secret", () => {
     const html = renderToStaticMarkup(<AtlassianMcpConnectorDialog {...props} />);

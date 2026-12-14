@@ -51,7 +51,9 @@ export function McpServerConnectorDialog({
     if (!save.isPending) onClose();
   };
   const origin = typeof window === "undefined" ? "https://<weldall>" : window.location.origin;
-  const callbackUrl = `${origin}/api/connectors/mcp/callback`;
+  const redirectUri = value.key
+    ? `${origin}/api/connectors/mcp/callback/${value.key}`
+    : "shown here once the connector key is entered";
   return (
     <Dialog
       isOpen
@@ -137,7 +139,7 @@ export function McpServerConnectorDialog({
                 />
                 <TextInput
                   label="OAuth client ID"
-                  description={`Leave empty if the server supports dynamic client registration. Otherwise create an OAuth app at the provider with the redirect URI ${callbackUrl}`}
+                  description={`Leave empty if the server supports dynamic client registration. Otherwise create an OAuth app at the provider with the redirect URI ${redirectUri}`}
                   value={clientId}
                   onChange={setClientId}
                   width="100%"

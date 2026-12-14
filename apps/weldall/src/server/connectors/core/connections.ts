@@ -84,9 +84,13 @@ async function readSecret({
     context,
   });
 }
-/** Callback routing is fixed by the reviewed provider discriminator, never caller input. */
-const buildCallbackUrl = (connector: Connector) =>
-  `${WELDALL_ISSUER}/api/connectors/${getConnectorProvider(connector.providerType).type}/callback`;
+/** Callback routing is fixed by the reviewed provider discriminator and, for a standalone
+ * provider, the stored connector key, never caller input. */
+const buildCallbackUrl = (connector: Connector) => {
+  const { type, standalone } = getConnectorProvider(connector.providerType);
+  const callback = `${WELDALL_ISSUER}/api/connectors/${type}/callback`;
+  return standalone ? `${callback}/${connector.key}` : callback;
+};
 /** Serializes opaque provider objects without teaching persistence their internal shape. */
 const serializeProviderJson = (value: object): Prisma.InputJsonObject =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonObject;
@@ -587,7 +591,7 @@ export async function completeConnection({
     pending.status !== "AUTHORIZING" ||
     pending.expiresAt <= new Date() ||
     pending.connectorVersion !== pending.connector.version ||
-    // A code received on another provider's route must not reach this connector's token endpoint.
+    // A code received on another connector's route must not reach this connector's token endpoint.
     callbackPath !== new URL(buildCallbackUrl(pending.connector)).pathname
   )
     throw new ConnectorError("stale_attempt", "Authorization expired or already used.", 409);

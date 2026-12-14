@@ -9,7 +9,7 @@ import { mcpServerProvider as provider } from "../src/server/connectors/provider
 
 const resource = "https://mcp.example.com/mcp";
 const issuer = "https://auth.example.com";
-const callbackUrl = "https://weldall.example.com/api/connectors/mcp/callback";
+const callbackUrl = "https://weldall.example.com/api/connectors/mcp/callback/my-mcp-server";
 
 function fixture(options: { resourceMetadata?: boolean } = {}) {
   const state = {
