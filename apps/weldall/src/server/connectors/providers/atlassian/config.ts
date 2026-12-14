@@ -87,7 +87,21 @@ export type AtlassianConfig = z.infer<typeof atlassianConfigSchema>;
 export const atlassianSecretsSchema = z
   .object({ clientSecret: z.string().trim().min(1).max(10_000) })
   .strict();
-export const selectionSchema = z.object({ scopes: selectionScopeSet }).strict();
+/** A bare host or an https URL, kept as the lowercase host Atlassian lists for the site. */
+export const siteHostSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .transform((value, ctx) => {
+    const url = URL.parse(value.includes("://") ? value : `https://${value}`);
+    if (url?.protocol === "https:" && !url.username && !url.password && !url.port) return url.host;
+    ctx.addIssue({ code: "custom", message: "Name the site as company.atlassian.net." });
+    return z.NEVER;
+  });
+export const selectionSchema = z
+  .object({ scopes: selectionScopeSet, site: siteHostSchema.optional() })
+  .strict();
 export function validateSelection(config: unknown, selection: unknown) {
   const policy = atlassianConfigSchema.parse(config);
   const selected = selectionSchema.parse(selection);

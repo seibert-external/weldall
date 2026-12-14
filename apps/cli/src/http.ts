@@ -203,30 +203,51 @@ const describeResponseError = (value: unknown): string | undefined => {
 const throwResponseError = async (
   response: Response,
   label: string,
-  configurationHint?: string,
+  {
+    configurationHint,
+    keepBody = false,
+  }: { configurationHint?: string | undefined; keepBody?: boolean } = {},
 ): Promise<never> => {
   const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
-    while (reader && size < MAX_ERROR_BODY_BYTES) {
+    while (reader && (keepBody || size < MAX_ERROR_BODY_BYTES)) {
       const part = await reader.read();
       if (part.done) break;
-      const chunk = part.value.slice(0, MAX_ERROR_BODY_BYTES - size);
+      const chunk = keepBody ? part.value : part.value.slice(0, MAX_ERROR_BODY_BYTES - size);
       chunks.push(chunk);
       size += chunk.byteLength;
     }
   } finally {
     await reader?.cancel().catch(() => {});
   }
-  const value = await responseValue(new Response(Buffer.concat(chunks)));
+  const body = Buffer.concat(chunks);
+  const value = await responseValue(
+    new Response(keepBody ? body : body.subarray(0, MAX_ERROR_BODY_BYTES)),
+  );
+  // A program reads the code; the text after it is for people and may change. The code is the
+  // answerer's: a resource server or a provider can name any code. On a connector route,
+  // x-weldall-error names Weldall's own code and wins over the body.
+  const named =
+    response.headers.get("x-weldall-error") ?? (isRecord(value) ? value.error : undefined);
+  const code = typeof named === "string" && /^[a-z_]{1,64}$/.test(named) ? named : undefined;
   const detail = describeResponseError(value);
   throw new CliError(
-    `${label} failed with HTTP ${response.status}${detail ? `: ${detail.slice(0, MAX_ERROR_DETAIL_CHARS)}` : ""}`,
+    `${label} failed with HTTP ${response.status}${code ? ` (${code})` : ""}${detail && detail !== code ? `: ${detail.slice(0, MAX_ERROR_DETAIL_CHARS)}` : ""}`,
     {
       httpStatus: response.status,
       ...(configurationHint !== undefined && (response.status === 404 || response.status === 410)
         ? { hint: configurationHint }
+        : {}),
+      ...(keepBody
+        ? {
+            response: new Response(body.byteLength === 0 ? null : body, {
+              status: response.status,
+              statusText: response.statusText,
+              headers: response.headers,
+            }),
+          }
         : {}),
     },
   );
@@ -237,14 +258,20 @@ export async function successfulResponse(
   label: string,
   configurationHint?: string,
 ): Promise<unknown> {
-  if (!response.ok) return throwResponseError(response, label, configurationHint);
+  if (!response.ok) return throwResponseError(response, label, { configurationHint });
   return responseValue(response);
 }
 
+/**
+ * Returns a successful response for streaming. A failed one is thrown as a CliError whose error
+ * body is read only up to a bound, unless `keepErrorBody` asks for the complete response on the
+ * error: `weldall request` prints failed bodies in full, the way it prints successful ones.
+ */
 export async function successfulResponseStream(
   response: Response,
   label: string,
+  { keepErrorBody = false }: { keepErrorBody?: boolean | undefined } = {},
 ): Promise<Response> {
-  if (!response.ok) return throwResponseError(response, label);
+  if (!response.ok) return throwResponseError(response, label, { keepBody: keepErrorBody });
   return response;
 }

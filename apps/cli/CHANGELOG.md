@@ -1,5 +1,65 @@
 # @weldall/cli
 
+## 0.32.0
+
+### Minor Changes
+
+- 359aa0f: Error answers of the connector routes carry their code in `x-weldall-error`, `429` `rate_limit` carries `Retry-After`, and a call that another call's token refresh overtakes after the credentials were read answers `409` `connection_unavailable` where it answered `403` `connection_denied`. A failed CLI request names the error code of the answer, `<label> failed with HTTP <status> (<code>): <description>`, and prefers `x-weldall-error` over the code in the body.
+
+### Patch Changes
+
+- e38a898: Agents and apps from a registry where nothing expires show no expiry or review date instead of 9999-12-31: in `weldall agents` and `weldall apps`, on the agent and app pages, and in the admin tables, which say "Never".
+
+## 0.31.0
+
+### Minor Changes
+
+- 0370204: Let Microsoft 365 connectors create and change Planner tasks: offer `Tasks.ReadWrite`, including in IaC.
+
+## 0.30.0
+
+### Minor Changes
+
+- 9a89fbe: Allow IaC-managed machines to request short-lived workload identity tokens for external services. Configure `federationSubject` and use the SDK's `requestWorkloadIdentityToken` with the intended audience. The separate `/workloads` issuer reuses Weldall's signing key and JWKS; the discovery proxy can now serve its public metadata.
+
+## 0.29.2
+
+### Patch Changes
+
+- f52964e: The standalone CLI no longer cuts output short when stdout is a pipe. A reader slower than the CLI, such as `weldall request … | jq` or `| tee`, used to receive only the first 64 KiB of a larger response, without an error. Output now goes through the stream, which waits for the reader.
+
+  `weldall request` now prints the complete body of a failed response to stdout, as it prints a successful one, and still exits with status 1. Agents see the whole error document, for example the current state a `409 Conflict` returns, instead of a stderr line cut at 400 characters. With `--output <path>` the file is left untouched and the body goes to stdout.
+
+- a723d0f: `weldall skills find --help` shows generic examples instead of a specific HR product.
+
+## 0.29.1
+
+### Patch Changes
+
+- 9983064: `weldall request --upload-file` and file parts of `--form` no longer crash the Windows binary after the request was sent. The CLI now reads the file into memory before sending it.
+
+## 0.29.0
+
+### Minor Changes
+
+- fe6728a: The default client policy gets `modelAccess`, which replaces `modelKey` and tells clients how to reach the organization's models in one of three forms: the model app (`{ app }`), an endpoint with a key route that issues each person a key with their Weldall sign-in (`{ endpoint, api, credential: { route, scope } }`), or an endpoint where each person enters their own key (`{ endpoint, api, credential: "user" }`). `api` is `openai` or `anthropic`, and an optional `header` names the header that carries the key. The policy never holds a credential. Weldall accepts a key route only when an enabled resource supports its scope and accepts the route, and the scope is not a system scope; it checks this again when serving the policy and leaves `modelAccess` out if the resource is gone. Only the default policy may set it. The admin UI, the IaC manifest and its JSON schema accept the new field.
+
+  `modelKey` stays accepted but not together with `modelAccess`, and a stored `modelKey` is served as the `modelAccess` it stands for. For clients that read only `modelKey`, `/api/me/policy` also serves `modelKey` where a `modelAccess` can be expressed in it. That derived field is removed once every supported desktop client and mobile app version reads `modelAccess`.
+
+### Patch Changes
+
+- 649105e: Connect a second Atlassian site with the same account. `weldall connections connect` takes `--site company.atlassian.net` to name the site; without it Weldall binds the only site allowed for the connector that has no connection yet. Existing connections keep working once their token covers more sites. A second connection to a site the same account already connected on that connector is now refused. A rejected authorization now says why, with a stable `failure.code` in `weldall connections status --json`.
+
+## 0.28.0
+
+### Minor Changes
+
+- c88354b: Let Microsoft 365 connectors read Teams meeting transcripts and Planner: offer `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` and `Tasks.Read`, including in IaC.
+
+### Patch Changes
+
+- 6a885ef: `weldall validate`, `plan` and `up` no longer reject a workspace because a string contains `&`, `*` or `!` before a letter, such as a URL with `&endDateTime=` or Markdown `**bold**` in a skill. The check now looks for real YAML anchors, aliases and tags.
+
 ## 0.27.0
 
 ### Minor Changes

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildRequestPayload, writeResponseBody } from "../src/transfers.js";
 
 const directories: string[] = [];
@@ -12,6 +12,7 @@ const temporaryDirectory = async () => {
 };
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
 });
 
@@ -27,6 +28,22 @@ describe("request payloads", () => {
     expect(payload.kind).toBe("file");
     if (payload.kind !== "file") throw new Error("expected file payload");
     expect(new Uint8Array(await payload.body.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("reads uploads into memory under Bun, without a file-backed Blob", async () => {
+    const directory = await temporaryDirectory();
+    const path = join(directory, "payload.json");
+    await writeFile(path, '{"a":1}');
+    const file = vi.fn(() => {
+      throw new Error("Bun.file must not be used");
+    });
+    vi.stubGlobal("Bun", { file });
+
+    const payload = await buildRequestPayload({ method: "POST", uploadFile: path });
+
+    if (payload.kind !== "file") throw new Error("expected file payload");
+    expect(await payload.body.text()).toBe('{"a":1}');
+    expect(file).not.toHaveBeenCalled();
   });
 
   it("builds multipart fields and file parts with names and media types", async () => {

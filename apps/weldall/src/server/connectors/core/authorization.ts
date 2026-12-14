@@ -49,13 +49,20 @@ export async function authorizeConnectionUse<T>(input: {
       !row.enabled ||
       !row.credentialId ||
       !row.connector.enabled ||
-      (row.status !== "READY" && !(allowRefreshing && row.status === "REFRESHING")) ||
+      (row.status !== "READY" && row.status !== "REFRESHING") ||
       row.connector.key !== input.connectorKey
     )
       throw new ConnectorError(
         "connection_denied",
         "Connection is not available to this caller.",
         403,
+      );
+    // Another call's refresh ends by itself; the caller may repeat a read.
+    if (row.status === "REFRESHING" && !allowRefreshing)
+      throw new ConnectorError(
+        "connection_unavailable",
+        "Connection is not ready. Retry after an in-progress refresh or reconnect.",
+        409,
       );
     provider.validateSetupInput({
       config: row.connector.providerConfig,
@@ -75,6 +82,7 @@ export async function authorizeConnectionUse<T>(input: {
         "rate_limit",
         "Weldall connection request limit exceeded. Retry next minute.",
         429,
+        Math.max(1, Math.ceil((row.rateWindow.getTime() + 60_000 - Date.now()) / 1000)),
       );
     await tx.connection.update({
       where: { id: row.id, version: row.version },

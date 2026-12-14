@@ -140,6 +140,37 @@ export const scopeCatalog: ScopeDescriptor[] = [
     group: "Teams",
     required: false,
   },
+  {
+    id: "OnlineMeetings.Read",
+    label: "View your meetings",
+    description:
+      "Read the details of your Teams meetings, for example to find one by its join link.",
+    group: "Meetings",
+    required: false,
+  },
+  {
+    id: "OnlineMeetingTranscript.Read.All",
+    label: "Read meeting transcripts",
+    description:
+      "Read the transcripts of the Teams meetings you can access. Needs View your meetings to find a meeting. Requires admin consent.",
+    group: "Meetings",
+    required: false,
+  },
+  {
+    id: "Tasks.Read",
+    label: "Read your tasks",
+    description: "Read your Planner plans and tasks and your To Do lists.",
+    group: "Tasks",
+    required: false,
+  },
+  {
+    id: "Tasks.ReadWrite",
+    label: "Read and edit tasks",
+    description:
+      "Read and change your Planner plans, buckets and tasks, including checklists and links, and your To Do lists and tasks, including shared ones. Planner can notify assignees.",
+    group: "Tasks",
+    required: false,
+  },
 ];
 /** Scopes that let Graph accept changes; any of them makes a connector a write connector. */
 export const writeScopes = [
@@ -149,13 +180,15 @@ export const writeScopes = [
   "Mail.ReadWrite",
   "Mail.Send",
   "Calendars.ReadWrite",
+  "Tasks.ReadWrite",
 ];
 export const requiredScopes = scopeCatalog.filter((s) => s.required).map((s) => s.id);
 /** Canonicalizes scope sets without aliases or inferred permissions. */
 export const canonicalizeScopes = (scopes: readonly string[]) => [...new Set(scopes)].sort();
+// Covers the required scopes plus every combinable optional one, with headroom.
 export const scopeSetSchema = z
   .array(z.string().min(1).max(160))
-  .max(20)
+  .max(32)
   .transform(canonicalizeScopes);
 export const selectionSchema = z.object({ scopes: scopeSetSchema }).strict();
 

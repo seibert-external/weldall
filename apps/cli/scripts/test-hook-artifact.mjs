@@ -10,6 +10,7 @@ export const requiredTestHookMarkers = [
   "WELDALL_TEST_KEYRING_SMOKE",
   "WELDALL_TEST_PREFERENCES_FILE",
   "WELDALL_TEST_RUNTIME_DIAGNOSTICS",
+  "WELDALL_TEST_STDOUT_BYTES",
   "x-weldall-test-original-origin",
 ];
 

@@ -1,12 +1,13 @@
 import {
   clientPolicySchema,
   defaultClientPolicySchema,
+  modelAccessFromModelKey,
   type ClientPolicy,
   type ClientPolicyApprovalMode,
   type DefaultClientPolicy,
 } from "@weldall/sdk";
 
-/** A group's policy carries instructions; the default carries the organization's model key. */
+/** A group's policy carries instructions; the default carries the organization's model access. */
 export type ClientPolicyKind = "group" | "default";
 
 type Toggle = "unset" | "on" | "off";
@@ -23,9 +24,8 @@ export interface ClientPolicyDraft {
   /** JSON object `{ provider, allowed: [...] }`, or empty. */
   models: string;
   instructions: string;
-  modelKeyUrl: string;
-  /** One host per line. */
-  modelKeyHosts: string;
+  /** JSON object of one of the three `modelAccess` forms, or empty. */
+  modelAccess: string;
 }
 
 export type ClientPolicyDraftErrors = Partial<Record<keyof ClientPolicyDraft, string>>;
@@ -42,7 +42,9 @@ const DRAFT_FIELD: Record<PolicyField, keyof ClientPolicyDraft> = {
   extensions: "extensions",
   models: "models",
   instructions: "instructions",
-  modelKey: "modelKeyUrl",
+  modelAccess: "modelAccess",
+  // A stored `modelKey` shows as the `modelAccess` it stands for; editing that replaces it.
+  modelKey: "modelAccess",
 };
 
 export function draftFromPolicy(
@@ -51,7 +53,9 @@ export function draftFromPolicy(
   const toggle = (value: boolean | undefined): Toggle =>
     value === undefined ? "unset" : value ? "on" : "off";
   const json = (value: unknown) => (value === undefined ? "" : JSON.stringify(value, null, 2));
-  const modelKey = policy && "modelKey" in policy ? policy.modelKey : undefined;
+  const defaults = policy && ("modelAccess" in policy || "modelKey" in policy) ? policy : undefined;
+  const access =
+    defaults?.modelAccess ?? (defaults?.modelKey && modelAccessFromModelKey(defaults.modelKey));
   return {
     approvalMode: policy?.approvalMode ?? "unset",
     shell: toggle(policy?.shell),
@@ -60,8 +64,7 @@ export function draftFromPolicy(
     extensions: json(policy?.extensions),
     models: json(policy?.models),
     instructions: policy && "instructions" in policy ? (policy.instructions ?? "") : "",
-    modelKeyUrl: modelKey?.url ?? "",
-    modelKeyHosts: (modelKey?.hosts ?? []).join("\n"),
+    modelAccess: json(access),
   };
 }
 
@@ -83,7 +86,8 @@ export function policyFromDraft(
   if (draft.sandbox !== "unset") candidate.sandbox = draft.sandbox === "on";
   const skills = lines(draft.homeSkills);
   if (skills.length) candidate.homeSkills = skills;
-  for (const field of ["extensions", "models"] as const) {
+  const jsonFields = ["extensions", "models", ...(kind === "default" ? ["modelAccess"] : [])];
+  for (const field of jsonFields as ("extensions" | "models" | "modelAccess")[]) {
     if (!draft[field].trim()) continue;
     try {
       candidate[field] = JSON.parse(draft[field]);
@@ -92,17 +96,14 @@ export function policyFromDraft(
     }
   }
   if (kind === "group" && draft.instructions.trim()) candidate.instructions = draft.instructions;
-  const hosts = lines(draft.modelKeyHosts);
-  if (kind === "default" && (draft.modelKeyUrl.trim() || hosts.length))
-    candidate.modelKey = { url: draft.modelKeyUrl.trim(), hosts };
   const storedDraft = draftFromPolicy(stored);
   const storedFields: Record<string, unknown> = stored ?? {};
   for (const [field, key] of Object.entries(DRAFT_FIELD)) {
-    const keys = field === "modelKey" ? (["modelKeyUrl", "modelKeyHosts"] as const) : [key];
-    if (keys.some((name) => draft[name] !== storedDraft[name]) || !(field in storedFields))
-      continue;
-    candidate[field] = storedFields[field];
+    if (draft[key] !== storedDraft[key]) continue;
+    // Untouched: exactly the stored value, so a `modelKey` shown as `modelAccess` stays as stored.
+    delete candidate[field];
     delete errors[key];
+    if (field in storedFields) candidate[field] = storedFields[field];
   }
   if (Object.keys(errors).length) return { errors };
   if (Object.keys(candidate).length === 1) return { policy: null };
@@ -111,11 +112,8 @@ export function policyFromDraft(
   const parsed = schema.safeParse(candidate);
   if (parsed.success) return { policy: parsed.data };
   for (const issue of parsed.error.issues) {
-    const [field, child] = issue.path;
-    const key =
-      field === "modelKey" && child === "hosts"
-        ? "modelKeyHosts"
-        : DRAFT_FIELD[field as PolicyField];
+    const [field] = issue.path;
+    const key = DRAFT_FIELD[field as PolicyField];
     if (!key || errors[key]) continue;
     const where = issue.path.slice(1).join(".");
     errors[key] = where ? `${where}: ${issue.message}` : issue.message;

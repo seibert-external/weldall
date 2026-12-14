@@ -76,8 +76,9 @@ import { weldallConfigCache } from "./storage/config-cache.js";
 import { keychain } from "./storage/keychain.js";
 import { issuerPreferences } from "./storage/preferences.js";
 import { buildRequestPayload, isTextResponse, writeResponseBody } from "./transfers.js";
+import { printLine } from "./stdio.js";
 
-const jsonOutput = (value: unknown) => console.log(JSON.stringify(value, null, 2));
+const jsonOutput = (value: unknown) => printLine(JSON.stringify(value, null, 2));
 type Identity = Awaited<ReturnType<typeof whoAmI>>;
 type ScopeOverview = Awaited<ReturnType<typeof listScopes>>;
 type Skill = Awaited<ReturnType<typeof listSkills>>["items"][number];
@@ -279,7 +280,7 @@ export const loginCommand = define({
         ...(connectors === undefined ? {} : { connectors: connectors.map(connectorPreview) }),
         ...(connections === undefined ? {} : { connections: connections.map(connectionPreview) }),
       });
-      console.log();
+      printLine();
       printStatus(identity, permissions);
     } catch {
       warning({
@@ -437,7 +438,7 @@ export const scopesCommand = define({
       return;
     }
     if (!process.stdout.isTTY) {
-      for (const scope of permissions.assignedScopes) console.log(terminalText(scope));
+      for (const scope of permissions.assignedScopes) printLine(terminalText(scope));
       return;
     }
     printPermissions(permissions.resources, permissions.assignedScopes);
@@ -590,15 +591,30 @@ export const requestCommand = define({
       method: context.values.method,
       scopes,
       headers,
+      keepErrorBody: true,
       ...(payload.kind === "json"
         ? { json: payload.value }
         : payload.kind === "text" || payload.kind === "file" || payload.kind === "form"
           ? { body: payload.body }
           : {}),
     };
-    const response = context.values.connection
-      ? await requestConnection({ config, selector: context.values.connection, input })
-      : await resourceRequest(config, input);
+    let response: Response;
+    try {
+      response = context.values.connection
+        ? await requestConnection({ config, selector: context.values.connection, input })
+        : await resourceRequest(config, input);
+    } catch (error) {
+      if (!(error instanceof CliError) || error.response === undefined) throw error;
+      if (!(await printFailedResponseBody(error.response, context.values.output))) throw error;
+      throw new CliError(error.message, {
+        cause: error,
+        exitCode: error.exitCode,
+        ...(error.httpStatus === undefined ? {} : { httpStatus: error.httpStatus }),
+        hint: [error.hint, "The complete response body was written to stdout."]
+          .filter(Boolean)
+          .join(" "),
+      });
+    }
     if (context.values.output !== undefined) {
       await writeResponseBody(response, context.values.output);
       return;
@@ -608,11 +624,35 @@ export const requestCommand = define({
         hint: "Use --output <path> to save it or --output - to write it to stdout.",
       });
     }
-    const value = await responseValue(response);
-    if (typeof value === "string") console.log(terminalDocument(value));
-    else jsonOutput(value);
+    printResponseText(await responseValue(response));
   },
 });
+
+/** Prints a decoded response body: JSON indented, text as a terminal-safe document. */
+const printResponseText = (value: unknown) => {
+  if (typeof value === "string") printLine(terminalDocument(value));
+  else jsonOutput(value);
+};
+
+/**
+ * Prints the body of a failed `weldall request` to stdout, where a successful body would go, so an
+ * agent sees the whole error document (a 409 can carry the current state it needs to merge) and
+ * not just the stderr summary. `--output -` keeps raw bytes; `--output <path>` leaves the file as
+ * it was. Returns whether anything was printed: empty bodies, and binary ones without
+ * `--output -`, are not.
+ */
+const printFailedResponseBody = async (response: Response, output: string | undefined) => {
+  if (response.body === null) return false;
+  if (output === "-") {
+    await writeResponseBody(response, "-");
+    return true;
+  }
+  if (!isTextResponse(response)) return false;
+  const value = await responseValue(response);
+  if (value === null) return false;
+  printResponseText(value);
+  return true;
+};
 
 export const formatSkillWarning = (warning: SkillWarning): string => {
   const source = terminalText(warning.source);
@@ -716,7 +756,7 @@ const skillsFindCommand = define({
     agentic: agenticArgument,
   },
   examples:
-    'weldall skills find employee\nweldall skills find "contract review date"\nweldall skills find personio --json\nweldall skills find personio --agentic',
+    'weldall skills find employee\nweldall skills find "contract review date"\nweldall skills find calendar --json\nweldall skills find calendar --agentic',
   run: async (context) => {
     assertExclusiveOutputFlags({ json: context.values.json, agentic: context.values.agentic });
     const selection = await selectIssuer({ allowPrompt: false });
@@ -982,6 +1022,8 @@ const printConnectionAttempt = (attempt: ConnectionAttempt) => {
     ["Expires", formatShortTimestamp(attempt.expiresAt)],
     ["Selected scopes", attempt.selection.scopes.join(", ") || "—"],
   ];
+  if (attempt.failure)
+    fields.push(["Reason", `${attempt.failure.message} (${attempt.failure.code})`]);
   if (attempt.connection)
     fields.push(["Connection", `${attempt.connection.name} (${attempt.connection.id})`]);
   printFields({ fields, title: "Connection setup" });
@@ -1110,11 +1152,15 @@ const connectCommand = define({
       description: "Connector key from `weldall connectors`",
     },
     name: { type: "string", required: true, description: "Name for this connection" },
+    site: {
+      type: "string",
+      description: "Atlassian site to connect, such as company.atlassian.net",
+    },
     json: jsonArgument,
     agentic: agenticArgument,
   },
   examples:
-    "weldall connections connect google --name my-google\nweldall connections connect google --name my-google --json\nweldall connections connect google --name my-google --agentic",
+    "weldall connections connect google --name my-google\nweldall connections connect jira --name my-jira --site company.atlassian.net\nweldall connections connect google --name my-google --json\nweldall connections connect google --name my-google --agentic",
   run: async ({ values }) => {
     assertExclusiveOutputFlags({ json: values.json, agentic: values.agentic });
     const config = await resolveWeldallConfig();
@@ -1122,6 +1168,7 @@ const connectCommand = define({
       config,
       connector: values.connector,
       name: values.name,
+      site: values.site,
     });
     if (values.agentic)
       process.stdout.write(encodeConnectionDetailToon({ connection, issuer: config.issuer }));
@@ -1268,6 +1315,9 @@ export const connectionsCommand = define({
     printConnections({ asJson: context.values.json, asAgentic: context.values.agentic }),
 });
 
+/** A registry where nothing expires stores the date 9999-12-31: there is no date to show. */
+const neverExpires = (value: string) => new Date(value).getUTCFullYear() >= 9999;
+
 /** One shared agent for the terminal: who owns it, what it is for, and when it was made and expires. */
 export const formatAgentEntry = (agent: AgentSummary) => {
   const summary = [
@@ -1276,7 +1326,9 @@ export const formatAgentEntry = (agent: AgentSummary) => {
     agent.own ? "yours" : `by ${agent.ownerName ?? "unknown"}`,
     `shared with ${agent.scopes.join(", ") || "nobody"}`,
     `created ${formatShortTimestamp(agent.createdAt)}`,
-    `${agent.expired ? "expired" : "expires"} ${formatShortTimestamp(agent.expiresAt)}`,
+    ...(neverExpires(agent.expiresAt)
+      ? []
+      : [`${agent.expired ? "expired" : "expires"} ${formatShortTimestamp(agent.expiresAt)}`]),
   ]
     // Every part carries server text (an unparsable timestamp is shown as sent).
     .map(terminalText)
@@ -1306,7 +1358,7 @@ export const agentsCommand = define({
       info("No shared agents are visible to this account.");
       return;
     }
-    for (const agent of result.items) console.log(formatAgentEntry(agent));
+    for (const agent of result.items) printLine(formatAgentEntry(agent));
   },
 });
 
@@ -1341,7 +1393,7 @@ export const formatAppEntry = (app: AppSummary, now: Date = new Date()) => {
     `shared with ${app.scopes.join(", ") || "nobody"}`,
     `created ${formatShortTimestamp(app.createdAt)}`,
     // A flag only: an app past its review date is listed and reachable as before.
-    `${review} ${formatShortTimestamp(app.expiresAt)}`,
+    ...(neverExpires(app.expiresAt) ? [] : [`${review} ${formatShortTimestamp(app.expiresAt)}`]),
   ]
     // Every part carries server text (an unparsable timestamp is shown as sent).
     .map(terminalText)
@@ -1370,7 +1422,7 @@ export const appsCommand = define({
       info("No apps are visible to this account.");
       return;
     }
-    for (const app of result.items) console.log(formatAppEntry(app));
+    for (const app of result.items) printLine(formatAppEntry(app));
   },
 });
 

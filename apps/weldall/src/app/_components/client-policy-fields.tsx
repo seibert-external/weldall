@@ -4,7 +4,6 @@ import { CLIENT_POLICY_APPROVAL_MODES } from "@weldall/sdk";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
-import { TextInput } from "@astryxdesign/core/TextInput";
 import {
   type ClientPolicyDraft,
   type ClientPolicyDraftErrors,
@@ -32,10 +31,8 @@ const WHAT: Partial<Record<Field, string>> = {
   models:
     'The models people may choose in the app, all from one provider, each with its context limit in tokens and whether it reads images. JSON, e.g. {"provider": "example-provider", "allowed": [{"name": "example-large", "context_limit": 200000, "supports_vision": true}]}.',
   instructions: "Text added to the app's instructions for the members of this group.",
-  modelKeyUrl:
-    "Where the app fetches each person's own key for your model server, so nobody has to paste one. An https address; leave both fields empty for none.",
-  modelKeyHosts:
-    "Your model servers, one host per line. The app's AI tools may never ask them for the key. The URL's host must be one of them.",
+  modelAccess:
+    'How the app reaches your models. JSON, one of: {"app": "<model app origin>"} for one central key; {"endpoint": "https://...", "api": "openai", "credential": {"route": "https://...", "scope": "..."}} for a proxy that issues each person a key; {"endpoint": "https://...", "api": "openai", "credential": "user"} when people enter their own key. Never put a key here: everyone can read their policy.',
 };
 
 // How a group's value combines with the default and with a person's other groups.
@@ -106,10 +103,7 @@ export function ClientPolicyFields({
       {kind === "group" ? (
         <TextArea label="Instructions" maxLength={100_000} rows={8} {...common("instructions")} />
       ) : (
-        <>
-          <TextInput label="Model key URL" {...common("modelKeyUrl")} />
-          <TextArea label="Model key hosts" rows={3} {...common("modelKeyHosts")} />
-        </>
+        <TextArea label="Model access" rows={6} {...common("modelAccess")} />
       )}
     </>
   );

@@ -216,18 +216,12 @@ const jsonWire = z
   .unknown()
   .optional()
   .describe(
-    "JSON request body: object, array, string, number, boolean or null. Mutually exclusive with text, file and form.",
+    "JSON request body: object, array, string, number, boolean or null. Pass an object or array as a value, not as serialized text. Mutually exclusive with text, file and form.",
   );
 const sendWireSchema = sendSchema.extend({ json: jsonWire });
-const sendInputSchema = {
-  ...z.toJSONSchema(sendWireSchema, { io: "input" }),
-  allOf: [
-    {
-      if: { required: ["connection"] },
-      then: { required: ["requiredScopes"] },
-    },
-  ],
-} as Tool["inputSchema"];
+// Anthropic rejects allOf, anyOf and oneOf at the top level of a tool schema, so
+// "connection needs requiredScopes" is checked in callTool, not advertised.
+const sendInputSchema = z.toJSONSchema(sendWireSchema, { io: "input" }) as Tool["inputSchema"];
 
 const definitions = [
   {
@@ -419,6 +413,17 @@ export function attachedFile(value: string): string {
   return real;
 }
 
+// Models sometimes pass an object or array body as serialized text; send the value, not a JSON string literal.
+function unwrapSerializedBody(json: unknown): unknown {
+  if (typeof json !== "string") return json;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return typeof parsed === "object" && parsed !== null ? parsed : json;
+  } catch {
+    return json;
+  }
+}
+
 export function requestArguments(
   args: z.infer<typeof getSchema> | z.infer<typeof sendSchema>,
 ): string[] {
@@ -436,7 +441,7 @@ export function requestArguments(
       throw new ExtensionError("invalid_request");
     if (form !== undefined && args.headers?.some((value) => /^\s*content-type\s*:/i.test(value)))
       throw new ExtensionError("invalid_request");
-    if (json !== undefined) argv.push(`--json=${JSON.stringify(json)}`);
+    if (json !== undefined) argv.push(`--json=${JSON.stringify(unwrapSerializedBody(json))}`);
     if (text !== undefined) argv.push(`--data=${text}`);
     if (file !== undefined) argv.push(`--upload-file=${attachedFile(file)}`);
     for (const part of form ?? [])

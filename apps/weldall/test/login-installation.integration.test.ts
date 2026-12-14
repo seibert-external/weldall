@@ -1092,6 +1092,8 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
           createdBy: "test",
           updatedBy: "test",
         },
+        // Columns from later migrations do not exist yet in this schema.
+        omit: { leaseMaxDays: true },
       });
       const group = await upgrade.groupProvider.create({
         data: {
@@ -1137,9 +1139,10 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       const credentials = await upgrade.encryptedValue.findMany({ orderBy: { id: "asc" } });
       deployMigrations(databaseUrl);
       deployMigrations(databaseUrl);
-      expect(await upgrade.connector.findUniqueOrThrow({ where: { id: connector.id } })).toEqual(
-        connector,
-      );
+      expect(await upgrade.connector.findUniqueOrThrow({ where: { id: connector.id } })).toEqual({
+        ...connector,
+        leaseMaxDays: null,
+      });
       expect(await upgrade.groupProvider.findUniqueOrThrow({ where: { id: group.id } })).toEqual({
         ...group,
         tenantId: null,

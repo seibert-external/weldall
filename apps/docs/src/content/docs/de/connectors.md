@@ -81,7 +81,7 @@ weldall request --connection my-jira \
   https://api.atlassian.com/ex/jira/CLOUD_ID/rest/api/3/myself
 ```
 
-Wähle auf Atlassians Freigabeseite eine Site. Weldall prüft sie gegen die Allowlist. Jede weitere Site benötigt eine eigene Verbindung. `weldall connections show my-jira` zeigt die Site-ID, fertige Request-Beispiele und Hinweise zur Paginierung. Mit `--agentic` erhältst du die Ausgabe für Agenten.
+Wähle auf Atlassians Freigabeseite eine Site. Weldall prüft sie gegen die Allowlist. Jede weitere Site benötigt eine eigene Verbindung. Atlassian merkt sich jede Site, die du für die App freigegeben hast. Haben mehrere davon noch keine Verbindung, nenne die gewünschte: `weldall connections connect jira --name my-jira --site company.atlassian.net`. Scheitert eine Autorisierung, liefert `weldall connections status <attempt> --json` den Grund als `failure.code` und `failure.message`; für Atlassian-Sites sind die Codes `site_ambiguous`, `site_not_approved`, `site_not_allowed` und `site_already_connected`. `weldall connections show my-jira` zeigt die Site-ID, fertige Request-Beispiele und Hinweise zur Paginierung. Mit `--agentic` erhältst du die Ausgabe für Agenten.
 
 Requests verwenden `api.atlassian.com`, nicht die Domain der Site. Für Confluence-Seiten lautet der Pfad `/ex/confluence/CLOUD_ID/wiki/api/v2/pages`.
 
@@ -98,8 +98,9 @@ Lege im [Microsoft Entra Admin Center](https://entra.microsoft.com) eine App-Reg
 - immer: `openid`, `profile`, `offline_access` und `User.Read`
 - zum Lesen nach Bedarf: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` oder `Calendars.Read`
 - zum Lesen von Teams nach Bedarf: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` oder `ChannelMessage.Read.All`
+- zum Lesen von Besprechungstranskripten und Planner nach Bedarf: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` oder `Tasks.Read`
 - zum Schreiben nach Bedarf: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite`
-- zum Senden von Mails und Ändern von Terminen nach Bedarf: `Mail.Send` oder `Calendars.ReadWrite`
+- zum Senden von Mails, Ändern von Terminen und Bearbeiten von Aufgaben nach Bedarf: `Mail.Send`, `Calendars.ReadWrite` oder `Tasks.ReadWrite`
 
 Unterstützt wird nur die globale Microsoft-Cloud.
 
@@ -129,12 +130,12 @@ Dieses Beispiel braucht die Berechtigung `Mail.Read`. Erlaubt sind nur URLs von 
 
 ### Schreiben
 
-Ein Connector mit `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite` kann Dateien bis 10 MB hochladen und ersetzen, Excel-Bereiche ändern und Mail-Entwürfe anlegen. Zum Senden braucht er `Mail.Send`: Dann sendet der Agent Mails, Antworten und Weiterleitungen, mit `Mail.ReadWrite` auch Entwürfe. Mit `Calendars.ReadWrite` legt er Termine an, ändert und sagt sie ab und beantwortet Einladungen. Microsoft schickt Einladungen und Änderungen sofort an die Teilnehmenden, abschalten lässt sich das nicht. Weiterleiten von Einladungen braucht `Mail.Send` oder `Calendars.ReadWrite`, Kalender freigeben lässt Weldall den Agenten nicht. Jeder andere Microsoft-Connector ist nur lesend: Weldall lässt nur `GET`, `HEAD` und `POST /v1.0/search/query` durch. `DELETE`, `permanentDelete` und das Verschieben von Mails oder Mail-Ordnern lehnt Weldall für jeden Microsoft-Connector ab.
+Ein Connector mit `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite` kann Dateien bis 10 MB hochladen und ersetzen, Excel-Bereiche ändern und Mail-Entwürfe anlegen. Zum Senden braucht er `Mail.Send`: Dann sendet der Agent Mails, Antworten und Weiterleitungen, mit `Mail.ReadWrite` auch Entwürfe. Mit `Calendars.ReadWrite` legt er Termine an, ändert und sagt sie ab und beantwortet Einladungen. Microsoft schickt Einladungen und Änderungen sofort an die Teilnehmenden, abschalten lässt sich das nicht. Mit `Tasks.ReadWrite` legt er Planner-Pläne, -Buckets und -Aufgaben an und ändert sie (auch Checklisten und Links, die eine Änderung auch entfernen kann), ebenso To-Do-Listen und -Aufgaben, auch geteilte. Planner kann die zugewiesenen Personen benachrichtigen. Weiterleiten von Einladungen braucht `Mail.Send` oder `Calendars.ReadWrite`, Kalender freigeben lässt Weldall den Agenten nicht. Jeder andere Microsoft-Connector ist nur lesend: Weldall lässt nur `GET`, `HEAD` und `POST /v1.0/search/query` durch. `DELETE`, `permanentDelete` und das Verschieben von Mails oder Mail-Ordnern lehnt Weldall für jeden Microsoft-Connector ab.
 
 `Sites.Selected` erreicht nur die SharePoint-Sites, die ein Administrator für die App freigegeben hat, mit der je Site erteilten Rolle (`read` oder `write`). Gib jede Site mit `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` über eine App mit `Sites.FullControl.All` frei und nenne dabei die Application (client) ID dieses Connectors. Schreiben geht dann nur, wo der eigene Zugriff der Person und die Site-Rolle es beide erlauben. `Sites.Selected` lässt sich nicht mit `Files.Read.All`, `Files.ReadWrite.All` oder `Sites.Read.All` kombinieren, die jede Site erreichen.
 
 :::caution[Jede Änderung bestätigen]
-Mails und Dateien können Anweisungen an den Agenten enthalten. Mit `Mail.Send` oder `Calendars.ReadWrite` erreicht eine Änderung andere Menschen, sobald sie bestätigt ist. Setze für jede Gruppe, deren Mitglieder die Scopes eines Schreib-Connectors bekommen, in der [Client-Policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, damit der Client jede Änderung zur Bestätigung zeigt. Unter den Gruppen einer Person gewinnt der freizügigste Modus, prüfe also auch ihre anderen Gruppen: Eine Gruppe mit `smart_approve` oder `auto` hebt es auf.
+Mails und Dateien können Anweisungen an den Agenten enthalten. Mit `Mail.Send`, `Calendars.ReadWrite` oder `Tasks.ReadWrite` erreicht eine Änderung andere Menschen, sobald sie bestätigt ist. Setze für jede Gruppe, deren Mitglieder die Scopes eines Schreib-Connectors bekommen, in der [Client-Policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, damit der Client jede Änderung zur Bestätigung zeigt. Unter den Gruppen einer Person gewinnt der freizügigste Modus, prüfe also auch ihre anderen Gruppen: Eine Gruppe mit `smart_approve` oder `auto` hebt es auf.
 :::
 
 :::note[Dateiinhalte]
@@ -146,6 +147,10 @@ Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `
 Ein Connector mit den Teams-Berechtigungen liest die Teams, Kanäle, Chats und Kanalnachrichten der Person und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. `ChannelMessage.Read.All` braucht immer Admin-Consent; ohne ihn bittet die Anmeldung um Freigabe durch einen Administrator.
 
 Microsoft drosselt das Lesen von Teams-Nachrichten je App-Registrierung und je Chat oder Kanal, siehe [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
+
+### Besprechungstranskripte und Planner
+
+Mit `OnlineMeetings.Read` und `OnlineMeetingTranscript.Read.All` findet ein Connector eine Teams-Besprechung über ihren Teilnahmelink und liest ihre Transkripte. Das geht für Besprechungen aus dem Kalender, die noch nicht abgelaufen sind. `OnlineMeetingTranscript.Read.All` braucht immer Admin-Consent, und der Mandant kann den Transkriptzugriff für Apps abschalten. `Tasks.Read` liest die Planner-Pläne und -Aufgaben sowie die To-Do-Listen der Person. Ändern kann keine der Berechtigungen etwas; Pläne, Buckets, Aufgaben und To-Do-Listen anlegen und ändern geht mit `Tasks.ReadWrite` (siehe Schreiben).
 
 :::note[Verbindung entfernen]
 `weldall connections disconnect my-microsoft` entfernt die Verbindung aus Weldall. Um den Microsoft-Zugriff zu widerrufen, öffne [My Apps](https://myapps.microsoft.com) und wähle **Anwendung verwalten**; vom Administrator erteilte Berechtigungen kann nur ein Administrator entfernen. Beides kann weitere Verbindungen derselben App betreffen.
@@ -172,7 +177,7 @@ Administratoren schalten diese Funktionen nicht eigens frei. Die Person braucht 
 
 ## Anfragelimits
 
-Weldall erlaubt **60 Anfragen pro Verbindung innerhalb eines 60-Sekunden-Zeitfensters**. Ist das Limit erreicht, antwortet Weldall mit HTTP `429`, bevor OpenBao oder der Provider kontaktiert werden. Anfragen, die diese Prüfung passieren, zählen auch dann, wenn sie später fehlschlagen. Das ist ein Limit von Weldall; die API-Limits des Providers gelten zusätzlich.
+Weldall erlaubt **60 Anfragen pro Verbindung innerhalb eines 60-Sekunden-Zeitfensters**. Ist das Limit erreicht, antwortet Weldall mit HTTP `429`, bevor OpenBao oder der Provider kontaktiert werden. Anfragen, die diese Prüfung passieren, zählen auch dann, wenn sie später fehlschlagen. Das ist ein Limit von Weldall; die API-Limits des Providers gelten zusätzlich. Die `429` von Weldall trägt `Retry-After` in Sekunden, und jede Fehlerantwort von Weldall nennt ihren Code in `x-weldall-error`, den eine Antwort des Providers nie trägt.
 
 Pro Person sind außerdem höchstens **10 offene, noch nicht abgelaufene Verbindungsversuche** erlaubt, über alle Connectoren hinweg. Jeder Versuch ist zehn Minuten gültig. Brich unbenötigte Versuche ab oder warte, bis sie abgelaufen sind, bevor du einen weiteren startest.
 

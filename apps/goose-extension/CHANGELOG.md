@@ -1,5 +1,24 @@
 # @weldall/goose
 
+## 0.5.4
+
+### Patch Changes
+
+- 57a0bd0: `discover_integrations` says that every call needs `query` or a selector and that `catalogOnly` only works beside them. A call with neither now says what is missing instead of "Invalid tool arguments".
+
+## 0.5.3
+
+### Patch Changes
+
+- 8468563: `send` advertises a schema Anthropic models accept: no top-level `allOf`. A connection without `requiredScopes` is still refused.
+
+## 0.5.2
+
+### Patch Changes
+
+- 9022f13: `discover_integrations` with a query and selectors in one call now discovers the selectors and ignores the query, instead of failing. Models often send both, and the failure showed as an error card in the chat.
+- 72c3d0a: `send` with a `json` body given as serialized object or array text now sends the parsed value. Before, the provider received a JSON string literal, which Jira rejects as "Invalid request payload" when creating an issue.
+
 ## 0.5.1
 
 ### Patch Changes

@@ -81,7 +81,7 @@ weldall request --connection my-jira \
   https://api.atlassian.com/ex/jira/CLOUD_ID/rest/api/3/myself
 ```
 
-Choose a site on Atlassian's consent screen. Weldall checks it against the allowlist. Each additional site needs a separate connection. `weldall connections show my-jira` shows the site ID, ready-to-use request examples, and pagination instructions. Use `--agentic` for agent-oriented output.
+Choose a site on Atlassian's consent screen. Weldall checks it against the allowlist. Each additional site needs a separate connection. Atlassian remembers every site you approved for the app, so when several of them have no connection yet, name the one you mean: `weldall connections connect jira --name my-jira --site company.atlassian.net`. When an authorization fails, `weldall connections status <attempt> --json` gives the reason as `failure.code` and `failure.message`; for Atlassian sites the codes are `site_ambiguous`, `site_not_approved`, `site_not_allowed` and `site_already_connected`. `weldall connections show my-jira` shows the site ID, ready-to-use request examples, and pagination instructions. Use `--agentic` for agent-oriented output.
 
 Requests use `api.atlassian.com`, not the site's own domain. For Confluence pages, use `/ex/confluence/CLOUD_ID/wiki/api/v2/pages`.
 
@@ -98,8 +98,9 @@ Create a **Single tenant only** app registration and a client secret in the [Mic
 - always: `openid`, `profile`, `offline_access` and `User.Read`
 - to read, as needed: `Files.Read`, `Files.Read.All`, `Sites.Read.All`, `Mail.Read` or `Calendars.Read`
 - to read Teams, as needed: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `Chat.Read` or `ChannelMessage.Read.All`
+- to read meeting transcripts and Planner, as needed: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` or `Tasks.Read`
 - to write, as needed: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite`
-- to send mail and change events, as needed: `Mail.Send` or `Calendars.ReadWrite`
+- to send mail, change events and edit tasks, as needed: `Mail.Send`, `Calendars.ReadWrite` or `Tasks.ReadWrite`
 
 Only the global Microsoft cloud is supported.
 
@@ -129,12 +130,12 @@ This example needs the `Mail.Read` permission. Only Microsoft Graph `v1.0` URLs 
 
 ### Writing
 
-A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. Sending needs `Mail.Send`: the agent then sends mails, replies and forwards, and drafts with `Mail.ReadWrite`. With `Calendars.ReadWrite` it creates, changes and cancels events and answers invitations. Microsoft sends invitations and updates to attendees right away, and this cannot be turned off. Forwarding an invitation needs `Mail.Send` or `Calendars.ReadWrite`, and Weldall does not let the agent share calendars. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete` and moving mail or mail folders for every Microsoft connector.
+A connector with `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` or `Mail.ReadWrite` can upload and replace files up to 10 MB, change Excel ranges and create mail drafts. Sending needs `Mail.Send`: the agent then sends mails, replies and forwards, and drafts with `Mail.ReadWrite`. With `Calendars.ReadWrite` it creates, changes and cancels events and answers invitations. Microsoft sends invitations and updates to attendees right away, and this cannot be turned off. With `Tasks.ReadWrite` it creates and changes Planner plans, buckets and tasks (including checklists and links, which a change can also remove) and To Do lists and tasks, including shared ones. Planner can notify assignees. Forwarding an invitation needs `Mail.Send` or `Calendars.ReadWrite`, and Weldall does not let the agent share calendars. Any other Microsoft connector is read-only: Weldall passes only `GET`, `HEAD` and `POST /v1.0/search/query`. Weldall rejects `DELETE`, `permanentDelete` and moving mail or mail folders for every Microsoft connector.
 
 `Sites.Selected` reaches only the SharePoint sites an administrator granted to the app, with the role (`read` or `write`) granted per site. Grant each site with `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` from an app that holds `Sites.FullControl.All`, naming this connector's application (client) ID. A user can then write only where both their own access and the site role allow it. `Sites.Selected` cannot be combined with `Files.Read.All`, `Files.ReadWrite.All` or `Sites.Read.All`, which reach every site.
 
 :::caution[Confirm every change]
-Mails and files can contain instructions aimed at the agent. With `Mail.Send` or `Calendars.ReadWrite`, a change reaches other people as soon as it is confirmed. Give every group whose members get the scopes of a write connector the [client policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, so the client shows each change for confirmation. The most permissive mode among an employee's groups wins, so check their other groups too: one group with `smart_approve` or `auto` lifts it.
+Mails and files can contain instructions aimed at the agent. With `Mail.Send`, `Calendars.ReadWrite` or `Tasks.ReadWrite`, a change reaches other people as soon as it is confirmed. Give every group whose members get the scopes of a write connector the [client policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, so the client shows each change for confirmation. The most permissive mode among an employee's groups wins, so check their other groups too: one group with `smart_approve` or `auto` lifts it.
 :::
 
 :::note[File contents]
@@ -146,6 +147,10 @@ Download files with `/contentStream` instead of `/content`: Graph answers `/cont
 A connector with the Teams permissions reads the user's teams, channels, chats and channel messages, and searches Teams messages. It cannot send, change or delete messages. `ChannelMessage.Read.All` always needs admin consent; without it, sign-in asks for administrator approval.
 
 Microsoft throttles reading Teams messages per app registration and per chat or channel, see [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
+
+### Meeting transcripts and Planner
+
+With `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` a connector finds a Teams meeting by its join link and reads its transcripts. This works for meetings scheduled in a calendar that have not expired. `OnlineMeetingTranscript.Read.All` always needs admin consent, and the tenant can turn off transcript access for apps. `Tasks.Read` reads the user's Planner plans and tasks and To Do lists. None of them can change anything; to create and change plans, buckets, tasks and To Do lists, use `Tasks.ReadWrite` (see Writing).
 
 :::note[Disconnect]
 `weldall connections disconnect my-microsoft` removes the connection from Weldall. To revoke Microsoft access, open [My Apps](https://myapps.microsoft.com) and choose **Manage your application**; permissions an administrator granted can only be removed by an administrator. Either can affect other connections using that app.
@@ -172,7 +177,7 @@ Administrators do not switch these features on separately. The employee needs a 
 
 ## Request limits
 
-Weldall allows **60 requests per connection in each 60-second window**. Once that limit is reached, it returns HTTP `429` before contacting OpenBao or the provider. Requests that pass this check still count if they later fail. This is Weldall's limit; the provider's API limits apply separately.
+Weldall allows **60 requests per connection in each 60-second window**. Once that limit is reached, it returns HTTP `429` before contacting OpenBao or the provider. Requests that pass this check still count if they later fail. This is Weldall's limit; the provider's API limits apply separately. Weldall's `429` carries `Retry-After` in seconds, and every error answer of Weldall names its code in `x-weldall-error`, which a provider's answer never carries.
 
 You can also have up to **10 open, unexpired connection-setup attempts per user**, across all connectors. Each attempt is valid for ten minutes. Cancel unused attempts or wait for them to expire before starting another.
 

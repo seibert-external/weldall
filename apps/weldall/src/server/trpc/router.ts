@@ -99,6 +99,7 @@ import {
   deleteConnectorConfiguration,
   listManagedConnectorConfiguration,
   runConnectorTransaction,
+  storedLeases,
   saveConnectorSecrets,
   saveConnectorConfiguration,
 } from "../connectors/configuration";
@@ -266,9 +267,14 @@ export const appRouter = trpc.router({
         .mutation(({ input, ctx }) =>
           mapDomainErrors(() =>
             runConnectorTransaction(async (tx) => {
+              // Leases are set through IaC only, so a UI save keeps the stored switch.
+              const { leases: _leases, ...config } = input.config;
+              const stored = input.id
+                ? await tx.connector.findUnique({ where: { id: input.id } })
+                : null;
               const row = await saveConnectorConfiguration({
                 tx,
-                value: input.config,
+                value: { ...config, ...(stored && storedLeases(stored)) },
                 ...(input.providerSecrets !== undefined
                   ? { providerSecrets: input.providerSecrets }
                   : {}),

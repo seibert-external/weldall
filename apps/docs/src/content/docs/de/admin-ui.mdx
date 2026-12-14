@@ -81,7 +81,7 @@ Das Audit-Log erfasst ausgestellte und abgelehnte Tokens, Connector-Aufrufe sowi
 
 ## Client policies
 
-Eine Client-Policy steuert, wie sich der Desktop-Client für Mitarbeitende verhält: Freigabemodus, Shell, Sandbox, Extensions, Modelle, Home Skills und Anweisungen. Bearbeite die Policy **Default** oder gib einer Gruppenzuweisung über **Add a policy for a group** eine eigene Policy. Jedes Feld ist unter [Client-Policy](../infrastructure-as-code/#client-policy) beschrieben, ebenso wie Weldall die Default-Policy mit Gruppen-Policies zusammenführt.
+Eine Client-Policy steuert, wie sich der Desktop-Client für Mitarbeitende verhält: Freigabemodus, Shell, Sandbox, Extensions, Modelle, Home Skills und Anweisungen. Die Policy **Default** legt außerdem **Model access** fest, also wie der Client deine Modelle erreicht: über die Modell-App, über einen Proxy, der allen Mitarbeitenden einen Schlüssel ausstellt, oder mit Schlüsseln, die Mitarbeitende selbst eintragen; siehe [Modellzugang](../infrastructure-as-code/#modellzugang). Eine Route, die keine aktive Ressource mit ihrem Scope annimmt, lehnt Weldall ab. Bearbeite die Policy **Default** oder gib einer Gruppenzuweisung über **Add a policy for a group** eine eigene Policy. Jedes Feld ist unter [Client-Policy](../infrastructure-as-code/#client-policy) beschrieben, ebenso wie Weldall die Default-Policy mit Gruppen-Policies zusammenführt.
 
 ## CLI
 

@@ -1,4 +1,4 @@
-import { ADMIN_SCOPE_KEY, db, type Prisma } from "@weldall/db";
+import { ADMIN_SCOPE_KEY, db, SUBJECT_SCOPES_CHECK_SCOPE_KEY, type Prisma } from "@weldall/db";
 import type { AgentList, AgentRegistry, AgentSummary } from "@weldall/sdk";
 import {
   catalogSideStatus,
@@ -60,9 +60,10 @@ export async function listVisibleAgents(user: {
   id: string;
   email: string;
 }): Promise<VisibleAgentsEnvelope> {
-  // Weldall's own permissions never open an agent, nor can one be shared with them. The same list
-  // is what a client offers as audiences to share with (`shareableScopes`): a choice of who sees an
-  // agent, not a permission handed on, and not the check that a save is allowed.
+  // Weldall's own permissions never open an agent, nor can one be shared with them. The same list,
+  // narrowed to what a registry can check, is what a client offers as audiences to share with
+  // (`shareableScopes`): a choice of who sees an agent, not a permission handed on, and not the
+  // check that a save is allowed.
   const { grants, scopes: audienceScopes } = await openingScopes(user.email);
   const heldAudiences = audienceScopes.map((scope) => scope.key);
   const now = new Date();
@@ -76,6 +77,32 @@ export async function listVisibleAgents(user: {
       enabled: true,
       agentDiscoveryEnabled: true,
       scopes: { select: { scope: { select: { key: true } } } },
+      // The machine clients that can check people's scopes for this resource, and so the scopes it
+      // can accept as audiences: those of the resources the machine may ask about. Mirrors
+      // `checkSubjectScopesForMachine`.
+      allowedForMachines: {
+        where: {
+          client: {
+            enabled: true,
+            deactivatedAt: null,
+            allowedScopes: { some: { scope: { key: SUBJECT_SCOPES_CHECK_SCOPE_KEY } } },
+          },
+        },
+        select: {
+          client: {
+            select: {
+              allowedResources: {
+                where: { resource: { enabled: true } },
+                select: {
+                  resource: {
+                    select: { scopes: { select: { scope: { select: { key: true } } } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       discoveredCatalog: {
         select: {
           ...agentCatalogStatusSelect,
@@ -92,6 +119,7 @@ export async function listVisibleAgents(user: {
   const canViewCatalogIssues = grants.has(ADMIN_SCOPE_KEY);
   const warnings: CatalogWarning[] = [];
   const registries: AgentRegistry[] = [];
+  const checkableAudiences = new Set<string>();
   const visible: Array<{
     resource: (typeof resources)[number];
     agent: NonNullable<(typeof resources)[number]["discoveredCatalog"]>["agents"][number];
@@ -113,7 +141,10 @@ export async function listVisibleAgents(user: {
       catalog.agentApiEndpoint &&
       catalog.agentApiScope &&
       resource.scopes.some(({ scope }) => scope.key === catalog.agentApiScope)
-    )
+    ) {
+      for (const { client } of resource.allowedForMachines)
+        for (const { resource: checked } of client.allowedResources)
+          for (const { scope } of checked.scopes) checkableAudiences.add(scope.key);
       registries.push({
         key: resource.key,
         name: resource.name,
@@ -121,6 +152,7 @@ export async function listVisibleAgents(user: {
         scope: catalog.agentApiScope,
         allowed: grants.has(catalog.agentApiScope),
       });
+    }
   }
 
   const owners = await usersById(visible.map(({ agent }) => agent.ownerId));
@@ -152,10 +184,11 @@ export async function listVisibleAgents(user: {
       ),
     warnings,
     registries,
-    // The scope to keep agents at a registry says who may use the registry, not a group of
-    // colleagues: it is not offered as an audience.
+    // Only audiences a registry can check (else `scope_not_checkable` on save); a registry's own
+    // scope says who may use it, not a group of colleagues, and is no audience.
     shareableScopes: audienceScopes.filter(
-      ({ key }) => !registries.some((registry) => registry.scope === key),
+      ({ key }) =>
+        checkableAudiences.has(key) && !registries.some((registry) => registry.scope === key),
     ),
   };
 }
@@ -163,6 +196,10 @@ export async function listVisibleAgents(user: {
 /** How the directory names who shared an agent. */
 export const sharedByLabel = (agent: Pick<VisibleAgent, "own" | "ownerName">): string =>
   agent.own ? "You" : (agent.ownerName ?? "Unknown");
+
+/** Opens the agent on the Agents page of the desktop client, by the scheme the Weldall client registers. */
+export const clientAgentHref = (id: string): string =>
+  `weldall-desktop://shared-agent?id=${encodeURIComponent(id)}`;
 
 /** One agent the person may use, by its id (`<resource key>.<id at the resource>`). */
 export async function getVisibleAgent(

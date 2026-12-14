@@ -357,20 +357,22 @@ model ResourceRequestPrefix {
 }
 
 model MachineClient {
-  id               String                   @id @default(cuid())
-  clientId         String                   @unique
-  name             String
-  enabled          Boolean                  @default(true)
-  deactivatedAt    DateTime?
-  version          Int                      @default(1)
-  createdAt        DateTime                 @default(now())
-  updatedAt        DateTime                 @updatedAt
-  createdBy        String
-  updatedBy        String
-  keys             MachineClientKey[]
-  allowedResources MachineAllowedResource[]
-  allowedScopes    MachineAllowedScope[]
-  iacBinding       IacObjectBinding?
+  id                String                   @id @default(cuid())
+  clientId          String                   @unique
+  federationSubject String?                  @unique @db.VarChar(127)
+  name              String
+  enabled           Boolean                  @default(true)
+  deactivatedAt     DateTime?
+  version           Int                      @default(1)
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  createdBy         String
+  updatedBy         String
+  keys              MachineClientKey[]
+  allowedResources  MachineAllowedResource[]
+  allowedScopes     MachineAllowedScope[]
+  iacBinding        IacObjectBinding?
+  connectionLeases  ConnectionLease[]
 
   @@index([enabled])
   @@index([updatedAt])
@@ -523,6 +525,8 @@ model Connector {
   providerConfig           Json
   envelopeProvider         EnvelopeProvider
   encryptedProviderSecrets String?
+  /// Set while connection leases are on: the longest lease in days.
+  leaseMaxDays             Int?
   version                  Int                       @default(1)
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
@@ -609,6 +613,7 @@ model Connection {
   connector         Connector                 @relation(fields: [connectorId], references: [id], onDelete: Restrict)
   credential        EncryptedValue?           @relation(fields: [credentialId], references: [id], onDelete: Restrict)
   attempts          ConnectionAuthorization[]
+  leases            ConnectionLease[]
 
   @@index([ownerId, name])
   @@index([connectorId, status])
@@ -623,6 +628,8 @@ model ConnectionAuthorization {
   connectorVersion  Int
   name              String
   status            String          @default("SETUP")
+  failureCode       String?
+  failureMessage    String?
   providerSelection Json
   stateHash         String?         @unique
   payloadId         String?         @unique
@@ -634,6 +641,47 @@ model ConnectionAuthorization {
   payload           EncryptedValue? @relation(fields: [payloadId], references: [id], onDelete: Restrict)
 
   @@index([expiresAt])
+}
+
+enum ConnectionLeaseStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+}
+
+/// `expiresAt` is set when the owner confirms; a declined request is stored as REVOKED without it.
+model ConnectionLease {
+  id              String                 @id
+  connectionId    String
+  connection      Connection             @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  ownerId         String
+  machineClientId String
+  machineClient   MachineClient          @relation(fields: [machineClientId], references: [id], onDelete: Cascade)
+  automationId    String
+  title           String
+  fileHash        String
+  calls           Json
+  status          ConnectionLeaseStatus
+  confirmBy       DateTime
+  days            Int
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  revokedById     String?
+  createdAt       DateTime               @default(now())
+  usages          ConnectionLeaseUsage[]
+
+  @@index([machineClientId, automationId, status])
+  @@index([ownerId])
+}
+
+model ConnectionLeaseUsage {
+  leaseId   String
+  lease     ConnectionLease @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  callIndex Int
+  day       DateTime        @db.Date
+  count     Int
+
+  @@id([leaseId, callIndex, day])
 }
 
 model ReplayMarker {

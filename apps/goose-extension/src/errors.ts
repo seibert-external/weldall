@@ -10,6 +10,8 @@ export const messages = {
     "Weldall organization instructions could not be loaded. Check access with weldall status --json, then restart the extension; it will not start without organization context.",
   cli_failed: "Weldall failed. The outcome may be unknown; do not repeat a write automatically.",
   invalid_request: "Invalid tool arguments. Check the advertised tool schema.",
+  discovery_target_missing:
+    "discover_integrations needs query or at least one of resources, connectorTypes or skills; catalogOnly alone selects nothing.",
   invalid_response: "Weldall returned an invalid response. Do not repeat a write.",
   output_limit: "The response exceeded the output limit. Do not repeat a write.",
   timeout: "The operation timed out. The outcome may be unknown; do not repeat a write.",

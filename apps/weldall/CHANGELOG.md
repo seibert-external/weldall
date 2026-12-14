@@ -1,5 +1,72 @@
 # @weldall/weldall
 
+## 0.19.1
+
+### Patch Changes
+
+- 0343e43: The share dialog offers only audiences a registry can check, so saving no longer fails with `scope_not_checkable`.
+
+## 0.19.0
+
+### Minor Changes
+
+- 359aa0f: Error answers of the connector routes carry their code in `x-weldall-error`, `429` `rate_limit` carries `Retry-After`, and a call that another call's token refresh overtakes after the credentials were read answers `409` `connection_unavailable` where it answered `403` `connection_denied`. A failed CLI request names the error code of the answer, `<label> failed with HTTP <status> (<code>): <description>`, and prefers `x-weldall-error` over the code in the body.
+
+### Patch Changes
+
+- e38a898: Agents and apps from a registry where nothing expires show no expiry or review date instead of 9999-12-31: in `weldall agents` and `weldall apps`, on the agent and app pages, and in the admin tables, which say "Never".
+
+## 0.18.0
+
+### Minor Changes
+
+- 0370204: Let Microsoft 365 connectors create and change Planner tasks: offer `Tasks.ReadWrite`, including in IaC.
+
+### Patch Changes
+
+- 49fb0da: App cards in the directory no longer cut off their tags when they wrap to a second line; the app's icon sits in the title row as on agent cards. The app page has the layout of the agent page: a card with a back link, the icon, the purpose and "Open app", and the details in a side card. The agent page has "Open in client", which opens the agent on the Agents page of the desktop client, and says where to find it there. Long badges on detail pages wrap inside their pill, and the agent's first message no longer sits right under its instructions.
+
+## 0.17.0
+
+### Minor Changes
+
+- 9a89fbe: Allow IaC-managed machines to request short-lived workload identity tokens for external services. Configure `federationSubject` and use the SDK's `requestWorkloadIdentityToken` with the intended audience. The separate `/workloads` issuer reuses Weldall's signing key and JWKS; the discovery proxy can now serve its public metadata.
+
+### Patch Changes
+
+- Updated dependencies [9a89fbe]
+  - @weldall/sdk@0.17.0
+
+## 0.16.1
+
+### Patch Changes
+
+- a723d0f: Automatic skill gradients use Weldall's own lilac and lavender accent instead of a vendor corporate palette.
+
+## 0.16.0
+
+### Minor Changes
+
+- fe6728a: The default client policy gets `modelAccess`, which replaces `modelKey` and tells clients how to reach the organization's models in one of three forms: the model app (`{ app }`), an endpoint with a key route that issues each person a key with their Weldall sign-in (`{ endpoint, api, credential: { route, scope } }`), or an endpoint where each person enters their own key (`{ endpoint, api, credential: "user" }`). `api` is `openai` or `anthropic`, and an optional `header` names the header that carries the key. The policy never holds a credential. Weldall accepts a key route only when an enabled resource supports its scope and accepts the route, and the scope is not a system scope; it checks this again when serving the policy and leaves `modelAccess` out if the resource is gone. Only the default policy may set it. The admin UI, the IaC manifest and its JSON schema accept the new field.
+
+  `modelKey` stays accepted but not together with `modelAccess`, and a stored `modelKey` is served as the `modelAccess` it stands for. For clients that read only `modelKey`, `/api/me/policy` also serves `modelKey` where a `modelAccess` can be expressed in it. That derived field is removed once every supported desktop client and mobile app version reads `modelAccess`.
+
+### Patch Changes
+
+- 649105e: Connect a second Atlassian site with the same account. `weldall connections connect` takes `--site company.atlassian.net` to name the site; without it Weldall binds the only site allowed for the connector that has no connection yet. Existing connections keep working once their token covers more sites. A second connection to a site the same account already connected on that connector is now refused. A rejected authorization now says why, with a stable `failure.code` in `weldall connections status --json`.
+- Updated dependencies [fe6728a]
+  - @weldall/sdk@0.16.0
+
+## 0.15.0
+
+### Minor Changes
+
+- c88354b: Let Microsoft 365 connectors read Teams meeting transcripts and Planner: offer `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` and `Tasks.Read`, including in IaC.
+
+### Patch Changes
+
+- f0c98d0: `weldall up` no longer fails with an internal error when a concurrent change conflicts with the apply: the server retries, and answers 409 `CONFLICT` if the conflict persists.
+
 ## 0.14.0
 
 ### Minor Changes

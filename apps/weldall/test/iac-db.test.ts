@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { db, IAC_SCOPE_KEY } from "@weldall/db";
+import { db, IAC_SCOPE_KEY, Prisma } from "@weldall/db";
 import { calculateJwkThumbprint } from "jose";
-import { generateEs256KeyPair } from "@weldall/sdk";
+import { generateEs256KeyPair, requestMachineToken } from "@weldall/sdk";
 import { digest, parseDesiredState } from "../src/server/iac/contracts";
 import {
   applyIac,
@@ -27,6 +27,13 @@ import {
   deleteGroupProvider,
   updateGroupProvider,
 } from "../src/server/group-providers/service";
+import {
+  deleteConnectorConfiguration,
+  runConnectorTransaction,
+} from "../src/server/connectors/configuration";
+import { deleteConnectionState } from "../src/server/connectors/core/deletion";
+import { WELDALL_ISSUER, WELDALL_RESOURCE } from "../src/server/oauth/constants";
+import { tokenFacade } from "../src/server/oauth/facade";
 
 const runId = randomUUID().replaceAll("-", "");
 const prefix = `iacdb-${runId}`;
@@ -37,6 +44,29 @@ const actor: MutationActor = {
   requestId: `${prefix}-request`,
   source: "weldall_up",
 };
+/** The apply runner registered by an earlier test. */
+async function applyRunner(requestId: string): Promise<IacActor> {
+  const runner = await db.machineClient.findUniqueOrThrow({
+    where: { clientId: `${prefix}-apply-runner` },
+    include: { keys: true },
+  });
+  const [key] = runner.keys;
+  return { clientId: runner.clientId, keyId: key!.kid, keyThumbprint: key!.thumbprint, requestId };
+}
+async function applyManifest(manifest: ReturnType<typeof parseDesiredState>, iacActor: IacActor) {
+  const plan = await planIac(manifest);
+  expect(plan.blockers).toEqual([]);
+  await applyIac(
+    {
+      manifest,
+      plannedRevision: plan.revision,
+      configDigest: plan.configDigest,
+      planDigest: plan.digest,
+      operationId: randomUUID(),
+    },
+    iacActor,
+  );
+}
 
 afterAll(async () => {
   if (originalCliLogoUrls)
@@ -449,6 +479,70 @@ describe("IaC database transaction contracts", () => {
       db.cliSettings.findUniqueOrThrow({ where: { id: "default" } }),
     ).resolves.toMatchObject({ logoUrl, darkLogoUrl });
 
+    // A key route needs a resource that supports its scope and accepts it; the same manifest may
+    // create that resource.
+    const applyManifest = async (desired: typeof manifest, requestId: string) => {
+      const desiredPlan = await planIac(desired);
+      return applyIac(
+        {
+          manifest: desired,
+          plannedRevision: desiredPlan.revision,
+          configDigest: desiredPlan.configDigest,
+          planDigest: desiredPlan.digest,
+          operationId: randomUUID(),
+        },
+        { ...iacActor, requestId },
+      );
+    };
+    const llm = `https://${prefix}-llm.example.com`;
+    const modelAccess = {
+      endpoint: `${llm}/v1`,
+      api: "openai",
+      credential: { route: `${llm}/weldall/key`, scope: `${prefix}:managed` },
+    };
+    const withModelAccess = parseDesiredState({
+      ...manifest,
+      cli: { logoUrl, darkLogoUrl, policy: { version: 1, modelAccess } },
+    });
+    const { version: cliVersion, policy: cliPolicy } = await db.cliSettings.findUniqueOrThrow({
+      where: { id: "default" },
+    });
+    await expect(
+      applyManifest(withModelAccess, `${prefix}-model-access-without-resource`),
+    ).rejects.toMatchObject({ code: "INVALID_CLIENT_POLICY" });
+    await expect(
+      db.cliSettings.findUniqueOrThrow({ where: { id: "default" } }),
+    ).resolves.toMatchObject({ version: cliVersion });
+    await applyManifest(
+      parseDesiredState({
+        ...withModelAccess,
+        resources: {
+          llm: {
+            key: `${prefix}-llm`,
+            name: "Models",
+            resourceIdentifier: `${llm}/`,
+            authorizationServer: llm,
+            downstreamClientId: `${prefix}-llm`,
+            enabled: true,
+            requestPrefixes: [`${llm}/weldall`],
+            scopes: [`${prefix}:managed`],
+          },
+        },
+      }),
+      `${prefix}-model-access-with-resource`,
+    );
+    await expect(
+      db.cliSettings.findUniqueOrThrow({ where: { id: "default" } }),
+    ).resolves.toMatchObject({ policy: { version: 1, modelAccess } });
+    await applyManifest(
+      parseDesiredState({ ...manifest, cli: { logoUrl, darkLogoUrl, policy: null } }),
+      `${prefix}-model-access-cleared`,
+    );
+    await db.cliSettings.update({
+      where: { id: "default" },
+      data: { policy: (cliPolicy ?? Prisma.DbNull) as Prisma.InputJsonValue },
+    });
+
     const changed = parseDesiredState({
       ...manifest,
       scopes: { managed: { key: `${prefix}:managed`, description: "Changed" } },
@@ -622,6 +716,261 @@ describe("IaC database transaction contracts", () => {
       iacActor,
     );
     await expect(db.skill.findUnique({ where: { slug: `${prefix}.review` } })).resolves.toBeNull();
+  });
+
+  it("leaves an unchanged connector alone on a second apply, with and without leases", async () => {
+    const iacActor = await applyRunner(`${prefix}-leases-noop`);
+    const connector = (key: string) => ({
+      key,
+      name: "Google",
+      type: "google",
+      enabled: false,
+      envelopeProvider: "LOCAL_ENV",
+      requiredScopes: [],
+      provider: {
+        clientId: "test.apps.googleusercontent.com",
+        allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+        defaultScopes: [],
+      },
+    });
+    const off = `${prefix}-leases-off`;
+    const on = `${prefix}-leases-on`;
+    const manifest = parseDesiredState({
+      apiVersion: "weldall.dev/v1",
+      workspace: { id: randomUUID(), name: off, issuer: "https://weldall.example.com" },
+      connectors: {
+        off: connector(off),
+        on: { ...connector(on), leases: { maxDays: 30 } },
+      },
+    });
+    await applyManifest(manifest, iacActor);
+    const versions = async () =>
+      (
+        await db.connector.findMany({ where: { key: { in: [off, on] } }, orderBy: { key: "asc" } })
+      ).map(({ key, version }) => [key, version]);
+    const first = await versions();
+    await applyManifest(manifest, iacActor);
+    expect(await versions()).toEqual(first);
+  });
+
+  it("writes connector lease columns and deletes leases with their connection or connector", async () => {
+    const iacActor = await applyRunner(`${prefix}-leases-request`);
+    const key = `${prefix}-leases`;
+    const manifest = parseDesiredState({
+      apiVersion: "weldall.dev/v1",
+      workspace: { id: randomUUID(), name: key, issuer: "https://weldall.example.com" },
+      connectors: {
+        google: {
+          key,
+          name: "Google",
+          type: "google",
+          enabled: false,
+          envelopeProvider: "LOCAL_ENV",
+          requiredScopes: [],
+          provider: {
+            clientId: "test.apps.googleusercontent.com",
+            allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+            defaultScopes: [],
+          },
+          leases: { maxDays: 120 },
+        },
+      },
+    });
+    await applyManifest(manifest, iacActor);
+    const connector = await db.connector.findUniqueOrThrow({ where: { key } });
+    expect(connector).toMatchObject({ leaseMaxDays: 120 });
+    expect((await planIac(manifest)).actions[0]?.action).toBe("noop");
+
+    const owner = await db.user.create({
+      data: {
+        id: `${prefix}-lease-owner`,
+        name: "Lease owner",
+        email: `${runId}-lease-owner@example.com`,
+        emailVerified: true,
+      },
+    });
+    const machine = await db.machineClient.findUniqueOrThrow({
+      where: { clientId: `${prefix}-apply-runner` },
+    });
+    const leaseIds: string[] = [];
+    const leasedConnection = async (name: string) => {
+      const connection = await db.connection.create({
+        data: {
+          ownerId: owner.id,
+          connectorId: connector.id,
+          name,
+          accountId: name,
+          accountName: `${name}@example.com`,
+          providerSelection: {},
+          providerGrant: {},
+        },
+      });
+      const lease = await db.connectionLease.create({
+        data: {
+          id: randomUUID(),
+          connectionId: connection.id,
+          ownerId: owner.id,
+          machineClientId: machine.id,
+          automationId: "finance/open-invoices",
+          title: "Open invoices",
+          fileHash: "0".repeat(64),
+          calls: [],
+          status: "ACTIVE",
+          confirmBy: new Date(),
+          days: 90,
+          usages: { create: { callIndex: 0, day: new Date("2026-12-12"), count: 1 } },
+        },
+      });
+      leaseIds.push(lease.id);
+      return connection;
+    };
+    const connectorActor = { id: actor.id, requestId: actor.requestId, type: "machine" as const };
+    const first = await leasedConnection("first");
+    await runConnectorTransaction((tx) =>
+      deleteConnectionState({ tx, target: { connectionId: first.id }, actor: connectorActor }),
+    );
+    await expect(db.connectionLease.count({ where: { id: leaseIds[0] } })).resolves.toBe(0);
+    await leasedConnection("second");
+    await runConnectorTransaction((tx) =>
+      deleteConnectorConfiguration({
+        tx,
+        id: connector.id,
+        version: connector.version,
+        actor: connectorActor,
+      }),
+    );
+    await expect(db.connectionLease.count({ where: { id: { in: leaseIds } } })).resolves.toBe(0);
+    await expect(
+      db.connectionLeaseUsage.count({ where: { leaseId: { in: leaseIds } } }),
+    ).resolves.toBe(0);
+  });
+
+  it("issues a weldall:automations machine token without weldall:mcp", async () => {
+    const iacActor = await applyRunner(`${prefix}-automations-request`);
+    const keys = await generateEs256KeyPair();
+    const clientId = `${prefix}-automations`;
+    await applyManifest(
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace: {
+          id: randomUUID(),
+          name: `${prefix}-automations`,
+          issuer: "https://weldall.example.com",
+        },
+        machines: {
+          automations: {
+            clientId,
+            name: "Automations",
+            enabled: true,
+            publicKeys: { current: keys.publicJwk },
+            resources: [],
+            scopes: ["weldall:automations"],
+          },
+        },
+      }),
+      iacActor,
+    );
+    const token = await requestMachineToken({
+      issuer: WELDALL_ISSUER,
+      resource: WELDALL_RESOURCE,
+      clientId,
+      kid: "current",
+      key: keys,
+      scopes: ["weldall:automations"],
+      fetch: async (url, init) => tokenFacade(new Request(url, init)),
+    });
+    expect(token.scope).toBe("weldall:automations");
+  });
+
+  it("keeps a unique live federation subject through legacy applies and key rotation; null and deletion release it", async () => {
+    const runner = await db.machineClient.findUniqueOrThrow({
+      where: { clientId: `${prefix}-apply-runner` },
+      include: { keys: true },
+    });
+    const caller = {
+      clientId: runner.clientId,
+      keyId: runner.keys[0]!.kid,
+      keyThumbprint: runner.keys[0]!.thumbprint,
+      requestId: `${prefix}-federation`,
+    };
+    const workspace = {
+      id: randomUUID(),
+      name: `${prefix}-federation`,
+      issuer: "https://weldall.example.com",
+    };
+    const subject = `worker-${runId}@weldall.example`;
+    const base = {
+      clientId: `${prefix}-worker`,
+      name: "Worker",
+      enabled: true,
+      resources: [],
+      scopes: [],
+    };
+    const manifest = (machines: Record<string, unknown>) =>
+      parseDesiredState({ apiVersion: "weldall.dev/v1", workspace, machines });
+    const apply = async (machines: Record<string, unknown>) => {
+      const desired = manifest(machines);
+      const plan = await planIac(desired);
+      return applyIac(
+        {
+          manifest: desired,
+          plannedRevision: plan.revision,
+          planDigest: plan.digest,
+          configDigest: plan.configDigest,
+          operationId: randomUUID(),
+        },
+        caller,
+      );
+    };
+    const other = { ...base, clientId: `${prefix}-peer` };
+    const first = { worker: { ...base, federationSubject: subject } };
+    await apply(first);
+    const before = await db.machineClient.findUniqueOrThrow({ where: { clientId: base.clientId } });
+    expect(before.federationSubject).toBe(subject);
+    for (const machines of [first, { worker: base }])
+      await expect(planIac(manifest(machines))).resolves.toMatchObject({
+        actions: [{ address: "machine.worker", action: "noop" }],
+      });
+    const publicKeys = { rotated: (await generateEs256KeyPair()).publicJwk };
+    await apply({ worker: { ...base, publicKeys } });
+    expect(await db.machineClient.findUniqueOrThrow({ where: { id: before.id } })).toMatchObject({
+      federationSubject: subject,
+    });
+    await expect(
+      planIac(
+        manifest({
+          worker: { ...base, enabled: false },
+          peer: { ...other, federationSubject: subject },
+        }),
+      ),
+    ).resolves.toMatchObject({
+      blockers: [{ address: "machine.peer", code: "FEDERATION_SUBJECT_IN_USE" }],
+    });
+    await expect(
+      db.machineClient.create({
+        data: {
+          clientId: other.clientId,
+          name: "Duplicate",
+          federationSubject: subject,
+          createdBy: actor.id,
+          updatedBy: actor.id,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "P2002" });
+    const cleared = { worker: { ...base, publicKeys, federationSubject: null } };
+    await apply(cleared);
+    await expect(planIac(manifest(cleared))).resolves.toMatchObject({
+      actions: [{ action: "noop" }],
+    });
+    expect(await db.machineClient.findUniqueOrThrow({ where: { id: before.id } })).toMatchObject({
+      federationSubject: null,
+    });
+    await apply(first);
+    await apply({});
+    await apply({ peer: { ...other, federationSubject: subject } });
+    expect(
+      await db.machineClient.findUniqueOrThrow({ where: { federationSubject: subject } }),
+    ).toMatchObject({ clientId: other.clientId });
   });
 
   it("preserves imported skill management through admin update and recreates its tombstone", async () => {
@@ -1872,6 +2221,69 @@ describe("IaC database transaction contracts", () => {
     } finally {
       await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${triggerName}" ON "AuditEvent"`);
       await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${functionName}"()`);
+    }
+  });
+
+  it("retries a serialization failure and reports an exhausted retry as a conflict", async () => {
+    const workspaceId = randomUUID();
+    const key = `${prefix}:serialization-retry`;
+    const manifest = parseDesiredState({
+      apiVersion: "weldall.dev/v1",
+      workspace: {
+        id: workspaceId,
+        name: `${prefix}-serialization-workspace`,
+        issuer: "https://weldall.example.com",
+      },
+      scopes: { retried: { key, description: "Retried" } },
+    });
+    const runner = await db.machineClient.findUniqueOrThrow({
+      where: { clientId: `${prefix}-apply-runner` },
+      include: { keys: true },
+    });
+    const iacActor: IacActor = {
+      clientId: runner.clientId,
+      keyId: runner.keys[0]!.kid,
+      keyThumbprint: runner.keys[0]!.thumbprint,
+      requestId: `${prefix}-serialization-request`,
+    };
+    const plan = await planIac(manifest);
+    const request = {
+      manifest,
+      plannedRevision: plan.revision,
+      configDigest: plan.configDigest,
+      planDigest: plan.digest,
+      operationId: randomUUID(),
+    };
+    const name = `serialization_failure_${runId}`;
+    // Four failures: three attempts exhaust the first apply, the rerun succeeds on its second attempt.
+    await db.$executeRawUnsafe(`CREATE SEQUENCE "${name}"`);
+    await db.$executeRawUnsafe(`
+      CREATE FUNCTION "${name}"() RETURNS trigger AS $$
+      BEGIN
+        IF NEW."eventType" = 'iac.apply.succeeded' AND NEW."requestId" = '${iacActor.requestId}'
+          AND nextval('"${name}"') <= 4 THEN
+          RAISE EXCEPTION 'injected serialization failure' USING ERRCODE = 'serialization_failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+    await db.$executeRawUnsafe(`
+      CREATE TRIGGER "${name}" BEFORE INSERT ON "AuditEvent"
+      FOR EACH ROW EXECUTE FUNCTION "${name}"()
+    `);
+    try {
+      await expect(applyIac(request, iacActor)).rejects.toMatchObject({
+        code: "CONFLICT",
+        status: 409,
+      });
+      await expect(db.scope.count({ where: { key } })).resolves.toBe(0);
+      await expect(applyIac(request, iacActor)).resolves.toMatchObject({ resultingRevision: 1 });
+      await expect(db.scope.count({ where: { key } })).resolves.toBe(1);
+    } finally {
+      await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${name}" ON "AuditEvent"`);
+      await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${name}"()`);
+      await db.$executeRawUnsafe(`DROP SEQUENCE IF EXISTS "${name}"`);
     }
   });
 
