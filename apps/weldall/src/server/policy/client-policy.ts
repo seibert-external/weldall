@@ -94,7 +94,11 @@ export function mergeClientPolicies(
   // A group's `models` restricting to another list wins: the endpoint then offers that list,
   // as it does for a policy without its own provider and models.
   if (merged.modelAccess && !endpointModelsFit(merged.modelAccess, merged.models)) {
-    const { provider: _provider, models: _models, ...access } = merged.modelAccess as Extract<
+    const {
+      provider: _provider,
+      models: _models,
+      ...access
+    } = merged.modelAccess as Extract<
       NonNullable<MergedClientPolicy["modelAccess"]>,
       { endpoint: string }
     >;

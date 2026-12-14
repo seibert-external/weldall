@@ -227,7 +227,7 @@ export const defaultClientPolicySchema = z
     message: "Set modelAccess or modelKey, not both. modelAccess replaces modelKey.",
   })
   .refine(({ modelAccess, models }) => endpointModelsFit(modelAccess, models), {
-      path: ["models"],
+    path: ["models"],
     message:
       "Must name the provider of modelAccess and allow each of its models, or people could not choose them.",
   });
