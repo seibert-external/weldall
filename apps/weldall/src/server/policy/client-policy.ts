@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   CLIENT_POLICY_APPROVAL_MODES,
+  endpointModelsFit,
   legacyModelKeyFor,
   type ClientPolicy,
   type ClientPolicyApprovalMode,
@@ -90,6 +91,16 @@ export function mergeClientPolicies(
   // Organization-wide: a group cannot set them. Clients before `modelAccess` read only
   // `modelKey`, so it is derived where it reaches the same model.
   if (defaultPolicy?.modelAccess) merged.modelAccess = defaultPolicy.modelAccess;
+  // A group's `models` restricting to another list wins: the endpoint then offers that list,
+  // as it does for a policy without its own provider and models.
+  if (merged.modelAccess && !endpointModelsFit(merged.modelAccess, merged.models)) {
+    const { provider: _provider, models: _models, ...access } = merged.modelAccess as Extract<
+      NonNullable<MergedClientPolicy["modelAccess"]>,
+      { endpoint: string }
+    >;
+    merged.modelAccess = access;
+    logger.warn({ event: "client_policy.model_access.models_restricted_by_group" });
+  }
   const modelKey =
     defaultPolicy?.modelKey ??
     (defaultPolicy?.modelAccess && legacyModelKeyFor(defaultPolicy.modelAccess));

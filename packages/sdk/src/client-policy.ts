@@ -192,6 +192,23 @@ export function modelAccessFromModelKey(modelKey: ModelKey): ModelAccess | undef
   return access.success ? access.data : undefined;
 }
 
+/**
+ * Whether a restricting `models` list leaves the endpoint's own models choosable: it names the
+ * endpoint's provider and allows each of its models. True when either side is absent.
+ */
+export function endpointModelsFit(
+  modelAccess: ModelAccess | undefined,
+  models: { provider: string; allowed: { name: string }[] } | undefined,
+): boolean {
+  if (!modelAccess || !("provider" in modelAccess) || !modelAccess.provider || !models) return true;
+  return (
+    models.provider === modelAccess.provider &&
+    (modelAccess.models ?? []).every((offered) =>
+      models.allowed.some((allowed) => allowed.name === offered.name),
+    )
+  );
+}
+
 /** A group's client policy. Only groups carry instructions. */
 export const clientPolicySchema = z
   .object({ ...policyFields, instructions: z.string().max(100_000).optional() })
@@ -209,19 +226,11 @@ export const defaultClientPolicySchema = z
     path: ["modelKey"],
     message: "Set modelAccess or modelKey, not both. modelAccess replaces modelKey.",
   })
-  .refine(
-    ({ modelAccess, models }) =>
-      !(modelAccess && "provider" in modelAccess && modelAccess.provider && models) ||
-      (models.provider === modelAccess.provider &&
-        (modelAccess.models ?? []).every((offered) =>
-          models.allowed.some((allowed) => allowed.name === offered.name),
-        )),
-    {
+  .refine(({ modelAccess, models }) => endpointModelsFit(modelAccess, models), {
       path: ["models"],
-      message:
-        "Must name the provider of modelAccess and allow each of its models, or people could not choose them.",
-    },
-  );
+    message:
+      "Must name the provider of modelAccess and allow each of its models, or people could not choose them.",
+  });
 
 export type ClientPolicy = z.infer<typeof clientPolicySchema>;
 export type DefaultClientPolicy = z.infer<typeof defaultClientPolicySchema>;
