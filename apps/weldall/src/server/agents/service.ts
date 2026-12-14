@@ -204,8 +204,8 @@ const URL_SCHEME = /^[a-z][a-z0-9+.-]*$/i;
  * Opens the agent on the Agents page of the desktop client. A branded client registers its own scheme;
  * `WELDALL_CLIENT_URL_SCHEME` names the one this instance's people use, the Weldall client's by default.
  */
-export function clientAgentHref(id: string, env: NodeJS.ProcessEnv = process.env): string {
-  const scheme = env.WELDALL_CLIENT_URL_SCHEME?.trim() || "weldall-desktop";
+export function clientAgentHref(id: string): string {
+  const scheme = process.env.WELDALL_CLIENT_URL_SCHEME?.trim() || "weldall-desktop";
   if (!URL_SCHEME.test(scheme))
     throw new Error("WELDALL_CLIENT_URL_SCHEME must be a URL scheme, e.g. weldall-desktop");
   return `${scheme}://shared-agent?id=${encodeURIComponent(id)}`;

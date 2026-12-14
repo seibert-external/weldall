@@ -160,9 +160,12 @@ describe("agent detail page", () => {
   });
 
   it("refuses a client URL scheme that is none", () => {
-    expect(() =>
-      clientAgentHref("a", { WELDALL_CLIENT_URL_SCHEME: "javascript:alert(1)//" }),
-    ).toThrow("WELDALL_CLIENT_URL_SCHEME");
+    vi.stubEnv("WELDALL_CLIENT_URL_SCHEME", "javascript:alert(1)//");
+    try {
+      expect(() => clientAgentHref("a")).toThrow("WELDALL_CLIENT_URL_SCHEME");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("shows the expiry date, and none when nothing expires", async () => {
