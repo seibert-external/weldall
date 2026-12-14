@@ -183,7 +183,7 @@ export interface OpenBaoConfiguration {
 }
 const openBaoFailure = (reason: OpenBaoFailure) => ({ ok: false as const, reason });
 
-/** Reads the deployment credential at operation time; never logs or returns it in a failure. */
+/** Read at operation time; a failure carries no credential. */
 export function readOpenBaoConfiguration(): OpenBaoResult<OpenBaoConfiguration> {
   const host = process.env.WELDALL_OPENBAO_HOST;
   const token = process.env.WELDALL_OPENBAO_TOKEN;
@@ -236,7 +236,7 @@ export async function openBaoPost({
       await response.body?.cancel();
       return openBaoFailure(response.status >= 500 ? "openbao_unavailable" : "openbao_rejected");
     }
-    // Expected responses are small (a wrapped 32-byte key, token metadata); bound a hostile one.
+    // Responses are small; bound even a hostile one.
     const reader = response.body?.getReader();
     if (!reader) return openBaoFailure("openbao_response_invalid");
     const chunks: Uint8Array[] = [];

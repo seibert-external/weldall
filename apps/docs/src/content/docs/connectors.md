@@ -207,14 +207,14 @@ path "transit/encrypt/weldall-connector-*" { capabilities = ["create", "update"]
 path "transit/decrypt/weldall-connector-*" { capabilities = ["update"] }
 ```
 
-If the token expires, give Weldall a renewable one, ideally a [periodic token](https://openbao.org/docs/concepts/tokens/#periodic-tokens). Weldall renews its own token when the server starts and at least once a day after that, sooner for a lifetime under three days, so a periodic token stays valid for as long as Weldall runs. The built-in `default` policy allows this; a token created without it also needs:
+Use a renewable token, ideally a [periodic token](https://openbao.org/docs/concepts/tokens/#periodic-tokens). Weldall renews it at startup and at least once a day, so it stays valid while Weldall runs. Renewal needs the `default` policy or:
 
 ```hcl
 path "auth/token/renew-self" { capabilities = ["update"] }
 ```
 
-Each renewal writes the remaining lifetime to the log as `connector.openbao_token.renewed`. A failed renewal is logged as `connector.openbao_token.renewal_failed` and retried within the hour, or the next day if OpenBao refuses to renew the token; Weldall keeps running either way. Weldall cannot renew while it is stopped, so a token whose lifetime runs out during downtime has to be replaced. A token that is not renewable, such as one without an expiry, keeps working; Weldall then logs the refused renewal once a day.
+Weldall logs each renewal with the remaining lifetime (`connector.openbao_token.renewed`) and each failure (`connector.openbao_token.renewal_failed`), and keeps running either way. A token that cannot be renewed keeps working; the failure is then logged once a day. A token that expires while Weldall is stopped must be replaced.
 
 Weldall only needs OpenBao when encrypting or decrypting connection data. If a variable is missing, OpenBao is unreachable, or the token is rejected, that operation fails with HTTP `503`. The error message contains no secrets. Weldall still starts, you can still manage connectors, and `LOCAL_ENV` connectors keep working.
 
-Back up OpenBao as well as PostgreSQL. Weldall does not rotate or delete Transit keys automatically, and it never replaces its token. After deleting a connector, remove its `weldall-connector-*` key in OpenBao yourself once you no longer need it.
+Back up OpenBao as well as PostgreSQL. Weldall does not rotate or delete Transit keys automatically. After deleting a connector, remove its `weldall-connector-*` key in OpenBao yourself once you no longer need it.

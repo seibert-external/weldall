@@ -9,12 +9,12 @@ const DAY_MS = 24 * HOUR_MS;
 export type OpenBaoTokenRenewal =
   { ok: true; ttlSeconds: number } | { ok: false; reason: OpenBaoFailure };
 
-// The response also carries the token itself (`auth.client_token`); only the lifetime is read.
+// The response repeats the token in `auth.client_token`; read only the lifetime.
 const renewalResponse = z.object({
   auth: z.object({ lease_duration: z.number().int().nonnegative() }),
 });
 
-/** Extends the deployment token's own lifetime. Never throws, logs, or returns the token. */
+/** Never throws, and never logs or returns the token. */
 export async function renewOpenBaoToken(): Promise<OpenBaoTokenRenewal> {
   const configuration = readOpenBaoConfiguration();
   if (!configuration.ok) return configuration;
@@ -31,9 +31,8 @@ export async function renewOpenBaoToken(): Promise<OpenBaoTokenRenewal> {
 }
 
 /**
- * Daily for long-lived tokens, a third of the lifetime for shorter periods so two attempts may
- * fail before expiry. A rejection (non-renewable or revoked token) is not retried sooner than
- * daily; a transient failure is retried within the hour.
+ * A day, or a third of a shorter lifetime. Transient failures retry after an hour, rejections
+ * after a day.
  */
 export function nextOpenBaoTokenRenewalDelay(outcome: OpenBaoTokenRenewal): number {
   if (!outcome.ok) return outcome.reason === "openbao_rejected" ? DAY_MS : HOUR_MS;
@@ -57,9 +56,8 @@ function reportOpenBaoTokenRenewal(outcome: OpenBaoTokenRenewal): void {
 const started = Symbol.for("weldall.openbao-token-renewal");
 
 /**
- * Keeps a periodic deployment token alive for as long as the server runs. Does nothing without
- * OpenBao configuration, never delays startup, and never fails it: an unavailable OpenBao stays an
- * operation-time dependency of the affected connectors.
+ * Keeps a periodic token alive while the server runs. Returns before the first renewal settles, so
+ * OpenBao cannot delay or fail startup.
  */
 export function startOpenBaoTokenRenewal(): void {
   const state = globalThis as { [started]?: true };
