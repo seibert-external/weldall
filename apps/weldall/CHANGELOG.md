@@ -1,5 +1,18 @@
 # @weldall/weldall
 
+## 0.20.0
+
+### Minor Changes
+
+- 537a417: Mirror automations: resources accept `automationDiscoveryEnabled` in IaC. Weldall then reads the resource's automation catalog with its other catalogs and shows the automations a person may see through one of their scopes on the new Automations page and in `GET /api/me/automations`. Weldall runs none of them.
+- 983ba68: Prepare connection leases: connectors accept `leases: { maxDays }` in IaC (at most 365 days; omitted means off), and the machine-only system scope `weldall:automations` can be granted to one machine.
+- dc7c0a5: The connector proxy accepts calls from the automations machine on a confirmed connection lease: it forwards only calls on the lease's list, within their daily limit, with the token of the person who granted the lease. `GET /api/machine/v1/connection-leases` answers the machine its confirmed leases for one automation. Each leased call writes a `connector.request` audit event that names owner, lease, automation and run.
+- 8ee8e3f: Request, confirm and revoke connection leases: `weldall connections lease-request`, `leases` and `lease-revoke`, a browser page where the owner confirms or declines the stored calls, and an admin page that lists and revokes active leases. Confirming, declining and revoking a lease write `connector.lifecycle` audit events. Each read call names the queries the automation sends, and the page lists them. Text a person confirms refuses control and invisible characters; query names are printable ASCII.
+
+### Patch Changes
+
+- 0a4f746: "Open in client" on an agent page uses the URL scheme in `WELDALL_CLIENT_URL_SCHEME`, so an instance whose people use a branded desktop client opens that one. Defaults to `weldall-desktop`.
+
 ## 0.19.1
 
 ### Patch Changes
