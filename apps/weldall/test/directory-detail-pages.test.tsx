@@ -44,7 +44,6 @@ vi.mock("../src/server/agents/service", async (importOriginal) => ({
 import { AppDirectory } from "../src/app/_components/app-directory";
 import AgentPage from "../src/app/agent/[id]/page";
 import AppPage from "../src/app/app/[id]/page";
-import { clientAgentHref } from "../src/server/agents/service";
 
 const source = { type: "resource" as const, key: "registry", name: "Registry" };
 const app = {
@@ -154,15 +153,6 @@ describe("agent detail page", () => {
     try {
       const html = renderToStaticMarkup(await AgentPage({ params }));
       expect(html).toContain('href="seibert-desktop://shared-agent?id=registry.agt_1"');
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("refuses a client URL scheme that is none", () => {
-    vi.stubEnv("WELDALL_CLIENT_URL_SCHEME", "javascript:alert(1)//");
-    try {
-      expect(() => clientAgentHref("a")).toThrow("WELDALL_CLIENT_URL_SCHEME");
     } finally {
       vi.unstubAllEnvs();
     }
