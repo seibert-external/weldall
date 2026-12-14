@@ -76,22 +76,35 @@ const credentials = {
 const transaction = runConnectorTransaction;
 const encryptedIds: string[] = [];
 let sequence = 0;
-async function setup(cache?: McpToolCache) {
+type ConnectionData = Parameters<typeof db.connection.create>[0]["data"];
+const atlassian = () => ({
+  value: {
+    name: "Atlassian MCP",
+    type: "atlassian-mcp",
+    provider: {
+      allowedScopes: ["read:jira:agent-interface"],
+      defaultScopes: ["read:jira:agent-interface"],
+    },
+  } as object,
+  credentials: credentials as object,
+  connection: {
+    accountId: "system-account",
+    accountName: "Disposable site",
+    providerSelection: { scopes },
+    providerGrant: grantFromCredentials(credentials),
+  } as Pick<ConnectionData, "accountId" | "accountName" | "providerSelection" | "providerGrant">,
+});
+async function setup(cache?: McpToolCache, server = atlassian()) {
   const key = `${prefix}-${++sequence}`;
   const connector = await transaction((tx) =>
     saveConnectorConfiguration({
       tx,
       value: {
         key,
-        name: "Atlassian MCP",
-        type: "atlassian-mcp",
         enabled: true,
         envelopeProvider: "LOCAL_ENV",
         requiredScopes: [],
-        provider: {
-          allowedScopes: ["read:jira:agent-interface"],
-          defaultScopes: ["read:jira:agent-interface"],
-        },
+        ...server.value,
       },
       id: undefined,
       expectedVersion: null,
@@ -104,7 +117,7 @@ async function setup(cache?: McpToolCache) {
       provider: "LOCAL_ENV",
       connectorId: connector.id,
       context: `connection:${id}:credentials`,
-      plaintext: JSON.stringify(credentials),
+      plaintext: JSON.stringify(server.credentials),
     }),
   });
   encryptedIds.push(encrypted.id);
@@ -114,12 +127,9 @@ async function setup(cache?: McpToolCache) {
       ownerId: actor.id,
       connectorId: connector.id,
       name: key,
-      accountId: "system-account",
-      accountName: "Disposable site",
       status: "READY",
-      providerSelection: { scopes },
-      providerGrant: grantFromCredentials(credentials),
       credentialId: encrypted.id,
+      ...server.connection,
     },
   });
   return {
@@ -1010,55 +1020,22 @@ describe.skipIf(!approved)(
       });
     });
     it("runs tools of a generic MCP server connection with that connection's token", async () => {
-      const key = `${prefix}-generic-tools`;
       const url = "https://mcp.example.com/mcp";
-      const connector = await transaction((tx) =>
-        saveConnectorConfiguration({
-          tx,
-          value: {
-            key,
-            name: "Any MCP server",
-            type: "mcp",
-            enabled: true,
-            envelopeProvider: "LOCAL_ENV",
-            requiredScopes: [],
-            provider: { url, scopes: [] },
-          },
-          id: undefined,
-          expectedVersion: null,
-          actor,
-        }),
-      );
-      const id = randomUUID();
       const issuer = "https://auth.example.com";
-      const generic = {
-        kind: "oauth",
-        accessToken: "generic-access-token",
-        clientId: "client",
-        issuer,
-        grantedScopes: [],
-      };
-      const encrypted = await db.encryptedValue.create({
-        data: await encrypt({
-          provider: "LOCAL_ENV",
-          connectorId: connector.id,
-          context: `connection:${id}:credentials`,
-          plaintext: JSON.stringify(generic),
-        }),
-      });
-      encryptedIds.push(encrypted.id);
-      await db.connection.create({
-        data: {
-          id,
-          ownerId: actor.id,
-          connectorId: connector.id,
-          name: key,
+      const f = await setup(undefined, {
+        value: { name: "Any MCP server", type: "mcp", provider: { url, scopes: [] } },
+        credentials: {
+          kind: "oauth",
+          accessToken: "generic-access-token",
+          clientId: "client",
+          issuer,
+          grantedScopes: [],
+        },
+        connection: {
           accountId: issuer,
           accountName: "mcp.example.com",
-          status: "READY",
           providerSelection: { scopes: [] },
           providerGrant: { kind: "oauth", resource: url, issuer, scopes: [] },
-          credentialId: encrypted.id,
         },
       });
       const previous = network.fetch.getMockImplementation()!;
@@ -1070,19 +1047,11 @@ describe.skipIf(!approved)(
         return fetch(upstream.endpoint, { ...init, headers });
       });
       try {
-        const call = (operation: "tools" | "call", extra: object = {}) =>
-          executeMcpOperation({
-            actor,
-            connectorKey: key,
-            operation,
-            body: { connection: id, ...extra },
-            signal: AbortSignal.timeout(5000),
-          });
-        expect(await call("tools")).toMatchObject({
+        expect(await f.call("tools")).toMatchObject({
           tools: [{ name: "fixture.read" }, { name: "fixture.write" }],
         });
         expect(
-          await call("call", { name: "fixture.read", arguments: { key: "generic" } }),
+          await f.call("call", { name: "fixture.read", arguments: { key: "generic" } }),
         ).toMatchObject({ structuredContent: { key: "generic" } });
       } finally {
         network.fetch.mockImplementation(previous);

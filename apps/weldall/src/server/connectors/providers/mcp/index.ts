@@ -43,6 +43,10 @@ const server = (config: unknown): McpOAuthServer => ({
   authorizationServer: parseConfig(config).authorizationServer,
   fetchFn: createMcpOAuthFetch(),
 });
+const identity = (config: unknown) => {
+  const { url, clientId, authorizationServer } = parseConfig(config);
+  return `${url}\n${clientId ?? ""}\n${authorizationServer ?? ""}`;
+};
 /** A registered public client has no secret, even if one was saved without a client ID. */
 const clientSecret = (config: unknown, secrets: unknown) =>
   parseConfig(config).clientId ? secretsSchema.parse(secrets).clientSecret : undefined;
@@ -80,12 +84,10 @@ function toCredentials(token: McpTokenSet) {
 export const mcpServerProvider: ConnectorProvider = {
   type: "mcp",
   registration: {
-    binding: ({ callbackUrl, config }) => {
-      const { url, clientId, authorizationServer } = parseConfig(config);
-      return createHash("sha256")
-        .update(`${url}\n${clientId ?? "registered"}\n${authorizationServer ?? ""}\n${callbackUrl}`)
-        .digest("hex");
-    },
+    binding: ({ callbackUrl, config }) =>
+      createHash("sha256")
+        .update(`${identity(config)}\n${callbackUrl}`)
+        .digest("hex"),
     register: async ({ callbackUrl, config }) => {
       const { clientId } = parseConfig(config);
       if (clientId) return { clientId };
@@ -94,10 +96,7 @@ export const mcpServerProvider: ConnectorProvider = {
   },
   parseConfiguration: parseConfig,
   parseSecrets: (value) => secretsSchema.parse(value),
-  getConfigurationIdentity: (value) => {
-    const { url, clientId, authorizationServer } = parseConfig(value);
-    return `${url}\n${clientId ?? ""}\n${authorizationServer ?? ""}`;
-  },
+  getConfigurationIdentity: identity,
   describeSetup({ config, previousSelection }) {
     const { scopes } = parseConfig(config);
     return {
@@ -175,10 +174,7 @@ export const mcpServerProvider: ConnectorProvider = {
       clientSecret: clientSecret(config, secrets),
       previous: { ...previous, refreshToken: previous.refreshToken },
       toCredentials,
-      toGrant: (next) => {
-        if (next.issuer !== previous.issuer) throw new Error();
-        return grantFor(config, next);
-      },
+      toGrant: (next) => grantFor(config, next),
     });
     return { ...result, grant: result.grant as ProviderGrant<typeof result.grant> };
   },
