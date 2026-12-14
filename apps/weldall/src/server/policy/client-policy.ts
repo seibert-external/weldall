@@ -93,15 +93,12 @@ export function mergeClientPolicies(
   if (defaultPolicy?.modelAccess) merged.modelAccess = defaultPolicy.modelAccess;
   // A group's `models` restricting to another list wins: the endpoint then offers that list,
   // as it does for a policy without its own provider and models.
-  if (merged.modelAccess && !endpointModelsFit(merged.modelAccess, merged.models)) {
-    const {
-      provider: _provider,
-      models: _models,
-      ...access
-    } = merged.modelAccess as Extract<
-      NonNullable<MergedClientPolicy["modelAccess"]>,
-      { endpoint: string }
-    >;
+  if (
+    merged.modelAccess &&
+    "endpoint" in merged.modelAccess &&
+    !endpointModelsFit(merged.modelAccess, merged.models)
+  ) {
+    const { provider: _provider, models: _models, ...access } = merged.modelAccess;
     merged.modelAccess = access;
     logger.warn({ event: "client_policy.model_access.models_restricted_by_group" });
   }
