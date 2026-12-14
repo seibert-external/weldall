@@ -8,7 +8,7 @@ import {
   type ConnectorActor,
   type ConnectorConfig,
 } from "./contracts";
-import { connectorProviders, getConnectorProvider } from "./registry";
+import { getConnectorProvider } from "./registry";
 import { connectorCapabilities } from "./provider";
 import { encrypt } from "./encryption";
 import { writeConnectorAuditLog } from "./audit";
@@ -334,15 +334,11 @@ export async function deleteConnectorConfiguration({
   });
 }
 
-/** A family dependency survives removal only while another enabled provider remains. It never
- * resolves to a connector of a standalone provider, so it does not hold one back. */
+/** A family dependency survives removal only while another enabled provider remains. */
 async function hasMcpDependents(
   tx: Tx,
   connector: { id: string; key: string; providerType: string },
 ) {
-  const standalone = connectorProviders.find(
-    (provider) => provider.type === connector.providerType,
-  )?.standalone;
   const alternatives = await tx.connector.count({
     where: { id: { not: connector.id }, providerType: connector.providerType, enabled: true },
   });
@@ -350,7 +346,7 @@ async function hasMcpDependents(
     where: {
       OR: [
         { mcpDependencies: { array_contains: [{ connectorKey: connector.key }] } },
-        ...(alternatives || standalone
+        ...(alternatives
           ? []
           : [
               {

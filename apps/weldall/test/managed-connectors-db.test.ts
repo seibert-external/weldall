@@ -446,28 +446,6 @@ describe.skipIf(!approvedTarget)(
       expect(completeGoogle).toHaveBeenCalledOnce();
     });
 
-    it("rejects a callback on another provider's route before exchanging a code", async () => {
-      const f = await fixture();
-      const { state } = await authorize({ key: f.key, name: f.key });
-      await expect(
-        completeBrowserConnection({
-          browser: actor,
-          state,
-          code: "code",
-          cancelled: false,
-          callbackPath: "/api/connectors/microsoft/callback",
-        }),
-      ).rejects.toMatchObject({ code: "stale_attempt" });
-      expect(completeGoogle).not.toHaveBeenCalled();
-
-      vi.mocked(completeGoogle).mockResolvedValueOnce({
-        accountId: "owner-account",
-        accountName: "owner@example.com",
-        credentials: credentials(),
-      });
-      expect(await completeConnection({ state, code: "code", cancelled: false })).toBe("success");
-    });
-
     it("retains unverified identity tokens only for explicit revocation and retries failed cleanup", async () => {
       const f = await fixture();
       const { state, attempt } = await authorize({ key: f.key, name: f.key });

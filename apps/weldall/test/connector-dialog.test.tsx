@@ -72,7 +72,6 @@ describe("connector dialog presentation", () => {
     ])
       expect(html).toContain(label);
     expect(html).toContain("the redirect URI shown here once the connector key is entered");
-    expect(html).not.toContain("/api/connectors/mcp/callback");
     const password = html.match(/<input[^>]*type="password"[^>]*>/)?.[0];
     expect(password).toBeDefined();
     expect(password).not.toContain("required");

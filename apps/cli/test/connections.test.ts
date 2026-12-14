@@ -148,27 +148,6 @@ describe("managed connection CLI", () => {
       await expect(listConnectors(config)).rejects.toThrow("invalid connector");
     },
   );
-  it("reads the standalone marker of a connector and rejects a malformed one", async () => {
-    const connector = {
-      key: "notes",
-      name: "Notes",
-      type: "mcp",
-      standalone: true,
-      capabilities: ["mcp"],
-      requiredScopes: [],
-      scopes: [scope],
-      defaultScopes: [],
-    };
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(Response.json([connector]))
-        .mockResolvedValueOnce(Response.json([{ ...connector, standalone: "yes" }])),
-    );
-    await expect(listConnectors(config)).resolves.toEqual([connector]);
-    await expect(listConnectors(config)).rejects.toThrow("invalid connector");
-  });
   it("polls metadata only through Weldall", async () => {
     const fetcher = vi
       .fn()

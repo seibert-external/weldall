@@ -20,7 +20,6 @@ import { GET as googleCallback } from "../src/app/api/connectors/google/callback
 import { GET as atlassianCallback } from "../src/app/api/connectors/atlassian/callback/route";
 import { GET as microsoftCallback } from "../src/app/api/connectors/microsoft/callback/route";
 import { GET as mcpCallback } from "../src/app/api/connectors/mcp/callback/[connector]/route";
-import { GET as atlassianMcpCallback } from "../src/app/api/connectors/atlassian-mcp/callback/route";
 import { POST as submit } from "../src/app/api/connectors/setup/[id]/route";
 import { WELDALL_ISSUER } from "../src/server/oauth/constants";
 import { EnvelopeEncryptionError } from "../src/server/connectors/envelope-errors";
@@ -173,10 +172,8 @@ describe.each([
   });
 });
 
-it.each([
-  ["/api/connectors/mcp/callback/my-mcp-server", mcpCallback],
-  ["/api/connectors/atlassian-mcp/callback", atlassianMcpCallback],
-] as const)("completes a callback on %s with that path", async (callbackPath, callback) => {
-  await callback(new Request(`${WELDALL_ISSUER}${callbackPath}?state=state&code=code`));
+it("completes an MCP callback with the path it arrived on", async () => {
+  const callbackPath = "/api/connectors/mcp/callback/my-mcp-server";
+  await mcpCallback(new Request(`${WELDALL_ISSUER}${callbackPath}?state=state&code=code`));
   expect(mocks.completeConnection).toHaveBeenCalledWith(expect.objectContaining({ callbackPath }));
 });

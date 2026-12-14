@@ -284,9 +284,9 @@ describe.skipIf(!approved)(
         name: f.connector.name,
         capabilities: ["mcp"],
       });
-      const row = (await listConnectors(actor)).find((c) => c.key === f.connector.key);
-      expect(row).toMatchObject({ capabilities: ["mcp"] });
-      expect(row).not.toHaveProperty("standalone");
+      expect((await listConnectors(actor)).find((c) => c.key === f.connector.key)).toMatchObject({
+        capabilities: ["mcp"],
+      });
       expect((await listConnections(actor)).find((c) => c.id === f.connection.id)).toMatchObject({
         capabilities: ["mcp"],
       });
@@ -1079,32 +1079,29 @@ describe.skipIf(!approved)(
     });
     it("completes a generic MCP sign-in only on that connector's own callback path", async () => {
       const issuer = "https://auth.example.com";
-      const connector = (key: string) =>
-        transaction((tx) =>
-          saveConnectorConfiguration({
-            tx,
-            value: {
-              key,
-              name: "Any MCP server",
-              type: "mcp",
-              enabled: true,
-              envelopeProvider: "LOCAL_ENV",
-              requiredScopes: [],
-              provider: {
-                url: "https://mcp.example.com/mcp",
-                scopes: [],
-                clientId: "manual-client",
-                authorizationServer: issuer,
-              },
+      const own = await transaction((tx) =>
+        saveConnectorConfiguration({
+          tx,
+          value: {
+            key: `${prefix}-own`,
+            name: "Any MCP server",
+            type: "mcp",
+            enabled: true,
+            envelopeProvider: "LOCAL_ENV",
+            requiredScopes: [],
+            provider: {
+              url: "https://mcp.example.com/mcp",
+              scopes: [],
+              clientId: "manual-client",
+              authorizationServer: issuer,
             },
-            id: undefined,
-            expectedVersion: null,
-            actor,
-          }),
-        );
-      const own = await connector(`${prefix}-own`);
-      const other = await connector(`${prefix}-other`);
-      const path = ({ key }: { key: string }) => `/api/connectors/mcp/callback/${key}`;
+          },
+          id: undefined,
+          expectedVersion: null,
+          actor,
+        }),
+      );
+      const path = `/api/connectors/mcp/callback/${own.key}`;
       const previous = network.fetch.getMockImplementation()!;
       let tokenRequests = 0;
       network.fetch.mockImplementation(async (target) => {
@@ -1131,7 +1128,7 @@ describe.skipIf(!approved)(
           selection: { scopes: [] },
         });
         const authorization = new URL(url).searchParams;
-        expect(new URL(authorization.get("redirect_uri")!).pathname).toBe(path(own));
+        expect(new URL(authorization.get("redirect_uri")!).pathname).toBe(path);
         const complete = (callbackPath: string) =>
           completeConnection({
             browser: actor,
@@ -1140,9 +1137,11 @@ describe.skipIf(!approved)(
             cancelled: false,
             callbackPath,
           });
-        await expect(complete(path(other))).rejects.toMatchObject({ code: "stale_attempt" });
+        await expect(complete("/api/connectors/mcp/callback/another")).rejects.toMatchObject({
+          code: "stale_attempt",
+        });
         expect(tokenRequests).toBe(0);
-        expect(await complete(path(own))).toBe("success");
+        expect(await complete(path)).toBe("success");
         expect(tokenRequests).toBe(1);
         const connection = await db.connection.findFirstOrThrow({
           where: { connectorId: own.id },

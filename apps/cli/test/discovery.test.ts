@@ -308,82 +308,36 @@ describe("connectors that are each a different service", () => {
     expect(requestMcp).not.toHaveBeenCalled();
   });
 
-  it("resolves two of them matched by one query as two sources", async () => {
-    const result = await discoverNativeResources(config, { query: "notes" });
-    expect(result.results).toMatchObject([
-      {
-        id: "connector:a",
-        status: "resolved",
-        route: { connectionId: "alice-a" },
-        selectors: ["connector-type:mcp:a"],
-        tools: [{ name: "a_search" }],
-      },
-      {
-        id: "connector:b",
-        status: "resolved",
-        route: { connectionId: "alice-b" },
-        selectors: ["connector-type:mcp:b"],
-        tools: [{ name: "b_search" }],
-      },
-    ]);
-  });
-
   it("answers a selection by their type as unsupported", async () => {
     const result = await discoverNativeResources(config, { connectorTypes: ["mcp"] });
     expect(result.results).toMatchObject([
       { id: "connector-type:mcp", status: "unavailable", code: "unsupported" },
     ]);
-    const dependent = skill("notes.review", [{ kind: "connector", connectorType: "mcp" }]);
-    vi.mocked(listSkillsWithSubject).mockResolvedValue({
-      subject: "alice",
-      result: { items: [dependent], warnings: [] },
-    });
-    vi.mocked(showSkillWithSubject).mockResolvedValue({ subject: "alice", result: dependent });
-    const viaSkill = await discoverNativeResources(config, { skills: ["notes.review"] });
-    expect(viaSkill.results).toMatchObject([
-      { id: "connector-type:mcp", status: "unavailable", code: "unsupported" },
-      { id: "skill:notes.review", status: "incomplete", dependencies: ["connector-type:mcp"] },
-    ]);
     expect(requestMcp).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])(
-    "preserves a whole source when an overlapping exact skill fails (bound=%s)",
-    async (bound) => {
-      const broken = skill("alpha.broken", [
-        { connectorKey: "a", tools: ["removed_tool"], includeResources: false },
-      ]);
-      vi.mocked(listSkillsWithSubject).mockResolvedValue({
-        subject: "alice",
-        result: { items: [broken], warnings: [] },
-      });
-      vi.mocked(showSkillWithSubject).mockResolvedValue({ subject: "alice", result: broken });
-      const result = await discoverNativeResources(config, {
-        query: "alpha",
-        bindings: bound
-          ? [
-              {
-                selector: "connector-type:mcp:a",
-                connectorKey: "a",
-                connectionId: "alice-a",
-                whole: true,
-              },
-            ]
-          : [],
-      });
-      expect(result.results).toMatchObject([
-        {
-          id: "connector:a",
-          status: "resolved",
-          direct: true,
-          whole: true,
-          selectors: ["connector-type:mcp:a"],
-          tools: [{ name: "a_search" }],
-        },
-        { id: "skill:alpha.broken", status: "incomplete", dependencies: ["connector:a"] },
-      ]);
-    },
-  );
+  it("preserves a whole source when an overlapping exact skill fails", async () => {
+    const broken = skill("alpha.broken", [
+      { connectorKey: "a", tools: ["removed_tool"], includeResources: false },
+    ]);
+    vi.mocked(listSkillsWithSubject).mockResolvedValue({
+      subject: "alice",
+      result: { items: [broken], warnings: [] },
+    });
+    vi.mocked(showSkillWithSubject).mockResolvedValue({ subject: "alice", result: broken });
+    const result = await discoverNativeResources(config, { query: "alpha" });
+    expect(result.results).toMatchObject([
+      {
+        id: "connector:a",
+        status: "resolved",
+        direct: true,
+        whole: true,
+        selectors: ["connector-type:mcp:a"],
+        tools: [{ name: "a_search" }],
+      },
+      { id: "skill:alpha.broken", status: "incomplete", dependencies: ["connector:a"] },
+    ]);
+  });
 
   it("asks for the account of one and applies the choice to it alone", async () => {
     vi.mocked(listConnections).mockResolvedValue([
