@@ -46,10 +46,10 @@ export default async function StartPage() {
     onboardingState({ id: user.id, email: user.email }),
     directoryMenu(user.email),
   ]);
-  const enabled = state.connectors.filter((connector) => connector.enabled);
+  const usable = state.connectors.filter((connector) => connector.usable);
   const prompts = [
     ...new Set(
-      enabled
+      usable
         .filter((connector) => connector.connectedByMe)
         .flatMap((connector) => examplePrompts[connector.type]),
     ),
@@ -67,30 +67,24 @@ export default async function StartPage() {
           {state.isAdmin ? (
             <section className="start-step">
               <h2>Connect your systems</h2>
-              {enabled.length ? (
+              {state.connectors.length ? (
                 <ul className="start-rows">
-                  {enabled.map((connector) => (
+                  {state.connectors.map((connector) => (
                     <li key={connector.key}>
                       <strong>{connector.name}</strong>
-                      {connector.inUse ? (
-                        <span>Ready</span>
-                      ) : connector.type === "microsoft" && connector.adminConsentUrl ? (
-                        <a href={connector.adminConsentUrl} rel="noopener noreferrer">
-                          Grant admin consent
-                        </a>
-                      ) : connector.type === "atlassian-mcp" && connector.allowlistOrigin ? (
+                      {!connector.enabled ? (
                         <span>
-                          Allow this Weldall in Atlassian: add{" "}
-                          <code>{connector.allowlistOrigin}</code> in the{" "}
-                          <a
-                            href="https://admin.atlassian.com"
-                            rel="noopener noreferrer"
-                            target="_blank"
-                          >
-                            Rovo MCP settings
-                          </a>
-                          .
+                          Disabled. <a href="/admin/connectors">Open Connectors</a>
                         </span>
+                      ) : connector.inUse ? (
+                        <span>Ready</span>
+                      ) : connector.type === "microsoft" ? (
+                        <span>
+                          When a Microsoft admin connects first, they can consent for the whole
+                          organization. If your tenant blocks user consent, that step is needed.
+                        </span>
+                      ) : connector.type === "atlassian-mcp" && connector.allowlistOrigin ? (
+                        <AtlassianAllowlist origin={connector.allowlistOrigin} />
                       ) : (
                         <span>Not in use yet</span>
                       )}
@@ -105,9 +99,13 @@ export default async function StartPage() {
                     {state.missingProviders.map((provider) => (
                       <li key={provider.type}>
                         <strong>{providerLabels[provider.type]}</strong>
-                        <span>
-                          Callback URL: <code>{provider.callbackUrl}</code>
-                        </span>
+                        {provider.type === "atlassian-mcp" ? (
+                          <AtlassianAllowlist origin={`${WELDALL_ISSUER}/**`} />
+                        ) : (
+                          <span>
+                            Callback URL: <code>{provider.callbackUrl}</code>
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -138,14 +136,14 @@ export default async function StartPage() {
             </p>
           </section>
 
-          {enabled.length || !state.isAdmin ? (
+          {usable.length || !state.isAdmin ? (
             <section className="start-step">
               <h2>Connect your accounts</h2>
-              {enabled.length ? (
+              {usable.length ? (
                 <>
                   <p>In the app, open Connections and connect each one.</p>
                   <ul className="start-rows">
-                    {enabled.map((connector) => (
+                    {usable.map((connector) => (
                       <li key={connector.key}>
                         <strong>{connector.name}</strong>
                         {connector.connectedByMe ? (
@@ -176,5 +174,17 @@ export default async function StartPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+function AtlassianAllowlist({ origin }: { origin: string }) {
+  return (
+    <span>
+      Allow this address in Atlassian&apos;s{" "}
+      <a href="https://admin.atlassian.com" rel="noopener noreferrer" target="_blank">
+        Rovo MCP settings
+      </a>
+      : <code>{origin}</code>
+    </span>
   );
 }

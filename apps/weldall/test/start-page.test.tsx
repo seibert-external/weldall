@@ -22,10 +22,10 @@ vi.mock("../src/app/_components/directory-menu", () => ({
 }));
 vi.mock("../src/app/_components/directory-user-menu", () => ({ DirectoryUserMenu: () => null }));
 
+import { WELDALL_ISSUER } from "../src/server/oauth/constants";
 import Home from "../src/app/page";
 import StartPage from "../src/app/start/page";
 
-const consentUrl = "https://login.microsoftonline.com/common/adminconsent?client_id=abc";
 const base = {
   isAdmin: false,
   connectors: [],
@@ -42,7 +42,7 @@ describe("start page", () => {
     });
   });
 
-  it("offers an administrator the admin consent link for a Microsoft connector not in use", async () => {
+  it("tells an administrator about tenant consent for a Microsoft connector not in use", async () => {
     mocks.state = {
       ...base,
       isAdmin: true,
@@ -52,9 +52,9 @@ describe("start page", () => {
           name: "Microsoft 365",
           type: "microsoft",
           enabled: true,
+          usable: true,
           inUse: false,
           connectedByMe: false,
-          adminConsentUrl: consentUrl,
         },
       ],
       missingProviders: [
@@ -64,10 +64,13 @@ describe("start page", () => {
     };
     const html = renderToStaticMarkup(await StartPage());
     expect(html).toContain("Connect your systems");
-    expect(html).toContain("Grant admin consent");
-    expect(html).toContain(consentUrl.replace(/&/g, "&amp;"));
+    expect(html).toContain("When a Microsoft admin connects first");
+    expect(html).not.toContain("login.microsoftonline.com");
     expect(html).toContain("Connect another system");
     expect(html).toContain("https://w.example.com/cb/google");
+    expect(html).not.toContain("cb/atlassian-mcp");
+    expect(html).toContain(`<code>${WELDALL_ISSUER}/**</code>`);
+    expect(html).toContain('href="https://admin.atlassian.com"');
     expect(html).toContain("<strong>Atlassian (Rovo MCP)</strong>");
     expect(html).toContain("<strong>Google Workspace</strong>");
     expect(html).not.toContain("<strong>atlassian-mcp</strong>");
@@ -83,6 +86,7 @@ describe("start page", () => {
           name: "Atlassian",
           type: "atlassian-mcp",
           enabled: true,
+          usable: true,
           inUse: false,
           connectedByMe: false,
           allowlistOrigin: "https://w.example.com",
@@ -90,12 +94,12 @@ describe("start page", () => {
       ],
     };
     const html = renderToStaticMarkup(await StartPage());
-    expect(html).toContain("Allow this Weldall in Atlassian");
+    expect(html).toContain("Allow this address in Atlassian");
     expect(html).toContain("<code>https://w.example.com</code>");
     expect(html).toContain('href="https://admin.atlassian.com"');
   });
 
-  it("shows an admin with only a disabled connector no connector rows and no accounts step", async () => {
+  it("marks a disabled connector for an admin and offers no accounts step for it", async () => {
     mocks.state = {
       ...base,
       isAdmin: true,
@@ -105,23 +109,63 @@ describe("start page", () => {
           name: "Hidden Microsoft",
           type: "microsoft",
           enabled: false,
+          usable: false,
           inUse: false,
           connectedByMe: false,
-          adminConsentUrl: consentUrl,
         },
       ],
     };
     const html = renderToStaticMarkup(await StartPage());
-    expect(html).not.toContain("Hidden Microsoft");
-    expect(html).not.toContain("Grant admin consent");
+    expect(html).toContain("<strong>Hidden Microsoft</strong>");
+    expect(html).toContain("Disabled.");
+    expect(html).toContain('href="/admin/connectors"');
+    expect(html).not.toContain("When a Microsoft admin connects first");
     expect(html).not.toContain("Connect your accounts");
+  });
+
+  it("lists only usable connectors under Connect your accounts, also for an admin", async () => {
+    mocks.state = {
+      ...base,
+      isAdmin: true,
+      connectors: [
+        {
+          key: "a",
+          name: "Usable One",
+          type: "google",
+          enabled: true,
+          usable: true,
+          inUse: true,
+          connectedByMe: false,
+        },
+        {
+          key: "b",
+          name: "Scoped Out",
+          type: "microsoft",
+          enabled: true,
+          usable: false,
+          inUse: true,
+          connectedByMe: false,
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(await StartPage());
+    const accounts = html.slice(html.indexOf("Connect your accounts"));
+    expect(accounts).toContain("Usable One");
+    expect(accounts).not.toContain("Scoped Out");
   });
 
   it("hides every admin row from a non-admin", async () => {
     mocks.state = {
       ...base,
       connectors: [
-        { key: "ms", name: "Microsoft 365", type: "microsoft", enabled: true, connectedByMe: true },
+        {
+          key: "ms",
+          name: "Microsoft 365",
+          type: "microsoft",
+          enabled: true,
+          usable: true,
+          connectedByMe: true,
+        },
       ],
     };
     const html = renderToStaticMarkup(await StartPage());

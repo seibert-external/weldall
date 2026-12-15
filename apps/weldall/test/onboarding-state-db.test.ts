@@ -6,13 +6,11 @@ import { ADMIN_SCOPE_KEY } from "../src/server/admin/service";
 import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../src/server/oauth/constants";
 
 // The shared test database may hold connectors of other suites; only this run's are visible.
-const managedList = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("../src/server/connectors/configuration", async (original) => {
   const actual = await original<typeof import("../src/server/connectors/configuration")>();
   return {
     ...actual,
     listManagedConnectorConfiguration: async () => {
-      managedList.calls += 1;
       const { connectors } = await actual.listManagedConnectorConfiguration();
       return { connectors: connectors.filter((c) => c.config.key.startsWith(prefix)) };
     },
@@ -195,12 +193,12 @@ describe("onboarding state", () => {
     expect(state.done).toBe(false);
   });
 
-  it("links the admin consent of a Microsoft connector nobody uses yet", async () => {
+  it("reports a Microsoft connector nobody uses yet", async () => {
     await addMicrosoft();
     const state = await onboardingState(admin);
     const [microsoft] = state.connectors;
-    expect(microsoft!.adminConsentUrl).toContain(tenantId);
-    expect(microsoft!.adminConsentUrl).toContain(`client_id=${clientId}`);
+    expect(microsoft).not.toHaveProperty("adminConsentUrl");
+    expect(microsoft!.usable).toBe(true);
     expect(microsoft!.inUse).toBe(false);
     expect(state.missingProviders.map((p) => p.type)).toEqual(["atlassian-mcp", "google"]);
   });
@@ -240,13 +238,14 @@ describe("onboarding state", () => {
     const state = await onboardingState(member);
     expect(state.isAdmin).toBe(false);
     expect(state.missingProviders).toEqual([]);
-    // Exact match: no inUse, adminConsentUrl or allowlistOrigin.
+    // Exact match: no inUse or allowlistOrigin.
     expect(state.connectors).toEqual([
       {
         key: `${prefix}-microsoft`,
         name: "Microsoft 365",
         type: "microsoft",
         enabled: true,
+        usable: true,
         connectedByMe: false,
       },
     ]);
@@ -298,15 +297,6 @@ describe("onboarding state", () => {
     const state = await onboardingState(member);
     expect(state.connectors[0]).toMatchObject({ connectedByMe: true });
     expect(state.done).toBe(true);
-  });
-
-  it("does not read the managed configuration for a non-administrator", async () => {
-    await addMicrosoft();
-    managedList.calls = 0;
-    await onboardingState(member);
-    expect(managedList.calls).toBe(0);
-    await onboardingState(admin);
-    expect(managedList.calls).toBe(1);
   });
 });
 

@@ -9,7 +9,6 @@ import {
 } from "../connectors/core/connections";
 import { httpsHref } from "../apps/href";
 import type { ConnectorConfig } from "../connectors/contracts";
-import { microsoftAdminConsentUrl } from "../connectors/providers/microsoft/urls";
 import { effectiveScopesRequiringSystemScopeFor } from "../policy/resources";
 import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../oauth/constants";
 
@@ -22,9 +21,10 @@ export type OnboardingState = {
     name: string;
     type: ProviderType;
     enabled: boolean;
+    /** Connectors the person may use; admins also see ones they may not or that are disabled. */
+    usable: boolean;
     inUse?: boolean;
     connectedByMe: boolean;
-    adminConsentUrl?: string;
     allowlistOrigin?: string;
   }[];
   missingProviders: { type: ProviderType; callbackUrl: string }[];
@@ -67,11 +67,13 @@ export async function onboardingState(user: {
       })
     ).map((connector) => connector.key),
   );
+  const usableKeys = new Set(usable.map((connector) => connector.key));
   const usableForMe = usable.map(({ key, name, type }) => ({
     key,
     name,
     type: type as ProviderType,
     enabled: true,
+    usable: true,
     connectedByMe: connectedKeys.has(key),
   }));
 
@@ -92,11 +94,9 @@ export async function onboardingState(user: {
       name: config.name,
       type: config.type,
       enabled: config.enabled,
+      usable: usableKeys.has(config.key),
       inUse: ready.some((connection) => connection.connectorId === id),
       connectedByMe: connectedKeys.has(config.key),
-      ...(config.type === "microsoft" && {
-        adminConsentUrl: microsoftAdminConsentUrl(config.provider),
-      }),
       ...(config.type === "atlassian-mcp" && { allowlistOrigin: `${WELDALL_ISSUER}/**` }),
     }));
   }
