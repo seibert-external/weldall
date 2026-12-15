@@ -52,18 +52,24 @@ describe("start page", () => {
   };
   const render = async () => renderToStaticMarkup(await StartPage());
 
-  it("leads with a copyable question for each usable system", async () => {
+  it("names what you get and keeps the questions in the last step", async () => {
     mocks.state = {
       ...base,
       connectors: [ms, { ...ms, key: "at", name: "Atlassian", type: "atlassian-mcp" }],
     };
     const html = await render();
-    expect(html).toContain("Ask Weldall about your own mail, calendar, Confluence and Jira.");
-    expect(html.indexOf("What is on my calendar this week")).toBeLessThan(
-      html.indexOf("Your next step"),
+    expect(html).toContain("Ask Weldall about your own mail, calendar, Confluence and Jira");
+    expect(html.indexOf("What is on my calendar this week")).toBeGreaterThan(
+      html.indexOf("Ask your first question"),
     );
     expect(html).toContain("Summarize what changed in Confluence this week.");
     expect(html).toContain('aria-label="Copy question"');
+    expect(html).not.toContain("Prepare your systems");
+  });
+
+  it("shows no example question without a usable connector", async () => {
+    mocks.state = base;
+    expect(await render()).not.toContain('aria-label="Copy question"');
   });
 
   it("gives a person who is not signed in the download as the only primary action", async () => {
@@ -76,12 +82,10 @@ describe("start page", () => {
     expect(html).not.toContain("connect one account. One is enough");
   });
 
-  it("asks a signed-in person to connect one account and shows one status per system", async () => {
+  it("asks a signed-in person to connect one account", async () => {
     mocks.state = { ...base, clientSignedIn: true, connectors: [ms] };
     const html = await render();
     expect(html).toContain("In the app, open Connections and connect one account.");
-    expect(html).toContain(">Ready<");
-    expect(html).not.toContain("Not connected");
     expect(html).not.toContain("Download the Weldall app");
   });
 
@@ -95,7 +99,6 @@ describe("start page", () => {
     const html = await render();
     expect(html).toContain("You&#x27;re set");
     expect(html).toContain('href="/skills"');
-    expect(html).toContain(">Connected<");
   });
 
   it("starts an admin without a system at Connectors, with setup details per provider", async () => {
@@ -108,51 +111,53 @@ describe("start page", () => {
       ],
     };
     const html = await render();
-    expect(html).toContain("Set up your first system");
-    expect(html).toContain('href="/admin/connectors"');
+    expect(html).toContain("Prepare your systems");
+    expect(html).toContain("Set up in Connectors");
+    expect(html).toContain('data-status="current" data-step="systems"');
     expect(html).toContain("<strong>Google Workspace</strong>");
     expect(html).toContain("<code>https://w.example.com/cb/google</code>");
     expect(html).toContain(`<code>${WELDALL_ISSUER}/**</code>`);
-    expect(html).toContain('href="https://admin.atlassian.com"');
-  });
-
-  it("keeps callback URLs and other providers off the page once an admin has a system", async () => {
-    mocks.state = {
-      ...base,
-      isAdmin: true,
-      connectors: [{ ...ms, inUse: false }],
-      missingProviders: [{ type: "google", callbackUrl: "https://w.example.com/cb/google" }],
-    };
-    const html = await render();
-    expect(html).not.toContain("Set up your first system");
-    expect(html).not.toContain("https://w.example.com/cb/google");
-    expect(html).not.toContain("Google Workspace");
-    expect(html).toContain("If your Microsoft tenant blocks user consent");
-    expect(html).toContain("Help with connecting");
+    // The missing download link shows even though installing is not the current step.
     expect(html).toContain("The download link is not configured.");
     expect(html).not.toContain("Your admin provides the Weldall app.");
   });
 
-  it("marks a disabled connector for an admin with a link to Connectors", async () => {
+  it("gives an admin one action per system and moves on to installing", async () => {
     mocks.state = {
       ...base,
       isAdmin: true,
       connectors: [
-        ms,
+        { ...ms, inUse: false },
+        {
+          ...ms,
+          key: "at",
+          name: "Atlassian",
+          type: "atlassian-mcp",
+          allowlistOrigin: "https://w.example.com/**",
+        },
         { ...ms, key: "off", name: "Hidden Microsoft", enabled: false, usable: false },
       ],
+      missingProviders: [{ type: "google", callbackUrl: "https://w.example.com/cb/google" }],
     };
     const html = await render();
+    expect(html).toContain('data-status="prepared" data-step="systems"');
+    expect(html).toContain('data-status="current" data-step="app"');
+    expect(html).toContain("accept for your organization");
+    expect(html).toContain("Required, otherwise connecting fails.");
+    expect(html).toContain("<code>https://w.example.com/**</code>");
+    expect(html).toContain('href="https://admin.atlassian.com"');
     expect(html).toContain("<strong>Hidden Microsoft</strong>");
     expect(html).toContain(">Disabled<");
-    expect(html).toContain('href="/admin/connectors"');
+    expect(html).toContain("Not set up");
+    expect(html).toContain(">Set up<");
+    expect(html).not.toContain("Set up in Connectors");
   });
 
-  it("hides admin help from a non-admin and says the admin provides the app", async () => {
+  it("hides admin rows from a non-admin and says the admin provides the app", async () => {
     mocks.state = { ...base, connectors: [ms] };
     const html = await render();
-    expect(html).not.toContain("Help with connecting");
-    expect(html).not.toContain("user consent");
+    expect(html).not.toContain("Prepare your systems");
+    expect(html).not.toContain("accept for your organization");
     expect(html).toContain("Your admin provides the Weldall app.");
   });
 
