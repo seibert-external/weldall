@@ -22,13 +22,6 @@ export function resolveWeldallIssuer(env: NodeJS.ProcessEnv = process.env): stri
   return issuer.origin;
 }
 
-/** Optional link to the client download. A missing or non-HTTPS value counts as unset. */
-export function resolveClientDownloadUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const configured = env.WELDALL_CLIENT_DOWNLOAD_URL?.trim();
-  if (!configured || !URL.canParse(configured)) return undefined;
-  return new URL(configured).protocol === "https:" ? configured : undefined;
-}
-
 export const WELDALL_ISSUER = resolveWeldallIssuer();
 export const WORKLOAD_ISSUER = `${WELDALL_ISSUER}/workloads`;
 export const WELDALL_RESOURCE = `${WELDALL_ISSUER}/api`;

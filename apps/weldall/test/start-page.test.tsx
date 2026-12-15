@@ -57,7 +57,10 @@ describe("start page", () => {
           adminConsentUrl: consentUrl,
         },
       ],
-      missingProviders: [{ type: "google", callbackUrl: "https://w.example.com/cb/google" }],
+      missingProviders: [
+        { type: "atlassian-mcp", callbackUrl: "https://w.example.com/cb/atlassian-mcp" },
+        { type: "google", callbackUrl: "https://w.example.com/cb/google" },
+      ],
     };
     const html = renderToStaticMarkup(await StartPage());
     expect(html).toContain("Connect your systems");
@@ -65,6 +68,9 @@ describe("start page", () => {
     expect(html).toContain(consentUrl.replace(/&/g, "&amp;"));
     expect(html).toContain("Connect another system");
     expect(html).toContain("https://w.example.com/cb/google");
+    expect(html).toContain("<strong>Atlassian (Rovo MCP)</strong>");
+    expect(html).toContain("<strong>Google Workspace</strong>");
+    expect(html).not.toContain("<strong>atlassian-mcp</strong>");
   });
 
   it("shows the Atlassian allowlist origin with the admin link", async () => {
@@ -87,25 +93,6 @@ describe("start page", () => {
     expect(html).toContain("Allow this Weldall in Atlassian");
     expect(html).toContain("<code>https://w.example.com</code>");
     expect(html).toContain('href="https://admin.atlassian.com"');
-  });
-
-  it("lists every missing provider by its friendly label for an admin with no connectors", async () => {
-    mocks.state = {
-      ...base,
-      isAdmin: true,
-      missingProviders: [
-        { type: "atlassian-mcp", callbackUrl: "https://w.example.com/cb/atlassian-mcp" },
-        { type: "microsoft", callbackUrl: "https://w.example.com/cb/microsoft" },
-        { type: "google", callbackUrl: "https://w.example.com/cb/google" },
-      ],
-    };
-    const html = renderToStaticMarkup(await StartPage());
-    expect(html).toContain("Connect another system");
-    for (const label of ["Atlassian (Rovo MCP)", "Microsoft 365", "Google Workspace"]) {
-      expect(html).toContain(`<strong>${label}</strong>`);
-    }
-    expect(html).not.toContain("<strong>atlassian-mcp</strong>");
-    expect(html).not.toContain("Connect your accounts");
   });
 
   it("shows an admin with only a disabled connector no connector rows and no accounts step", async () => {

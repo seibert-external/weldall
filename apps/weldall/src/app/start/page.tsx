@@ -1,6 +1,5 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { httpsHref } from "@/server/apps/href";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { WELDALL_ISSUER } from "@/server/oauth/constants";
@@ -48,7 +47,6 @@ export default async function StartPage() {
     directoryMenu(user.email),
   ]);
   const enabled = state.connectors.filter((connector) => connector.enabled);
-  const downloadHref = state.downloadUrl ? httpsHref(state.downloadUrl) : null;
   const prompts = [
     ...new Set(
       enabled
@@ -127,8 +125,8 @@ export default async function StartPage() {
               {state.clientSignedIn ? <span className="start-done"> (done)</span> : null}
             </h2>
             <p>
-              {downloadHref ? (
-                <a href={downloadHref} rel="noopener noreferrer">
+              {state.downloadUrl ? (
+                <a href={state.downloadUrl} rel="noopener noreferrer">
                   Download the Weldall app
                 </a>
               ) : (

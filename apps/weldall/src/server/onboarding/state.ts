@@ -2,9 +2,11 @@ import { db } from "@weldall/db";
 import { isAdminEmail } from "../admin/service";
 import { listManagedConnectorConfiguration } from "../connectors/configuration";
 import { connectorCallbackUrl } from "../connectors/core/connections";
-import { WELDALL_CLIENT_ID, WELDALL_ISSUER, resolveClientDownloadUrl } from "../oauth/constants";
+import { httpsHref } from "../apps/href";
+import type { ConnectorConfig } from "../connectors/contracts";
+import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../oauth/constants";
 
-export type ProviderType = "atlassian-mcp" | "atlassian" | "microsoft" | "google";
+export type ProviderType = ConnectorConfig["type"];
 
 export type OnboardingState = {
   isAdmin: boolean;
@@ -76,7 +78,7 @@ export async function onboardingState(user: {
         .map((type) => ({ type, callbackUrl: connectorCallbackUrl(type) }))
     : [];
 
-  const downloadUrl = resolveClientDownloadUrl();
+  const downloadUrl = httpsHref(process.env.WELDALL_CLIENT_DOWNLOAD_URL);
   const enabled = connectors.filter((connector) => connector.enabled);
   return {
     isAdmin,

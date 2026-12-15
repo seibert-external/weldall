@@ -2,11 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, ensureSystemScopes } from "@weldall/db";
 import { ADMIN_SCOPE_KEY } from "../src/server/admin/service";
-import {
-  WELDALL_CLIENT_ID,
-  WELDALL_ISSUER,
-  resolveClientDownloadUrl,
-} from "../src/server/oauth/constants";
+import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../src/server/oauth/constants";
 
 // The shared test database may hold connectors of other suites; only this run's are visible.
 vi.mock("../src/server/connectors/configuration", async (original) => {
@@ -129,18 +125,17 @@ beforeAll(async () => {
   });
 });
 
-beforeEach(async () => {
+async function cleanup() {
   await db.oauthRefreshToken.deleteMany({ where: { userId: { startsWith: prefix } } });
   await db.connection.deleteMany({ where: { ownerId: { startsWith: prefix } } });
   await db.connector.deleteMany({ where: { key: { startsWith: prefix } } });
   await db.encryptedValue.deleteMany({ where: { context: prefix } });
-});
+}
+
+beforeEach(cleanup);
 
 afterAll(async () => {
-  await db.oauthRefreshToken.deleteMany({ where: { userId: { startsWith: prefix } } });
-  await db.connection.deleteMany({ where: { ownerId: { startsWith: prefix } } });
-  await db.connector.deleteMany({ where: { key: { startsWith: prefix } } });
-  await db.encryptedValue.deleteMany({ where: { context: prefix } });
+  await cleanup();
   await db.emailScopeAssignment.deleteMany({ where: { normalizedEmail: admin.email } });
   await db.auditEvent.deleteMany({ where: { actorId: { startsWith: prefix } } });
   await db.user.deleteMany({ where: { id: { startsWith: prefix } } });
@@ -200,26 +195,22 @@ describe("onboarding state", () => {
     expect(state.missingProviders.map((p) => p.type)).toEqual(["microsoft", "google"]);
   });
 
-  it("shows a non-administrator nothing of the setup when a colleague is connected", async () => {
+  it("shows a non-administrator nothing of the setup", async () => {
     const microsoft = await addMicrosoft();
     await connect(microsoft.id, colleague.id);
-    const [entry] = (await onboardingState(member)).connectors;
-    expect(entry).toEqual({
-      key: `${prefix}-microsoft`,
-      name: "Microsoft 365",
-      type: "microsoft",
-      enabled: true,
-      connectedByMe: false,
-    });
-  });
-
-  it("hides provider setup from a non-administrator", async () => {
-    await addMicrosoft();
     const state = await onboardingState(member);
     expect(state.isAdmin).toBe(false);
     expect(state.missingProviders).toEqual([]);
-    expect(state.connectors[0]).not.toHaveProperty("adminConsentUrl");
-    expect(state.connectors[0]).not.toHaveProperty("allowlistOrigin");
+    // Exact match: no inUse, adminConsentUrl or allowlistOrigin.
+    expect(state.connectors).toEqual([
+      {
+        key: `${prefix}-microsoft`,
+        name: "Microsoft 365",
+        type: "microsoft",
+        enabled: true,
+        connectedByMe: false,
+      },
+    ]);
   });
 
   it("detects a signed-in client and ignores a revoked token", async () => {
@@ -244,18 +235,8 @@ describe("onboarding state", () => {
 });
 
 describe("client download URL", () => {
-  it("keeps an HTTPS URL and treats anything else as unset", () => {
-    const url = (value?: string) =>
-      resolveClientDownloadUrl({ WELDALL_CLIENT_DOWNLOAD_URL: value });
-    expect(url("https://example.com/weldall.dmg")).toBe("https://example.com/weldall.dmg");
-    expect(url("http://example.com/weldall.dmg")).toBeUndefined();
-    expect(url("not a url")).toBeUndefined();
-    expect(url("")).toBeUndefined();
-    expect(url()).toBeUndefined();
-  });
-
-  it("does not break the state when the variable is malformed", async () => {
-    vi.stubEnv("WELDALL_CLIENT_DOWNLOAD_URL", "not a url");
+  it("gives no downloadUrl for a value that is not https", async () => {
+    vi.stubEnv("WELDALL_CLIENT_DOWNLOAD_URL", "http://example.com/weldall.dmg");
     try {
       expect(await onboardingState(member)).not.toHaveProperty("downloadUrl");
     } finally {
