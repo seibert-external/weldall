@@ -79,7 +79,6 @@ export default async function StartPage() {
     directoryMenu(user.email),
   ]);
   const usable = state.connectors.filter((connector) => connector.usable);
-  const usableProviders = [...new Set(usable.map((connector) => providerOf(connector.type)))];
   const configured = state.connectors.some((connector) => connector.enabled);
   // A working Atlassian MCP connector shows the allowlist entry exists.
   const requiredOpen = state.connectors.some((c) => c.enabled && c.allowlistOrigin && !c.inUse);
