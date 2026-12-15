@@ -79,7 +79,7 @@ Optional variables – leave both OpenBao variables unset if you do not use Open
 | `WELDALL_CLIENT_URL_SCHEME`   | URL scheme of the desktop client your people use, for "Open in client". Defaults to `weldall-desktop`. |
 | `WELDALL_CLIENT_DOWNLOAD_URL` | HTTPS link to where people download the Weldall app, shown on `/start`.                                |
 
-New people land on `/start` after signing in until nothing is left to do. It shows administrators which systems to connect and everyone how to install the Weldall app and connect their accounts. Afterwards everyone reaches it under "Get started" in the account menu. Without `WELDALL_CLIENT_DOWNLOAD_URL`, `/start` says "Your admin provides the Weldall app."
+New people land on `/start` after signing in until the Weldall app is signed in and one account is connected. It opens with example questions for the systems the person can use, shows the one next step, and lists the systems with their status. Administrators also get per-provider help with connecting, and on an empty instance a pointer to Connectors first. Afterwards everyone reaches it under "Get started" in the account menu. Without `WELDALL_CLIENT_DOWNLOAD_URL`, `/start` tells administrators that the download link is not configured and everyone else "Your admin provides the Weldall app."
 
 ## Generate the secrets
 

@@ -1596,145 +1596,177 @@
   .start-page {
     display: grid;
     gap: 1.5rem;
-    max-width: 44rem;
   }
 
   .start-intro h1 {
     margin: 0;
-    font-size: 1.5rem;
-    font-weight: var(--font-weight-semibold);
-    line-height: 1.3333;
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.08;
   }
 
   .start-intro p {
-    margin: 0.25rem 0 0;
+    margin: 0.5rem 0 0;
     color: var(--color-text-secondary);
+    font-size: 1rem;
   }
 
-  .start-steps {
+  /* The app is desktop-only, so phones get a pointer to the computer. */
+  .start-intro .start-mobile-note {
+    display: none;
+  }
+
+  .start-questions {
     display: grid;
-    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 1rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .start-step-head {
-    display: flex;
-    align-items: center;
+  .start-questions li > * {
+    display: grid;
+    height: 100%;
+    align-content: start;
+    justify-items: start;
     gap: 0.75rem;
   }
 
-  .start-step-head h2 {
-    flex: 1;
+  .start-question {
     margin: 0;
+    font-size: 1.125rem;
+    font-weight: var(--font-weight-medium);
+    letter-spacing: -0.01em;
+    line-height: 1.4;
+  }
+
+  .start-provider {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--color-text-secondary);
+    font-size: 0.75rem;
+  }
+
+  .start-systems .start-provider {
+    color: var(--color-text-primary);
+    font-size: 0.875rem;
+  }
+
+  .start-logo {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+  }
+
+  .start-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 1.5rem;
+  }
+
+  @media (max-width: 60rem) {
+    .start-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .start-card-title {
+    margin: 0 0 1.25rem;
     font-size: 1rem;
     font-weight: var(--font-weight-semibold);
   }
 
-  .start-page summary {
-    cursor: pointer;
+  .start-steps {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
     list-style: none;
   }
 
-  .start-page summary::-webkit-details-marker {
-    display: none;
+  .start-step {
+    display: grid;
+    grid-template-columns: 1.75rem minmax(0, 1fr);
+    gap: 0.75rem;
   }
 
-  .start-chevron {
-    display: inline-flex;
+  .start-step + .start-step {
+    border-top: 1px solid var(--color-border);
+    padding-top: 1rem;
+  }
+
+  .start-step h3 {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: var(--font-weight-medium);
+    line-height: 1.75rem;
+  }
+
+  .start-step[data-status="current"] h3 {
+    font-size: 1.125rem;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .start-step[data-status="done"] h3,
+  .start-step[data-status="coming"] h3 {
     color: var(--color-text-secondary);
-    transition: transform 150ms;
-  }
-
-  details[open] > summary .start-chevron {
-    transform: rotate(180deg);
   }
 
   .start-marker {
     display: inline-grid;
-    flex-shrink: 0;
     place-items: center;
     width: 1.75rem;
     height: 1.75rem;
     border-radius: var(--radius-full);
-    background: var(--color-accent);
-    color: var(--color-on-accent);
+    box-shadow: inset 0 0 0 1px var(--color-border);
+    color: var(--color-text-secondary);
     font-size: 0.8125rem;
     font-weight: var(--font-weight-semibold);
   }
 
-  .start-step[data-done] .start-marker {
+  .start-step[data-status="current"] .start-marker {
+    background: var(--color-accent);
+    box-shadow: none;
+    color: var(--color-on-accent);
+  }
+
+  .start-step[data-status="done"] .start-marker {
     background: var(--color-success-muted);
+    box-shadow: none;
     color: var(--color-success);
   }
 
-  .start-step[data-done] h2,
-  .start-done {
-    color: var(--color-text-secondary);
-  }
-
-  .start-done {
-    font-size: 0.75rem;
+  .start-step-body,
+  .start-help-body {
+    display: grid;
+    gap: 0.75rem;
+    font-size: 0.875rem;
   }
 
   .start-step-body {
-    display: grid;
-    gap: 0.75rem;
-    margin-top: 1rem;
-    padding-left: 2.5rem;
-    font-size: 0.875rem;
+    margin-top: 0.5rem;
+  }
+
+  .start-step-body p,
+  .start-help-body p {
+    margin: 0;
+    color: var(--color-text-secondary);
+  }
+
+  .start-page a:not([class]) {
+    color: var(--color-text-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   .start-hint {
     margin: 0;
     color: var(--color-text-secondary);
-  }
-
-  .start-rows {
-    display: grid;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .start-rows li {
-    display: grid;
-    gap: 0.5rem;
-    min-width: 0;
-    padding-block: 0.875rem;
-    border-top: 1px solid var(--color-border);
-  }
-
-  .start-rows li:first-child {
-    border-top: 0;
-    padding-top: 0;
-  }
-
-  .start-rows li:last-child {
-    padding-bottom: 0;
-  }
-
-  .start-row-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  .start-row-head strong {
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .start-rows + .start-actions {
-    margin-top: 0.5rem;
-  }
-
-  @media (max-width: 40rem) {
-    .start-step-body {
-      padding-left: 0;
-    }
+    font-size: 0.875rem;
   }
 
   .start-actions {
@@ -1743,68 +1775,111 @@
     gap: 0.5rem;
   }
 
-  .start-field {
-    display: grid;
-    gap: 0.25rem;
+  .start-copy-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
   }
 
-  .start-field span {
-    color: var(--color-text-secondary);
-    font-size: 0.75rem;
-  }
-
-  /* Values people paste elsewhere: one click selects the whole value. */
   .start-page code {
-    display: block;
-    width: fit-content;
-    max-width: 100%;
-    border: 1px solid var(--color-border);
     border-radius: var(--radius-element);
     background: var(--color-background-muted);
-    padding: 0.375rem 0.625rem;
+    padding: 0.125rem 0.375rem;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.8125rem;
     overflow-wrap: anywhere;
+  }
+
+  /* Values people paste elsewhere: one click selects the whole value. */
+  .start-copy-field code {
+    min-width: 0;
+    padding: 0.375rem 0.625rem;
     user-select: all;
   }
 
-  .start-more {
-    border-top: 1px solid var(--color-border);
-    padding-top: 0.875rem;
+  .start-copy svg {
+    width: 0.875rem;
+    height: 0.875rem;
   }
 
-  .start-more summary {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    font-weight: var(--font-weight-medium);
-  }
-
-  .start-more[open] summary {
-    margin-bottom: 0.875rem;
-  }
-
-  .start-more .start-actions {
-    margin-top: 0.25rem;
-  }
-
-  .start-prompts {
+  .start-systems {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-    gap: 0.5rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .start-page .start-prompts code {
-    width: auto;
-    height: 100%;
-    border-radius: var(--radius-container);
-    padding: 0.75rem 1rem;
-    font-family: inherit;
-    font-size: 0.875rem;
-    cursor: text;
+  .start-systems li {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+    padding-block: 0.875rem;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .start-systems li:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .start-systems li:last-child {
+    padding-bottom: 0;
+  }
+
+  .start-system-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .start-system-head strong {
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .start-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    font-size: 0.75rem;
+  }
+
+  .start-help summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    font-size: 0.75rem;
+    list-style: none;
+  }
+
+  .start-help summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .start-help[open] summary {
+    margin-bottom: 0.625rem;
+  }
+
+  .start-chevron {
+    display: inline-flex;
+    transition: transform 150ms;
+  }
+
+  .start-help[open] .start-chevron {
+    transform: rotate(180deg);
+  }
+
+  @media (max-width: 40rem) {
+    .start-intro .start-mobile-note {
+      display: block;
+      margin-top: 0.75rem;
+      color: var(--color-text-primary);
+      font-size: 0.875rem;
+    }
   }
 
   .skill-directory-empty {
