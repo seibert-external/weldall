@@ -79,13 +79,15 @@ describe("start page", () => {
     expect(html.match(/data-variant="primary"/g)?.length).toBe(1);
     expect(html).toContain(new URL(WELDALL_ISSUER).host);
     expect(html).toContain('aria-label="Copy instance address"');
-    expect(html).not.toContain("connect one account. One is enough");
+    // Later steps show what is coming, without a second primary button.
+    expect(html).toContain("connect one account. One is enough");
   });
 
   it("asks a signed-in person to connect one account", async () => {
     mocks.state = { ...base, clientSignedIn: true, connectors: [ms] };
     const html = await render();
     expect(html).toContain("In the app, open Connections and connect one account.");
+    expect(html).toContain('data-status="done" data-step="app"');
     expect(html).not.toContain("Download the Weldall app");
   });
 
@@ -142,7 +144,7 @@ describe("start page", () => {
     const html = await render();
     expect(html).toContain('data-status="prepared" data-step="systems"');
     // The Atlassian allowlist cannot be detected, so the step keeps its number.
-    expect(html).toMatch(/data-step="systems"><span class="start-marker" aria-hidden="true">1</);
+    expect(html).toMatch(/data-step="systems">.*?<span class="start-marker">1</);
     expect(html).toContain('data-status="current" data-step="app"');
     expect(html).toContain("accept for your organization");
     expect(html).toContain("Required, otherwise connecting fails.");

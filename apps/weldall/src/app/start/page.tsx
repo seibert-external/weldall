@@ -47,6 +47,8 @@ const setupDocs = "https://docs.weldall.ai/weldall-setup/";
 
 /** `prepared` is the admin step that cannot be checked off for sure but blocks nothing. */
 type Status = "done" | "prepared" | "current" | "coming";
+/** Only the current step's main action is a primary button. */
+type Variant = "primary" | "secondary";
 type Step = {
   key: string;
   title: string;
@@ -54,7 +56,7 @@ type Step = {
   prepared?: boolean;
   /** An action that is required but cannot be detected, such as the Atlassian allowlist. */
   requiredOpen?: boolean;
-  body?: ReactNode;
+  body: (variant: Variant) => ReactNode;
 };
 
 /**
@@ -94,7 +96,7 @@ export default async function StartPage() {
       done: false,
       prepared: configured,
       requiredOpen: state.connectors.some((c) => c.enabled && c.allowlistOrigin),
-      body: <SystemRows state={state} empty={!configured} />,
+      body: (variant) => <SystemRows state={state} empty={!configured} variant={variant} />,
     });
   }
   steps.push(
@@ -102,25 +104,26 @@ export default async function StartPage() {
       key: "app",
       title: "Install the app and sign in",
       done: state.clientSignedIn,
-      body: <AppStep state={state} />,
+      body: (variant) => <AppStep state={state} variant={variant} />,
     },
     {
       key: "connect",
       title: "Connect one account",
       done: usable.some((connector) => connector.connectedByMe),
-      body: usable.length ? (
-        <p>In the app, open Connections and connect one account. One is enough to try.</p>
-      ) : state.isAdmin ? (
-        <p>No system is available to you yet. Check who may use it in Connectors.</p>
-      ) : (
-        <p>Your admin is connecting your company&apos;s systems.</p>
-      ),
+      body: () =>
+        usable.length ? (
+          <p>In the app, open Connections and connect one account. One is enough to try.</p>
+        ) : state.isAdmin ? (
+          <p>No system is available to you yet. Check who may use it in Connectors.</p>
+        ) : (
+          <p>Your admin is connecting your company&apos;s systems.</p>
+        ),
     },
     {
       key: "ask",
       title: state.done ? "You're set" : "Ask your first question",
       done: false,
-      body: (
+      body: (variant) => (
         <>
           {usableProviders.length ? (
             <>
@@ -130,7 +133,7 @@ export default async function StartPage() {
           ) : null}
           {state.done ? (
             <div className="start-actions">
-              <Button href="/skills" label="Browse skills" variant="primary" />
+              <Button href="/skills" label="Browse skills" variant={variant} />
             </div>
           ) : null}
         </>
@@ -157,49 +160,33 @@ export default async function StartPage() {
               </p>
             )}
           </header>
-          <Card padding={6}>
-            <ol className="start-steps">
-              {steps.map((step, index) => {
-                const status = statusOf(step);
-                // The ask step previews its questions, muted, before it is reachable.
-                const showBody =
-                  status === "current" ||
-                  status === "prepared" ||
-                  (step.key === "ask" && status === "coming");
-                return (
-                  <li
-                    key={step.key}
-                    className="start-step"
-                    data-status={status}
-                    data-step={step.key}
-                  >
-                    <span className="start-marker" aria-hidden="true">
-                      {status === "done" ||
-                      (status === "prepared" && !step.requiredOpen) ||
-                      (state.done && status === "current") ? (
-                        <Icon icon="check" size="sm" />
-                      ) : (
-                        index + 1
-                      )}
-                    </span>
-                    <div className="start-step-content">
+          <ol className="start-steps">
+            {steps.map((step, index) => {
+              const status = statusOf(step);
+              const checked =
+                status === "done" ||
+                (status === "prepared" && !step.requiredOpen) ||
+                (state.done && status === "current");
+              return (
+                <li key={step.key} data-status={status} data-step={step.key}>
+                  <Card padding={5}>
+                    <div className="start-step-head">
+                      <span className="start-marker" data-checked={checked ? "" : undefined}>
+                        {checked ? <Icon icon="check" size="sm" /> : index + 1}
+                      </span>
                       <h2>{step.title}</h2>
-                      {showBody && step.body ? (
-                        <div className="start-step-body">{step.body}</div>
-                      ) : step.key === "app" &&
-                        status === "coming" &&
-                        state.isAdmin &&
-                        !state.downloadUrl ? (
-                        <div className="start-step-body">
-                          <DownloadNotConfigured />
-                        </div>
-                      ) : null}
+                      {status === "done" ? <span className="start-done">Done</span> : null}
                     </div>
-                  </li>
-                );
-              })}
-            </ol>
-          </Card>
+                    {status === "done" ? null : (
+                      <div className="start-step-body">
+                        {step.body(status === "current" ? "primary" : "secondary")}
+                      </div>
+                    )}
+                  </Card>
+                </li>
+              );
+            })}
+          </ol>
         </div>
       </main>
     </div>
@@ -207,7 +194,15 @@ export default async function StartPage() {
 }
 
 /** One row per system with the one thing an admin does about it. */
-function SystemRows({ state, empty }: { state: OnboardingState; empty: boolean }) {
+function SystemRows({
+  state,
+  empty,
+  variant,
+}: {
+  state: OnboardingState;
+  empty: boolean;
+  variant: Variant;
+}) {
   return (
     <>
       {empty ? (
@@ -266,7 +261,7 @@ function SystemRows({ state, empty }: { state: OnboardingState; empty: boolean }
       </ul>
       {empty ? (
         <div className="start-actions">
-          <Button href="/admin/connectors" label="Set up in Connectors" variant="primary" />
+          <Button href="/admin/connectors" label="Set up in Connectors" variant={variant} />
         </div>
       ) : null}
     </>
@@ -306,7 +301,7 @@ function AtlassianAllowlist({ origin }: { origin: string }) {
   );
 }
 
-function AppStep({ state }: { state: OnboardingState }) {
+function AppStep({ state, variant }: { state: OnboardingState; variant: Variant }) {
   const host = new URL(WELDALL_ISSUER).host;
   return (
     <>
@@ -316,7 +311,7 @@ function AppStep({ state }: { state: OnboardingState }) {
             href={state.downloadUrl}
             label="Download the Weldall app"
             rel="noopener noreferrer"
-            variant="primary"
+            variant={variant}
           />
         </div>
       ) : state.isAdmin ? (

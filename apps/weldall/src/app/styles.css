@@ -1596,7 +1596,7 @@
   .start-page {
     display: grid;
     gap: 1.5rem;
-    max-width: 64rem;
+    max-width: 48rem;
   }
 
   .start-intro h1 {
@@ -1645,10 +1645,6 @@
     line-height: 1.4;
   }
 
-  .start-step[data-step="ask"][data-status="coming"] .start-step-body {
-    opacity: 0.55;
-  }
-
   .start-provider {
     display: inline-flex;
     align-items: center;
@@ -1670,85 +1666,70 @@
 
   .start-steps {
     display: grid;
-    gap: 1rem;
+    gap: 0.75rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .start-step {
-    display: grid;
-    grid-template-columns: 1.75rem minmax(0, 1fr);
+  .start-step-head {
+    display: flex;
+    align-items: center;
     gap: 0.75rem;
   }
 
-  .start-step + .start-step {
-    border-top: 1px solid var(--color-border);
-    padding-top: 1rem;
-  }
-
-  .start-step h2 {
+  .start-step-head h2 {
+    flex: 1;
     margin: 0;
-    font-size: 0.875rem;
-    font-weight: var(--font-weight-medium);
-    line-height: 1.75rem;
-  }
-
-  .start-step[data-status="current"] h2 {
-    font-size: 1.125rem;
+    font-size: 1rem;
     font-weight: var(--font-weight-semibold);
   }
 
-  .start-step[data-status="done"] h2,
-  .start-step[data-status="coming"] h2 {
+  [data-status="done"] .start-step-head h2,
+  .start-done {
     color: var(--color-text-secondary);
   }
 
+  .start-done {
+    font-size: 0.75rem;
+  }
+
+  /* One marker style for every step; a check replaces the number once it is done. */
   .start-marker {
     display: inline-grid;
+    flex-shrink: 0;
     place-items: center;
     width: 1.75rem;
     height: 1.75rem;
     border-radius: var(--radius-full);
-    box-shadow: inset 0 0 0 1px var(--color-border);
-    color: var(--color-text-secondary);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
     font-size: 0.8125rem;
     font-weight: var(--font-weight-semibold);
   }
 
-  .start-step[data-status="current"] .start-marker {
-    background: var(--color-accent);
-    box-shadow: none;
-    color: var(--color-on-accent);
-  }
-
-  .start-step[data-status="prepared"] h2 {
-    font-size: 1.125rem;
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .start-step[data-status="prepared"] .start-marker {
-    background: var(--color-background-muted);
-    box-shadow: none;
-    color: var(--color-text-primary);
-  }
-
-  .start-step[data-status="done"] .start-marker {
+  .start-marker[data-checked] {
     background: var(--color-success-muted);
-    box-shadow: none;
     color: var(--color-success);
   }
 
   .start-step-body {
     display: grid;
     gap: 0.75rem;
-    margin-top: 0.5rem;
+    margin-top: 1rem;
+    padding-left: 2.5rem;
     font-size: 0.875rem;
   }
 
   .start-step-body p {
     margin: 0;
     color: var(--color-text-secondary);
+  }
+
+  @media (max-width: 40rem) {
+    .start-step-body {
+      padding-left: 0;
+    }
   }
 
   .start-page a:not([class]) {
