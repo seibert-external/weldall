@@ -85,8 +85,10 @@ async function readSecret({
   });
 }
 /** Callback routing is fixed by the reviewed provider discriminator, never caller input. */
+export const connectorCallbackUrl = (providerType: string) =>
+  `${WELDALL_ISSUER}/api/connectors/${providerType}/callback`;
 const buildCallbackUrl = (connector: Connector) =>
-  `${WELDALL_ISSUER}/api/connectors/${getConnectorProvider(connector.providerType).type}/callback`;
+  connectorCallbackUrl(getConnectorProvider(connector.providerType).type);
 /** Serializes opaque provider objects without teaching persistence their internal shape. */
 const serializeProviderJson = (value: object): Prisma.InputJsonObject =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonObject;
