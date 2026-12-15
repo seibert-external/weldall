@@ -13,7 +13,7 @@ import {
   type SkillMcpDependency,
 } from "@weldall/sdk/mcp";
 import type { ConnectorConfig } from "../connectors/contracts";
-import { buildConnectorState } from "../connectors/configuration";
+import { buildConnectorState, tokenHoldingAttemptStatuses } from "../connectors/configuration";
 import { connectorScopeInclude } from "../connectors/access";
 import { getConnectorProvider } from "../connectors/registry";
 import {
@@ -371,9 +371,11 @@ export async function loadPlanningState({
     ]);
   const connectors = await tx.connector.findMany({
     include: {
-      // Attempts without a payload do not block, as in saveConnectorConfiguration.
       _count: {
-        select: { connections: true, attempts: { where: { payloadId: { not: null } } } },
+        select: {
+          connections: true,
+          attempts: { where: { status: { in: tokenHoldingAttemptStatuses } } },
+        },
       },
       ...connectorScopeInclude,
     },

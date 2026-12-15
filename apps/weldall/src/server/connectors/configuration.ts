@@ -102,6 +102,13 @@ export function readConnectorSecrets(connector: Connector) {
   }
 }
 
+/**
+ * Attempt statuses in which a code exchange is in flight or tokens of the OAuth client may exist.
+ * Only these block a changed OAuth client. The version bump makes every other unfinished attempt
+ * stale.
+ */
+export const tokenHoldingAttemptStatuses = ["PROCESSING", "NEEDS_REVOCATION", "REVOCATION_PENDING"];
+
 /** Shared UI/IaC write path: identity and envelope provider cannot change after creation. */
 export async function saveConnectorConfiguration({
   tx,
@@ -148,14 +155,12 @@ export async function saveConnectorConfiguration({
     provider.getConfigurationIdentity(current.providerConfig) !==
       provider.getConfigurationIdentity(providerConfig),
   );
-  // Only attempts that still hold a payload block. The others never reached the OAuth client or
-  // are finished, and the version bump makes the unfinished ones stale.
   if (
     current &&
     clientIdChanged &&
     ((await tx.connection.count({ where: { connectorId: current.id } })) ||
       (await tx.connectionAuthorization.count({
-        where: { connectorId: current.id, payloadId: { not: null } },
+        where: { connectorId: current.id, status: { in: tokenHoldingAttemptStatuses } },
       })))
   )
     throw new ConnectorError(
@@ -238,8 +243,8 @@ export async function saveConnectorConfiguration({
         },
         include: connectorScopeInclude,
       });
-  // A new server or OAuth client needs a new registration. No connection or attempt that still
-  // holds a payload uses the old one.
+  // A new server or OAuth client needs a new registration. No connection uses the old one and no
+  // attempt can still complete with it.
   if (clientIdChanged)
     await tx.connectorRegistration.deleteMany({ where: { connectorId: row.id } });
   await writeConnectorAuditLog({

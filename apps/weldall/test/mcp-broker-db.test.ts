@@ -1151,5 +1151,97 @@ describe.skipIf(!approved)(
         network.fetch.mockImplementation(previous);
       }
     });
+    it("lets an administrator correct the OAuth client while a sign-in waits at the provider", async () => {
+      const issuer = "https://auth.example.com";
+      const value = {
+        key: `${prefix}-typo`,
+        name: "Any MCP server",
+        type: "mcp",
+        enabled: true,
+        envelopeProvider: "LOCAL_ENV",
+        requiredScopes: [],
+        provider: {
+          url: "https://mcp.example.com/mcp",
+          scopes: [],
+          clientId: "mistyped-client",
+          authorizationServer: issuer,
+        },
+      };
+      const withClient = (clientId: string) => ({
+        ...value,
+        provider: { ...value.provider, clientId },
+      });
+      const save = (clientId: string, current?: { id: string; version: number }) =>
+        transaction((tx) =>
+          saveConnectorConfiguration({
+            tx,
+            value: withClient(clientId),
+            id: current?.id,
+            expectedVersion: current?.version ?? null,
+            actor,
+          }),
+        );
+      const blockers = async (clientId: string) =>
+        (
+          await planIac({
+            apiVersion: "weldall.dev/v1",
+            workspace: { id: randomUUID(), name: value.key, issuer: "https://weldall.example.com" },
+            connectors: { typo: withClient(clientId) },
+          })
+        ).blockers;
+      const inUse = expect.objectContaining({ code: "CLIENT_IN_USE" });
+      const connector = await save("mistyped-client");
+      const previous = network.fetch.getMockImplementation()!;
+      let tokenRequests = 0;
+      network.fetch.mockImplementation(async (target) => {
+        if (String(target) === `${issuer}/.well-known/oauth-authorization-server`)
+          return Response.json({
+            issuer,
+            authorization_endpoint: `${issuer}/authorize`,
+            token_endpoint: `${issuer}/token`,
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+          });
+        if (String(target) === `${issuer}/token`) tokenRequests++;
+        return new Response(null, { status: 404 });
+      });
+      try {
+        const attempt = await startConnection({
+          actor,
+          input: { connector: value.key, name: value.key },
+        });
+        const { url } = await submitScopeSelection({
+          actor,
+          id: attempt.id,
+          selection: { scopes: [] },
+        });
+        const waiting = await db.connectionAuthorization.findUniqueOrThrow({
+          where: { id: attempt.id },
+        });
+        expect(waiting.status).toBe("AUTHORIZING");
+        encryptedIds.push(waiting.payloadId!);
+        expect(await blockers("right-client")).not.toContainEqual(inUse);
+        const corrected = await save("right-client", connector);
+        await expect(
+          completeConnection({
+            browser: actor,
+            state: new URL(url).searchParams.get("state")!,
+            code: "code",
+            cancelled: false,
+            callbackPath: `/api/connectors/mcp/callback/${value.key}`,
+          }),
+        ).rejects.toMatchObject({ code: "stale_attempt" });
+        expect(tokenRequests).toBe(0);
+        // Once tokens of the client may exist, the attempt holds the client in place.
+        await db.connectionAuthorization.update({
+          where: { id: attempt.id },
+          data: { status: "NEEDS_REVOCATION" },
+        });
+        expect(await blockers("third-client")).toContainEqual(inUse);
+        await expect(save("third-client", corrected)).rejects.toMatchObject({ code: "in_use" });
+      } finally {
+        network.fetch.mockImplementation(previous);
+      }
+    });
   },
 );
