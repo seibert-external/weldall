@@ -31,8 +31,7 @@ export async function authorizeConnectionUse<T>(input: {
   signal: AbortSignal;
   /**
    * The caller dispatches once, within this HTTP request (the proxy). assertCurrent then rereads
-   * the connection with this request's membership and keeps the grant checked here. MCP leaves it
-   * unset: its dispatches can come long after authorization.
+   * the connection with this request's membership and keeps the grant checked here.
    */
   sameRequest?: boolean;
   /** For a leased actor, returns the index of the lease call the request matched. */
