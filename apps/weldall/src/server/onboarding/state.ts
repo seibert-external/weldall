@@ -1,9 +1,16 @@
+import { randomUUID } from "node:crypto";
 import { db } from "@weldall/db";
 import { isAdminEmail } from "../admin/service";
 import { listManagedConnectorConfiguration } from "../connectors/configuration";
-import { connectorCallbackUrl } from "../connectors/core/connections";
+import {
+  connectorCallbackUrl,
+  listAccessibleConnections,
+  listConnectors,
+} from "../connectors/core/connections";
 import { httpsHref } from "../apps/href";
 import type { ConnectorConfig } from "../connectors/contracts";
+import { microsoftAdminConsentUrl } from "../connectors/providers/microsoft/urls";
+import { effectiveScopesRequiringSystemScopeFor } from "../policy/resources";
 import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../oauth/constants";
 
 export type ProviderType = ConnectorConfig["type"];
@@ -35,38 +42,59 @@ export async function onboardingState(user: {
   id: string;
   email: string;
 }): Promise<OnboardingState> {
-  const [isAdmin, { connectors: configured }, clientSignedIn] = await Promise.all([
+  const [isAdmin, clientSignedIn, scopeKeys] = await Promise.all([
     isAdminEmail(user.email),
-    listManagedConnectorConfiguration(),
     db.oauthRefreshToken
       .count({ where: { userId: user.id, clientId: WELDALL_CLIENT_ID, revoked: null } })
       .then((count) => count > 0),
+    effectiveScopesRequiringSystemScopeFor({
+      email: user.email,
+      requiredSystemScope: "weldall:login",
+    }),
   ]);
-  const ready = await db.connection.findMany({
-    where: {
-      connectorId: { in: configured.map((connector) => connector.id) },
-      enabled: true,
-      credentialId: { not: null },
-      status: "READY",
-    },
-    select: { connectorId: true, ownerId: true },
-  });
 
-  const connectors = configured.map(({ id, config }) => {
-    const connections = ready.filter((connection) => connection.connectorId === id);
-    const connectedByMe = connections.some((connection) => connection.ownerId === user.id);
-    const base = { key: config.key, name: config.name, type: config.type, enabled: config.enabled };
-    if (!isAdmin) return { ...base, connectedByMe };
-    return {
-      ...base,
-      inUse: connections.length > 0,
-      connectedByMe,
+  // What the person may use, with the same rules the connector routes apply: required scopes,
+  // enabled connectors and connections, and shared connections they may use.
+  const actor = { type: "user" as const, id: user.id, email: user.email, requestId: randomUUID() };
+  const usable = scopeKeys ? await listConnectors({ ...actor, scopeKeys }) : [];
+  const connectedKeys = new Set<string>();
+  for (const { key } of usable) {
+    const connections = await listAccessibleConnections({ ...actor, scopeKeys: scopeKeys! }, key);
+    if (connections.some((connection) => connection.readiness === "READY")) connectedKeys.add(key);
+  }
+  const usableForMe = usable.map(({ key, name, type }) => ({
+    key,
+    name,
+    type: type as ProviderType,
+    enabled: true,
+    connectedByMe: connectedKeys.has(key),
+  }));
+
+  let connectors: OnboardingState["connectors"] = usableForMe;
+  if (isAdmin) {
+    const { connectors: configured } = await listManagedConnectorConfiguration();
+    const ready = await db.connection.findMany({
+      where: {
+        connectorId: { in: configured.map((connector) => connector.id) },
+        enabled: true,
+        credentialId: { not: null },
+        status: "READY",
+      },
+      select: { connectorId: true },
+    });
+    connectors = configured.map(({ id, config }) => ({
+      key: config.key,
+      name: config.name,
+      type: config.type,
+      enabled: config.enabled,
+      inUse: ready.some((connection) => connection.connectorId === id),
+      connectedByMe: connectedKeys.has(config.key),
       ...(config.type === "microsoft" && {
-        adminConsentUrl: `https://login.microsoftonline.com/${config.provider.tenantId}/adminconsent?client_id=${config.provider.clientId}`,
+        adminConsentUrl: microsoftAdminConsentUrl(config.provider),
       }),
       ...(config.type === "atlassian-mcp" && { allowlistOrigin: `${WELDALL_ISSUER}/**` }),
-    };
-  });
+    }));
+  }
 
   const present = new Set<ProviderType>(connectors.map((connector) => connector.type));
   if (atlassianTypes.some((type) => present.has(type))) {
@@ -79,13 +107,12 @@ export async function onboardingState(user: {
     : [];
 
   const downloadUrl = httpsHref(process.env.WELDALL_CLIENT_DOWNLOAD_URL);
-  const enabled = connectors.filter((connector) => connector.enabled);
   return {
     isAdmin,
     connectors,
     missingProviders,
     clientSignedIn,
     ...(downloadUrl && { downloadUrl }),
-    done: clientSignedIn && enabled.length > 0 && enabled.every((c) => c.connectedByMe),
+    done: clientSignedIn && usableForMe.some((c) => c.connectedByMe),
   };
 }

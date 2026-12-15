@@ -1,18 +1,29 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { db, ensureSystemScopes } from "@weldall/db";
+import { requiredScopes } from "../src/server/connectors/providers/microsoft/setup";
+import { LOGIN_SCOPE_KEY, db, ensureSystemScopes } from "@weldall/db";
 import { ADMIN_SCOPE_KEY } from "../src/server/admin/service";
 import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../src/server/oauth/constants";
 
 // The shared test database may hold connectors of other suites; only this run's are visible.
+const managedList = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("../src/server/connectors/configuration", async (original) => {
   const actual = await original<typeof import("../src/server/connectors/configuration")>();
   return {
     ...actual,
     listManagedConnectorConfiguration: async () => {
+      managedList.calls += 1;
       const { connectors } = await actual.listManagedConnectorConfiguration();
       return { connectors: connectors.filter((c) => c.config.key.startsWith(prefix)) };
     },
+  };
+});
+vi.mock("../src/server/connectors/core/connections", async (original) => {
+  const actual = await original<typeof import("../src/server/connectors/core/connections")>();
+  return {
+    ...actual,
+    listConnectors: async (...args: Parameters<typeof actual.listConnectors>) =>
+      (await actual.listConnectors(...args)).filter((c) => c.key.startsWith(prefix)),
   };
 });
 import { onboardingState } from "../src/server/onboarding/state";
@@ -66,7 +77,7 @@ async function addAtlassian(providerType: "atlassian-mcp" | "atlassian") {
     },
   });
 }
-async function connect(connectorId: string, ownerId: string) {
+async function connect(connectorId: string, ownerId: string, shared?: { scopeId: string }) {
   const credential = await db.encryptedValue.create({
     data: {
       provider: "LOCAL_ENV",
@@ -84,9 +95,14 @@ async function connect(connectorId: string, ownerId: string) {
       name: randomUUID(),
       accountId: "account",
       accountName: "account",
-      providerSelection: {},
-      providerGrant: {},
+      providerSelection: { scopes: ["Mail.Send"] },
+      providerGrant: { scopes: [...requiredScopes, "Mail.Send"] },
       credentialId: credential.id,
+      ...(shared && {
+        accessMode: "SCOPED" as const,
+        key: `${prefix}-shared`,
+        useScopes: { create: { scopeId: shared.scopeId } },
+      }),
     },
   });
 }
@@ -104,6 +120,8 @@ async function signIn(userId: string, revoked: Date | null = null) {
   });
 }
 
+let loginScopeId = "";
+
 beforeAll(async () => {
   await ensureSystemScopes(db, prefix);
   await db.user.createMany({
@@ -115,14 +133,33 @@ beforeAll(async () => {
     })),
   });
   const adminScope = await db.scope.findUniqueOrThrow({ where: { key: ADMIN_SCOPE_KEY } });
+  loginScopeId = (await db.scope.findUniqueOrThrow({ where: { key: LOGIN_SCOPE_KEY } })).id;
+  const grant = (scopeId: string) => ({
+    create: { id: randomUUID(), scopeId, createdBy: prefix },
+  });
   await db.emailScopeAssignment.create({
     data: {
       normalizedEmail: admin.email,
       createdBy: prefix,
       updatedBy: prefix,
-      grants: { create: { id: randomUUID(), scopeId: adminScope.id, createdBy: prefix } },
+      grants: {
+        create: [adminScope.id, loginScopeId].map((scopeId) => ({
+          id: randomUUID(),
+          scopeId,
+          createdBy: prefix,
+        })),
+      },
     },
   });
+  for (const { email } of [member, colleague])
+    await db.emailScopeAssignment.create({
+      data: {
+        normalizedEmail: email,
+        createdBy: prefix,
+        updatedBy: prefix,
+        grants: grant(loginScopeId),
+      },
+    });
 });
 
 async function cleanup() {
@@ -136,7 +173,9 @@ beforeEach(cleanup);
 
 afterAll(async () => {
   await cleanup();
-  await db.emailScopeAssignment.deleteMany({ where: { normalizedEmail: admin.email } });
+  await db.emailScopeAssignment.deleteMany({
+    where: { normalizedEmail: { startsWith: prefix } },
+  });
   await db.auditEvent.deleteMany({ where: { actorId: { startsWith: prefix } } });
   await db.user.deleteMany({ where: { id: { startsWith: prefix } } });
 });
@@ -220,8 +259,9 @@ describe("onboarding state", () => {
     expect((await onboardingState(member)).clientSignedIn).toBe(true);
   });
 
-  it("is done once the client is signed in and every enabled connector is connected by me", async () => {
+  it("is done once the client is signed in and one usable connector is connected by me", async () => {
     const microsoft = await addMicrosoft();
+    await addAtlassian("atlassian-mcp");
     await signIn(member.id);
     expect((await onboardingState(member)).done).toBe(false);
     await connect(microsoft.id, member.id);
@@ -231,6 +271,42 @@ describe("onboarding state", () => {
   it("is not done without any enabled connector", async () => {
     await signIn(member.id);
     expect((await onboardingState(member)).done).toBe(false);
+  });
+
+  it("leaves out a connector whose required scope the person lacks", async () => {
+    const microsoft = await addMicrosoft();
+    const atlassian = await addAtlassian("atlassian-mcp");
+    const required = await db.scope.create({
+      data: { key: `${prefix}:required`, description: "x", createdBy: prefix, updatedBy: prefix },
+    });
+    await db.connectorRequiredScope.create({
+      data: { connectorId: atlassian.id, scopeId: required.id },
+    });
+    await signIn(member.id);
+    await connect(microsoft.id, member.id);
+    const state = await onboardingState(member);
+    expect(state.connectors.map((c) => c.key)).toEqual([`${prefix}-microsoft`]);
+    expect(state.done).toBe(true);
+    await db.connectorRequiredScope.deleteMany({ where: { scopeId: required.id } });
+    await db.scope.delete({ where: { id: required.id } });
+  });
+
+  it("counts a ready shared connection the person may use as connected", async () => {
+    const microsoft = await addMicrosoft();
+    await connect(microsoft.id, colleague.id, { scopeId: loginScopeId });
+    await signIn(member.id);
+    const state = await onboardingState(member);
+    expect(state.connectors[0]).toMatchObject({ connectedByMe: true });
+    expect(state.done).toBe(true);
+  });
+
+  it("does not read the managed configuration for a non-administrator", async () => {
+    await addMicrosoft();
+    managedList.calls = 0;
+    await onboardingState(member);
+    expect(managedList.calls).toBe(0);
+    await onboardingState(admin);
+    expect(managedList.calls).toBe(1);
   });
 });
 

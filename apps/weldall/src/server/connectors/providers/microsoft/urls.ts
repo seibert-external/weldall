@@ -65,3 +65,14 @@ export function resolveMicrosoftUpstreamUrl({
     );
   return url as ProviderUpstreamUrl;
 }
+
+/** Where a tenant administrator grants the app's permissions for the whole organization. */
+export function microsoftAdminConsentUrl({
+  tenantId,
+  clientId,
+}: {
+  tenantId: string;
+  clientId: string;
+}) {
+  return `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/adminconsent?client_id=${encodeURIComponent(clientId)}`;
+}
