@@ -559,10 +559,14 @@ test("denies CLI login without weldall:login while preserving browser authentica
     "the weldall:login scope must be assigned to your account",
   );
 
+  // Without a connected app and connection, "/" leads to the onboarding steps.
   await page.goto("https://weldall.seibert.localdev/");
-  // The skill directory moved from "/" to "/skills" and its "Skill directory"
-  // heading was replaced by the "Available skills" region (see 92b4949). Assert
-  // the region and allow generous time for the route to cold-compile in CI.
+  await expect(page.getByRole("heading", { name: "Get started", level: 1 })).toBeVisible({
+    timeout: 60_000,
+  });
+
+  // Allow generous time for the route to cold-compile in CI.
+  await page.goto("https://weldall.seibert.localdev/skills");
   await expect(page.getByRole("region", { name: "Available skills" })).toBeVisible({
     timeout: 60_000,
   });
