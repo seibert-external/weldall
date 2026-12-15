@@ -81,12 +81,14 @@ export default async function StartPage() {
   const usable = state.connectors.filter((connector) => connector.usable);
   const usableProviders = [...new Set(usable.map((connector) => providerOf(connector.type)))];
   const configured = state.connectors.some((connector) => connector.enabled);
-  const requiredOpen = state.connectors.some((c) => c.enabled && c.allowlistOrigin);
+  // A working Atlassian MCP connector shows the allowlist entry exists.
+  const requiredOpen = state.connectors.some((c) => c.enabled && c.allowlistOrigin && !c.inUse);
+  // Only systems the instance has: for non-admins these are the usable ones.
   const topics = [
     ...new Set(
-      (usableProviders.length ? usableProviders : (["microsoft", "atlassian"] as const)).flatMap(
-        (provider) => providers[provider].topics,
-      ),
+      state.connectors
+        .filter((connector) => connector.enabled)
+        .flatMap((connector) => providers[providerOf(connector.type)].topics),
     ),
   ];
 
@@ -143,7 +145,10 @@ export default async function StartPage() {
         <div className="start-page">
           <header className="start-intro">
             <h1>Get started with Weldall</h1>
-            <p>Ask Weldall about your own {joinList(topics)}, right from the desktop app.</p>
+            <p>
+              Ask Weldall about your own {topics.length ? joinList(topics) : "systems"}, right from
+              the desktop app.
+            </p>
             {state.done ? null : (
               <p className="start-mobile-note">
                 The Weldall app runs on your computer, so the next steps happen there.
@@ -234,7 +239,7 @@ function SystemRows({
                   variant="secondary"
                 />
               </div>
-            ) : connector.allowlistOrigin ? (
+            ) : connector.allowlistOrigin && !connector.inUse ? (
               <AtlassianAllowlist origin={connector.allowlistOrigin} />
             ) : (
               <div className="start-system-action">
@@ -332,22 +337,16 @@ function AppStep({ state, variant }: { state: OnboardingState; variant: Variant 
           />
         </div>
       ) : state.isAdmin ? (
-        <DownloadNotConfigured />
+        <p>
+          The download link is not configured. Set <code>WELDALL_CLIENT_DOWNLOAD_URL</code> as
+          described in the <a href={setupDocs}>setup guide</a>.
+        </p>
       ) : (
         <p>Your admin provides the Weldall app.</p>
       )}
       <p>Open the app, enter this instance address and sign in with your work account.</p>
       <CopyField label="instance address" value={host} />
     </>
-  );
-}
-
-function DownloadNotConfigured() {
-  return (
-    <p>
-      The download link is not configured. Set <code>WELDALL_CLIENT_DOWNLOAD_URL</code> as described
-      in the <a href={setupDocs}>setup guide</a>.
-    </p>
   );
 }
 
@@ -370,7 +369,7 @@ function ChatPreview({ provider, variant }: { provider: Provider; variant: Varia
           <ProviderLogo provider={provider} />
           {label}
         </span>
-        <p className="start-chat-bubble">{question}</p>
+        <div className="start-chat-bubble">{question}</div>
       </div>
       <div className="start-actions">
         <CopyValue

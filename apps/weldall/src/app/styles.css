@@ -1601,11 +1601,6 @@
     margin-inline: auto;
   }
 
-  .start-page .start-intro h1 {
-    font-size: 1.5rem;
-    letter-spacing: -0.015em;
-  }
-
   .start-chat {
     display: grid;
     justify-items: start;
@@ -1618,19 +1613,15 @@
     border-radius: var(--radius-container) var(--radius-container) var(--radius-container) 0.25rem;
     background: var(--color-background-muted);
     padding: 1rem 1.25rem;
-  }
-
-  .start-step-body .start-chat-bubble {
-    color: var(--color-text-primary);
     font-size: 1.0625rem;
     line-height: 1.5;
   }
 
   .start-intro h1 {
     margin: 0;
-    font-size: clamp(1.5rem, 3vw, 2rem);
+    font-size: 1.5rem;
     font-weight: 600;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.015em;
     line-height: 1.15;
   }
 
@@ -1754,11 +1745,6 @@
     min-width: 0;
     padding: 0.375rem 0.625rem;
     user-select: all;
-  }
-
-  .start-copy svg {
-    width: 0.875rem;
-    height: 0.875rem;
   }
 
   .start-provider {

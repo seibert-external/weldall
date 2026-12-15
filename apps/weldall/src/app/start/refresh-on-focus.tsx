@@ -7,15 +7,9 @@ import { useRouter } from "next/navigation";
 export function RefreshOnFocus() {
   const router = useRouter();
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") router.refresh();
-    };
+    const refresh = () => router.refresh();
     window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-    };
+    return () => window.removeEventListener("focus", refresh);
   }, [router]);
   return null;
 }

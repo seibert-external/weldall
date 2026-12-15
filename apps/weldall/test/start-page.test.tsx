@@ -160,6 +160,37 @@ describe("start page", () => {
     expect(html).not.toContain("Set up in Connectors");
   });
 
+  it("checks the prepare step once the Atlassian MCP connector is in use", async () => {
+    mocks.state = {
+      ...base,
+      isAdmin: true,
+      connectors: [
+        {
+          ...ms,
+          key: "at",
+          name: "Atlassian",
+          type: "atlassian-mcp",
+          inUse: true,
+          allowlistOrigin: "https://w.example.com/**",
+        },
+      ],
+    };
+    const html = await render();
+    expect(html).not.toContain(">Required<");
+    expect(html).not.toContain("https://w.example.com/**");
+    expect(html).not.toMatch(/data-step="systems">.*?<details class="start-row" open="">/);
+    expect(html).toMatch(
+      /data-step="systems">.*?class="start-marker" aria-hidden="true"><span class="astryx-icon/,
+    );
+  });
+
+  it("names no system in the intro when none is configured", async () => {
+    mocks.state = { ...base, isAdmin: true };
+    const html = await render();
+    expect(html).toContain("Ask Weldall about your own systems,");
+    expect(html).not.toContain("Confluence");
+  });
+
   it("hides admin rows from a non-admin and says the admin provides the app", async () => {
     mocks.state = { ...base, connectors: [ms] };
     const html = await render();
