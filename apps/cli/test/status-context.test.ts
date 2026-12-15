@@ -91,6 +91,12 @@ describe("status JSON organization context", () => {
     );
   });
 
+  it("does not wait for connectors or connections", async () => {
+    await runStatus();
+    expect(connections.listConnectors).not.toHaveBeenCalled();
+    expect(connections.listConnections).not.toHaveBeenCalled();
+  });
+
   it("distinguishes an explicitly empty configuration from failed loading", async () => {
     vi.mocked(settings.getCliAppendix).mockResolvedValue("");
     await runStatus();

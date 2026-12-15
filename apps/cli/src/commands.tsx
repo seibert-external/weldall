@@ -334,13 +334,16 @@ export const statusCommand = define({
   examples: "weldall status\nweldall status --json",
   run: async (context) => {
     const config = await resolveWeldallConfig();
+    // Connectors and connections only refresh the header cache, which their own commands keep
+    // current. Machine callers (each new Goose chat) would otherwise wait seconds for them.
+    const refreshConnectors = !context.values.json;
     const [identity, scopedPermissions, appendix, connectors, connections, policy] =
       await Promise.all([
         whoAmI(config),
         listScopesWithSubject(config),
         getCliAppendix(config).catch(() => undefined),
-        listConnectors(config).catch(() => undefined),
-        listConnections(config).catch(() => undefined),
+        refreshConnectors ? listConnectors(config).catch(() => undefined) : undefined,
+        refreshConnectors ? listConnections(config).catch(() => undefined) : undefined,
         // Older servers have no policy endpoint; status must keep working against them.
         getClientPolicyWithSubject(config).catch(() => undefined),
       ]);
