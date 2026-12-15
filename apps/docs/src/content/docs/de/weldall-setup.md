@@ -79,7 +79,7 @@ Optionale Variablen – wenn du OpenBao nicht nutzt, lass die beiden OpenBao-Var
 | `WELDALL_CLIENT_URL_SCHEME`   | URL-Schema des Desktop-Clients, den eure Leute nutzen, für „Open in client“. Standard ist `weldall-desktop`. |
 | `WELDALL_CLIENT_DOWNLOAD_URL` | HTTPS-Link, unter dem Leute die Weldall-App herunterladen, angezeigt auf `/start`.                           |
 
-Neue Personen landen nach der Anmeldung auf `/start`, bis die Weldall-App angemeldet und ein Konto verbunden ist. Administratoren bereiten zuerst ihre Systeme vor, mit einer Aktion je Anbieter, etwa die Domain bei Atlassian freigeben oder einen fehlenden Anbieter in Connectors einrichten. Danach installieren alle die App, verbinden ein Konto und stellen eine erste Frage, als Beispiel für ein System, das sie nutzen dürfen. Die Seite aktualisiert sich, wenn man aus der App zu ihr zurückkehrt. Danach erreichen alle sie über "Get started" im Kontomenü. Ohne `WELDALL_CLIENT_DOWNLOAD_URL` sagt `/start` Administratoren, dass der Download-Link nicht konfiguriert ist, und allen anderen "Your admin provides the Weldall app."
+Neue Personen landen nach der Anmeldung auf `/start`, bis die Weldall-App angemeldet und ein Konto verbunden ist; Administratoren bereiten dort zuerst ihre Systeme vor, und alle erreichen die Seite später über "Get started" im Kontomenü. Ohne `WELDALL_CLIENT_DOWNLOAD_URL` sagt `/start` Administratoren, dass der Download-Link nicht konfiguriert ist, und allen anderen "Your admin provides the Weldall app."
 
 ## Secrets erzeugen
 

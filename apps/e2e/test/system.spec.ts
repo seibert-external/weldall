@@ -559,14 +559,9 @@ test("denies CLI login without weldall:login while preserving browser authentica
     "the weldall:login scope must be assigned to your account",
   );
 
-  // Without a connected app and connection, "/" leads to the onboarding steps.
-  await page.goto("https://weldall.seibert.localdev/");
-  await expect(page.getByRole("heading", { name: "Get started", level: 1 })).toBeVisible({
-    timeout: 60_000,
-  });
-
+  // Without weldall:login the app is out of reach, so "/" skips onboarding for the skills.
   // Allow generous time for the route to cold-compile in CI.
-  await page.goto("https://weldall.seibert.localdev/skills");
+  await page.goto("https://weldall.seibert.localdev/");
   await expect(page.getByRole("region", { name: "Available skills" })).toBeVisible({
     timeout: 60_000,
   });

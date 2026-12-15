@@ -31,6 +31,7 @@ import StartPage from "../src/app/start/page";
 
 const base = {
   isAdmin: false,
+  canUseApp: true,
   connectors: [],
   missingProviders: [],
   clientSignedIn: false,
@@ -206,6 +207,14 @@ describe("start page", () => {
     mocks.state = { ...base, clientSignedIn: true };
     expect(await render()).toContain("Your admin is connecting your company&#x27;s systems.");
   });
+  it("shows only the missing access to a person who may not use the app", async () => {
+    mocks.state = { ...base, isAdmin: true, canUseApp: false, connectors: [ms] };
+    const html = await render();
+    expect(html).toContain("Your account can&#x27;t use the Weldall app yet");
+    expect(html).toContain("Ask your admin for access.");
+    expect(html).not.toContain("start-steps");
+    expect(html).not.toContain("Download the Weldall app");
+  });
 });
 
 describe("home redirect", () => {
@@ -217,10 +226,11 @@ describe("home redirect", () => {
   });
 
   it.each([
-    [true, "/skills"],
-    [false, "/start"],
-  ])("done=%s goes to %s", async (done, target) => {
-    mocks.state = { ...base, done };
+    [true, true, "/skills"],
+    [false, true, "/start"],
+    [false, false, "/skills"],
+  ])("done=%s canUseApp=%s goes to %s", async (done, canUseApp, target) => {
+    mocks.state = { ...base, done, canUseApp };
     await expect(Home()).rejects.toThrow("redirect");
     expect(mocks.redirect).toHaveBeenCalledWith(target);
   });

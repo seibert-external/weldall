@@ -1601,6 +1601,11 @@
     margin-inline: auto;
   }
 
+  .start-no-access {
+    margin: 0.5rem 0 0;
+    color: var(--color-text-secondary);
+  }
+
   .start-chat {
     display: grid;
     justify-items: start;

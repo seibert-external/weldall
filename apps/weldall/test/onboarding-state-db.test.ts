@@ -34,6 +34,7 @@ const person = (name: string) => ({
 const admin = person("admin");
 const member = person("member");
 const colleague = person("colleague");
+const outsider = person("outsider");
 const tenantId = "11111111-2222-3333-4444-555555555555";
 const clientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
@@ -123,7 +124,7 @@ let loginScopeId = "";
 beforeAll(async () => {
   await ensureSystemScopes(db, prefix);
   await db.user.createMany({
-    data: [admin, member, colleague].map(({ id, email }) => ({
+    data: [admin, member, colleague, outsider].map(({ id, email }) => ({
       id,
       name: id,
       email,
@@ -190,10 +191,8 @@ describe("onboarding state", () => {
     expect(state.missingProviders[1]!.callbackUrl).toBe(
       `${WELDALL_ISSUER}/api/connectors/microsoft/callback`,
     );
-    expect(state.missingProviders[0]).toEqual({
-      type: "atlassian-mcp",
-      allowlistOrigin: `${WELDALL_ISSUER}/**`,
-    });
+    // A missing Atlassian MCP connector is set up in Connectors before anything is allowlisted.
+    expect(state.missingProviders[0]).toEqual({ type: "atlassian-mcp" });
     expect(state.done).toBe(false);
   });
 
@@ -252,6 +251,21 @@ describe("onboarding state", () => {
         connectedByMe: false,
       },
     ]);
+  });
+
+  it("tells whether the person may use the app at all", async () => {
+    expect((await onboardingState(member)).canUseApp).toBe(true);
+    const state = await onboardingState(outsider);
+    expect(state.canUseApp).toBe(false);
+    expect(state.done).toBe(false);
+  });
+
+  it("does not count a ready connection of a disabled connector as in use", async () => {
+    const microsoft = await addMicrosoft();
+    await connect(microsoft.id, colleague.id);
+    await db.connector.update({ where: { id: microsoft.id }, data: { enabled: false } });
+    const [entry] = (await onboardingState(admin)).connectors;
+    expect(entry).toMatchObject({ enabled: false, inUse: false });
   });
 
   it("detects a signed-in client and ignores a revoked token", async () => {

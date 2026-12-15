@@ -10,6 +10,10 @@ export default async function Home() {
   if (!(await installationCompleted())) redirect("/setup");
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user.email) redirect("/login");
-  const { done } = await onboardingState({ id: session.user.id, email: session.user.email });
-  redirect(done ? "/skills" : "/start");
+  const { done, canUseApp } = await onboardingState({
+    id: session.user.id,
+    email: session.user.email,
+  });
+  // Without app access onboarding cannot finish, so the skills are the useful start.
+  redirect(done || !canUseApp ? "/skills" : "/start");
 }

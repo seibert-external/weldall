@@ -149,22 +149,29 @@ export default async function StartPage() {
               Ask Weldall about your own {topics.length ? joinList(topics) : "systems"}, right from
               the desktop app.
             </p>
-            {state.done ? null : (
+            {state.done || !state.canUseApp ? null : (
               <p className="start-mobile-note">
                 The Weldall app runs on your computer, so the next steps happen there.
               </p>
             )}
           </header>
-          <ol className="start-steps">
-            {steps.map((step, index) => (
-              <StepItem
-                key={step.key}
-                current={index === currentIndex}
-                number={index + 1}
-                step={step}
-              />
-            ))}
-          </ol>
+          {state.canUseApp ? (
+            <ol className="start-steps">
+              {steps.map((step, index) => (
+                <StepItem
+                  key={step.key}
+                  current={index === currentIndex}
+                  number={index + 1}
+                  step={step}
+                />
+              ))}
+            </ol>
+          ) : (
+            <Card padding={6}>
+              <h2 className="start-title-large">Your account can&apos;t use the Weldall app yet</h2>
+              <p className="start-no-access">Ask your admin for access.</p>
+            </Card>
+          )}
         </div>
       </main>
     </div>
@@ -338,12 +345,7 @@ function AppStep({ state, variant }: { state: OnboardingState; variant: Variant 
     <>
       {state.downloadUrl ? (
         <div className="start-actions">
-          <Button
-            href={state.downloadUrl}
-            label="Download the Weldall app"
-            rel="noopener noreferrer"
-            variant={variant}
-          />
+          <Button href={state.downloadUrl} label="Download the Weldall app" variant={variant} />
         </div>
       ) : state.isAdmin ? (
         <p>

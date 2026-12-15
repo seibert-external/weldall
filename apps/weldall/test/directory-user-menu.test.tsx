@@ -25,8 +25,4 @@ describe("directory user menu", () => {
     expect(menu(true)).toContain('aria-current="page"');
     expect(menu(false)).not.toContain('href="/automations"');
   });
-
-  it("leaves Get started out of the top navigation; it lives in the account menu", () => {
-    expect(menu(true)).not.toContain('href="/start"');
-  });
 });

@@ -6,6 +6,7 @@ import {
   connectorCallbackUrl,
   listAccessibleConnections,
   listConnectors,
+  readyConnectionWhere,
 } from "../connectors/core/connections";
 import { httpsHref } from "../apps/href";
 import type { ConnectorConfig } from "../connectors/contracts";
@@ -27,8 +28,10 @@ export type OnboardingState = {
     connectedByMe: boolean;
     allowlistOrigin?: string;
   }[];
-  /** An Atlassian MCP provider is allowlisted at Atlassian; the others use a callback URL. */
-  missingProviders: { type: ProviderType; callbackUrl?: string; allowlistOrigin?: string }[];
+  /** Setup happens in Connectors; Microsoft and Google apps need the callback URL first. */
+  missingProviders: { type: ProviderType; callbackUrl?: string }[];
+  /** Without `weldall:login` the desktop app refuses the person, so onboarding cannot finish. */
+  canUseApp: boolean;
   clientSignedIn: boolean;
   downloadUrl?: string;
   done: boolean;
@@ -59,14 +62,8 @@ export async function onboardingState(user: {
   const actor = { type: "user" as const, id: user.id, email: user.email, requestId: randomUUID() };
   const usable = scopeKeys ? await listConnectors({ ...actor, scopeKeys }) : [];
   const connections = scopeKeys ? await listAccessibleConnections({ ...actor, scopeKeys }) : [];
-  const readyIds = connections.filter((c) => c.readiness === "READY").map((c) => c.connectorId);
   const connectedKeys = new Set(
-    (
-      await db.connector.findMany({
-        where: { id: { in: readyIds } },
-        select: { key: true },
-      })
-    ).map((connector) => connector.key),
+    connections.filter((c) => c.readiness === "READY").map((c) => c.connectorKey),
   );
   const allowlistOrigin = `${WELDALL_ISSUER}/**`;
   const usableKeys = new Set(usable.map((connector) => connector.key));
@@ -83,13 +80,9 @@ export async function onboardingState(user: {
   if (isAdmin) {
     const { connectors: configured } = await listManagedConnectorConfiguration();
     const ready = await db.connection.findMany({
-      where: {
-        connectorId: { in: configured.map((connector) => connector.id) },
-        enabled: true,
-        credentialId: { not: null },
-        status: "READY",
-      },
+      where: { ...readyConnectionWhere, connectorId: { in: configured.map(({ id }) => id) } },
       select: { connectorId: true },
+      distinct: ["connectorId"],
     });
     connectors = configured.map(({ id, config }) => ({
       key: config.key,
@@ -111,9 +104,7 @@ export async function onboardingState(user: {
     ? offeredProviders
         .filter((type) => !present.has(type))
         .map((type) =>
-          type === "atlassian-mcp"
-            ? { type, allowlistOrigin }
-            : { type, callbackUrl: connectorCallbackUrl(type) },
+          type === "atlassian-mcp" ? { type } : { type, callbackUrl: connectorCallbackUrl(type) },
         )
     : [];
 
@@ -122,6 +113,7 @@ export async function onboardingState(user: {
     isAdmin,
     connectors,
     missingProviders,
+    canUseApp: Boolean(scopeKeys),
     clientSignedIn,
     ...(downloadUrl && { downloadUrl }),
     done: clientSignedIn && usableForMe.some((c) => c.connectedByMe),
