@@ -57,11 +57,16 @@ export async function onboardingState(user: {
   // enabled connectors and connections, and shared connections they may use.
   const actor = { type: "user" as const, id: user.id, email: user.email, requestId: randomUUID() };
   const usable = scopeKeys ? await listConnectors({ ...actor, scopeKeys }) : [];
-  const connectedKeys = new Set<string>();
-  for (const { key } of usable) {
-    const connections = await listAccessibleConnections({ ...actor, scopeKeys: scopeKeys! }, key);
-    if (connections.some((connection) => connection.readiness === "READY")) connectedKeys.add(key);
-  }
+  const connections = scopeKeys ? await listAccessibleConnections({ ...actor, scopeKeys }) : [];
+  const readyIds = connections.filter((c) => c.readiness === "READY").map((c) => c.connectorId);
+  const connectedKeys = new Set(
+    (
+      await db.connector.findMany({
+        where: { id: { in: readyIds } },
+        select: { key: true },
+      })
+    ).map((connector) => connector.key),
+  );
   const usableForMe = usable.map(({ key, name, type }) => ({
     key,
     name,
