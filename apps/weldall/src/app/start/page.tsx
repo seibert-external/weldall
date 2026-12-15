@@ -99,8 +99,8 @@ export default async function StartPage() {
                     {state.missingProviders.map((provider) => (
                       <li key={provider.type}>
                         <strong>{providerLabels[provider.type]}</strong>
-                        {provider.type === "atlassian-mcp" ? (
-                          <AtlassianAllowlist origin={`${WELDALL_ISSUER}/**`} />
+                        {provider.allowlistOrigin ? (
+                          <AtlassianAllowlist origin={provider.allowlistOrigin} />
                         ) : (
                           <span>
                             Callback URL: <code>{provider.callbackUrl}</code>
@@ -180,11 +180,11 @@ export default async function StartPage() {
 function AtlassianAllowlist({ origin }: { origin: string }) {
   return (
     <span>
-      Allow this address in Atlassian&apos;s{" "}
+      In{" "}
       <a href="https://admin.atlassian.com" rel="noopener noreferrer" target="_blank">
-        Rovo MCP settings
+        Atlassian Administration
       </a>
-      : <code>{origin}</code>
+      , open Connectors, Atlassian MCP server, and add this domain: <code>{origin}</code>
     </span>
   );
 }

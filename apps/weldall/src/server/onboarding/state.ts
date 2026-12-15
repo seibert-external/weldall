@@ -27,7 +27,8 @@ export type OnboardingState = {
     connectedByMe: boolean;
     allowlistOrigin?: string;
   }[];
-  missingProviders: { type: ProviderType; callbackUrl: string }[];
+  /** An Atlassian MCP provider is allowlisted at Atlassian; the others use a callback URL. */
+  missingProviders: { type: ProviderType; callbackUrl?: string; allowlistOrigin?: string }[];
   clientSignedIn: boolean;
   downloadUrl?: string;
   done: boolean;
@@ -67,6 +68,7 @@ export async function onboardingState(user: {
       })
     ).map((connector) => connector.key),
   );
+  const allowlistOrigin = `${WELDALL_ISSUER}/**`;
   const usableKeys = new Set(usable.map((connector) => connector.key));
   const usableForMe = usable.map(({ key, name, type }) => ({
     key,
@@ -97,7 +99,7 @@ export async function onboardingState(user: {
       usable: usableKeys.has(config.key),
       inUse: ready.some((connection) => connection.connectorId === id),
       connectedByMe: connectedKeys.has(config.key),
-      ...(config.type === "atlassian-mcp" && { allowlistOrigin: `${WELDALL_ISSUER}/**` }),
+      ...(config.type === "atlassian-mcp" && { allowlistOrigin }),
     }));
   }
 
@@ -108,7 +110,11 @@ export async function onboardingState(user: {
   const missingProviders = isAdmin
     ? offeredProviders
         .filter((type) => !present.has(type))
-        .map((type) => ({ type, callbackUrl: connectorCallbackUrl(type) }))
+        .map((type) =>
+          type === "atlassian-mcp"
+            ? { type, allowlistOrigin }
+            : { type, callbackUrl: connectorCallbackUrl(type) },
+        )
     : [];
 
   const downloadUrl = httpsHref(process.env.WELDALL_CLIENT_DOWNLOAD_URL);

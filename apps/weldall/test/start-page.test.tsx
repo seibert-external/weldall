@@ -58,7 +58,7 @@ describe("start page", () => {
         },
       ],
       missingProviders: [
-        { type: "atlassian-mcp", callbackUrl: "https://w.example.com/cb/atlassian-mcp" },
+        { type: "atlassian-mcp", allowlistOrigin: `${WELDALL_ISSUER}/**` },
         { type: "google", callbackUrl: "https://w.example.com/cb/google" },
       ],
     };
@@ -94,7 +94,7 @@ describe("start page", () => {
       ],
     };
     const html = renderToStaticMarkup(await StartPage());
-    expect(html).toContain("Allow this address in Atlassian");
+    expect(html).toContain("add this domain");
     expect(html).toContain("<code>https://w.example.com</code>");
     expect(html).toContain('href="https://admin.atlassian.com"');
   });
