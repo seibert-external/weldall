@@ -141,6 +141,8 @@ describe("start page", () => {
     };
     const html = await render();
     expect(html).toContain('data-status="prepared" data-step="systems"');
+    // The Atlassian allowlist cannot be detected, so the step keeps its number.
+    expect(html).toMatch(/data-step="systems"><span class="start-marker" aria-hidden="true">1</);
     expect(html).toContain('data-status="current" data-step="app"');
     expect(html).toContain("accept for your organization");
     expect(html).toContain("Required, otherwise connecting fails.");

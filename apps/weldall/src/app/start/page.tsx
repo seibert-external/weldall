@@ -47,7 +47,15 @@ const setupDocs = "https://docs.weldall.ai/weldall-setup/";
 
 /** `prepared` is the admin step that cannot be checked off for sure but blocks nothing. */
 type Status = "done" | "prepared" | "current" | "coming";
-type Step = { key: string; title: string; done: boolean; prepared?: boolean; body?: ReactNode };
+type Step = {
+  key: string;
+  title: string;
+  done: boolean;
+  prepared?: boolean;
+  /** An action that is required but cannot be detected, such as the Atlassian allowlist. */
+  requiredOpen?: boolean;
+  body?: ReactNode;
+};
 
 /**
  * The way from a fresh sign-in to the first chat, derived from instance state
@@ -85,6 +93,7 @@ export default async function StartPage() {
       title: "Prepare your systems",
       done: false,
       prepared: configured,
+      requiredOpen: state.connectors.some((c) => c.enabled && c.allowlistOrigin),
       body: <SystemRows state={state} empty={!configured} />,
     });
   }
@@ -166,7 +175,7 @@ export default async function StartPage() {
                   >
                     <span className="start-marker" aria-hidden="true">
                       {status === "done" ||
-                      status === "prepared" ||
+                      (status === "prepared" && !step.requiredOpen) ||
                       (state.done && status === "current") ? (
                         <Icon icon="check" size="sm" />
                       ) : (
