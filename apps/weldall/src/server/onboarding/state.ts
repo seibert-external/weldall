@@ -70,7 +70,6 @@ export async function onboardingState(user: {
   if (atlassianTypes.some((type) => present.has(type))) {
     for (const type of atlassianTypes) present.add(type);
   }
-  atlassianTypes.forEach((t) => present.add(t));
   const missingProviders = isAdmin
     ? offeredProviders
         .filter((type) => !present.has(type))
