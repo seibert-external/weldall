@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, ensureSystemScopes } from "@weldall/db";
 import { ADMIN_SCOPE_KEY } from "../src/server/admin/service";
-import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../src/server/oauth/constants";
+import {
+  WELDALL_CLIENT_ID,
+  WELDALL_ISSUER,
+  resolveClientDownloadUrl,
+} from "../src/server/oauth/constants";
 
 // The shared test database may hold connectors of other suites; only this run's are visible.
 vi.mock("../src/server/connectors/configuration", async (original) => {
@@ -36,6 +40,30 @@ async function addMicrosoft(enabled = true) {
       providerType: "microsoft",
       enabled,
       providerConfig: { tenantId, clientId, allowedScopes: ["Mail.Send"] },
+      envelopeProvider: "LOCAL_ENV",
+      createdBy: prefix,
+      updatedBy: prefix,
+    },
+  });
+}
+async function addAtlassian(providerType: "atlassian-mcp" | "atlassian") {
+  return db.connector.create({
+    data: {
+      key: `${prefix}-${providerType}`,
+      name: providerType,
+      providerType,
+      enabled: true,
+      providerConfig:
+        providerType === "atlassian-mcp"
+          ? { allowedScopes: ["read:jira:agent-interface"], defaultScopes: [] }
+          : {
+              clientId: "client",
+              grantType: "resource",
+              products: ["jira"],
+              allowedCloudIds: ["8594f221-9797-5f78-afa4-485e198d7cd0"],
+              allowedScopes: ["read:jira-work"],
+              defaultScopes: ["read:jira-work"],
+            },
       envelopeProvider: "LOCAL_ENV",
       createdBy: prefix,
       updatedBy: prefix,
@@ -158,6 +186,33 @@ describe("onboarding state", () => {
     expect(entry).toMatchObject({ inUse: false, connectedByMe: false });
   });
 
+  it("gives an Atlassian MCP connector the origin to allowlist", async () => {
+    await addAtlassian("atlassian-mcp");
+    const state = await onboardingState(admin);
+    expect(state.connectors[0]!.allowlistOrigin).toBe(`${WELDALL_ISSUER}/**`);
+    expect(state.missingProviders.map((p) => p.type)).toEqual(["microsoft", "google"]);
+  });
+
+  it("counts a plain Atlassian connector as the Atlassian entry", async () => {
+    await addAtlassian("atlassian");
+    const state = await onboardingState(admin);
+    expect(state.connectors[0]!.allowlistOrigin).toBeUndefined();
+    expect(state.missingProviders.map((p) => p.type)).toEqual(["microsoft", "google"]);
+  });
+
+  it("shows a non-administrator nothing of the setup when a colleague is connected", async () => {
+    const microsoft = await addMicrosoft();
+    await connect(microsoft.id, colleague.id);
+    const [entry] = (await onboardingState(member)).connectors;
+    expect(entry).toEqual({
+      key: `${prefix}-microsoft`,
+      name: "Microsoft 365",
+      type: "microsoft",
+      enabled: true,
+      connectedByMe: false,
+    });
+  });
+
   it("hides provider setup from a non-administrator", async () => {
     await addMicrosoft();
     const state = await onboardingState(member);
@@ -185,5 +240,26 @@ describe("onboarding state", () => {
   it("is not done without any enabled connector", async () => {
     await signIn(member.id);
     expect((await onboardingState(member)).done).toBe(false);
+  });
+});
+
+describe("client download URL", () => {
+  it("keeps an HTTPS URL and treats anything else as unset", () => {
+    const url = (value?: string) =>
+      resolveClientDownloadUrl({ WELDALL_CLIENT_DOWNLOAD_URL: value });
+    expect(url("https://example.com/weldall.dmg")).toBe("https://example.com/weldall.dmg");
+    expect(url("http://example.com/weldall.dmg")).toBeUndefined();
+    expect(url("not a url")).toBeUndefined();
+    expect(url("")).toBeUndefined();
+    expect(url()).toBeUndefined();
+  });
+
+  it("does not break the state when the variable is malformed", async () => {
+    vi.stubEnv("WELDALL_CLIENT_DOWNLOAD_URL", "not a url");
+    try {
+      expect(await onboardingState(member)).not.toHaveProperty("downloadUrl");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

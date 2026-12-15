@@ -13,7 +13,7 @@ export type OnboardingState = {
     name: string;
     type: ProviderType;
     enabled: boolean;
-    inUse: boolean;
+    inUse?: boolean;
     connectedByMe: boolean;
     adminConsentUrl?: string;
     allowlistOrigin?: string;
@@ -54,7 +54,7 @@ export async function onboardingState(user: {
     const connections = ready.filter((connection) => connection.connectorId === id);
     const connectedByMe = connections.some((connection) => connection.ownerId === user.id);
     const base = { key: config.key, name: config.name, type: config.type, enabled: config.enabled };
-    if (!isAdmin) return { ...base, inUse: false, connectedByMe };
+    if (!isAdmin) return { ...base, connectedByMe };
     return {
       ...base,
       inUse: connections.length > 0,
@@ -67,8 +67,10 @@ export async function onboardingState(user: {
   });
 
   const present = new Set<ProviderType>(connectors.map((connector) => connector.type));
-  if (atlassianTypes.some((type) => present.has(type)))
-    atlassianTypes.forEach((t) => present.add(t));
+  if (atlassianTypes.some((type) => present.has(type))) {
+    for (const type of atlassianTypes) present.add(type);
+  }
+  atlassianTypes.forEach((t) => present.add(t));
   const missingProviders = isAdmin
     ? offeredProviders
         .filter((type) => !present.has(type))
