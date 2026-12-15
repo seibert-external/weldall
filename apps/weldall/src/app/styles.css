@@ -1593,6 +1593,49 @@
     }
   }
 
+  .start-page {
+    display: grid;
+    gap: 2rem;
+    max-width: 44rem;
+  }
+
+  .start-page h1,
+  .start-step h2 {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .start-step {
+    display: grid;
+    gap: 0.5rem;
+    border-top: 1px solid var(--color-border-emphasized);
+    padding-top: 1rem;
+  }
+
+  .start-step p {
+    margin: 0;
+  }
+
+  .start-rows {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .start-rows li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  .start-done {
+    color: var(--color-text-secondary);
+  }
+
   .skill-directory-empty {
     border-top: 1px solid var(--color-border-emphasized);
     padding-block: 3rem;

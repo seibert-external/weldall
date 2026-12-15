@@ -78,6 +78,8 @@ Optional variables – leave both OpenBao variables unset if you do not use Open
 | `LOG_LEVEL`                 | Controls how much detail Weldall logs. Defaults to `INFO`.                                             |
 | `WELDALL_CLIENT_URL_SCHEME` | URL scheme of the desktop client your people use, for "Open in client". Defaults to `weldall-desktop`. |
 
+New people land on `/start` after signing in until nothing is left to do. It shows administrators which systems to connect and everyone how to install the Weldall app and connect their accounts. Optionally set `WELDALL_CLIENT_DOWNLOAD_URL` to an HTTPS link to where people download the Weldall app; without it, `/start` says "Your admin provides the Weldall app."
+
 ## Generate the secrets
 
 Without a repository checkout, generate the secrets with the command in [Docker images](../docker/#generate-the-secrets). With a checkout, they come from the repository:

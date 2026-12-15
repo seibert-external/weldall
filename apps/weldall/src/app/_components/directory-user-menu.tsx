@@ -8,6 +8,7 @@ import { authClient } from "@/lib/auth-client";
 import { DirectoryPrimitiveSearch } from "./directory-primitive-search";
 
 type SectionKey =
+  | "start"
   | "skills"
   | "agents"
   | "apps"
@@ -51,6 +52,12 @@ export function DirectoryUserMenu({
       <DirectoryPrimitiveSearch />
 
       <nav className="directory-nav" aria-label="Browse">
+        <DirectoryNavLink
+          href="/start"
+          label="Get started"
+          icon={<StartIcon />}
+          isActive={activeSection === "start"}
+        />
         <DirectoryNavLink
           href="/skills"
           label="Skills"
@@ -139,6 +146,7 @@ export function DirectoryUserMenu({
 }
 
 function getActiveSection(pathname: string): SectionKey | null {
+  if (pathname === "/start") return "start";
   if (pathname === "/skills" || pathname.startsWith("/skills/") || pathname.startsWith("/skill/")) {
     return "skills";
   }
@@ -202,6 +210,14 @@ function ResourceIcon(props: IconProps) {
       <circle cx="7" cy="7" r="3" />
       <circle cx="17" cy="17" r="3" />
       <path d="m9 9 6 6M14 6h4v4M6 14v4h4" />
+    </IconBase>
+  );
+}
+
+function StartIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M5 21V4M5 4h12l-2 4 2 4H5" />
     </IconBase>
   );
 }

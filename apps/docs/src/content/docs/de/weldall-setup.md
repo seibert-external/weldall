@@ -78,6 +78,8 @@ Optionale Variablen – wenn du OpenBao nicht nutzt, lass die beiden OpenBao-Var
 | `LOG_LEVEL`                 | Legt fest, wie ausführlich Weldall protokolliert. Standard ist `INFO`.                                       |
 | `WELDALL_CLIENT_URL_SCHEME` | URL-Schema des Desktop-Clients, den eure Leute nutzen, für „Open in client“. Standard ist `weldall-desktop`. |
 
+Neue Personen landen nach der Anmeldung auf `/start`, bis nichts mehr zu tun ist. Die Seite zeigt Administratoren, welche Systeme sie verbinden, und allen, wie sie die Weldall-App installieren und ihre Konten verbinden. Optional setzt du `WELDALL_CLIENT_DOWNLOAD_URL` auf einen HTTPS-Link, unter dem Leute die Weldall-App herunterladen; ohne ihn steht auf `/start` "Your admin provides the Weldall app."
+
 ## Secrets erzeugen
 
 Ohne Checkout des Repositorys erzeugst du die Secrets mit dem Befehl unter [Docker-Images](../docker/#secrets-erzeugen). Mit Checkout erzeugt sie das Repository:
