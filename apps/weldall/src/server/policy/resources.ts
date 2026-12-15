@@ -540,6 +540,16 @@ async function resolveProviderMemberships(
   // Sequential provider resolution is an intentionally conservative concurrency bound.
   for (const provider of providers) {
     const started = performance.now();
+    const logCompleted = () =>
+      logger.info(
+        {
+          event: "group_provider.authorization_lookup.completed",
+          providerId: provider.id,
+          providerKey: provider.key,
+          durationMs: Math.max(0, Math.round(performance.now() - started)),
+        },
+        "Group provider authorization lookup completed",
+      );
     try {
       const adapter = createGroupProviderAdapter(
         adapterConfigFor(provider, decryptProviderToken(provider)),
@@ -547,6 +557,7 @@ async function resolveProviderMemberships(
       const summary = await adapter.findUserByEmail(normalizedEmail);
       if (!summary) {
         resolvedGroupProviders.push({ id: provider.id, version: provider.version });
+        logCompleted();
         continue;
       }
       if (!summary.active || normalizePolicyEmail(summary.email) !== normalizedEmail) {
@@ -569,15 +580,7 @@ async function resolveProviderMemberships(
         groupIds: sortedUnique(detail.groupIds),
       });
       resolvedGroupProviders.push({ id: provider.id, version: provider.version });
-      logger.info(
-        {
-          event: "group_provider.authorization_lookup.completed",
-          providerId: provider.id,
-          providerKey: provider.key,
-          durationMs: Math.max(0, Math.round(performance.now() - started)),
-        },
-        "Group provider authorization lookup completed",
-      );
+      logCompleted();
     } catch (error) {
       unavailableGroupProviders.push({ id: provider.id, key: provider.key, name: provider.name });
       logger.warn(

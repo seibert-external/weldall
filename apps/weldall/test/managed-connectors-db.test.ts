@@ -1564,7 +1564,7 @@ describe.skipIf(!approvedTarget)(
         "Bearer never-public-access",
       );
       expect(fetcher.mock.calls[0]?.[1].headers.get("dpop")).toBeNull();
-      // One grant check and one membership lookup for the whole proxied request.
+      // One grant check and one membership lookup after authentication.
       expect(fresh).toHaveBeenCalledTimes(1);
       expect(lookups).toHaveBeenCalledTimes(1);
       lookups.mockRestore();
