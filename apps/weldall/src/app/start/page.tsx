@@ -16,6 +16,12 @@ const atlassian = [
   "Summarize what changed in Confluence this week.",
   "Which Jira issues are assigned to me?",
 ];
+const providerLabels: Record<ProviderType, string> = {
+  "atlassian-mcp": "Atlassian (Rovo MCP)",
+  atlassian: "Atlassian",
+  microsoft: "Microsoft 365",
+  google: "Google Workspace",
+};
 const examplePrompts: Record<ProviderType, string[]> = {
   microsoft: [calendar, "Summarize my unread emails from today."],
   atlassian,
@@ -100,7 +106,7 @@ export default async function StartPage() {
                   <ul className="start-rows">
                     {state.missingProviders.map((provider) => (
                       <li key={provider.type}>
-                        <strong>{provider.type}</strong>
+                        <strong>{providerLabels[provider.type]}</strong>
                         <span>
                           Callback URL: <code>{provider.callbackUrl}</code>
                         </span>

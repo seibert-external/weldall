@@ -71,12 +71,13 @@ Wenn du für einen Connector `OPENBAO` wählst, verwendet er stattdessen die bei
 
 Optionale Variablen – wenn du OpenBao nicht nutzt, lass die beiden OpenBao-Variablen weg:
 
-| Variable                    | Zweck                                                                                                        |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `WELDALL_OPENBAO_HOST`      | Adresse des OpenBao-Servers ohne Pfad, z. B. `https://openbao.example.com`.                                  |
-| `WELDALL_OPENBAO_TOKEN`     | Zugriffstoken für OpenBao. Bleibt auf dem Server und wird weder in der Datenbank noch in Logs gespeichert.   |
-| `LOG_LEVEL`                 | Legt fest, wie ausführlich Weldall protokolliert. Standard ist `INFO`.                                       |
-| `WELDALL_CLIENT_URL_SCHEME` | URL-Schema des Desktop-Clients, den eure Leute nutzen, für „Open in client“. Standard ist `weldall-desktop`. |
+| Variable                      | Zweck                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `WELDALL_OPENBAO_HOST`        | Adresse des OpenBao-Servers ohne Pfad, z. B. `https://openbao.example.com`.                                  |
+| `WELDALL_OPENBAO_TOKEN`       | Zugriffstoken für OpenBao. Bleibt auf dem Server und wird weder in der Datenbank noch in Logs gespeichert.   |
+| `LOG_LEVEL`                   | Legt fest, wie ausführlich Weldall protokolliert. Standard ist `INFO`.                                       |
+| `WELDALL_CLIENT_URL_SCHEME`   | URL-Schema des Desktop-Clients, den eure Leute nutzen, für „Open in client“. Standard ist `weldall-desktop`. |
+| `WELDALL_CLIENT_DOWNLOAD_URL` | HTTPS-Link, unter dem Leute die Weldall-App herunterladen, angezeigt auf `/start`.                           |
 
 Neue Personen landen nach der Anmeldung auf `/start`, bis nichts mehr zu tun ist. Die Seite zeigt Administratoren, welche Systeme sie verbinden, und allen, wie sie die Weldall-App installieren und ihre Konten verbinden. Optional setzt du `WELDALL_CLIENT_DOWNLOAD_URL` auf einen HTTPS-Link, unter dem Leute die Weldall-App herunterladen; ohne ihn steht auf `/start` "Your admin provides the Weldall app."
 
