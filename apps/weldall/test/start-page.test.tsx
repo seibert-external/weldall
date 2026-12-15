@@ -208,12 +208,23 @@ describe("start page", () => {
     expect(await render()).toContain("Your admin is connecting your company&#x27;s systems.");
   });
   it("shows only the missing access to a person who may not use the app", async () => {
-    mocks.state = { ...base, isAdmin: true, canUseApp: false, connectors: [ms] };
+    mocks.state = { ...base, canUseApp: false, connectors: [ms] };
     const html = await render();
     expect(html).toContain("Your account can&#x27;t use the Weldall app yet");
     expect(html).toContain("Ask your admin for access.");
     expect(html).not.toContain("start-steps");
     expect(html).not.toContain("Download the Weldall app");
+  });
+
+  it("lets an admin without app access still prepare the systems", async () => {
+    mocks.state = { ...base, isAdmin: true, canUseApp: false, connectors: [ms] };
+    const html = await render();
+    expect(html).toContain("Prepare your systems");
+    expect(html).toContain("Your account can&#x27;t use the Weldall app yet");
+    expect(html.indexOf("Prepare your systems")).toBeLessThan(html.indexOf("can&#x27;t use"));
+    expect(html).not.toContain("Install the app and sign in");
+    expect(html).not.toContain("Connect one account");
+    expect(html).not.toContain("Ask your first question");
   });
 });
 

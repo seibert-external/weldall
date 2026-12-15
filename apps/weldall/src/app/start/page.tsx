@@ -104,27 +104,29 @@ export default async function StartPage() {
     });
   }
   const connected = usable.some((connector) => connector.connectedByMe);
-  steps.push(
-    {
-      key: "app",
-      title: "Install the app and sign in",
-      checked: state.clientSignedIn,
-      blocking: !state.clientSignedIn,
-      body: (variant) => <AppStep state={state} variant={variant} />,
-    },
-    {
-      key: "connect",
-      title: "Connect one account",
-      checked: connected,
-      blocking: !connected,
-      body: () => <ConnectStep state={state} />,
-    },
-  );
+  // Without app access only the admin's preparation for others is left.
+  if (state.canUseApp)
+    steps.push(
+      {
+        key: "app",
+        title: "Install the app and sign in",
+        checked: state.clientSignedIn,
+        blocking: !state.clientSignedIn,
+        body: (variant) => <AppStep state={state} variant={variant} />,
+      },
+      {
+        key: "connect",
+        title: "Connect one account",
+        checked: connected,
+        blocking: !connected,
+        body: () => <ConnectStep state={state} />,
+      },
+    );
   // The first chat, previewed with a question for a system the person can use.
   const firstProvider = providerOf(
     (usable.find((connector) => connector.connectedByMe) ?? usable[0])?.type ?? "microsoft",
   );
-  if (usable.length) {
+  if (state.canUseApp && usable.length) {
     steps.push({
       key: "ask",
       title: "Ask your first question",
@@ -155,7 +157,7 @@ export default async function StartPage() {
               </p>
             )}
           </header>
-          {state.canUseApp ? (
+          {steps.length ? (
             <ol className="start-steps">
               {steps.map((step, index) => (
                 <StepItem
@@ -166,10 +168,15 @@ export default async function StartPage() {
                 />
               ))}
             </ol>
-          ) : (
+          ) : null}
+          {state.canUseApp ? null : (
             <Card padding={6}>
               <h2 className="start-title-large">Your account can&apos;t use the Weldall app yet</h2>
-              <p className="start-no-access">Ask your admin for access.</p>
+              <p className="start-no-access">
+                {state.isAdmin
+                  ? "Assign yourself the weldall:login scope to try it yourself."
+                  : "Ask your admin for access."}
+              </p>
             </Card>
           )}
         </div>
