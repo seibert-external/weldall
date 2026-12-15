@@ -6,7 +6,10 @@ const mocks = vi.hoisted(() => ({
   redirect: vi.fn(),
 }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("next/navigation", () => ({
+  redirect: mocks.redirect,
+  useRouter: () => ({ refresh() {} }),
+}));
 vi.mock("../src/server/auth/auth", () => ({
   auth: {
     api: { getSession: async () => ({ user: { id: "u1", email: "holder@example.com" } }) },
@@ -52,7 +55,7 @@ describe("start page", () => {
   };
   const render = async () => renderToStaticMarkup(await StartPage());
 
-  it("names what you get and keeps the questions in the last step", async () => {
+  it("names what you get and previews the first chat as the last step", async () => {
     mocks.state = {
       ...base,
       connectors: [ms, { ...ms, key: "at", name: "Atlassian", type: "atlassian-mcp" }],
@@ -62,14 +65,13 @@ describe("start page", () => {
     expect(html.indexOf("What is on my calendar this week")).toBeGreaterThan(
       html.indexOf("Ask your first question"),
     );
-    expect(html).toContain("Summarize what changed in Confluence this week.");
-    expect(html).toContain('aria-label="Copy question"');
+    expect(html).toContain("Copy question");
     expect(html).not.toContain("Prepare your systems");
   });
 
   it("shows no example question without a usable connector", async () => {
     mocks.state = base;
-    expect(await render()).not.toContain('aria-label="Copy question"');
+    expect(await render()).not.toContain("Copy question");
   });
 
   it("gives a person who is not signed in the download as the only primary action", async () => {
@@ -91,7 +93,7 @@ describe("start page", () => {
     expect(html).not.toContain("Download the Weldall app");
   });
 
-  it("sends a done person to Skills", async () => {
+  it("makes copying the question the main action once an account is connected", async () => {
     mocks.state = {
       ...base,
       clientSignedIn: true,
@@ -99,8 +101,9 @@ describe("start page", () => {
       connectors: [{ ...ms, connectedByMe: true }],
     };
     const html = await render();
-    expect(html).toContain("You&#x27;re set");
-    expect(html).toContain('href="/skills"');
+    expect(html).toContain('data-status="current" data-step="ask"');
+    expect(html).toMatch(/data-variant="primary"[^>]*>.*?Copy question/);
+    expect(html).not.toContain('href="/skills"');
   });
 
   it("starts an admin without a system at Connectors, with setup details per provider", async () => {
@@ -117,8 +120,8 @@ describe("start page", () => {
     expect(html).toContain("Set up in Connectors");
     expect(html).toContain('data-status="current" data-step="systems"');
     expect(html).toContain("<strong>Google Workspace</strong>");
-    expect(html).toContain("<code>https://w.example.com/cb/google</code>");
-    expect(html).toContain(`<code>${WELDALL_ISSUER}/**</code>`);
+    // Setup details such as callback URLs belong to Connectors.
+    expect(html).not.toContain("https://w.example.com/cb/google");
     // The missing download link shows even though installing is not the current step.
     expect(html).toContain("The download link is not configured.");
     expect(html).not.toContain("Your admin provides the Weldall app.");
@@ -142,12 +145,12 @@ describe("start page", () => {
       missingProviders: [{ type: "google", callbackUrl: "https://w.example.com/cb/google" }],
     };
     const html = await render();
-    expect(html).toContain('data-status="prepared" data-step="systems"');
-    // The Atlassian allowlist cannot be detected, so the step keeps its number.
-    expect(html).toMatch(/data-step="systems">.*?<span class="start-marker">1</);
+    // The Atlassian allowlist cannot be detected: no check, and the row stays open.
+    expect(html).toMatch(/data-step="systems">.*?<details class="start-row" open="">/);
+    expect(html).toMatch(/data-step="systems">.*?aria-hidden="true">1</);
     expect(html).toContain('data-status="current" data-step="app"');
-    expect(html).toContain("accept for your organization");
-    expect(html).toContain("Required, otherwise connecting fails.");
+    expect(html).toContain("Accept for your organization when asked.");
+    expect(html).toContain(">Required<");
     expect(html).toContain("<code>https://w.example.com/**</code>");
     expect(html).toContain('href="https://admin.atlassian.com"');
     expect(html).toContain("<strong>Hidden Microsoft</strong>");

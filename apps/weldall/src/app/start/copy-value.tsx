@@ -5,10 +5,26 @@ import { Button } from "@astryxdesign/core/Button";
 import { CheckIcon, ClipboardCopyIcon, copyToClipboard } from "../_components/copy-skill-prompt";
 
 type CopyState = "idle" | "copied" | "failed";
-const labels: Record<CopyState, string> = { idle: "Copy", copied: "Copied", failed: "Copy failed" };
+const labels: Record<Exclude<CopyState, "idle">, string> = {
+  copied: "Copied",
+  failed: "Copy failed",
+};
 
 /** Copies one value, such as a question or an address, and says so for three seconds. */
-export function CopyValue({ value, label }: { value: string; label: string }) {
+export function CopyValue({
+  value,
+  label,
+  text = "Copy",
+  variant = "secondary",
+  size = "sm",
+}: {
+  value: string;
+  label: string;
+  /** The visible label before copying. */
+  text?: string;
+  variant?: "primary" | "secondary";
+  size?: "sm" | "md";
+}) {
   const [state, setState] = useState<CopyState>("idle");
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -26,10 +42,10 @@ export function CopyValue({ value, label }: { value: string; label: string }) {
         icon={<Icon aria-hidden="true" width={14} height={14} />}
         label={state === "idle" ? `Copy ${label}` : labels[state]}
         onClick={() => void copy()}
-        size="sm"
-        variant="secondary"
+        size={size}
+        variant={variant}
       >
-        {labels[state]}
+        {state === "idle" ? text : labels[state]}
       </Button>
     </span>
   );

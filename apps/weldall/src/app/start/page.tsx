@@ -18,6 +18,7 @@ import { DirectoryHeader } from "../_components/directory-header";
 import { DirectoryUserMenu } from "../_components/directory-user-menu";
 import { directoryMenu } from "../_components/directory-menu";
 import { CopyValue } from "./copy-value";
+import { RefreshOnFocus } from "./refresh-on-focus";
 
 export const dynamic = "force-dynamic";
 
@@ -45,25 +46,25 @@ const providers: Record<Provider, { label: string; topics: string[]; question: s
 };
 const setupDocs = "https://docs.weldall.ai/weldall-setup/";
 
-/** `prepared` is the admin step that cannot be checked off for sure but blocks nothing. */
-type Status = "done" | "prepared" | "current" | "coming";
 /** Only the current step's main action is a primary button. */
 type Variant = "primary" | "secondary";
 type Step = {
   key: string;
   title: string;
-  done: boolean;
-  prepared?: boolean;
-  /** An action that is required but cannot be detected, such as the Atlassian allowlist. */
-  requiredOpen?: boolean;
+  /** Checked off; the admin step counts once a system is configured and nothing required is open. */
+  checked: boolean;
+  /** Blocks the steps after it; the admin step does once no system is configured. */
+  blocking: boolean;
+  /** Stays open while collapsed rows are shut, for an action that cannot be detected. */
+  keepOpen?: boolean;
   body: (variant: Variant) => ReactNode;
 };
 
 /**
- * The way from a fresh sign-in to the first chat, derived from instance state
+ * The way from a fresh sign-in to the first answer, derived from instance state
  * (`onboardingState`): admins prepare the systems, everyone installs the app, connects one
- * account and asks a first question. Admin rows, callback URLs and consent hints never reach
- * anyone else, because the state omits them. Weldall starts no connection here: the app does.
+ * account and asks a first question. Admin rows and consent hints never
+ * reach anyone else, because the state omits them. Weldall starts no connection here.
  */
 export default async function StartPage() {
   const [logoUrls, session] = await Promise.all([
@@ -80,6 +81,7 @@ export default async function StartPage() {
   const usable = state.connectors.filter((connector) => connector.usable);
   const usableProviders = [...new Set(usable.map((connector) => providerOf(connector.type)))];
   const configured = state.connectors.some((connector) => connector.enabled);
+  const requiredOpen = state.connectors.some((c) => c.enabled && c.allowlistOrigin);
   const topics = [
     ...new Set(
       (usableProviders.length ? usableProviders : (["microsoft", "atlassian"] as const)).flatMap(
@@ -93,59 +95,47 @@ export default async function StartPage() {
     steps.push({
       key: "systems",
       title: "Prepare your systems",
-      done: false,
-      prepared: configured,
-      requiredOpen: state.connectors.some((c) => c.enabled && c.allowlistOrigin),
+      checked: configured && !requiredOpen,
+      blocking: !configured,
+      keepOpen: requiredOpen,
       body: (variant) => <SystemRows state={state} empty={!configured} variant={variant} />,
     });
   }
+  const connected = usable.some((connector) => connector.connectedByMe);
   steps.push(
     {
       key: "app",
       title: "Install the app and sign in",
-      done: state.clientSignedIn,
+      checked: state.clientSignedIn,
+      blocking: !state.clientSignedIn,
       body: (variant) => <AppStep state={state} variant={variant} />,
     },
     {
       key: "connect",
       title: "Connect one account",
-      done: usable.some((connector) => connector.connectedByMe),
-      body: () =>
-        usable.length ? (
-          <p>In the app, open Connections and connect one account. One is enough to try.</p>
-        ) : state.isAdmin ? (
-          <p>No system is available to you yet. Check who may use it in Connectors.</p>
-        ) : (
-          <p>Your admin is connecting your company&apos;s systems.</p>
-        ),
-    },
-    {
-      key: "ask",
-      title: state.done ? "You're set" : "Ask your first question",
-      done: false,
-      body: (variant) => (
-        <>
-          {usableProviders.length ? (
-            <>
-              <p>Copy one into a new chat in the app:</p>
-              <Questions providers={usableProviders} />
-            </>
-          ) : null}
-          {state.done ? (
-            <div className="start-actions">
-              <Button href="/skills" label="Browse skills" variant={variant} />
-            </div>
-          ) : null}
-        </>
-      ),
+      checked: connected,
+      blocking: !connected,
+      body: () => <ConnectStep state={state} />,
     },
   );
-  const current = steps.find((step) => !step.done && !step.prepared);
-  const statusOf = (step: Step): Status =>
-    step.done ? "done" : step.prepared ? "prepared" : step === current ? "current" : "coming";
+  // The first chat, previewed with a question for a system the person can use.
+  const firstProvider = providerOf(
+    (usable.find((connector) => connector.connectedByMe) ?? usable[0])?.type ?? "microsoft",
+  );
+  if (usable.length) {
+    steps.push({
+      key: "ask",
+      title: "Ask your first question",
+      checked: false,
+      blocking: true,
+      body: (variant) => <ChatPreview provider={firstProvider} variant={variant} />,
+    });
+  }
+  const currentIndex = steps.findIndex((step) => step.blocking);
 
   return (
     <div className="public-page">
+      <RefreshOnFocus />
       <DirectoryHeader logoUrls={logoUrls}>
         <DirectoryUserMenu email={user.email} {...menu} />
       </DirectoryHeader>
@@ -161,31 +151,14 @@ export default async function StartPage() {
             )}
           </header>
           <ol className="start-steps">
-            {steps.map((step, index) => {
-              const status = statusOf(step);
-              const checked =
-                status === "done" ||
-                (status === "prepared" && !step.requiredOpen) ||
-                (state.done && status === "current");
-              return (
-                <li key={step.key} data-status={status} data-step={step.key}>
-                  <Card padding={5}>
-                    <div className="start-step-head">
-                      <span className="start-marker" data-checked={checked ? "" : undefined}>
-                        {checked ? <Icon icon="check" size="sm" /> : index + 1}
-                      </span>
-                      <h2>{step.title}</h2>
-                      {status === "done" ? <span className="start-done">Done</span> : null}
-                    </div>
-                    {status === "done" ? null : (
-                      <div className="start-step-body">
-                        {step.body(status === "current" ? "primary" : "secondary")}
-                      </div>
-                    )}
-                  </Card>
-                </li>
-              );
-            })}
+            {steps.map((step, index) => (
+              <StepItem
+                key={step.key}
+                current={index === currentIndex}
+                number={index + 1}
+                step={step}
+              />
+            ))}
           </ol>
         </div>
       </main>
@@ -193,7 +166,46 @@ export default async function StartPage() {
   );
 }
 
-/** One row per system with the one thing an admin does about it. */
+/** The current step is a large open card; the others are compact rows that fold open. */
+function StepItem({ step, number, current }: { step: Step; number: number; current: boolean }) {
+  const marker = (
+    <span className="start-marker" aria-hidden="true">
+      {step.checked ? <Icon icon="check" size="sm" /> : number}
+    </span>
+  );
+  if (current) {
+    return (
+      <li data-status="current" data-step={step.key}>
+        <Card padding={6}>
+          <div className="start-step-head">
+            {marker}
+            <h2 className="start-title-large">{step.title}</h2>
+            <Badge label="Next step" />
+          </div>
+          <div className="start-step-body">{step.body("primary")}</div>
+        </Card>
+      </li>
+    );
+  }
+  return (
+    <li data-status={step.checked ? "done" : "coming"} data-step={step.key}>
+      <Card padding={4}>
+        <details className="start-row" open={step.keepOpen}>
+          <summary className="start-step-head">
+            {marker}
+            <h2 className="start-title">{step.title}</h2>
+            <span className="start-chevron" aria-hidden="true">
+              <Icon icon="chevronDown" size="sm" />
+            </span>
+          </summary>
+          <div className="start-step-body">{step.body("secondary")}</div>
+        </details>
+      </Card>
+    </li>
+  );
+}
+
+/** One row per system with the one thing an admin does about it; setup lives in Connectors. */
 function SystemRows({
   state,
   empty,
@@ -224,13 +236,9 @@ function SystemRows({
               </div>
             ) : connector.allowlistOrigin ? (
               <AtlassianAllowlist origin={connector.allowlistOrigin} />
-            ) : connector.type === "microsoft" ? (
-              <p className="start-system-note">
-                Ready. When you connect in the app, accept for your organization.
-              </p>
             ) : (
               <div className="start-system-action">
-                <Badge label="Ready" variant="success" />
+                <span className="start-system-note">Ready</span>
               </div>
             )}
           </li>
@@ -244,18 +252,6 @@ function SystemRows({
                 <Button href="/admin/connectors" label="Set up" size="sm" variant="secondary" />
               )}
             </div>
-            <details className="start-help">
-              <summary>
-                {provider.allowlistOrigin ? "Domain to allow" : "Callback URL"}
-                <span className="start-chevron" aria-hidden="true">
-                  <Icon icon="chevronDown" size="sm" />
-                </span>
-              </summary>
-              <CopyField
-                label={provider.allowlistOrigin ? "domain" : "callback URL"}
-                value={provider.allowlistOrigin ?? provider.callbackUrl ?? ""}
-              />
-            </details>
           </li>
         ))}
       </ul>
@@ -280,10 +276,12 @@ function SystemName({ type, name }: { type: ProviderType; name: string }) {
 function AtlassianAllowlist({ origin }: { origin: string }) {
   return (
     <div className="start-system-detail">
-      <p className="start-system-note">
-        Allow this domain in Atlassian Administration, under Connectors, Atlassian MCP server.{" "}
-        <strong>Required, otherwise connecting fails.</strong>
-      </p>
+      <div className="start-system-action">
+        <Badge label="Required" variant="warning" />
+        <span className="start-system-note">
+          Allow this domain in Atlassian Administration, under Connectors, Atlassian MCP server.
+        </span>
+      </div>
       <div className="start-copy-field">
         <code>{origin}</code>
         <CopyValue label="domain" value={origin} />
@@ -298,6 +296,25 @@ function AtlassianAllowlist({ origin }: { origin: string }) {
         />
       </div>
     </div>
+  );
+}
+
+function ConnectStep({ state }: { state: OnboardingState }) {
+  const usable = state.connectors.filter((connector) => connector.usable);
+  if (!usable.length) {
+    return state.isAdmin ? (
+      <p>No system is available to you yet. Check who may use it in Connectors.</p>
+    ) : (
+      <p>Your admin is connecting your company&apos;s systems.</p>
+    );
+  }
+  return (
+    <>
+      <p>In the app, open Connections and connect one account. One is enough to try.</p>
+      {state.isAdmin && usable.some((connector) => connector.type === "microsoft") ? (
+        <p>Connecting Microsoft 365? Accept for your organization when asked.</p>
+      ) : null}
+    </>
   );
 }
 
@@ -343,20 +360,29 @@ function CopyField({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Questions({ providers: shown }: { providers: Provider[] }) {
+/** A preview of the first chat: one question as the person would send it. */
+function ChatPreview({ provider, variant }: { provider: Provider; variant: Variant }) {
+  const { label, question } = providers[provider];
   return (
-    <ul className="start-questions">
-      {shown.map((provider) => (
-        <li key={provider}>
-          <span className="start-provider">
-            <ProviderLogo provider={provider} />
-            {providers[provider].label}
-          </span>
-          <p className="start-question">{providers[provider].question}</p>
-          <CopyValue label="question" value={providers[provider].question} />
-        </li>
-      ))}
-    </ul>
+    <>
+      <div className="start-chat">
+        <span className="start-provider">
+          <ProviderLogo provider={provider} />
+          {label}
+        </span>
+        <p className="start-chat-bubble">{question}</p>
+      </div>
+      <div className="start-actions">
+        <CopyValue
+          label="question"
+          size="md"
+          text="Copy question"
+          value={question}
+          variant={variant}
+        />
+      </div>
+      <p>Paste it into a new chat in the app.</p>
+    </>
   );
 }
 
