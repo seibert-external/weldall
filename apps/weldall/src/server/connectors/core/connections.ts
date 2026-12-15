@@ -231,7 +231,9 @@ export async function listAccessibleConnections(
   actor: AuthorizedConnectorActor,
   connectorKey?: string,
 ) {
-  const live = await liveConnectorActor(actor);
+  // A user's scopes come from this request's live authentication; a machine's token needs the
+  // stored client, and a lease its live state.
+  const live = actor.type === "machine" || actor.lease ? await liveConnectorActor(actor) : actor;
   const rows = await db.connection.findMany({
     where: {
       enabled: true,
@@ -1082,11 +1084,14 @@ async function readStoredCredentials({
 export async function accessCredentials({
   actor,
   selector,
+  resolve,
 }: {
   actor: AuthorizedConnectorActor;
   selector: string;
+  /** The caller's prepared access, so one use looks up memberships once. */
+  resolve?: Awaited<ReturnType<typeof prepareConnectionAccess>>;
 }) {
-  const resolve = await prepareConnectionAccess(actor);
+  resolve ??= await prepareConnectionAccess(actor);
   const { row: observed } = await resolve(db, selector);
   assertConnectorEnabled(observed.connector);
   assertConnectorAccess({ connector: observed.connector, actor });

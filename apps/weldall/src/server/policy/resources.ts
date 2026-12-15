@@ -569,6 +569,15 @@ async function resolveProviderMemberships(
         groupIds: sortedUnique(detail.groupIds),
       });
       resolvedGroupProviders.push({ id: provider.id, version: provider.version });
+      logger.info(
+        {
+          event: "group_provider.authorization_lookup.completed",
+          providerId: provider.id,
+          providerKey: provider.key,
+          durationMs: Math.max(0, Math.round(performance.now() - started)),
+        },
+        "Group provider authorization lookup completed",
+      );
     } catch (error) {
       unavailableGroupProviders.push({ id: provider.id, key: provider.key, name: provider.name });
       logger.warn(

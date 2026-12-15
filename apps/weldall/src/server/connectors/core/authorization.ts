@@ -1,4 +1,4 @@
-import { db, type Prisma } from "@weldall/db";
+import { db, Prisma } from "@weldall/db";
 import { ConnectorError, type AuthorizedConnectorActor } from "../contracts";
 import { assertConnectorAccess } from "../access";
 import { runConnectorTransaction } from "../configuration";
@@ -29,6 +29,12 @@ export async function authorizeConnectionUse<T>(input: {
   selector: string;
   connectorKey: string;
   signal: AbortSignal;
+  /**
+   * The caller dispatches once, within this HTTP request (the proxy). assertCurrent then rereads
+   * the connection with this request's membership and keeps the grant checked here. MCP leaves it
+   * unset: its dispatches can come long after authorization.
+   */
+  sameRequest?: boolean;
   /** For a leased actor, returns the index of the lease call the request matched. */
   preflight?: (row: Row, provider: ConnectorProvider) => void | number | Promise<void | number>;
   run: (context: AuthorizedConnectionUse) => Promise<T>;
@@ -41,10 +47,13 @@ export async function authorizeConnectionUse<T>(input: {
       403,
     );
   signal.throwIfAborted();
-  const { row: initial, authorizationSource } = await resolveUsableConnection({
-    selector: input.selector,
-    actor,
-  });
+  // One membership lookup for the whole use; each transaction still reads live grants and state.
+  const resolve = await prepareConnectionAccess(actor);
+  const readCurrent = (selector: string) =>
+    db.$transaction((tx) => resolve(tx, selector), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    });
+  const { row: initial, authorizationSource } = await readCurrent(input.selector);
   const provider = getConnectorProvider(initial.connector.providerType);
   const authorize = (row: Row, allowRefreshing = false) => {
     assertConnectorAccess({ connector: row.connector, actor });
@@ -75,7 +84,6 @@ export async function authorizeConnectionUse<T>(input: {
   authorize(initial, true);
   const leaseCallIndex = (await input.preflight?.(initial, provider)) ?? undefined;
   signal.throwIfAborted();
-  const resolve = await prepareConnectionAccess(actor);
   await runConnectorTransaction(async (tx) => {
     const { row } = await resolve(tx, initial.id);
     authorize(row, true);
@@ -113,7 +121,7 @@ export async function authorizeConnectionUse<T>(input: {
         );
     }
   });
-  const { credentials, row } = await accessCredentials({ actor, selector: initial.id });
+  const { credentials, row } = await accessCredentials({ actor, selector: initial.id, resolve });
   authorize(row);
   let grant: ProviderGrant;
   try {
@@ -163,6 +171,10 @@ export async function authorizeConnectionUse<T>(input: {
     ...(leaseCallIndex !== undefined && { leaseCallIndex }),
     signal,
     assertCurrent: async (dispatchSignal = signal) => {
+      if (input.sameRequest) {
+        check((await readCurrent(row.id)).row, dispatchSignal);
+        return;
+      }
       check((await resolveUsableConnection({ selector: row.id, actor })).row, dispatchSignal);
       await provider.ensureGrantCurrent({
         config: row.connector.providerConfig,
