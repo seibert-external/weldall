@@ -1,9 +1,18 @@
+import type { ReactNode } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Icon } from "@astryxdesign/core/Icon";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { WELDALL_ISSUER } from "@/server/oauth/constants";
-import { onboardingState, type ProviderType } from "@/server/onboarding/state";
+import {
+  onboardingState,
+  type OnboardingState,
+  type ProviderType,
+} from "@/server/onboarding/state";
 import { DirectoryHeader } from "../_components/directory-header";
 import { DirectoryUserMenu } from "../_components/directory-user-menu";
 import { directoryMenu } from "../_components/directory-menu";
@@ -55,6 +64,139 @@ export default async function StartPage() {
     ),
   ];
 
+  const adminDone = state.connectors.some((connector) => connector.enabled && connector.inUse);
+  const accountsDone = usable.length > 0 && usable.every((connector) => connector.connectedByMe);
+  const steps: { title: string; done?: boolean; body: ReactNode }[] = [];
+
+  if (state.isAdmin) {
+    steps.push({
+      title: "Connect your systems",
+      done: adminDone,
+      body: (
+        <>
+          {state.connectors.length ? (
+            <ul className="start-rows">
+              {state.connectors.map((connector) => (
+                <li key={connector.key}>
+                  <div className="start-row-head">
+                    <strong>{connector.name}</strong>
+                    {!connector.enabled ? (
+                      <Badge label="Disabled" variant="warning" />
+                    ) : connector.inUse ? (
+                      <Badge label="Ready" variant="success" />
+                    ) : (
+                      <Badge label="Not in use yet" />
+                    )}
+                  </div>
+                  {!connector.enabled ? (
+                    <div className="start-actions">
+                      <Button
+                        href="/admin/connectors"
+                        label="Open Connectors"
+                        size="sm"
+                        variant="secondary"
+                      />
+                    </div>
+                  ) : connector.inUse ? null : connector.type === "microsoft" ? (
+                    <p className="start-hint">
+                      When a Microsoft admin connects first, they can consent for the whole
+                      organization. If your tenant blocks user consent, that step is needed.
+                    </p>
+                  ) : connector.type === "atlassian-mcp" && connector.allowlistOrigin ? (
+                    <AtlassianAllowlist origin={connector.allowlistOrigin} />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {state.missingProviders.length ? (
+            state.connectors.length ? (
+              <details className="start-more">
+                <summary>
+                  Connect another system <Chevron />
+                </summary>
+                <MissingProviders providers={state.missingProviders} />
+              </details>
+            ) : (
+              <MissingProviders providers={state.missingProviders} primary />
+            )
+          ) : null}
+        </>
+      ),
+    });
+  }
+
+  steps.push({
+    title: "Install the Weldall app",
+    done: state.clientSignedIn,
+    body: (
+      <>
+        {state.downloadUrl ? (
+          <div className="start-actions">
+            <Button
+              href={state.downloadUrl}
+              label="Download the Weldall app"
+              rel="noopener noreferrer"
+              variant={state.clientSignedIn ? "secondary" : "primary"}
+            />
+          </div>
+        ) : (
+          <p className="start-hint">Your admin provides the Weldall app.</p>
+        )}
+        <div className="start-field">
+          <span>Instance address</span>
+          <code>{new URL(WELDALL_ISSUER).host}</code>
+        </div>
+      </>
+    ),
+  });
+
+  if (usable.length || !state.isAdmin) {
+    steps.push({
+      title: "Connect your accounts",
+      done: accountsDone,
+      body: usable.length ? (
+        <>
+          <p className="start-hint">In the app, open Connections and connect each one.</p>
+          <ul className="start-rows">
+            {usable.map((connector) => (
+              <li key={connector.key}>
+                <div className="start-row-head">
+                  <strong>{connector.name}</strong>
+                  {connector.connectedByMe ? (
+                    <Badge label="Connected" variant="success" />
+                  ) : (
+                    <Badge label="Not connected" />
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="start-hint">Your admin is connecting your company&apos;s systems.</p>
+      ),
+    });
+  }
+
+  if (prompts.length) {
+    steps.push({
+      title: "Ask your first question",
+      body: (
+        <>
+          <p className="start-hint">Copy one into a new chat in the app.</p>
+          <ul className="start-prompts">
+            {prompts.map((prompt) => (
+              <li key={prompt}>
+                <code>{prompt}</code>
+              </li>
+            ))}
+          </ul>
+        </>
+      ),
+    });
+  }
+
   return (
     <div className="public-page">
       <DirectoryHeader logoUrls={logoUrls}>
@@ -62,129 +204,128 @@ export default async function StartPage() {
       </DirectoryHeader>
       <main className="public-page-main">
         <div className="start-page">
-          <h1>Get started</h1>
-
-          {state.isAdmin ? (
-            <section className="start-step">
-              <h2>Connect your systems</h2>
-              {state.connectors.length ? (
-                <ul className="start-rows">
-                  {state.connectors.map((connector) => (
-                    <li key={connector.key}>
-                      <strong>{connector.name}</strong>
-                      {!connector.enabled ? (
-                        <span>
-                          Disabled. <a href="/admin/connectors">Open Connectors</a>
-                        </span>
-                      ) : connector.inUse ? (
-                        <span>Ready</span>
-                      ) : connector.type === "microsoft" ? (
-                        <span>
-                          When a Microsoft admin connects first, they can consent for the whole
-                          organization. If your tenant blocks user consent, that step is needed.
-                        </span>
-                      ) : connector.type === "atlassian-mcp" && connector.allowlistOrigin ? (
-                        <AtlassianAllowlist origin={connector.allowlistOrigin} />
-                      ) : (
-                        <span>Not in use yet</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {state.missingProviders.length ? (
-                <details>
-                  <summary>Connect another system</summary>
-                  <ul className="start-rows">
-                    {state.missingProviders.map((provider) => (
-                      <li key={provider.type}>
-                        <strong>{providerLabels[provider.type]}</strong>
-                        {provider.allowlistOrigin ? (
-                          <AtlassianAllowlist origin={provider.allowlistOrigin} />
-                        ) : (
-                          <span>
-                            Callback URL: <code>{provider.callbackUrl}</code>
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  <p>
-                    <a href="/admin/connectors">Set up in Connectors</a>
-                  </p>
-                </details>
-              ) : null}
-            </section>
-          ) : null}
-
-          <section className="start-step">
-            <h2>
-              Install the Weldall app
-              {state.clientSignedIn ? <span className="start-done"> (done)</span> : null}
-            </h2>
-            <p>
-              {state.downloadUrl ? (
-                <a href={state.downloadUrl} rel="noopener noreferrer">
-                  Download the Weldall app
-                </a>
-              ) : (
-                "Your admin provides the Weldall app."
-              )}
-            </p>
-            <p>
-              Instance address: <code>{new URL(WELDALL_ISSUER).host}</code>
-            </p>
-          </section>
-
-          {usable.length || !state.isAdmin ? (
-            <section className="start-step">
-              <h2>Connect your accounts</h2>
-              {usable.length ? (
-                <>
-                  <p>In the app, open Connections and connect each one.</p>
-                  <ul className="start-rows">
-                    {usable.map((connector) => (
-                      <li key={connector.key}>
-                        <strong>{connector.name}</strong>
-                        {connector.connectedByMe ? (
-                          <span className="start-done">Connected</span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <p>Your admin is connecting your company&apos;s systems.</p>
-              )}
-            </section>
-          ) : null}
-
-          {prompts.length ? (
-            <section className="start-step">
-              <h2>Ask your first question</h2>
-              <ul className="start-rows">
-                {prompts.map((prompt) => (
-                  <li key={prompt}>
-                    <code>{prompt}</code>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
+          <header className="start-intro">
+            <h1>Get started</h1>
+            <p>What is left before your first chat with your own systems.</p>
+          </header>
+          <ol className="start-steps">
+            {steps.map((step, index) => (
+              <Step key={step.title} number={index + 1} {...step} />
+            ))}
+          </ol>
         </div>
       </main>
     </div>
   );
 }
 
+/** One numbered step; a done step shows a check and folds its details away. */
+function Step({
+  number,
+  title,
+  done,
+  body,
+}: {
+  number: number;
+  title: string;
+  done?: boolean;
+  body: ReactNode;
+}) {
+  const marker = (
+    <span className="start-marker" aria-hidden="true">
+      {done ? <Icon icon="check" size="sm" /> : number}
+    </span>
+  );
+  return (
+    <li className="start-step" data-done={done ? "" : undefined}>
+      <Card padding={5}>
+        {done ? (
+          <details>
+            <summary className="start-step-head">
+              {marker}
+              <h2>{title}</h2>
+              <span className="start-done">Done</span>
+              <Chevron />
+            </summary>
+            <div className="start-step-body">{body}</div>
+          </details>
+        ) : (
+          <>
+            <div className="start-step-head">
+              {marker}
+              <h2>{title}</h2>
+            </div>
+            <div className="start-step-body">{body}</div>
+          </>
+        )}
+      </Card>
+    </li>
+  );
+}
+
+function Chevron() {
+  return (
+    <span className="start-chevron" aria-hidden="true">
+      <Icon icon="chevronDown" size="sm" />
+    </span>
+  );
+}
+
+function MissingProviders({
+  providers,
+  primary,
+}: {
+  providers: OnboardingState["missingProviders"];
+  primary?: boolean;
+}) {
+  return (
+    <>
+      <ul className="start-rows">
+        {providers.map((provider) => (
+          <li key={provider.type}>
+            <div className="start-row-head">
+              <strong>{providerLabels[provider.type]}</strong>
+            </div>
+            {provider.allowlistOrigin ? (
+              <AtlassianAllowlist origin={provider.allowlistOrigin} />
+            ) : (
+              <div className="start-field">
+                <span>Callback URL</span>
+                <code>{provider.callbackUrl}</code>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="start-actions">
+        <Button
+          href="/admin/connectors"
+          label="Set up in Connectors"
+          variant={primary ? "primary" : "secondary"}
+        />
+      </div>
+    </>
+  );
+}
+
 function AtlassianAllowlist({ origin }: { origin: string }) {
   return (
-    <span>
-      In{" "}
-      <a href="https://admin.atlassian.com" rel="noopener noreferrer" target="_blank">
-        Atlassian Administration
-      </a>
-      , open Connectors, Atlassian MCP server, and add this domain: <code>{origin}</code>
-    </span>
+    <>
+      <p className="start-hint">
+        In Atlassian Administration, open Connectors, Atlassian MCP server, and add this domain:
+      </p>
+      <code>{origin}</code>
+      <div className="start-actions">
+        <Button
+          endContent={<Icon icon="externalLink" size="sm" />}
+          href="https://admin.atlassian.com"
+          label="Atlassian Administration"
+          rel="noopener noreferrer"
+          size="sm"
+          target="_blank"
+          variant="secondary"
+        />
+      </div>
+    </>
   );
 }

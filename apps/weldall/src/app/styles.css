@@ -1595,45 +1595,216 @@
 
   .start-page {
     display: grid;
-    gap: 2rem;
+    gap: 1.5rem;
     max-width: 44rem;
   }
 
-  .start-page h1,
-  .start-step h2 {
+  .start-intro h1 {
     margin: 0;
-    font-size: 1.125rem;
+    font-size: 1.5rem;
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.3333;
+  }
+
+  .start-intro p {
+    margin: 0.25rem 0 0;
+    color: var(--color-text-secondary);
+  }
+
+  .start-steps {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .start-step-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .start-step-head h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 1rem;
     font-weight: var(--font-weight-semibold);
   }
 
-  .start-step {
-    display: grid;
-    gap: 0.5rem;
-    border-top: 1px solid var(--color-border-emphasized);
-    padding-top: 1rem;
+  .start-page summary {
+    cursor: pointer;
+    list-style: none;
   }
 
-  .start-step p {
+  .start-page summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .start-chevron {
+    display: inline-flex;
+    color: var(--color-text-secondary);
+    transition: transform 150ms;
+  }
+
+  details[open] > summary .start-chevron {
+    transform: rotate(180deg);
+  }
+
+  .start-marker {
+    display: inline-grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: var(--radius-full);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .start-step[data-done] .start-marker {
+    background: var(--color-success-muted);
+    color: var(--color-success);
+  }
+
+  .start-step[data-done] h2,
+  .start-done {
+    color: var(--color-text-secondary);
+  }
+
+  .start-done {
+    font-size: 0.75rem;
+  }
+
+  .start-step-body {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1rem;
+    padding-left: 2.5rem;
+    font-size: 0.875rem;
+  }
+
+  .start-hint {
     margin: 0;
+    color: var(--color-text-secondary);
   }
 
   .start-rows {
     display: grid;
-    gap: 0.5rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
   .start-rows li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 1rem;
-    overflow-wrap: anywhere;
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+    padding-block: 0.875rem;
+    border-top: 1px solid var(--color-border);
   }
 
-  .start-done {
+  .start-rows li:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .start-rows li:last-child {
+    padding-bottom: 0;
+  }
+
+  .start-row-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .start-row-head strong {
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .start-rows + .start-actions {
+    margin-top: 0.5rem;
+  }
+
+  @media (max-width: 40rem) {
+    .start-step-body {
+      padding-left: 0;
+    }
+  }
+
+  .start-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .start-field {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .start-field span {
     color: var(--color-text-secondary);
+    font-size: 0.75rem;
+  }
+
+  /* Values people paste elsewhere: one click selects the whole value. */
+  .start-page code {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-element);
+    background: var(--color-background-muted);
+    padding: 0.375rem 0.625rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
+  .start-more {
+    border-top: 1px solid var(--color-border);
+    padding-top: 0.875rem;
+  }
+
+  .start-more summary {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-weight: var(--font-weight-medium);
+  }
+
+  .start-more[open] summary {
+    margin-bottom: 0.875rem;
+  }
+
+  .start-more .start-actions {
+    margin-top: 0.25rem;
+  }
+
+  .start-prompts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .start-page .start-prompts code {
+    width: auto;
+    height: 100%;
+    border-radius: var(--radius-container);
+    padding: 0.75rem 1rem;
+    font-family: inherit;
+    font-size: 0.875rem;
+    cursor: text;
   }
 
   .skill-directory-empty {

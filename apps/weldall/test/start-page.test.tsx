@@ -117,7 +117,7 @@ describe("start page", () => {
     };
     const html = renderToStaticMarkup(await StartPage());
     expect(html).toContain("<strong>Hidden Microsoft</strong>");
-    expect(html).toContain("Disabled.");
+    expect(html).toContain(">Disabled<");
     expect(html).toContain('href="/admin/connectors"');
     expect(html).not.toContain("When a Microsoft admin connects first");
     expect(html).not.toContain("Connect your accounts");
