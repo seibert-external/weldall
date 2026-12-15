@@ -251,11 +251,20 @@ function SystemRows({
         {state.missingProviders.map((provider) => (
           <li key={provider.type}>
             <SystemName type={provider.type} name={providers[providerOf(provider.type)].label} />
-            <div className="start-system-action">
-              <span className="start-system-note">Not set up</span>
-              {empty ? null : (
-                <Button href="/admin/connectors" label="Set up" size="sm" variant="secondary" />
-              )}
+            <div className="start-system-detail">
+              <div className="start-system-action">
+                <span className="start-system-note">Not set up</span>
+                {empty ? null : (
+                  <Button href="/admin/connectors" label="Set up" size="sm" variant="secondary" />
+                )}
+              </div>
+              {/* The connector forms do not show it, and the provider app needs it first. */}
+              {provider.callbackUrl ? (
+                <>
+                  <span className="start-system-note">Redirect URL for your app:</span>
+                  <CopyField label="redirect URL" value={provider.callbackUrl} />
+                </>
+              ) : null}
             </div>
           </li>
         ))}

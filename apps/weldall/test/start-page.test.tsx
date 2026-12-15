@@ -120,8 +120,10 @@ describe("start page", () => {
     expect(html).toContain("Set up in Connectors");
     expect(html).toContain('data-status="current" data-step="systems"');
     expect(html).toContain("<strong>Google Workspace</strong>");
-    // Setup details such as callback URLs belong to Connectors.
-    expect(html).not.toContain("https://w.example.com/cb/google");
+    // The connector forms do not show the redirect URL, so the row does.
+    expect(html).toContain("Redirect URL for your app:");
+    expect(html).toContain("<code>https://w.example.com/cb/google</code>");
+    expect(html).toContain('aria-label="Copy redirect URL"');
     // The missing download link shows even though installing is not the current step.
     expect(html).toContain("The download link is not configured.");
     expect(html).not.toContain("Your admin provides the Weldall app.");
@@ -156,6 +158,7 @@ describe("start page", () => {
     expect(html).toContain("<strong>Hidden Microsoft</strong>");
     expect(html).toContain(">Disabled<");
     expect(html).toContain("Not set up");
+    expect(html).toContain("<code>https://w.example.com/cb/google</code>");
     expect(html).toContain(">Set up<");
     expect(html).not.toContain("Set up in Connectors");
   });
