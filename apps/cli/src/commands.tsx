@@ -335,7 +335,7 @@ export const statusCommand = define({
   run: async (context) => {
     const config = await resolveWeldallConfig();
     // Connectors and connections only refresh the header cache, which their own commands keep
-    // current. Machine callers (each new Goose chat) would otherwise wait seconds for them.
+    // current; --json callers should not wait for them.
     const refreshConnectors = !context.values.json;
     const [identity, scopedPermissions, appendix, connectors, connections, policy] =
       await Promise.all([
