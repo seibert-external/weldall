@@ -225,8 +225,19 @@ describe("onboarding state", () => {
     await addAtlassian("atlassian-mcp");
     const state = await onboardingState(admin);
     expect(state.connectors[0]!.allowlistOrigin).toBe(`${WELDALL_ISSUER}/**`);
-    expect(state.connectors[0]!.callbackUrl).toBeUndefined();
+    // The classic Atlassian app is the way out where Rovo is not allowed.
+    expect(state.connectors[0]!.callbackUrl).toBe(
+      `${WELDALL_ISSUER}/api/connectors/atlassian/callback`,
+    );
     expect(state.missingProviders.map((p) => p.type)).toEqual(["microsoft", "google"]);
+  });
+
+  it("offers no own Atlassian app once a classic Atlassian connector exists", async () => {
+    await addAtlassian("atlassian-mcp");
+    await addAtlassian("atlassian");
+    const { connectors } = await onboardingState(admin);
+    const rovo = connectors.find((c) => c.type === "atlassian-mcp");
+    expect(rovo!.callbackUrl).toBeUndefined();
   });
 
   it("counts a plain Atlassian connector as the Atlassian entry", async () => {

@@ -207,12 +207,35 @@ describe("start page", () => {
     expect(html).toContain('href="/admin/connectors"');
   });
 
+  it("offers an own Atlassian app next to Rovo", async () => {
+    mocks.state = {
+      ...base,
+      isAdmin: true,
+      connectors: [
+        {
+          ...ms,
+          key: "at",
+          name: "Atlassian",
+          type: "atlassian-mcp",
+          allowlistOrigin: "https://w.example.com/**",
+          callbackUrl: "https://w.example.com/cb/atlassian",
+        },
+      ],
+    };
+    const html = await render();
+    expect(html).toContain("Use your own Atlassian app instead");
+    expect(html).toContain("If Rovo MCP is not allowed in your organization");
+    expect(html).toContain("<code>https://w.example.com/cb/atlassian</code>");
+    expect(html).toContain(">Required<");
+  });
+
   it("hides admin rows from a non-admin and says the admin provides the app", async () => {
     mocks.state = { ...base, connectors: [ms] };
     const html = await render();
     expect(html).not.toContain("Prepare your systems");
     expect(html).not.toContain("accept for your organization");
     expect(html).not.toContain("Use your own app instead");
+    expect(html).not.toContain("Use your own Atlassian app instead");
     expect(html).toContain("Your admin provides the Weldall app.");
   });
 

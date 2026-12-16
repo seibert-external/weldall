@@ -27,7 +27,10 @@ export type OnboardingState = {
     inUse?: boolean;
     connectedByMe: boolean;
     allowlistOrigin?: string;
-    /** For an admin who replaces a pre-configured app with their own; Atlassian MCP needs none. */
+    /**
+     * For an admin who replaces a pre-configured app with their own. Atlassian MCP gets the
+     * classic Atlassian one, for organizations that do not allow Rovo, until that exists.
+     */
     callbackUrl?: string;
   }[];
   /** Setup happens in Connectors; Microsoft and Google apps need the callback URL first. */
@@ -86,6 +89,7 @@ export async function onboardingState(user: {
       select: { connectorId: true },
       distinct: ["connectorId"],
     });
+    const hasClassicAtlassian = configured.some(({ config }) => config.type === "atlassian");
     connectors = configured.map(({ id, config }) => ({
       key: config.key,
       name: config.name,
@@ -95,7 +99,10 @@ export async function onboardingState(user: {
       inUse: ready.some((connection) => connection.connectorId === id),
       connectedByMe: connectedKeys.has(config.key),
       ...(config.type === "atlassian-mcp"
-        ? { allowlistOrigin }
+        ? {
+            allowlistOrigin,
+            ...(!hasClassicAtlassian && { callbackUrl: connectorCallbackUrl("atlassian") }),
+          }
         : { callbackUrl: connectorCallbackUrl(config.type) }),
     }));
   }
