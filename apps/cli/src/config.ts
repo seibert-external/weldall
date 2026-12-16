@@ -124,7 +124,8 @@ export async function discoverIssuer(
 ): Promise<WeldallConfig> {
   const issuer = normalizeIssuer(rawIssuer);
   const fetcher = options.fetcher ?? fetch;
-  const timeoutMs = options.timeoutMs ?? 5_000;
+  // Long enough for a server that starts on its first request.
+  const timeoutMs = options.timeoutMs ?? 30_000;
   const [metadata, protectedResource] = await Promise.all([
     fetchMetadata(
       metadataUrl(issuer, "/.well-known/oauth-authorization-server"),

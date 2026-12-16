@@ -63,6 +63,7 @@ export async function executeConnectionRequest({
       selector,
       connectorKey,
       signal,
+      sameRequest: true,
       preflight(row, provider) {
         connectionId = row.id;
         details = { ...details, provider: provider.type };

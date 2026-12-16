@@ -1856,7 +1856,20 @@
               "type": "object",
               "additionalProperties": false,
               "required": ["endpoint", "api", "credential"],
+              "dependentRequired": {
+                "provider": ["models"],
+                "models": ["provider"]
+              },
               "properties": {
+                "provider": {
+                  "description": "The provider the client sets up for this endpoint. Its models are offered beside every other model; models restricts the choice.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "models": {
+                  "$ref": "#/$defs/defaultClientPolicy/properties/models/properties/allowed"
+                },
                 "endpoint": {
                   "$ref": "#/$defs/modelAccessUrl"
                 },
