@@ -188,11 +188,11 @@ describe("onboarding state", () => {
       "microsoft",
       "google",
     ]);
-    expect(state.missingProviders[1]!.callbackUrl).toBe(
-      `${WELDALL_ISSUER}/api/connectors/microsoft/callback`,
-    );
-    // A missing Atlassian MCP connector is set up in Connectors before anything is allowlisted.
-    expect(state.missingProviders[0]).toEqual({ type: "atlassian-mcp" });
+    expect(state.redirectUrls).toEqual([
+      { type: "microsoft", url: `${WELDALL_ISSUER}/api/connectors/microsoft/callback` },
+      { type: "atlassian", url: `${WELDALL_ISSUER}/api/connectors/atlassian/callback` },
+      { type: "google", url: `${WELDALL_ISSUER}/api/connectors/google/callback` },
+    ]);
     expect(state.done).toBe(false);
   });
 
@@ -202,7 +202,6 @@ describe("onboarding state", () => {
     const [microsoft] = state.connectors;
     expect(microsoft!.usable).toBe(true);
     expect(microsoft!.inUse).toBe(false);
-    expect(microsoft!.callbackUrl).toBe(`${WELDALL_ISSUER}/api/connectors/microsoft/callback`);
     expect(state.missingProviders.map((p) => p.type)).toEqual(["atlassian-mcp", "google"]);
   });
 
@@ -225,19 +224,7 @@ describe("onboarding state", () => {
     await addAtlassian("atlassian-mcp");
     const state = await onboardingState(admin);
     expect(state.connectors[0]!.allowlistOrigin).toBe(`${WELDALL_ISSUER}/**`);
-    // The classic Atlassian app is the way out where Rovo is not allowed.
-    expect(state.connectors[0]!.callbackUrl).toBe(
-      `${WELDALL_ISSUER}/api/connectors/atlassian/callback`,
-    );
     expect(state.missingProviders.map((p) => p.type)).toEqual(["microsoft", "google"]);
-  });
-
-  it("offers no own Atlassian app once a classic Atlassian connector exists", async () => {
-    await addAtlassian("atlassian-mcp");
-    await addAtlassian("atlassian");
-    const { connectors } = await onboardingState(admin);
-    const rovo = connectors.find((c) => c.type === "atlassian-mcp");
-    expect(rovo!.callbackUrl).toBeUndefined();
   });
 
   it("counts a plain Atlassian connector as the Atlassian entry", async () => {
@@ -253,6 +240,7 @@ describe("onboarding state", () => {
     const state = await onboardingState(member);
     expect(state.isAdmin).toBe(false);
     expect(state.missingProviders).toEqual([]);
+    expect(state.redirectUrls).toEqual([]);
     // Exact match: no inUse or allowlistOrigin.
     expect(state.connectors).toEqual([
       {

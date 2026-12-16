@@ -27,20 +27,21 @@ export type OnboardingState = {
     inUse?: boolean;
     connectedByMe: boolean;
     allowlistOrigin?: string;
-    /**
-     * For an admin who replaces a pre-configured app with their own. Atlassian MCP gets the
-     * classic Atlassian one, for organizations that do not allow Rovo, until that exists.
-     */
-    callbackUrl?: string;
   }[];
-  /** Setup happens in Connectors; Microsoft and Google apps need the callback URL first. */
-  missingProviders: { type: ProviderType; callbackUrl?: string }[];
+  /** Providers an administrator has not configured; setup happens in Connectors. */
+  missingProviders: { type: ProviderType }[];
+  /** Admin-only: the redirect URL an own OAuth app per provider needs before Connectors. */
+  redirectUrls: { type: OwnAppType; url: string }[];
   /** Without `weldall:login` the desktop app refuses the person, so onboarding cannot finish. */
   canUseApp: boolean;
   clientSignedIn: boolean;
   downloadUrl?: string;
   done: boolean;
 };
+
+/** Providers whose own OAuth app an administrator can register; Atlassian MCP needs none. */
+type OwnAppType = Exclude<ProviderType, "atlassian-mcp">;
+const ownAppTypes: OwnAppType[] = ["microsoft", "atlassian", "google"];
 
 /** Offered to an administrator in this order; either Atlassian type satisfies the first. */
 const offeredProviders: ProviderType[] = ["atlassian-mcp", "microsoft", "google"];
@@ -89,7 +90,6 @@ export async function onboardingState(user: {
       select: { connectorId: true },
       distinct: ["connectorId"],
     });
-    const hasClassicAtlassian = configured.some(({ config }) => config.type === "atlassian");
     connectors = configured.map(({ id, config }) => ({
       key: config.key,
       name: config.name,
@@ -98,12 +98,7 @@ export async function onboardingState(user: {
       usable: usableKeys.has(config.key),
       inUse: ready.some((connection) => connection.connectorId === id),
       connectedByMe: connectedKeys.has(config.key),
-      ...(config.type === "atlassian-mcp"
-        ? {
-            allowlistOrigin,
-            ...(!hasClassicAtlassian && { callbackUrl: connectorCallbackUrl("atlassian") }),
-          }
-        : { callbackUrl: connectorCallbackUrl(config.type) }),
+      ...(config.type === "atlassian-mcp" && { allowlistOrigin }),
     }));
   }
 
@@ -114,9 +109,7 @@ export async function onboardingState(user: {
   const missingProviders = isAdmin
     ? offeredProviders
         .filter((type) => !present.has(type))
-        .map((type) =>
-          type === "atlassian-mcp" ? { type } : { type, callbackUrl: connectorCallbackUrl(type) },
-        )
+        .map((type) => ({ type }))
     : [];
 
   const downloadUrl = httpsHref(process.env.WELDALL_CLIENT_DOWNLOAD_URL);
@@ -124,6 +117,9 @@ export async function onboardingState(user: {
     isAdmin,
     connectors,
     missingProviders,
+    redirectUrls: isAdmin
+      ? ownAppTypes.map((type) => ({ type, url: connectorCallbackUrl(type) }))
+      : [],
     canUseApp: Boolean(scopeKeys),
     clientSignedIn,
     ...(downloadUrl && { downloadUrl }),

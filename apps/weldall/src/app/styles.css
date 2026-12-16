@@ -1605,9 +1605,8 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    color: var(--color-text-secondary);
     cursor: pointer;
-    font-size: 0.75rem;
+    font-weight: var(--font-weight-medium);
     list-style: none;
   }
 
@@ -1616,11 +1615,50 @@
   }
 
   .start-own-app[open] summary {
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.75rem;
   }
 
   .start-own-app[open] > summary .start-chevron {
     transform: rotate(180deg);
+  }
+
+  .start-systems-heading {
+    display: grid;
+    flex: 1;
+    gap: 0.125rem;
+  }
+
+  .start-systems-heading .start-system-note {
+    font-size: 0.875rem;
+  }
+
+  .start-systems-body,
+  .start-own-app-body {
+    display: grid;
+    gap: 1rem;
+    font-size: 0.875rem;
+  }
+
+  .start-systems-body {
+    margin-top: 1.25rem;
+  }
+
+  .start-own-app-body p {
+    margin: 0;
+  }
+
+  .start-provider-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .start-provider-list .start-provider {
+    color: var(--color-text-primary);
+    font-size: 0.875rem;
   }
 
   .start-no-access {
@@ -1751,9 +1789,11 @@
     gap: 0.5rem;
   }
 
+  /* Long values wrap inside their field; the copy button stays on the line. */
   .start-copy-field {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, max-content) auto;
+    justify-content: start;
     align-items: center;
     gap: 0.5rem;
   }
@@ -1769,7 +1809,9 @@
 
   /* Values people paste elsewhere: one click selects the whole value. */
   .start-copy-field code {
+    justify-self: start;
     min-width: 0;
+    max-width: 100%;
     padding: 0.375rem 0.625rem;
     user-select: all;
   }
@@ -1840,6 +1882,12 @@
   .start-system-note {
     color: var(--color-text-secondary);
     line-height: 1.5;
+  }
+
+  /* Status text lines up with the system name beside it. */
+  .start-systems li > .start-system-note,
+  .start-systems .start-system-detail > .start-system-note:first-child {
+    padding-top: 0.3rem;
   }
 
   @media (max-width: 40rem) {

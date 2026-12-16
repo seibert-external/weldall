@@ -45,26 +45,21 @@ const providers: Record<Provider, { label: string; topics: string[]; question: s
   },
 };
 const setupDocs = "https://docs.weldall.ai/weldall-setup/";
-
 /** Only the current step's main action is a primary button. */
 type Variant = "primary" | "secondary";
-type Step = {
-  key: string;
-  title: string;
-  /** Checked off; the admin step counts once a system is configured and nothing required is open. */
-  checked: boolean;
-  /** Blocks the steps after it; the admin step does once no system is configured. */
-  blocking: boolean;
-  /** Stays open while collapsed rows are shut, for an action that cannot be detected. */
-  keepOpen?: boolean;
-  body: (variant: Variant) => ReactNode;
+type Step = { key: string; title: string; checked: boolean; body: (variant: Variant) => ReactNode };
+
+const ownAppLabels: Record<OnboardingState["redirectUrls"][number]["type"], string> = {
+  microsoft: "Microsoft 365",
+  atlassian: "Atlassian Cloud",
+  google: "Google Workspace",
 };
 
 /**
  * The way from a fresh sign-in to the first answer, derived from instance state
- * (`onboardingState`): admins prepare the systems, everyone installs the app, connects one
- * account and asks a first question. Admin rows and consent hints never
- * reach anyone else, because the state omits them. Weldall starts no connection here.
+ * (`onboardingState`): admins get one card for the organization's systems, and everyone the
+ * same three steps: install the app, connect one account, ask a first question. Admin rows and
+ * redirect URLs never reach anyone else, because the state omits them.
  */
 export default async function StartPage() {
   const [logoUrls, session] = await Promise.all([
@@ -79,9 +74,10 @@ export default async function StartPage() {
     directoryMenu(user.email),
   ]);
   const usable = state.connectors.filter((connector) => connector.usable);
+  const connected = usable.some((connector) => connector.connectedByMe);
   const configured = state.connectors.some((connector) => connector.enabled);
-  // A working Atlassian MCP connector shows the allowlist entry exists.
-  const requiredOpen = state.connectors.some((c) => c.enabled && c.allowlistOrigin && !c.inUse);
+  // On an empty instance the admin card is the main task, so no step gets the primary action.
+  const adminFirst = state.isAdmin && !configured;
   // Only systems the instance has: for non-admins these are the usable ones.
   const topics = [
     ...new Set(
@@ -90,51 +86,36 @@ export default async function StartPage() {
         .flatMap((connector) => providers[providerOf(connector.type)].topics),
     ),
   ];
-
-  const steps: Step[] = [];
-  if (state.isAdmin) {
-    steps.push({
-      key: "systems",
-      title: "Prepare your systems",
-      checked: configured && !requiredOpen,
-      blocking: !configured,
-      keepOpen: requiredOpen,
-      body: (variant) => <SystemRows state={state} empty={!configured} variant={variant} />,
-    });
-  }
-  const connected = usable.some((connector) => connector.connectedByMe);
-  // Without app access only the admin's preparation for others is left.
-  if (state.canUseApp)
-    steps.push(
-      {
-        key: "app",
-        title: "Install the app and sign in",
-        checked: state.clientSignedIn,
-        blocking: !state.clientSignedIn,
-        body: (variant) => <AppStep state={state} variant={variant} />,
-      },
-      {
-        key: "connect",
-        title: "Connect one account",
-        checked: connected,
-        blocking: !connected,
-        body: () => <ConnectStep state={state} />,
-      },
-    );
-  // The first chat, previewed with a question for a system the person can use.
   const firstProvider = providerOf(
     (usable.find((connector) => connector.connectedByMe) ?? usable[0])?.type ?? "microsoft",
   );
-  if (state.canUseApp && usable.length) {
-    steps.push({
+
+  const steps: Step[] = [
+    {
+      key: "app",
+      title: "Install the app and sign in",
+      checked: state.clientSignedIn,
+      body: (variant) => <AppStep state={state} variant={variant} />,
+    },
+    {
+      key: "connect",
+      title: "Connect one account",
+      checked: connected,
+      body: () => <ConnectStep state={state} />,
+    },
+    {
       key: "ask",
       title: "Ask your first question",
       checked: false,
-      blocking: true,
-      body: (variant) => <ChatPreview provider={firstProvider} variant={variant} />,
-    });
-  }
-  const currentIndex = steps.findIndex((step) => step.blocking);
+      body: (variant) =>
+        usable.length ? (
+          <ChatPreview provider={firstProvider} variant={variant} />
+        ) : (
+          <p>An example question appears here once a system is ready for you.</p>
+        ),
+    },
+  ];
+  const currentIndex = adminFirst ? -1 : steps.findIndex((step) => !step.checked);
 
   return (
     <div className="public-page">
@@ -156,7 +137,8 @@ export default async function StartPage() {
               </p>
             )}
           </header>
-          {steps.length ? (
+          {state.isAdmin ? <SystemsCard state={state} done={connected} /> : null}
+          {state.canUseApp ? (
             <ol className="start-steps">
               {steps.map((step, index) => (
                 <StepItem
@@ -167,8 +149,7 @@ export default async function StartPage() {
                 />
               ))}
             </ol>
-          ) : null}
-          {state.canUseApp ? null : (
+          ) : (
             <Card padding={6}>
               <h2 className="start-title-large">Your account can&apos;t use the Weldall app yet</h2>
               <p className="start-no-access">
@@ -208,13 +189,11 @@ function StepItem({ step, number, current }: { step: Step; number: number; curre
   return (
     <li data-status={step.checked ? "done" : "coming"} data-step={step.key}>
       <Card padding={4}>
-        <details className="start-row" open={step.keepOpen}>
+        <details className="start-row">
           <summary className="start-step-head">
             {marker}
             <h2 className="start-title">{step.title}</h2>
-            <span className="start-chevron" aria-hidden="true">
-              <Icon icon="chevronDown" size="sm" />
-            </span>
+            <Chevron />
           </summary>
           <div className="start-step-body">{step.body("secondary")}</div>
         </details>
@@ -223,110 +202,131 @@ function StepItem({ step, number, current }: { step: Step; number: number; curre
   );
 }
 
-/** One row per system with the one thing an admin does about it; setup lives in Connectors. */
-function SystemRows({
-  state,
-  empty,
-  variant,
-}: {
-  state: OnboardingState;
-  empty: boolean;
-  variant: Variant;
-}) {
+function Chevron() {
   return (
-    <>
-      {empty ? (
-        <p>Connect at least one system in Connectors so people can use it from the app.</p>
-      ) : null}
-      <ul className="start-systems">
-        {state.connectors.map((connector) => (
-          <li key={connector.key}>
-            <SystemName type={connector.type} name={connector.name} />
-            {!connector.enabled ? (
-              <div className="start-system-action">
-                <Badge label="Disabled" variant="warning" />
-                <Button
-                  href="/admin/connectors"
-                  label="Open Connectors"
-                  size="sm"
-                  variant="secondary"
-                />
-              </div>
-            ) : (
-              <div className="start-system-detail">
-                {connector.allowlistOrigin && !connector.inUse ? (
-                  <AtlassianAllowlist origin={connector.allowlistOrigin} />
-                ) : (
-                  <div className="start-system-action">
-                    <span className="start-system-note">Ready</span>
-                  </div>
-                )}
-                {connector.callbackUrl ? (
-                  <OwnApp
-                    callbackUrl={connector.callbackUrl}
-                    rovo={connector.type === "atlassian-mcp"}
-                  />
-                ) : null}
-              </div>
-            )}
-          </li>
-        ))}
-        {state.missingProviders.map((provider) => (
-          <li key={provider.type}>
-            <SystemName type={provider.type} name={providers[providerOf(provider.type)].label} />
-            <div className="start-system-detail">
-              <div className="start-system-action">
-                <span className="start-system-note">Not set up</span>
-                {empty ? null : (
-                  <Button href="/admin/connectors" label="Set up" size="sm" variant="secondary" />
-                )}
-              </div>
-              {/* The connector forms do not show it, and the provider app needs it first. */}
-              {provider.callbackUrl ? (
-                <>
-                  <span className="start-system-note">Redirect URL for your app:</span>
-                  <CopyField label="redirect URL" value={provider.callbackUrl} />
-                </>
-              ) : null}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {empty ? (
-        <div className="start-actions">
-          <Button href="/admin/connectors" label="Set up in Connectors" variant={variant} />
-        </div>
-      ) : null}
-    </>
+    <span className="start-chevron" aria-hidden="true">
+      <Icon icon="chevronDown" size="sm" />
+    </span>
   );
 }
 
-/** The quiet alternative to a pre-configured app; the fast path stays the default. */
-function OwnApp({ callbackUrl, rovo }: { callbackUrl: string; rovo: boolean }) {
+/**
+ * The organization's systems for an admin: one row each with at most one fast-path action, and
+ * one shared way to use own OAuth apps. It folds away once the admin has a connection.
+ */
+function SystemsCard({ state, done }: { state: OnboardingState; done: boolean }) {
+  const empty = !state.connectors.some((connector) => connector.enabled);
   return (
-    <details className="start-own-app">
-      <summary>
-        {rovo ? "Use your own Atlassian app instead" : "Use your own app instead"}
-        <span className="start-chevron" aria-hidden="true">
-          <Icon icon="chevronDown" size="sm" />
-        </span>
-      </summary>
-      <div className="start-system-detail">
-        {rovo ? (
-          <span className="start-system-note">
-            If Rovo MCP is not allowed in your organization, create an Atlassian OAuth app with this
-            redirect URL and add it as an Atlassian connector in{" "}
-            <a href="/admin/connectors">Connectors</a>.
-          </span>
-        ) : (
-          <span className="start-system-note">
-            Create an app with this redirect URL, then add it as a connector in{" "}
-            <a href="/admin/connectors">Connectors</a>. Ours keeps working until you disable it.
-          </span>
-        )}
-        <CopyField label="redirect URL" value={callbackUrl} />
+    <section aria-label="Systems for your organization" data-step="systems">
+      <Card padding={5}>
+        <details className="start-row" open={!done}>
+          <summary className="start-step-head">
+            {done ? (
+              <span className="start-marker" aria-hidden="true">
+                <Icon icon="check" size="sm" />
+              </span>
+            ) : null}
+            <span className="start-systems-heading">
+              <h2 className="start-title">Systems for your organization</h2>
+              <span className="start-system-note">One system is enough to get started.</span>
+            </span>
+            <Chevron />
+          </summary>
+          <div className="start-systems-body">
+            <ul className="start-systems">
+              {state.connectors.map((connector) => (
+                <li key={connector.key}>
+                  <SystemName type={connector.type} name={connector.name} />
+                  <SystemStatus connector={connector} />
+                </li>
+              ))}
+              {state.missingProviders.map((provider) => (
+                <li key={provider.type}>
+                  <SystemName
+                    type={provider.type}
+                    name={providers[providerOf(provider.type)].label}
+                  />
+                  <span className="start-system-note">
+                    {provider.type === "atlassian-mcp"
+                      ? "Not set up. Add Atlassian (Rovo MCP) in Connectors."
+                      : "Needs your own app"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <hr className="border-border" />
+            <details className="start-own-app" open={empty}>
+              <summary>
+                Use your own app
+                <Chevron />
+              </summary>
+              <div className="start-own-app-body">
+                <p className="start-system-note">
+                  Create an OAuth app at the provider with its redirect URL, then add it in
+                  Connectors. Pre-configured connectors keep working until you disable them.
+                </p>
+                <ul className="start-systems">
+                  {state.redirectUrls.map(({ type, url }) => (
+                    <li key={type}>
+                      <SystemName type={type} name={ownAppLabels[type]} />
+                      <CopyField label={`${ownAppLabels[type]} redirect URL`} value={url} />
+                    </li>
+                  ))}
+                </ul>
+                <div className="start-actions">
+                  <Button
+                    href="/admin/connectors"
+                    label="Open Connectors"
+                    variant={empty ? "primary" : "secondary"}
+                  />
+                </div>
+              </div>
+            </details>
+          </div>
+        </details>
+      </Card>
+    </section>
+  );
+}
+
+function SystemStatus({ connector }: { connector: OnboardingState["connectors"][number] }) {
+  if (!connector.enabled) {
+    return (
+      <div className="start-system-action">
+        <Badge label="Disabled" variant="warning" />
+        <Button href="/admin/connectors" label="Open Connectors" size="sm" variant="secondary" />
       </div>
-    </details>
+    );
+  }
+  // A working Atlassian MCP connector shows the allowlist entry exists.
+  if (connector.allowlistOrigin && !connector.inUse) {
+    return (
+      <div className="start-system-detail">
+        <span className="start-system-note">
+          Before connecting, allow this domain in Atlassian Administration, under Connectors,
+          Atlassian MCP server.
+        </span>
+        <CopyField label="domain" value={connector.allowlistOrigin} />
+        <div className="start-actions">
+          <Button
+            endContent={<Icon icon="externalLink" size="sm" />}
+            href="https://admin.atlassian.com"
+            label="Atlassian Administration"
+            rel="noopener noreferrer"
+            size="sm"
+            target="_blank"
+            variant="secondary"
+          />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <span className="start-system-note">
+      {connector.type === "microsoft"
+        ? "Ready. You approve it for your organization when you first connect."
+        : "Ready"}
+    </span>
   );
 }
 
@@ -336,32 +336,6 @@ function SystemName({ type, name }: { type: ProviderType; name: string }) {
       <ProviderLogo provider={providerOf(type)} />
       <strong>{name}</strong>
     </span>
-  );
-}
-
-function AtlassianAllowlist({ origin }: { origin: string }) {
-  return (
-    <div className="start-system-detail">
-      <div className="start-system-action">
-        <Badge label="Required" variant="warning" />
-        <span className="start-system-note">
-          Allow this domain in Atlassian Administration, under Connectors, Atlassian MCP server.
-        </span>
-      </div>
-      <div className="start-copy-field">
-        <code>{origin}</code>
-        <CopyValue label="domain" value={origin} />
-        <Button
-          endContent={<Icon icon="externalLink" size="sm" />}
-          href="https://admin.atlassian.com"
-          label="Atlassian Administration"
-          rel="noopener noreferrer"
-          size="sm"
-          target="_blank"
-          variant="secondary"
-        />
-      </div>
-    </div>
   );
 }
 
@@ -377,9 +351,13 @@ function ConnectStep({ state }: { state: OnboardingState }) {
   return (
     <>
       <p>In the app, open Connections and connect one account. One is enough to try.</p>
-      {state.isAdmin && usable.some((connector) => connector.type === "microsoft") ? (
-        <p>Connecting Microsoft 365? Accept for your organization when asked.</p>
-      ) : null}
+      <ul className="start-provider-list">
+        {usable.map((connector) => (
+          <li key={connector.key}>
+            <SystemName type={connector.type} name={connector.name} />
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
