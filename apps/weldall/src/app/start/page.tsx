@@ -255,8 +255,11 @@ function SystemRows({
             ) : connector.allowlistOrigin && !connector.inUse ? (
               <AtlassianAllowlist origin={connector.allowlistOrigin} />
             ) : (
-              <div className="start-system-action">
-                <span className="start-system-note">Ready</span>
+              <div className="start-system-detail">
+                <div className="start-system-action">
+                  <span className="start-system-note">Ready</span>
+                </div>
+                {connector.callbackUrl ? <OwnApp callbackUrl={connector.callbackUrl} /> : null}
               </div>
             )}
           </li>
@@ -288,6 +291,27 @@ function SystemRows({
         </div>
       ) : null}
     </>
+  );
+}
+
+/** The quiet alternative to a pre-configured app; the fast path stays the default. */
+function OwnApp({ callbackUrl }: { callbackUrl: string }) {
+  return (
+    <details className="start-own-app">
+      <summary>
+        Use your own app instead
+        <span className="start-chevron" aria-hidden="true">
+          <Icon icon="chevronDown" size="sm" />
+        </span>
+      </summary>
+      <div className="start-system-detail">
+        <span className="start-system-note">
+          Create an app with this redirect URL, then add it as a connector in{" "}
+          <a href="/admin/connectors">Connectors</a>. Ours keeps working until you disable it.
+        </span>
+        <CopyField label="redirect URL" value={callbackUrl} />
+      </div>
+    </details>
   );
 }
 

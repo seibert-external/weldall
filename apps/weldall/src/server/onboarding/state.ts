@@ -27,6 +27,8 @@ export type OnboardingState = {
     inUse?: boolean;
     connectedByMe: boolean;
     allowlistOrigin?: string;
+    /** For an admin who replaces a pre-configured app with their own; Atlassian MCP needs none. */
+    callbackUrl?: string;
   }[];
   /** Setup happens in Connectors; Microsoft and Google apps need the callback URL first. */
   missingProviders: { type: ProviderType; callbackUrl?: string }[];
@@ -92,7 +94,9 @@ export async function onboardingState(user: {
       usable: usableKeys.has(config.key),
       inUse: ready.some((connection) => connection.connectorId === id),
       connectedByMe: connectedKeys.has(config.key),
-      ...(config.type === "atlassian-mcp" && { allowlistOrigin }),
+      ...(config.type === "atlassian-mcp"
+        ? { allowlistOrigin }
+        : { callbackUrl: connectorCallbackUrl(config.type) }),
     }));
   }
 

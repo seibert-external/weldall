@@ -202,6 +202,7 @@ describe("onboarding state", () => {
     const [microsoft] = state.connectors;
     expect(microsoft!.usable).toBe(true);
     expect(microsoft!.inUse).toBe(false);
+    expect(microsoft!.callbackUrl).toBe(`${WELDALL_ISSUER}/api/connectors/microsoft/callback`);
     expect(state.missingProviders.map((p) => p.type)).toEqual(["atlassian-mcp", "google"]);
   });
 
@@ -224,6 +225,7 @@ describe("onboarding state", () => {
     await addAtlassian("atlassian-mcp");
     const state = await onboardingState(admin);
     expect(state.connectors[0]!.allowlistOrigin).toBe(`${WELDALL_ISSUER}/**`);
+    expect(state.connectors[0]!.callbackUrl).toBeUndefined();
     expect(state.missingProviders.map((p) => p.type)).toEqual(["microsoft", "google"]);
   });
 

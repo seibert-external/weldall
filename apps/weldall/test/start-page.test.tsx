@@ -195,11 +195,24 @@ describe("start page", () => {
     expect(html).not.toContain("Confluence");
   });
 
+  it("offers an admin their own app next to a pre-configured system", async () => {
+    mocks.state = {
+      ...base,
+      isAdmin: true,
+      connectors: [{ ...ms, callbackUrl: "https://w.example.com/cb/microsoft" }],
+    };
+    const html = await render();
+    expect(html).toContain("Use your own app instead");
+    expect(html).toContain("<code>https://w.example.com/cb/microsoft</code>");
+    expect(html).toContain('href="/admin/connectors"');
+  });
+
   it("hides admin rows from a non-admin and says the admin provides the app", async () => {
     mocks.state = { ...base, connectors: [ms] };
     const html = await render();
     expect(html).not.toContain("Prepare your systems");
     expect(html).not.toContain("accept for your organization");
+    expect(html).not.toContain("Use your own app instead");
     expect(html).toContain("Your admin provides the Weldall app.");
   });
 

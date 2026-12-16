@@ -1601,6 +1601,28 @@
     margin-inline: auto;
   }
 
+  .start-own-app summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    font-size: 0.75rem;
+    list-style: none;
+  }
+
+  .start-own-app summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .start-own-app[open] summary {
+    margin-bottom: 0.5rem;
+  }
+
+  .start-own-app[open] > summary .start-chevron {
+    transform: rotate(180deg);
+  }
+
   .start-no-access {
     margin: 0.5rem 0 0;
     color: var(--color-text-secondary);
@@ -1700,7 +1722,7 @@
     transition: transform 150ms;
   }
 
-  .start-row[open] .start-chevron {
+  .start-row[open] > summary .start-chevron {
     transform: rotate(180deg);
   }
 
