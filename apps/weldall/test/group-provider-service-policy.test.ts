@@ -322,6 +322,7 @@ describe("group provider administration and effective policy", () => {
     const userDetailWasRequested = new Promise<void>((resolve) => {
       userDetailStarted = resolve;
     });
+    expireCachedMemberships();
     const lookupDuringDisable = effectiveScopesFor(email);
     await userDetailWasRequested;
     provider = await updateGroupProvider(

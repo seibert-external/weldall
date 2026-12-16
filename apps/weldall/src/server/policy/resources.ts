@@ -568,8 +568,8 @@ async function resolveProviderMemberships(
 type MembershipProvider = Parameters<typeof adapterConfigFor>[0] &
   Parameters<typeof decryptProviderToken>[0] & { key: string; version: number };
 
-// A directory lookup takes up to a second and runs on every request, so a person's groups are kept
-// for 30 s per provider configuration. Removing someone from a group takes effect within that time.
+// A directory lookup takes up to a second, so a person's groups are kept for 30 s per provider
+// configuration. Removing someone from a group takes effect within that time.
 const MEMBERSHIP_CACHE_MS = 30_000;
 const membershipCache = new Map<
   string,
