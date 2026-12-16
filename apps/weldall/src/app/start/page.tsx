@@ -49,11 +49,9 @@ const setupDocs = "https://docs.weldall.ai/weldall-setup/";
 type Variant = "primary" | "secondary";
 type Step = { key: string; title: string; checked: boolean; body: (variant: Variant) => ReactNode };
 
-const ownAppLabels: Record<OnboardingState["redirectUrls"][number]["type"], string> = {
-  microsoft: "Microsoft 365",
-  atlassian: "Atlassian Cloud",
-  google: "Google Workspace",
-};
+/** An own Atlassian app is the classic Cloud connector, not Rovo MCP. */
+const ownAppLabel = (type: OnboardingState["redirectUrls"][number]["type"]) =>
+  type === "atlassian" ? "Atlassian Cloud" : providers[type].label;
 
 /**
  * The way from a fresh sign-in to the first answer, derived from instance state
@@ -137,7 +135,9 @@ export default async function StartPage() {
               </p>
             )}
           </header>
-          {state.isAdmin ? <SystemsCard state={state} done={connected} /> : null}
+          {state.isAdmin ? (
+            <SystemsCard state={state} connected={connected} configured={configured} />
+          ) : null}
           {state.canUseApp ? (
             <ol className="start-steps">
               {steps.map((step, index) => (
@@ -214,12 +214,24 @@ function Chevron() {
  * The organization's systems for an admin: one row each with at most one fast-path action, and
  * one shared way to use own OAuth apps. It folds away once the admin has a connection.
  */
-function SystemsCard({ state, done }: { state: OnboardingState; done: boolean }) {
-  const empty = !state.connectors.some((connector) => connector.enabled);
+function SystemsCard({
+  state,
+  connected,
+  configured,
+}: {
+  state: OnboardingState;
+  connected: boolean;
+  configured: boolean;
+}) {
+  // The Atlassian allowlist cannot be detected until the connector works, so the card stays open.
+  const allowlistPending = state.connectors.some(
+    (connector) => connector.enabled && connector.allowlistOrigin && !connector.inUse,
+  );
+  const done = connected && !allowlistPending;
   return (
     <section aria-label="Systems for your organization" data-step="systems">
       <Card padding={5}>
-        <details className="start-row" open={!done}>
+        <details className="start-row" open={!connected || allowlistPending}>
           <summary className="start-step-head">
             {done ? (
               <span className="start-marker" aria-hidden="true">
@@ -255,7 +267,7 @@ function SystemsCard({ state, done }: { state: OnboardingState; done: boolean })
               ))}
             </ul>
             <hr className="border-border" />
-            <details className="start-own-app" open={empty}>
+            <details className="start-own-app" open={!configured}>
               <summary>
                 Use your own app
                 <Chevron />
@@ -268,8 +280,8 @@ function SystemsCard({ state, done }: { state: OnboardingState; done: boolean })
                 <ul className="start-systems">
                   {state.redirectUrls.map(({ type, url }) => (
                     <li key={type}>
-                      <SystemName type={type} name={ownAppLabels[type]} />
-                      <CopyField label={`${ownAppLabels[type]} redirect URL`} value={url} />
+                      <SystemName type={type} name={ownAppLabel(type)} />
+                      <CopyField label={`${ownAppLabel(type)} redirect URL`} value={url} />
                     </li>
                   ))}
                 </ul>
@@ -277,7 +289,7 @@ function SystemsCard({ state, done }: { state: OnboardingState; done: boolean })
                   <Button
                     href="/admin/connectors"
                     label="Open Connectors"
-                    variant={empty ? "primary" : "secondary"}
+                    variant={configured ? "secondary" : "primary"}
                   />
                 </div>
               </div>

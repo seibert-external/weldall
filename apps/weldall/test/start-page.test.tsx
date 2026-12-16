@@ -186,6 +186,25 @@ describe("start page", () => {
     expect(html).toMatch(/data-step="systems">.*?class="start-marker" aria-hidden="true"><span/);
   });
 
+  it("keeps the admin card open and unchecked while Rovo needs the allowlist", async () => {
+    mocks.state = {
+      ...admin,
+      clientSignedIn: true,
+      connectors: [{ ...ms, connectedByMe: true }, rovo],
+    };
+    const html = await render();
+    expect(html).toMatch(/data-step="systems">.*?<details class="start-row" open="">/);
+    const card = html.slice(html.indexOf('data-step="systems"'), html.indexOf("</section>"));
+    expect(card).not.toContain("start-marker");
+  });
+
+  it("tells an admin when the download link is not configured", async () => {
+    mocks.state = { ...admin, connectors: [ms] };
+    const html = await render();
+    expect(html).toContain("The download link is not configured.");
+    expect(html).not.toContain("Your admin provides the Weldall app.");
+  });
+
   it("names no system in the intro when none is configured", async () => {
     mocks.state = admin;
     const html = await render();
