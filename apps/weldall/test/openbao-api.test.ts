@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { encrypt, decrypt } from "../src/server/connectors/encryption";
+import { renewOpenBaoToken } from "../src/server/connectors/openbao-token";
 import { logger } from "../src/server/observability/logger";
 
 // Opt-in JS API compatibility check, not product E2E. Requires an operator token and an
@@ -8,6 +9,22 @@ import { logger } from "../src/server/observability/logger";
 // Only test-owned keys, policy and short-lived token are created/removed by this harness.
 const operatorToken = process.env.WELDALL_OPENBAO_TEST_TOKEN;
 const host = process.env.WELDALL_OPENBAO_TEST_HOST ?? "http://127.0.0.1:8200";
+const nativeFetch = globalThis.fetch;
+const operator = async (path: string, method = "GET", body?: object) => {
+  const response = await nativeFetch(`${host}/v1/${path}`, {
+    method,
+    headers: { "X-Vault-Token": operatorToken!, "Content-Type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    redirect: "error",
+    signal: AbortSignal.timeout(5_000),
+  });
+  return response;
+};
+const check = async (path: string, method: string, body?: object) => {
+  const response = await operator(path, method, body);
+  if (!response.ok) throw new Error(`OpenBao test setup/cleanup failed (${response.status}).`);
+  await response.body?.cancel();
+};
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -17,22 +34,6 @@ it.skipIf(!operatorToken)(
   "OpenBao 2.7 restricted-policy lazy upsert, isolation, concurrency and rotation",
   async () => {
     expect(new URL(host).hostname).toBe("127.0.0.1");
-    const nativeFetch = globalThis.fetch;
-    const operator = async (path: string, method = "GET", body?: object) => {
-      const response = await nativeFetch(`${host}/v1/${path}`, {
-        method,
-        headers: { "X-Vault-Token": operatorToken!, "Content-Type": "application/json" },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-        redirect: "error",
-        signal: AbortSignal.timeout(5_000),
-      });
-      return response;
-    };
-    const check = async (path: string, method: string, body?: object) => {
-      const response = await operator(path, method, body);
-      if (!response.ok) throw new Error(`OpenBao test setup/cleanup failed (${response.status}).`);
-      await response.body?.cancel();
-    };
     const health = await operator("sys/health");
     expect(health.status).toBe(200);
     expect((await health.json()).version).toMatch(/^2\.7\./);
@@ -140,6 +141,57 @@ it.skipIf(!operatorToken)(
         await check(`transit/keys/${key}`, "DELETE");
       }
       await check(`sys/policies/acl/${policyName}`, "DELETE");
+    }
+  },
+  30_000,
+);
+
+it.skipIf(!operatorToken)(
+  "OpenBao 2.7 renews a periodic token through the default policy and refuses other tokens",
+  async () => {
+    expect(new URL(host).hostname).toBe("127.0.0.1");
+    const tokens: string[] = [];
+    const createToken = async (body: object) => {
+      const created = await operator("auth/token/create", "POST", body);
+      expect(created.status).toBe(200);
+      const token: unknown = (await created.json()).auth.client_token;
+      if (typeof token !== "string") throw new Error("OpenBao test token creation failed.");
+      tokens.push(token);
+      return token;
+    };
+    const remaining = async (token: string): Promise<number> => {
+      const lookup = await operator("auth/token/lookup", "POST", { token });
+      expect(lookup.status).toBe(200);
+      return (await lookup.json()).data.ttl;
+    };
+    const renewAs = (token: string) => {
+      vi.stubEnv("WELDALL_OPENBAO_TOKEN", token);
+      return renewOpenBaoToken();
+    };
+    try {
+      vi.stubEnv("NODE_ENV", "test");
+      vi.stubEnv("WELDALL_OPENBAO_HOST", host);
+      const periodic = await createToken({ policies: ["default"], period: "1h" });
+      await new Promise((resolve) => setTimeout(resolve, 2_100));
+      expect(await remaining(periodic)).toBeLessThan(3_599);
+      await expect(renewAs(periodic)).resolves.toEqual({ ok: true, ttlSeconds: 3_600 });
+      expect(await remaining(periodic)).toBeGreaterThanOrEqual(3_599);
+      const fixed = await createToken({ policies: ["default"], ttl: "5m", renewable: false });
+      await expect(renewAs(fixed)).resolves.toEqual({ ok: false, reason: "openbao_rejected" });
+      // A policy name without rules denies everything, including renew-self.
+      const withoutDefault = await createToken({
+        policies: [`weldall-renewal-test-${randomUUID()}`],
+        no_default_policy: true,
+        period: "1h",
+      });
+      await expect(renewAs(withoutDefault)).resolves.toEqual({
+        ok: false,
+        reason: "openbao_rejected",
+      });
+      await check("auth/token/revoke", "POST", { token: periodic });
+      await expect(renewAs(periodic)).resolves.toEqual({ ok: false, reason: "openbao_rejected" });
+    } finally {
+      for (const token of tokens) await check("auth/token/revoke", "POST", { token });
     }
   },
   30_000,
