@@ -111,9 +111,9 @@ Every endpoint must return a successful HTTP status with `Content-Type: applicat
 - Email addresses must be valid and contain at most 320 characters.
 - `avatar_url` must be an absolute HTTPS URL without credentials or a fragment and contain at most 2,048 characters.
 - A response may be at most 5 MiB and must arrive within 5 seconds.
-- Weldall does not follow redirects, or retry failed requests. It keeps a person's memberships in memory for 30 seconds and stores only the `avatar_url` reported for a user, so the web interface can serve that avatar through its own origin.
+- Weldall does not follow redirects or retry failed requests. It keeps a person's memberships in memory for 30 seconds and persists only the `avatar_url` reported for a user, so the web interface can serve that avatar through its own origin.
 
-Weldall reuses a person's memberships for up to 30 seconds, so removing someone from a group or deactivating them takes effect within that time. Changing the provider configuration takes effect on the next decision. Invalid responses, inactive users, timeouts, and provider failures do not create group-based scopes. An unusable `avatar_url` is discarded and never fails a lookup.
+Weldall reuses a person's memberships for up to 30 seconds, so removing someone from a group, deactivating them in the directory or a provider outage takes effect within that time. Changing the provider configuration takes effect on the next decision. Invalid responses, inactive users, timeouts, and provider failures do not create group-based scopes. An unusable `avatar_url` is discarded and never fails a lookup.
 
 :::note[Avatars]
 Avatars are optional and used only by the Weldall web interface. Weldall requests the `avatar_url` without the provider token, so it must be reachable without credentials on a public address. Redirects are not followed, and only raster images of at most 512 KiB are served; the browser never contacts the provider. Any signed-in user may read an avatar, no additional scope is required. Users without a usable avatar appear with their initials.

@@ -6,6 +6,7 @@ import { ADMIN_SCOPE_KEY } from "../src/server/admin/service.js";
 import { createGroupProvider, updateGroupProvider } from "../src/server/group-providers/service.js";
 import type { TrpcContext } from "../src/server/trpc/context.js";
 import { appRouter, assertBrowserRequest } from "../src/server/trpc/router.js";
+import { expireCachedMemberships } from "./membership-cache.js";
 
 const runId = randomUUID();
 const adminUserId = `trpc-admin-${runId}`;
@@ -343,6 +344,7 @@ describe("admin tRPC middleware", () => {
     });
 
     adminProviderUnavailable = true;
+    expireCachedMemberships();
     await expect(caller(adminUserId).admin.status()).rejects.toMatchObject({ code: "FORBIDDEN" });
     adminProviderUnavailable = false;
     provider = await updateGroupProvider(
