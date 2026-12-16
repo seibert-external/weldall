@@ -39,8 +39,8 @@ export type OnboardingState = {
   done: boolean;
 };
 
-/** Providers whose own OAuth app an administrator can register; Atlassian MCP needs none. */
-type OwnAppType = Exclude<ProviderType, "atlassian-mcp">;
+/** Providers whose own OAuth app an administrator can register; MCP servers need none here. */
+type OwnAppType = Exclude<ProviderType, "atlassian-mcp" | "mcp">;
 const ownAppTypes: OwnAppType[] = ["microsoft", "atlassian", "google"];
 
 /** Offered to an administrator in this order; either Atlassian type satisfies the first. */

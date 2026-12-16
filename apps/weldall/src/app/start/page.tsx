@@ -23,7 +23,7 @@ import { RefreshOnFocus } from "./refresh-on-focus";
 export const dynamic = "force-dynamic";
 
 /** Both Atlassian connector types read the same systems, so the page treats them as one. */
-type Provider = "atlassian" | "microsoft" | "google";
+type Provider = "atlassian" | "microsoft" | "google" | "mcp";
 const providerOf = (type: ProviderType): Provider =>
   type === "atlassian-mcp" ? "atlassian" : type;
 
@@ -42,6 +42,12 @@ const providers: Record<Provider, { label: string; topics: string[]; question: s
     label: "Google Workspace",
     topics: ["mail", "calendar", "Drive"],
     question: "Summarize my unread emails from today.",
+  },
+  // A generic MCP server's topics depend on the server, so its admin-given name stands alone.
+  mcp: {
+    label: "MCP server",
+    topics: [],
+    question: "Which tools from my connected systems can you use?",
   },
 };
 const setupDocs = "https://docs.weldall.ai/weldall-setup/";
@@ -439,6 +445,7 @@ const microsoftSquares = [
 ] as const;
 
 function ProviderLogo({ provider }: { provider: Provider }) {
+  if (provider === "mcp") return null;
   if (provider === "microsoft") {
     return (
       <svg className="start-logo" viewBox="0 0 21 21" aria-hidden="true">
