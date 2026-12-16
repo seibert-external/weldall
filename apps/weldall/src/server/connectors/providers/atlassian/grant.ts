@@ -140,7 +140,7 @@ export function validateResources({
   if (!products.length)
     throw new ConnectorError(
       "grant_mismatch",
-      "The selected site did not grant the requested product permissions.",
+      "The selected site offers none of the requested products.",
     );
   const site = siteResources[0]!;
   return parseGrant({

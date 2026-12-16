@@ -236,7 +236,7 @@ describe("Atlassian policy and provider boundary", () => {
         credentials: { ...credentials, grantedScopes: scopes },
         resources: [{ ...resource, scopes: ["read:jira-work"] }],
       }),
-    ).toMatchObject({ products: ["jira"] });
+    ).toMatchObject({ products: ["jira"], scopes });
   });
   it("rejects a Confluence selection when the site lists no Confluence scope", () => {
     const confluenceScopes = canonicalScopes([...requiredScopes, "read:page:confluence"]);
