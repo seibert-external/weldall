@@ -107,9 +107,7 @@ export async function onboardingState(user: {
     for (const type of atlassianTypes) present.add(type);
   }
   const missingProviders = isAdmin
-    ? offeredProviders
-        .filter((type) => !present.has(type))
-        .map((type) => ({ type }))
+    ? offeredProviders.filter((type) => !present.has(type)).map((type) => ({ type }))
     : [];
 
   const downloadUrl = httpsHref(process.env.WELDALL_CLIENT_DOWNLOAD_URL);
