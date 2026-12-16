@@ -1,5 +1,16 @@
 # @weldall/weldall
 
+## 0.22.0
+
+### Minor Changes
+
+- 3d11635: New people land on `/start` after signing in: administrators prepare their systems, then everyone installs the Weldall app, connects one account and copies a first question. `/` leads there until the app is signed in and one account is connected, then to the skills.
+- a36c69c: Renew the OpenBao token at startup and then daily, so a periodic token no longer expires while Weldall runs.
+
+### Patch Changes
+
+- 5995253: A proxied connection request resolves group memberships twice instead of up to five times (authentication, then connection access), and listing connections once instead of twice. Each lookup's duration is logged.
+
 ## 0.21.0
 
 ### Minor Changes

@@ -11,6 +11,7 @@ const pageMocks = vi.hoisted(() => ({
   getSession: vi.fn().mockResolvedValue(null),
   isAdminEmail: vi.fn().mockResolvedValue(false),
   listVisibleSkills: vi.fn().mockResolvedValue({ items: [], warnings: [] }),
+  onboardingDone: vi.fn().mockResolvedValue({ done: true }),
   redirect: vi.fn(),
 }));
 
@@ -18,6 +19,8 @@ vi.mock("../src/server/admin/service", () => ({ isAdminEmail: pageMocks.isAdminE
 vi.mock("../src/server/auth/auth", () => ({
   auth: { api: { getSession: pageMocks.getSession } },
 }));
+vi.mock("../src/server/auth/login-service", () => ({ installationCompleted: async () => true }));
+vi.mock("../src/server/onboarding/state", () => ({ onboardingState: pageMocks.onboardingDone }));
 vi.mock("../src/server/skills/service", () => ({
   listVisibleSkills: pageMocks.listVisibleSkills,
 }));
@@ -74,8 +77,12 @@ describe("CLI branding", () => {
 
   it("redirects signed-out users from the welcome page to login", async () => {
     pageMocks.getSession.mockResolvedValue(null);
+    // The real redirect never returns.
+    pageMocks.redirect.mockImplementation(() => {
+      throw new Error("redirect");
+    });
 
-    await Home();
+    await expect(Home()).rejects.toThrow("redirect");
 
     expect(pageMocks.redirect).toHaveBeenCalledWith("/login");
   });
