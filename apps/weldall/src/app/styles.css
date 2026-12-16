@@ -1593,6 +1593,320 @@
     }
   }
 
+  /* One centered column: a short checklist with one open card. */
+  .start-page {
+    display: grid;
+    gap: 1.5rem;
+    max-width: 47.5rem;
+    margin-inline: auto;
+  }
+
+  .start-own-app summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    cursor: pointer;
+    font-weight: var(--font-weight-medium);
+    list-style: none;
+  }
+
+  .start-own-app summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .start-own-app[open] summary {
+    margin-bottom: 0.75rem;
+  }
+
+  .start-own-app[open] > summary .start-chevron {
+    transform: rotate(180deg);
+  }
+
+  .start-systems-heading {
+    display: grid;
+    flex: 1;
+    gap: 0.125rem;
+  }
+
+  .start-systems-heading .start-system-note {
+    font-size: 0.875rem;
+  }
+
+  .start-systems-body,
+  .start-own-app-body {
+    display: grid;
+    gap: 1rem;
+    font-size: 0.875rem;
+  }
+
+  .start-systems-body {
+    margin-top: 1.25rem;
+  }
+
+  .start-own-app-body p {
+    margin: 0;
+  }
+
+  .start-provider-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .start-provider-list .start-provider {
+    color: var(--color-text-primary);
+    font-size: 0.875rem;
+  }
+
+  .start-no-access {
+    margin: 0.5rem 0 0;
+    color: var(--color-text-secondary);
+  }
+
+  .start-chat {
+    display: grid;
+    justify-items: start;
+    gap: 0.5rem;
+  }
+
+  .start-chat-bubble {
+    max-width: 32rem;
+    margin: 0;
+    border-radius: var(--radius-container) var(--radius-container) var(--radius-container) 0.25rem;
+    background: var(--color-background-muted);
+    padding: 1rem 1.25rem;
+    font-size: 1.0625rem;
+    line-height: 1.5;
+  }
+
+  .start-intro h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
+  }
+
+  .start-intro p {
+    margin: 0.5rem 0 0;
+    color: var(--color-text-secondary);
+    font-size: 1rem;
+  }
+
+  /* The app is desktop-only, so phones get a pointer to the computer. */
+  .start-intro .start-mobile-note {
+    display: none;
+  }
+
+  .start-steps {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .start-step-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .start-title,
+  .start-title-large {
+    flex: 1;
+    margin: 0;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .start-title {
+    font-size: 1rem;
+  }
+
+  .start-title-large {
+    font-size: 1.25rem;
+    line-height: 1.4;
+  }
+
+  /* One neutral marker for every step; a check replaces the number. */
+  .start-marker {
+    display: inline-grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: var(--radius-full);
+    background: var(--color-background-muted);
+    color: var(--color-text-primary);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .start-row summary {
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .start-row summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .start-chevron {
+    display: inline-flex;
+    color: var(--color-text-secondary);
+    transition: transform 150ms;
+  }
+
+  .start-row[open] > summary .start-chevron {
+    transform: rotate(180deg);
+  }
+
+  .start-step-body {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1rem;
+    padding-left: 2.5rem;
+    font-size: 0.875rem;
+  }
+
+  .start-step-body p {
+    margin: 0;
+    color: var(--color-text-secondary);
+  }
+
+  .start-page a:not([class]) {
+    color: var(--color-text-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .start-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  /* Long values wrap inside their field; the copy button stays on the line. */
+  .start-copy-field {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) auto;
+    justify-content: start;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .start-page code {
+    border-radius: var(--radius-element);
+    background: var(--color-background-muted);
+    padding: 0.125rem 0.375rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* Values people paste elsewhere: one click selects the whole value. */
+  .start-copy-field code {
+    justify-self: start;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.375rem 0.625rem;
+    user-select: all;
+  }
+
+  .start-provider {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--color-text-secondary);
+    font-size: 0.75rem;
+  }
+
+  .start-logo {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+  }
+
+  .start-systems {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .start-systems li {
+    display: grid;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    align-items: start;
+    gap: 0.5rem 1rem;
+    min-width: 0;
+    padding-block: 0.75rem;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .start-systems li:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .start-systems li:last-child {
+    padding-bottom: 0;
+  }
+
+  .start-systems .start-provider {
+    min-height: 2rem;
+    color: var(--color-text-primary);
+    font-size: 0.875rem;
+  }
+
+  .start-systems strong {
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .start-system-action {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 2rem;
+  }
+
+  .start-system-detail {
+    display: grid;
+    gap: 0.625rem;
+  }
+
+  .start-system-note {
+    color: var(--color-text-secondary);
+    line-height: 1.5;
+  }
+
+  /* Status text lines up with the system name beside it. */
+  .start-systems li > .start-system-note,
+  .start-systems .start-system-detail > .start-system-note:first-child {
+    padding-top: 0.3rem;
+  }
+
+  @media (max-width: 40rem) {
+    .start-step-body {
+      padding-left: 0;
+    }
+
+    .start-systems li {
+      grid-template-columns: 1fr;
+    }
+
+    .start-intro .start-mobile-note {
+      display: block;
+      margin-top: 0.75rem;
+      color: var(--color-text-primary);
+      font-size: 0.875rem;
+    }
+  }
+
   .skill-directory-empty {
     border-top: 1px solid var(--color-border-emphasized);
     padding-block: 3rem;

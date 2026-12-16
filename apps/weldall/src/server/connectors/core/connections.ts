@@ -84,11 +84,13 @@ async function readSecret({
     context,
   });
 }
+export const connectorCallbackUrl = (providerType: string) =>
+  `${WELDALL_ISSUER}/api/connectors/${providerType}/callback`;
 /** Callback routing is fixed by the reviewed provider discriminator and, for an `ownService`
  * provider, the stored connector key, never caller input. */
 const buildCallbackUrl = (connector: Connector) => {
   const { type, ownService } = getConnectorProvider(connector.providerType);
-  const callback = `${WELDALL_ISSUER}/api/connectors/${type}/callback`;
+  const callback = connectorCallbackUrl(type);
   return ownService ? `${callback}/${connector.key}` : callback;
 };
 /** Serializes opaque provider objects without teaching persistence their internal shape. */
@@ -102,6 +104,13 @@ const attemptPayload = z
     credentials: z.unknown().optional(),
   })
   .strict();
+/** A connection that serves requests now: what `readiness: "READY"` in the metadata means. */
+export const readyConnectionWhere = {
+  enabled: true,
+  credentialId: { not: null },
+  status: "READY",
+  connector: { enabled: true },
+} satisfies Prisma.ConnectionWhereInput;
 export const metadataSelect = {
   key: true,
   accessMode: true,

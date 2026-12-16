@@ -71,12 +71,15 @@ If you choose `OPENBAO` for a connector, it uses the two OpenBao variables below
 
 Optional variables – leave both OpenBao variables unset if you do not use OpenBao:
 
-| Variable                    | Purpose                                                                                                                    |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `WELDALL_OPENBAO_HOST`      | OpenBao server address without a path, e.g. `https://openbao.example.com`.                                                 |
-| `WELDALL_OPENBAO_TOKEN`     | Access token for OpenBao. Used only on the server; never written to the database or logs. Weldall renews it while it runs. |
-| `LOG_LEVEL`                 | Controls how much detail Weldall logs. Defaults to `INFO`.                                                                 |
-| `WELDALL_CLIENT_URL_SCHEME` | URL scheme of the desktop client your people use, for "Open in client". Defaults to `weldall-desktop`.                     |
+| Variable                      | Purpose                                                                                                                    |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `WELDALL_OPENBAO_HOST`        | OpenBao server address without a path, e.g. `https://openbao.example.com`.                                                 |
+| `WELDALL_OPENBAO_TOKEN`       | Access token for OpenBao. Used only on the server; never written to the database or logs. Weldall renews it while it runs. |
+| `LOG_LEVEL`                   | Controls how much detail Weldall logs. Defaults to `INFO`.                                                                 |
+| `WELDALL_CLIENT_URL_SCHEME`   | URL scheme of the desktop client your people use, for "Open in client". Defaults to `weldall-desktop`.                     |
+| `WELDALL_CLIENT_DOWNLOAD_URL` | HTTPS link to where people download the Weldall app, shown on `/start`.                                                    |
+
+New people land on `/start` after signing in until the Weldall app is signed in and one account is connected; administrators first prepare their systems there, and everyone reaches it later under "Get started" in the account menu. Without `WELDALL_CLIENT_DOWNLOAD_URL`, `/start` tells administrators that the download link is not configured and everyone else "Your admin provides the Weldall app."
 
 ## Generate the secrets
 

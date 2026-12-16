@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type SVGProps } from
 const promptForSkill = (origin: string, slug: string, title: string) =>
   `Check if Weldall is installed. Otherwise, read ${origin}/install.md to install the Weldall CLI. Then run \`weldall skills show ${slug}\` and follow the returned instructions to help me with: ${title}.`;
 
-async function copyToClipboard(text: string): Promise<boolean> {
+export async function copyToClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -144,7 +144,7 @@ function IconBase(props: IconProps) {
   );
 }
 
-function ClipboardCopyIcon(props: IconProps) {
+export function ClipboardCopyIcon(props: IconProps) {
   return (
     <IconBase {...props}>
       <rect x="8" y="8" width="12" height="12" rx="2" />
@@ -153,7 +153,7 @@ function ClipboardCopyIcon(props: IconProps) {
   );
 }
 
-function CheckIcon(props: IconProps) {
+export function CheckIcon(props: IconProps) {
   return (
     <IconBase {...props}>
       <path d="M20 6 9 17l-5-5" />
