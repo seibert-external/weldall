@@ -22,6 +22,7 @@ import {
   effectiveScopesFor,
   exchangePolicyFor,
 } from "../src/server/policy/resources.js";
+import { expireCachedMemberships } from "./membership-cache.js";
 
 const runId = randomUUID().replaceAll("-", "");
 const email = `group-policy-${runId}@example.com`;
@@ -289,6 +290,7 @@ describe("group provider administration and effective policy", () => {
       actor,
     );
 
+    expireCachedMemberships();
     const beforeLookups = lookupCount;
     // A membership lookup also caches the avatar the provider reports for the matching user.
     await db.user.create({
@@ -308,7 +310,7 @@ describe("group provider administration and effective policy", () => {
       "weldall:administer",
       "weldall:login",
     ]);
-    expect(lookupCount - beforeLookups).toBe(2);
+    expect(lookupCount - beforeLookups).toBe(1);
     await expect(
       db.user.findUnique({ where: { id: avatarUserId }, select: { image: true } }),
     ).resolves.toEqual({ image: "https://photos.example.com/alice.png" });
@@ -320,6 +322,7 @@ describe("group provider administration and effective policy", () => {
     const userDetailWasRequested = new Promise<void>((resolve) => {
       userDetailStarted = resolve;
     });
+    expireCachedMemberships();
     const lookupDuringDisable = effectiveScopesFor(email);
     await userDetailWasRequested;
     provider = await updateGroupProvider(
@@ -351,6 +354,7 @@ describe("group provider administration and effective policy", () => {
     await expect(effectiveScopesFor(email)).resolves.toEqual(["expenses:read"]);
     malformedUserDetail = true;
     memberGroups = ["finance"];
+    expireCachedMemberships();
     await expect(effectiveScopesFor(email)).resolves.toEqual(["expenses:read"]);
     // Like `GET /api/me/policy`, the person page shows no policy while a group lookup fails.
     expect((await getUser(avatarUserId)).access.clientPolicy).toBeNull();

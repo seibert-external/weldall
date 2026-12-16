@@ -8,6 +8,7 @@ import {
   type DpopKeyPair,
 } from "@weldall/sdk";
 import { WELDALL_ISSUER, WELDALL_RESOURCE } from "../src/server/oauth/constants.js";
+import { expireCachedMemberships } from "./membership-cache.js";
 
 vi.mock("../src/server/auth/auth.js", () => ({
   auth: { handler: vi.fn(async () => new Response(null, { status: 500 })) },
@@ -422,6 +423,7 @@ describe("machine subject scope checks", () => {
       where: { id: providerId },
       data: { version: currentProvider.version },
     });
+    expireCachedMemberships();
     vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
   });
 

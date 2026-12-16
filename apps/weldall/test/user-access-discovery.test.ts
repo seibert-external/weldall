@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@weldall/db";
 import { getUser, listUsers, type AdminActor } from "../src/server/admin/service.js";
 import { createGroupProvider } from "../src/server/group-providers/service.js";
+import { expireCachedMemberships } from "./membership-cache.js";
 
 const runId = randomUUID().replaceAll("-", "");
 const namespace = `useraccess${runId}`;
@@ -357,6 +358,7 @@ describe("user access discovery", () => {
 
   it("fails group-derived discovery closed and reports the incomplete provider lookup", async () => {
     providerUnavailable = true;
+    expireCachedMemberships();
     const user = await getUser(assignedUserId);
     providerUnavailable = false;
 
