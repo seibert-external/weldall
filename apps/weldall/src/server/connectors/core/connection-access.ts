@@ -165,7 +165,7 @@ export async function prepareConnectionAccess(actor: AuthorizedConnectorActor) {
   };
 }
 
-/** Fresh standalone resolution, including group membership lookup, before each upstream dispatch. */
+/** Fresh standalone resolution, including group membership lookup, e.g. before a later MCP dispatch. */
 export async function resolveUsableConnection({
   actor,
   selector,

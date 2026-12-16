@@ -31,7 +31,7 @@ Keep the initial integration deliberately fixed:
 - Transit mount: `transit/`
 - Key prefix: `weldall-connector-`
 - Key type: `aes256-gcm96`
-- No namespace, custom mount, AppRole login, token renewal, or provider-specific connector fields
+- No namespace, custom mount, AppRole login, or provider-specific connector fields
 - No OpenBao client dependency; use the Node.js `fetch` implementation already available in the supported runtimes
 
 Operators must enable the Transit engine before use and grant the Weldall token only these data-plane capabilities:
@@ -47,6 +47,18 @@ path "transit/decrypt/weldall-connector-*" {
 ```
 
 The token does not need access to `transit/keys/*`, secret values, mounts, policies, or administration endpoints.
+
+## Token renewal
+
+A token that is never renewed expires (`max_lease_ttl`, 768 hours by default) and takes every OpenBao-backed connector with it. The supported long-lived credential is a periodic token: `POST /v1/auth/token/renew-self` resets its lifetime to the period.
+
+- `startOpenBaoTokenRenewal` (`apps/weldall/src/server/connectors/openbao-token.ts`) runs from `instrumentation.ts`. It does nothing without both variables.
+- The first renewal is not awaited: Next.js holds requests until `register` returns, and OpenBao must not delay or fail startup.
+- Next renewal: after a day, or a third of a shorter lifetime. After a transient failure: one hour. After a rejection (`4xx`): one day.
+- Renewal is idempotent, so multiple instances need no coordination.
+- The response repeats the token in `auth.client_token`. Only `auth.lease_duration` is read; only the lifetime or a fixed failure reason is logged.
+- Renewal needs `update` on `auth/token/renew-self`, which the `default` policy grants. Weldall never creates, replaces, or revokes tokens.
+- The timer lives in the server process, so a platform that suspends idle instances may skip renewals.
 
 ## Key identity and lifecycle
 
@@ -168,7 +180,9 @@ This is not an IaC feature project. IaC only needs to accept and round-trip the 
 Primary files and responsibilities:
 
 - `apps/weldall/src/server/connectors/envelope-providers.ts`
-  - OpenBao configuration parsing, strict wrapped-DEK schema, client calls, connector-key derivation, and provider selection
+  - Strict wrapped-DEK schema, Transit calls, connector-key derivation, and provider selection
+- `apps/weldall/src/server/connectors/openbao-client.ts`
+  - OpenBao configuration parsing and the bounded request shared by Transit and token renewal
 - `apps/weldall/src/server/connectors/envelope-errors.ts`
   - Fixed OpenBao diagnostic codes and safe messages
 - `apps/weldall/src/server/connectors/encryption.ts`
@@ -187,6 +201,8 @@ Primary files and responsibilities:
   - Display provider-specific labels instead of always showing the local provider
 - `apps/cli/src/iac/manifest.ts` and `schemas/weldall-manifest-v1.schema.json`
   - Accept and round-trip `OPENBAO` without additional configuration
+- `apps/weldall/src/server/connectors/openbao-token.ts` and `apps/weldall/src/instrumentation.ts`
+  - Deployment-token renewal and its schedule
 - `.env.example`, setup documentation, connector documentation, and German equivalents
   - Deployment variables, Transit policy, lazy key lifecycle, rotation, deletion, and outage behavior
 - `AGENTS.md`

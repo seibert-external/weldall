@@ -214,6 +214,14 @@ path "transit/encrypt/weldall-connector-*" { capabilities = ["create", "update"]
 path "transit/decrypt/weldall-connector-*" { capabilities = ["update"] }
 ```
 
+Use a renewable token, ideally a [periodic token](https://openbao.org/docs/concepts/tokens/#periodic-tokens). Weldall renews it at startup and then daily, so it stays valid while Weldall runs. Renewal needs the `default` policy or:
+
+```hcl
+path "auth/token/renew-self" { capabilities = ["update"] }
+```
+
+Weldall logs each renewal with the remaining lifetime (`connector.openbao_token.renewed`) and each failure (`connector.openbao_token.renewal_failed`), and keeps running either way. A token that cannot be renewed keeps working; the failure is then logged once a day. A token that expires while Weldall is stopped must be replaced.
+
 Weldall only needs OpenBao when encrypting or decrypting connection data. If a variable is missing, OpenBao is unreachable, or the token is rejected, that operation fails with HTTP `503`. The error message contains no secrets. Weldall still starts, you can still manage connectors, and `LOCAL_ENV` connectors keep working.
 
 Back up OpenBao as well as PostgreSQL. Weldall does not rotate or delete Transit keys automatically. After deleting a connector, remove its `weldall-connector-*` key in OpenBao yourself once you no longer need it.
