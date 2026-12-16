@@ -22,7 +22,10 @@ import {
 } from "../src/server/connectors/configuration";
 import { ConnectorError } from "../src/server/connectors/errors";
 import { registerMcpClient } from "../src/server/connectors/providers/mcp/oauth";
-import { ensureConnectorRegistration } from "../src/server/connectors/core/registration";
+import {
+  ensureConnectorRegistration,
+  readConnectorRegistration,
+} from "../src/server/connectors/core/registration";
 import { resolvePublicIpv4 } from "../src/server/connectors/core/secure-fetch";
 import { encrypt } from "../src/server/connectors/encryption";
 import {
@@ -1034,6 +1037,42 @@ describe.skipIf(!approved)(
         clientId: "manual-client",
         authorizationServer: "https://auth.example.com/",
       });
+    });
+    it("keeps a registered client secret sealed and hands it to token requests", async () => {
+      const key = `${prefix}-registered-secret`;
+      const connector = await transaction((tx) =>
+        saveConnectorConfiguration({
+          tx,
+          value: {
+            key,
+            name: "Any MCP server",
+            type: "mcp",
+            enabled: true,
+            envelopeProvider: "LOCAL_ENV",
+            requiredScopes: [],
+            provider: { url: "https://mcp.example.com/mcp", scopes: [] },
+          },
+          id: undefined,
+          expectedVersion: null,
+          actor,
+        }),
+      );
+      const registered = {
+        clientId: "confidential-client",
+        clientSecret: "registered-secret-sentinel",
+        tokenEndpointAuthMethod: "client_secret_post" as const,
+      };
+      vi.mocked(registerMcpClient).mockClear().mockResolvedValueOnce(registered);
+      const callback = `https://weldall.example.com/api/connectors/mcp/callback/${key}`;
+      await expect(ensureConnectorRegistration(connector, callback)).resolves.toEqual(registered);
+      const row = await db.connectorRegistration.findUniqueOrThrow({
+        where: { connectorId: connector.id },
+      });
+      expect(row.encryptedClientSecret).toMatch(/^v1\./);
+      expect(JSON.stringify(row)).not.toContain("registered-secret-sentinel");
+      await expect(ensureConnectorRegistration(connector, callback)).resolves.toEqual(registered);
+      await expect(readConnectorRegistration(connector)).resolves.toEqual(registered);
+      expect(registerMcpClient).toHaveBeenCalledOnce();
     });
     it("runs tools of a generic MCP server connection with that connection's token", async () => {
       const url = "https://mcp.example.com/mcp";

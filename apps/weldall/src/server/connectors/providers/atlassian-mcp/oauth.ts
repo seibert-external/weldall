@@ -66,10 +66,18 @@ export async function registerAtlassianMcpClient(
   callbackUrl: string,
   fetchFn = createAtlassianOAuthFetch(),
 ) {
-  return registerMcpClient(atlassian(fetchFn), {
+  const { clientId, clientSecret } = await registerMcpClient(atlassian(fetchFn), {
     callbackUrl,
     clientName: "Weldall Atlassian MCP",
   });
+  // The preset is pinned to a public client (see `registrationBinding`).
+  if (clientSecret)
+    throw new ConnectorError(
+      "registration_failed",
+      "Atlassian registered a client with a secret instead of a public client.",
+      503,
+    );
+  return { clientId };
 }
 export const registrationBinding = (callbackUrl: string) =>
   createHash("sha256")

@@ -37,7 +37,7 @@ import {
   canUseConnection,
   liveConnectorActor,
 } from "./connection-access";
-import { ensureConnectorRegistration } from "./registration";
+import { ensureConnectorRegistration, readConnectorRegistration } from "./registration";
 import { managementBindingInclude, managementMetadata } from "../../domain/configuration";
 
 type Tx = Prisma.TransactionClient;
@@ -729,6 +729,7 @@ export async function completeConnection({
       callback: new URLSearchParams({ code }),
       attempt: payload.attempt,
       callbackUrl: buildCallbackUrl(a.connector),
+      registration: await readConnectorRegistration(a.connector),
       connections: connections.map((connection) => ({
         accountId: connection.accountId,
         grant: provider.parseGrant(connection.providerGrant),
@@ -1183,6 +1184,7 @@ export async function accessCredentials({
           selection: claim.row.providerSelection,
           credentials: claim.credentials,
           previousGrant: provider.parseGrant(claim.row.providerGrant),
+          registration: await readConnectorRegistration(claim.row.connector),
         });
         credentials = result.credentials;
         grant = result.grant;

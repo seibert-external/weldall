@@ -23,6 +23,7 @@ import { canonicalScopes } from "@weldall/sdk/mcp";
 import { createPinnedFetch } from "../../core/secure-fetch";
 import { logger } from "../../../observability/logger";
 import { ConnectorError, ProviderTokenError, RejectedProviderCredentials } from "../../errors";
+import type { RegisteredClient } from "../../provider";
 
 /** Remote MCP authorization (MCP spec: RFC 9728 resource metadata, RFC 8414 server metadata,
  * PKCE S256, RFC 8707 resource indicators, optional RFC 7591 registration). Every request goes
@@ -41,10 +42,7 @@ export interface McpOAuthServer {
     scopes: string[];
   }): boolean;
 }
-interface McpOAuthClient {
-  clientId: string;
-  clientSecret?: string | undefined;
-}
+type McpOAuthClient = RegisteredClient;
 export const oauthTokenSchema = z
   .string()
   .min(1)
@@ -116,15 +114,24 @@ async function discoverMcpAuthorizationServer(server: McpOAuthServer, scopes: st
 }
 
 const clientInformation = (client: McpOAuthClient): OAuthClientInformationMixed =>
-  client.clientSecret
-    ? { client_id: client.clientId, client_secret: client.clientSecret }
-    : { client_id: client.clientId, token_endpoint_auth_method: "none", redirect_uris: [] };
+  !client.clientSecret
+    ? { client_id: client.clientId, token_endpoint_auth_method: "none", redirect_uris: [] }
+    : client.tokenEndpointAuthMethod
+      ? {
+          client_id: client.clientId,
+          client_secret: client.clientSecret,
+          token_endpoint_auth_method: client.tokenEndpointAuthMethod,
+          redirect_uris: [],
+        }
+      : { client_id: client.clientId, client_secret: client.clientSecret };
 
-/** Registers a public client. An unused client secret from the server is never retained. */
+/** Asks for a public client. RFC 7591 lets the server substitute another token endpoint
+ * authentication; a returned client secret is kept only for `client_secret_post` or
+ * `client_secret_basic`, and the token endpoint then uses that method. */
 export async function registerMcpClient(
   server: McpOAuthServer,
   input: { callbackUrl: string; clientName: string },
-) {
+): Promise<RegisteredClient> {
   const { issuer, metadata } = await discoverMcpAuthorizationServer(server, []);
   if (!metadata.registration_endpoint)
     throw new ConnectorError(
@@ -144,16 +151,28 @@ export async function registerMcpClient(
         token_endpoint_auth_method: "none",
       },
     });
+    const method = value.token_endpoint_auth_method;
+    if (method !== "none" && method !== "client_secret_post" && method !== "client_secret_basic")
+      throw new ConnectorError(
+        "registration_failed",
+        "The MCP server registered a client that signs in to its token endpoint in a way Weldall does not support (only none, client_secret_post and client_secret_basic). An administrator must enter an OAuth client ID.",
+        503,
+      );
+    const clientSecret = value.client_secret;
     if (
-      value.token_endpoint_auth_method !== "none" ||
+      (method !== "none" && (!clientSecret || clientSecret.length > 4096)) ||
       !value.client_id ||
       value.client_id.length > 2048 ||
       value.redirect_uris.length !== 1 ||
       value.redirect_uris[0] !== input.callbackUrl
     )
       throw new Error();
-    return { clientId: value.client_id };
-  } catch {
+    // A secret issued alongside `none` is unused and never retained.
+    return method === "none"
+      ? { clientId: value.client_id }
+      : { clientId: value.client_id, clientSecret, tokenEndpointAuthMethod: method };
+  } catch (error) {
+    if (error instanceof ConnectorError) throw error;
     throw new ConnectorError(
       "registration_failed",
       "MCP client registration failed. An administrator must review its state before retrying.",
@@ -203,6 +222,7 @@ export async function exchangeMcpTokens<Credentials extends { grantedScopes: str
   input: {
     scopes: string[];
     clientSecret?: string | undefined;
+    tokenEndpointAuthMethod?: RegisteredClient["tokenEndpointAuthMethod"];
     callbackUrl?: string;
     code?: string;
     attempt?: unknown;
@@ -233,6 +253,7 @@ export async function exchangeMcpTokens<Credentials extends { grantedScopes: str
     const client = clientInformation({
       clientId: previous?.clientId ?? attempt!.clientId,
       clientSecret: input.clientSecret,
+      tokenEndpointAuthMethod: input.tokenEndpointAuthMethod,
     });
     phase = "token_request";
     const value = previous

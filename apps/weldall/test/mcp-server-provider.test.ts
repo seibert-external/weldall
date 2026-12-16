@@ -7,6 +7,12 @@ import {
 } from "../src/server/connectors/providers/mcp/oauth";
 import { mcpServerProvider as provider } from "../src/server/connectors/providers/mcp";
 
+// The provider builds its own pinned fetch; tests route it to the current fixture.
+const pinned = vi.hoisted(() => ({ fetch: undefined as unknown as typeof fetch }));
+vi.mock("../src/server/connectors/core/secure-fetch", () => ({
+  createPinnedFetch: () => (url: string | URL, init?: RequestInit) => pinned.fetch(url, init),
+}));
+
 const resource = "https://mcp.example.com/mcp";
 const issuer = "https://auth.example.com";
 const callbackUrl = "https://weldall.example.com/api/connectors/mcp/callback/my-mcp-server";
@@ -27,6 +33,7 @@ function fixture(options: { resourceMetadata?: boolean } = {}) {
       access_token: "access-sentinel",
       token_type: "Bearer",
     } as Record<string, unknown>,
+    registration: { token_endpoint_auth_method: "none" } as Record<string, unknown>,
   };
   const fetchFn = vi.fn(async (url: string | URL, init?: RequestInit) => {
     const href = String(url);
@@ -42,8 +49,8 @@ function fixture(options: { resourceMetadata?: boolean } = {}) {
       return Response.json(
         {
           client_id: "registered-client",
-          token_endpoint_auth_method: "none",
           redirect_uris: JSON.parse(String(init?.body)).redirect_uris,
+          ...state.registration,
         },
         { status: 201 },
       );
@@ -68,6 +75,79 @@ describe("generic MCP server OAuth (no live requests)", () => {
     await expect(
       registerMcpClient(server, { callbackUrl, clientName: "Weldall" }),
     ).resolves.toEqual({ clientId: "registered-client" });
+  });
+
+  it("keeps a client secret only when the server registered a secret-based method", async () => {
+    const { server, state, fetchFn } = fixture();
+    // As monday.com: all methods offered, but registration answers with client_secret_post.
+    state.metadata.token_endpoint_auth_methods_supported = [
+      "client_secret_post",
+      "client_secret_basic",
+      "none",
+    ];
+    state.registration = {
+      token_endpoint_auth_method: "client_secret_post",
+      client_secret: "registered-secret",
+      client_secret_expires_at: 0,
+    };
+    const registered = await registerMcpClient(server, { callbackUrl, clientName: "Weldall" });
+    expect(registered).toEqual({
+      clientId: "registered-client",
+      clientSecret: "registered-secret",
+      tokenEndpointAuthMethod: "client_secret_post",
+    });
+    const { attempt } = await beginMcpAuthorization(server, {
+      client: registered,
+      callbackUrl,
+      scopes: [],
+    });
+    await exchangeMcpTokens(server, {
+      scopes: [],
+      clientSecret: registered.clientSecret,
+      tokenEndpointAuthMethod: registered.tokenEndpointAuthMethod,
+      code: "code",
+      callbackUrl,
+      attempt,
+      ...passthrough,
+    });
+    const request = tokenRequest(fetchFn);
+    expect(request.body.get("client_id")).toBe("registered-client");
+    expect(request.body.get("client_secret")).toBe("registered-secret");
+    expect(new Headers(request.init.headers).has("authorization")).toBe(false);
+
+    // A secret issued next to `none` stays unused, as before.
+    state.registration = { token_endpoint_auth_method: "none", client_secret: "unused" };
+    await expect(
+      registerMcpClient(server, { callbackUrl, clientName: "Weldall" }),
+    ).resolves.toEqual({ clientId: "registered-client" });
+    fetchFn.mockClear();
+    await exchangeMcpTokens(server, {
+      scopes: [],
+      code: "code",
+      callbackUrl,
+      attempt,
+      ...passthrough,
+    });
+    expect(tokenRequest(fetchFn).body.has("client_secret")).toBe(false);
+    expect(new Headers(tokenRequest(fetchFn).init.headers).has("authorization")).toBe(false);
+  });
+
+  it("refuses registered methods Weldall cannot use and secret methods without a secret", async () => {
+    const { server, state } = fixture();
+    state.registration = { token_endpoint_auth_method: "private_key_jwt" };
+    await expect(
+      registerMcpClient(server, { callbackUrl, clientName: "Weldall" }),
+    ).rejects.toMatchObject({
+      code: "registration_failed",
+      message: expect.stringContaining("does not support"),
+    });
+    state.registration = { token_endpoint_auth_method: "client_secret_basic" };
+    await expect(
+      registerMcpClient(server, { callbackUrl, clientName: "Weldall" }),
+    ).rejects.toMatchObject({
+      code: "registration_failed",
+      message: expect.stringContaining("review its state"),
+    });
   });
 
   it("tells the administrator to enter a client ID when the server offers no registration", async () => {
@@ -218,6 +298,33 @@ describe("generic MCP server provider", () => {
     await expect(
       provider.registration!.register({ callbackUrl, config: withClient }),
     ).resolves.toEqual({ clientId: "manual" });
+  });
+
+  it("refreshes with the registered client secret, never with one for an admin-entered client", async () => {
+    const { state, fetchFn } = fixture();
+    pinned.fetch = fetchFn as unknown as typeof fetch;
+    state.token.refresh_token = "refresh-next";
+    const refresh = (providerConfig: object) =>
+      provider.refreshCredentials({
+        config: providerConfig,
+        selection: { scopes: [] },
+        secrets: {},
+        credentials: { ...credentials, refreshToken: "refresh", expiresAt: 0 },
+        previousGrant: provider.parseGrant({ kind: "oauth", resource, issuer, scopes: [] }),
+        registration: {
+          clientId: "client",
+          clientSecret: "registered-secret",
+          tokenEndpointAuthMethod: "client_secret_basic",
+        },
+      });
+    await refresh(config);
+    expect(new Headers(tokenRequest(fetchFn).init.headers).get("authorization")).toBe(
+      `Basic ${btoa("client:registered-secret")}`,
+    );
+    fetchFn.mockClear();
+    await refresh({ ...config, clientId: "client", authorizationServer: issuer });
+    expect(new Headers(tokenRequest(fetchFn).init.headers).has("authorization")).toBe(false);
+    expect(tokenRequest(fetchFn).body.has("client_secret")).toBe(false);
   });
 
   it("offers exactly the administrator scopes", () => {

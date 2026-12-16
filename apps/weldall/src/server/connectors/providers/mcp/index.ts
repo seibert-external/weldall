@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { McpBoundaryError, canonicalScopes, mcpServerConfigSchema } from "@weldall/sdk/mcp";
 import { ConnectorError, ProviderTokenError } from "../../errors";
-import type { ConnectorProvider, ProviderGrant } from "../../provider";
+import type { ConnectorProvider, ProviderGrant, RegisteredClient } from "../../provider";
 import {
   beginMcpAuthorization,
   createMcpOAuthFetch,
@@ -47,9 +47,15 @@ const identity = (config: unknown) => {
   const { url, clientId, authorizationServer } = parseConfig(config);
   return `${url}\n${clientId ?? ""}\n${authorizationServer ?? ""}`;
 };
-/** A registered public client has no secret, even if one was saved without a client ID. */
-const clientSecret = (config: unknown, secrets: unknown) =>
-  parseConfig(config).clientId ? secretsSchema.parse(secrets).clientSecret : undefined;
+/** Token endpoint authentication: the admin-entered secret, or what registration returned. A
+ * secret saved without a client ID is never used. */
+const clientAuth = (config: unknown, secrets: unknown, registration?: RegisteredClient) =>
+  parseConfig(config).clientId
+    ? { clientSecret: secretsSchema.parse(secrets).clientSecret }
+    : {
+        clientSecret: registration?.clientSecret,
+        tokenEndpointAuthMethod: registration?.tokenEndpointAuthMethod,
+      };
 /** The admin-approved scopes are the whole selection; owners cannot widen or narrow them. */
 function validateSelection(config: unknown, value: unknown) {
   const selection = selectionSchema.parse(value);
@@ -135,18 +141,23 @@ export const mcpServerProvider: ConnectorProvider = {
     if (!registration)
       throw new ConnectorError("registration_required", "MCP client is unavailable.", 503);
     return beginMcpAuthorization(server(config), {
-      client: {
-        clientId: registration.clientId,
-        clientSecret: clientSecret(config, secrets),
-      },
+      client: { clientId: registration.clientId, ...clientAuth(config, secrets, registration) },
       callbackUrl,
       scopes: validateSelection(config, selection).scopes,
     });
   },
-  async completeAuthorization({ config, secrets, selection, callback, callbackUrl, attempt }) {
+  async completeAuthorization({
+    config,
+    secrets,
+    selection,
+    callback,
+    callbackUrl,
+    attempt,
+    registration,
+  }) {
     const result = await exchangeMcpTokens(server(config), {
       scopes: validateSelection(config, selection).scopes,
-      clientSecret: clientSecret(config, secrets),
+      ...clientAuth(config, secrets, registration),
       code: callback.get("code") ?? "",
       callbackUrl,
       attempt,
@@ -166,13 +177,13 @@ export const mcpServerProvider: ConnectorProvider = {
     const { expiresAt } = credentialsSchema.parse(value);
     return expiresAt !== undefined && expiresAt <= Date.now() + 60_000;
   },
-  async refreshCredentials({ config, selection, secrets, credentials }) {
+  async refreshCredentials({ config, selection, secrets, credentials, registration }) {
     const previous = credentialsSchema.parse(credentials);
     // Without a refresh token the user has to sign in again once the access token expires.
     if (!previous.refreshToken) throw new ProviderTokenError({ authorizationLost: true });
     const result = await exchangeMcpTokens(server(config), {
       scopes: validateSelection(config, selection).scopes,
-      clientSecret: clientSecret(config, secrets),
+      ...clientAuth(config, secrets, registration),
       previous: { ...previous, refreshToken: previous.refreshToken },
       toCredentials,
       toGrant: (next) => grantFor(config, next),
