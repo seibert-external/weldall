@@ -13,6 +13,7 @@ import {
 } from "../src/server/iac/service";
 import { digest } from "../src/server/iac/contracts";
 import { executeConnectionRequest } from "../src/server/connectors/core/execution";
+import * as policyResources from "../src/server/policy/resources";
 import {
   saveConnectorConfiguration,
   deleteConnectorConfiguration,
@@ -1525,7 +1526,7 @@ describe.skipIf(!approvedTarget)(
       expect(await db.encryptedValue.findUnique({ where: { id: secret.id } })).toBeNull();
       expect(revokeGoogle).not.toHaveBeenCalled();
     });
-    it("checks freshness on each generic dispatch and audits fingerprints without URLs", async () => {
+    it("checks freshness once per proxied request and audits fingerprints without URLs", async () => {
       const f = await ready();
       const fetcher = vi.fn().mockResolvedValue(
         new Response(JSON.stringify({ items: [] }), {
@@ -1538,6 +1539,7 @@ describe.skipIf(!approvedTarget)(
       );
       vi.stubGlobal("fetch", fetcher);
       const fresh = vi.spyOn(googleProvider, "ensureGrantCurrent");
+      const lookups = vi.spyOn(policyResources, "prepareEffectiveScopesRequiringSystemScopeFor");
       const url = `https://weldall.example.com/connectors/${f.key}`;
       const target =
         "https://www.googleapis.com/calendar/future-v99/private@example.com/events?arbitrary=private-query";
@@ -1562,7 +1564,9 @@ describe.skipIf(!approvedTarget)(
         "Bearer never-public-access",
       );
       expect(fetcher.mock.calls[0]?.[1].headers.get("dpop")).toBeNull();
-      expect(fresh).toHaveBeenCalledTimes(2);
+      expect(fresh).toHaveBeenCalledTimes(1);
+      expect(lookups).toHaveBeenCalledTimes(1);
+      lookups.mockRestore();
       const audit = await db.auditEvent.findMany({
         where: { subjectId: f.id, eventType: "connector.request" },
       });
