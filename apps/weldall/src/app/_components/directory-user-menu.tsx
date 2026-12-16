@@ -125,6 +125,11 @@ export function DirectoryUserMenu({
             title: email,
             items: [
               {
+                label: "Get started",
+                icon: <StartIcon />,
+                onClick: () => window.location.assign("/start"),
+              },
+              {
                 label: "Log out",
                 icon: <LogoutIcon />,
                 isDisabled: isLoggingOut,
@@ -202,6 +207,14 @@ function ResourceIcon(props: IconProps) {
       <circle cx="7" cy="7" r="3" />
       <circle cx="17" cy="17" r="3" />
       <path d="m9 9 6 6M14 6h4v4M6 14v4h4" />
+    </IconBase>
+  );
+}
+
+function StartIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M5 21V4M5 4h12l-2 4 2 4H5" />
     </IconBase>
   );
 }

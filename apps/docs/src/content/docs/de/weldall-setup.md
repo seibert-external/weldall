@@ -71,12 +71,15 @@ Wenn du für einen Connector `OPENBAO` wählst, verwendet er stattdessen die bei
 
 Optionale Variablen – wenn du OpenBao nicht nutzt, lass die beiden OpenBao-Variablen weg:
 
-| Variable                    | Zweck                                                                                                                                                  |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `WELDALL_OPENBAO_HOST`      | Adresse des OpenBao-Servers ohne Pfad, z. B. `https://openbao.example.com`.                                                                            |
-| `WELDALL_OPENBAO_TOKEN`     | Zugriffstoken für OpenBao. Bleibt auf dem Server und wird weder in der Datenbank noch in Logs gespeichert. Weldall verlängert es im laufenden Betrieb. |
-| `LOG_LEVEL`                 | Legt fest, wie ausführlich Weldall protokolliert. Standard ist `INFO`.                                                                                 |
-| `WELDALL_CLIENT_URL_SCHEME` | URL-Schema des Desktop-Clients, den eure Leute nutzen, für „Open in client“. Standard ist `weldall-desktop`.                                           |
+| Variable                      | Zweck                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `WELDALL_OPENBAO_HOST`        | Adresse des OpenBao-Servers ohne Pfad, z. B. `https://openbao.example.com`.                                                                            |
+| `WELDALL_OPENBAO_TOKEN`       | Zugriffstoken für OpenBao. Bleibt auf dem Server und wird weder in der Datenbank noch in Logs gespeichert. Weldall verlängert es im laufenden Betrieb. |
+| `LOG_LEVEL`                   | Legt fest, wie ausführlich Weldall protokolliert. Standard ist `INFO`.                                                                                 |
+| `WELDALL_CLIENT_URL_SCHEME`   | URL-Schema des Desktop-Clients, den eure Leute nutzen, für „Open in client“. Standard ist `weldall-desktop`.                                           |
+| `WELDALL_CLIENT_DOWNLOAD_URL` | HTTPS-Link, unter dem Leute die Weldall-App herunterladen, angezeigt auf `/start`.                                                                     |
+
+Neue Personen landen nach der Anmeldung auf `/start`, bis die Weldall-App angemeldet und ein Konto verbunden ist; Administratoren bereiten dort zuerst ihre Systeme vor, und alle erreichen die Seite später über "Get started" im Kontomenü. Ohne `WELDALL_CLIENT_DOWNLOAD_URL` sagt `/start` Administratoren, dass der Download-Link nicht konfiguriert ist, und allen anderen "Your admin provides the Weldall app."
 
 ## Secrets erzeugen
 

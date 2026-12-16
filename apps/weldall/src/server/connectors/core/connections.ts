@@ -84,9 +84,11 @@ async function readSecret({
     context,
   });
 }
+export const connectorCallbackUrl = (providerType: string) =>
+  `${WELDALL_ISSUER}/api/connectors/${providerType}/callback`;
 /** Callback routing is fixed by the reviewed provider discriminator, never caller input. */
 const buildCallbackUrl = (connector: Connector) =>
-  `${WELDALL_ISSUER}/api/connectors/${getConnectorProvider(connector.providerType).type}/callback`;
+  connectorCallbackUrl(getConnectorProvider(connector.providerType).type);
 /** Serializes opaque provider objects without teaching persistence their internal shape. */
 const serializeProviderJson = (value: object): Prisma.InputJsonObject =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonObject;
@@ -98,6 +100,13 @@ const attemptPayload = z
     credentials: z.unknown().optional(),
   })
   .strict();
+/** A connection that serves requests now: what `readiness: "READY"` in the metadata means. */
+export const readyConnectionWhere = {
+  enabled: true,
+  credentialId: { not: null },
+  status: "READY",
+  connector: { enabled: true },
+} satisfies Prisma.ConnectionWhereInput;
 export const metadataSelect = {
   key: true,
   accessMode: true,
