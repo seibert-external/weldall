@@ -136,11 +136,8 @@ export function validateResources({
     },
     "Observed Atlassian OAuth scopes during grant validation",
   );
-  if (
-    productScopes.some(
-      (id) => !scopeCatalog.some((scope) => scope.id === id && products.includes(scope.product)),
-    )
-  )
+  // A site without one of the products (e.g. Jira only) still connects; resolveUpstream routes only granted products.
+  if (!products.length)
     throw new ConnectorError(
       "grant_mismatch",
       "The selected site did not grant the requested product permissions.",

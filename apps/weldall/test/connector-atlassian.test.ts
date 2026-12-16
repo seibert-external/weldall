@@ -222,6 +222,22 @@ describe("Atlassian policy and provider boundary", () => {
       }),
     ).toMatchObject({ products: ["confluence"], scopes: confluenceScopes });
   });
+  it("connects a Jira-only site with the products it offers", () => {
+    const scopes = canonicalScopes([...requiredScopes, "read:jira-work", "read:page:confluence"]);
+    expect(
+      validateResources({
+        config: {
+          ...config,
+          products: ["jira", "confluence"],
+          allowedScopes: ["read:jira-work", "read:page:confluence"],
+          defaultScopes: [],
+        },
+        selection: { scopes },
+        credentials: { ...credentials, grantedScopes: scopes },
+        resources: [{ ...resource, scopes: ["read:jira-work"] }],
+      }),
+    ).toMatchObject({ products: ["jira"] });
+  });
   it("rejects a Confluence selection when the site lists no Confluence scope", () => {
     const confluenceScopes = canonicalScopes([...requiredScopes, "read:page:confluence"]);
     expect(() =>
