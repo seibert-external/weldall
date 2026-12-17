@@ -121,7 +121,7 @@ export const mcpServerProvider: ConnectorProvider = {
     return {
       selectedScopes: selectionSchema.parse(selection).scopes,
       grantedScopes: approved.scopes,
-      scopeLabels: Object.fromEntries(approved.scopes.map((s) => [s, s])),
+      scopeLabels: {},
       details: [
         { label: "MCP server", value: approved.resource },
         { label: "Authorization server", value: approved.issuer },

@@ -82,7 +82,7 @@ async function resolveRequiredScopes({
 /** Reads fixed application encryption, never the connector envelope provider. */
 export function readConnectorSecrets(connector: Connector) {
   const provider = getConnectorProvider(connector.providerType);
-  // Registered public clients need no secret; an MCP server may still have an admin-entered one.
+  // A registered client keeps its secret with its registration; this one is admin-entered.
   if (provider.registration && !connector.encryptedProviderSecrets)
     return provider.parseSecrets({});
   if (!connector.encryptedProviderSecrets)
@@ -348,6 +348,7 @@ async function hasMcpDependents(
   tx: Tx,
   connector: { id: string; key: string; providerType: string },
 ) {
+  // Not getConnectorProvider: a connector whose type is no longer supported must stay deletable.
   const ownService = connectorProviders.find(
     (provider) => provider.type === connector.providerType,
   )?.ownService;

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { assertMcpJson } from "@weldall/sdk/mcp";
 import {
   beginMcpAuthorization,
   exchangeMcpTokens,
@@ -182,6 +183,16 @@ describe("generic MCP server OAuth (no live requests)", () => {
     expect(started.attempt.issuer).toBe(issuer);
   });
 
+  it("says why a sign-in cannot start instead of hiding the cause", async () => {
+    const { server } = fixture();
+    await expect(
+      beginMcpAuthorization(
+        { ...server, authorizationServer: "https://typo.example.com" },
+        { clientId: "client", callbackUrl, scopes: [] },
+      ),
+    ).rejects.toMatchObject({ message: expect.stringContaining("metadata is missing") });
+  });
+
   it("falls back to the server origin as authorization server without resource metadata", async () => {
     const { server } = fixture({ resourceMetadata: false });
     const started = await beginMcpAuthorization(server, {
@@ -289,6 +300,11 @@ describe("generic MCP server OAuth (no live requests)", () => {
     await expect(
       exchangeMcpTokens(server, { scopes: [], previous, ...passthrough }),
     ).resolves.toMatchObject({ credentials: { grantedScopes: ["read", "write"] } });
+    // As GitHub answers.
+    state.token.scope = "read,write";
+    await expect(
+      exchangeMcpTokens(server, { scopes: ["read", "write"], previous, ...passthrough }),
+    ).resolves.toMatchObject({ credentials: { grantedScopes: ["read", "write"] } });
   });
 });
 
@@ -358,6 +374,21 @@ describe("generic MCP server provider", () => {
     expect(() =>
       provider.validateSetupInput({ config: scoped, value: { scopes: ["read"] } }),
     ).toThrow();
+  });
+
+  it("never uses scope names of the server as object keys", () => {
+    const grant = provider.parseGrant({
+      kind: "oauth",
+      resource,
+      issuer,
+      scopes: ["constructor"],
+    });
+    const described = provider.describeConnection({
+      config,
+      selection: { scopes: [] },
+      grant,
+    } as never);
+    expect(() => assertMcpJson(described, 4096)).not.toThrow();
   });
 
   it("needs sign-in again when a token without refresh token expires", async () => {

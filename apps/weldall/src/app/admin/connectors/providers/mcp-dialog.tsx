@@ -83,7 +83,7 @@ export function McpServerConnectorDialog({
                 setError(undefined);
                 const parsed = mcpServerConfigSchema.safeParse({
                   url: value.provider.url.trim(),
-                  scopes: scopes.split(/[\s,]+/).filter(Boolean),
+                  scopes: scopes.split(/\s+/).filter(Boolean),
                   ...(clientId.trim() ? { clientId: clientId.trim() } : {}),
                   ...(authorizationServer.trim()
                     ? { authorizationServer: authorizationServer.trim() }

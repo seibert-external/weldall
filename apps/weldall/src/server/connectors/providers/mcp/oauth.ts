@@ -212,7 +212,9 @@ export async function beginMcpAuthorization(
         issuer,
       }),
     };
-  } catch {
+  } catch (error) {
+    // Says what is wrong with an authorization server the administrator entered.
+    if (error instanceof ConnectorError) throw error;
     throw new ConnectorError("provider_unavailable", "Could not start MCP authorization.", 502);
   }
 }
@@ -297,7 +299,11 @@ export async function exchangeMcpTokens<Credentials extends { grantedScopes: str
           grantedScopes: canonicalScopes(
             parsed.data.scope === undefined
               ? (previous?.grantedScopes ?? input.scopes)
-              : parsed.data.scope.split(" ").filter(Boolean),
+              : parsed.data.scope
+                  .split(" ")
+                  // GitHub separates granted scopes with commas, which may also be part of a scope.
+                  .flatMap((scope) => (input.scopes.includes(scope) ? scope : scope.split(",")))
+                  .filter(Boolean),
           ),
         })
       : undefined;
