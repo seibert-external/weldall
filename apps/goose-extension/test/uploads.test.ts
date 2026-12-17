@@ -78,13 +78,23 @@ describe("uploads of attached files", () => {
     ]);
   });
 
-  it("passes the header Jira needs for an attachment", async () => {
+  it("passes the header Jira needs for an attachment, in send only", async () => {
     const { result, cli } = await send({
       form: [{ name: "file", file: attached }],
       headers: ["X-Atlassian-Token: no-check"],
     });
     expect(result.isError).not.toBe(true);
     expect(cli.run.mock.calls[0]?.[0]).toContain("--header=X-Atlassian-Token: no-check");
+    expect(tools.find(({ name }) => name === "send")?.description).toContain("X-Atlassian-Token");
+
+    const read = { run: vi.fn() };
+    const refusal = await callTool(read, "get", {
+      url,
+      scope: "contracts:read",
+      headers: ["X-Atlassian-Token: no-check"],
+    });
+    expect(refusal.structuredContent).toMatchObject({ error: { code: "invalid_request" } });
+    expect(read.run).not.toHaveBeenCalled();
   });
 
   it("reads the attached list again on every call", async () => {

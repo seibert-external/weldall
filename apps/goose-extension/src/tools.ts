@@ -118,20 +118,26 @@ const allowedHeaders = new Set([
   "if-unmodified-since",
   "prefer",
   "idempotency-key",
-  // Jira refuses a multipart upload without it.
-  "x-atlassian-token",
 ]);
-const header = z
-  .string()
-  .max(2000)
-  .refine((value) => {
-    const colon = value.indexOf(":");
-    return (
-      colon > 0 &&
-      allowedHeaders.has(value.slice(0, colon).trim().toLowerCase()) &&
-      !/[\u0000-\u001f\u007f]/.test(value)
-    );
-  }, "Unsupported header. Authentication and routing headers are managed by Weldall.");
+// Jira refuses a multipart upload without X-Atlassian-Token.
+const sendHeaders = new Set([...allowedHeaders, "x-atlassian-token"]);
+const headersFrom = (allowed: Set<string>) =>
+  z
+    .array(
+      z
+        .string()
+        .max(2000)
+        .refine((value) => {
+          const colon = value.indexOf(":");
+          return (
+            colon > 0 &&
+            allowed.has(value.slice(0, colon).trim().toLowerCase()) &&
+            !/[\u0000-\u001f\u007f]/.test(value)
+          );
+        }, "Unsupported header. Authentication and routing headers are managed by Weldall."),
+    )
+    .max(16)
+    .optional();
 const responseMode = z
   .literal("text")
   .optional()
@@ -142,7 +148,7 @@ const requestFields = {
   url,
   scope: z.union([identifier, z.array(identifier).min(1).max(32)]).optional(),
   connection: identifier.optional(),
-  headers: z.array(header).max(16).optional(),
+  headers: headersFrom(allowedHeaders),
   responseMode,
 };
 const getSchema = z.strictObject({
@@ -207,6 +213,7 @@ const requestBody = {
 };
 const sendSchema = z.strictObject({
   ...requestFields,
+  headers: headersFrom(sendHeaders),
   method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
   requiredScopes: requiredScopes.optional(),
   ...requestBody,
@@ -273,7 +280,7 @@ const definitions = [
     name: "send",
     title: "POST or write through Weldall",
     description:
-      'Use instead of shell for a skill\'s weldall request --method/-X POST, PUT, PATCH or DELETE. For an operation with side effects, proceed only when the loaded skill explicitly supports that write and the user authorized it; a read/search/list/lookup/review skill never authorizes a write. A skill may explicitly document POST as a read-only, repeatable transport such as a query or batch of inner reads; that does not require write confirmation. For a managed connection, pass the exact provider permissions from the skill as requiredScopes; the extension checks the live READY connection and its grantedScopes before the request. Preserve URL and method. Map --connection to connection or --scope/-s to scope (exactly one), --header/-H to headers, --json/-j to a JSON value in json, --data/-d to text, --upload-file/-T to file and repeated --form/-F to form (at most one body). Only a file the user attached to this chat can be uploaded; never guess or ask for another path, and relay a refusal in plain language. Set responseMode to "text" only for a documented textual response whose content type is not handled automatically, including multipart/mixed. Binary downloads and saving responses to files are not supported by send. This tool is never automatically retried, including after timeout, cancellation or ambiguous failure.',
+      'Use instead of shell for a skill\'s weldall request --method/-X POST, PUT, PATCH or DELETE. For an operation with side effects, proceed only when the loaded skill explicitly supports that write and the user authorized it; a read/search/list/lookup/review skill never authorizes a write. A skill may explicitly document POST as a read-only, repeatable transport such as a query or batch of inner reads; that does not require write confirmation. For a managed connection, pass the exact provider permissions from the skill as requiredScopes; the extension checks the live READY connection and its grantedScopes before the request. Preserve URL and method. Map --connection to connection or --scope/-s to scope (exactly one), --header/-H to headers, --json/-j to a JSON value in json, --data/-d to text, --upload-file/-T to file and repeated --form/-F to form (at most one body). Only a file the user attached to this chat can be uploaded; never guess or ask for another path, and relay a refusal in plain language. Supported headers: those of get, and X-Atlassian-Token, which a Jira attachment upload needs. Set responseMode to "text" only for a documented textual response whose content type is not handled automatically, including multipart/mixed. Binary downloads and saving responses to files are not supported by send. This tool is never automatically retried, including after timeout, cancellation or ambiguous failure.',
     schema: sendSchema,
   },
 ] as const;
