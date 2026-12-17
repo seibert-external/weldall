@@ -5,7 +5,7 @@ sidebar:
   label: "How to: Weldall aufsetzen"
 ---
 
-Eine Weldall-Instanz wird als einzelner Container betrieben. Das Image `docker.io/seibertgroup/weldall` enthält den Authorization Server und die Administrationsoberfläche; Tags, Upgrades und die Datenbank beschreibt [Docker-Images](../docker/). Das Image benötigt eine PostgreSQL-Datenbank, eine definierte Menge an Umgebungsvariablen und eine öffentlich erreichbare HTTPS-URL. Sind diese Voraussetzungen erfüllt, liefert die Instanz den Web-Installer aus: Er bindet deinen Identity Provider an und legt das erste Administratorkonto an. [How to: Installer ausführen](../installer/) beschreibt den Ablauf.
+Eine Weldall-Instanz wird als einzelner Container betrieben. Das Image `docker.io/seibertgroup/weldall` enthält den Authorization Server und die Administrationsoberfläche; Tags, Upgrades und die Datenbank beschreibt [Docker-Images](../docker/). Das Image benötigt eine PostgreSQL-Datenbank, eine definierte Menge an Umgebungsvariablen und eine öffentlich erreichbare HTTPS-URL. Sind diese Voraussetzungen erfüllt, liefert die Instanz den Web-Installer aus: Er bindet deinen Identity Provider an und legt das erste Administratorkonto an. [How to: Installer ausführen](../installer/) beschreibt den Ablauf. Eine vollständige Einrichtung auf einem Server beschreibt [How to: Weldall auf einem Server betreiben](../single-server/).
 
 Diese Seite setzt Grundkenntnisse über Weldall voraus. Das Produkt beschreibt die [Einführung](../).
 

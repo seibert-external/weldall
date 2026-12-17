@@ -19,7 +19,7 @@ This guide runs Weldall on one Linux server, for example a virtual machine at an
 - Access to your identity provider to create an OIDC client, see [How to: Run the installer](../installer/).
 
 :::note[Working with a coding agent]
-An agent with SSH access can carry out steps 1 to 3 and 5. A person orders the server, sets the DNS record, registers the apps at the identity provider and completes the installer. The agent must not print `.env` or read it into the chat; `cut -d= -f1 .env` shows the names without the values. `docker compose config` and `docker inspect` print the values too; `docker compose config --quiet` only validates.
+An agent with SSH access can carry out steps 1 to 3 and 5. A person orders the server, sets the DNS record, stores the copy of `.env` in the password manager, registers the apps at the identity provider and completes the installer. The agent must not print `.env` or read it into the chat; `cut -d= -f1 .env` shows the names without the values. `docker compose config` and `docker inspect` print the values too; `docker compose config --quiet` only validates.
 :::
 
 ## 1. Generate the configuration
@@ -93,7 +93,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -U weldall -d weldall"]
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U weldall -d weldall"]
       interval: 5s
       retries: 30
 
@@ -106,11 +106,6 @@ volumes:
 # Caddyfile
 {$WELDALL_DOMAIN} {
 	encode
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
-	}
 	reverse_proxy weldall:3000
 }
 ```

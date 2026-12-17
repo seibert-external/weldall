@@ -19,7 +19,7 @@ Diese Anleitung betreibt Weldall auf einem Linux-Server, zum Beispiel einer virt
 - Zugriff auf deinen Identity Provider, um einen OIDC-Client anzulegen, siehe [How to: Installer ausführen](../installer/).
 
 :::note[Arbeiten mit einem Coding-Agenten]
-Ein Agent mit SSH-Zugang kann die Schritte 1 bis 3 und 5 ausführen. Ein Mensch bestellt den Server, setzt den DNS-Eintrag, registriert die Apps beim Identity Provider und schließt den Installer ab. Der Agent darf `.env` nicht ausgeben oder in den Chat lesen; `cut -d= -f1 .env` zeigt die Namen ohne die Werte. Auch `docker compose config` und `docker inspect` geben die Werte aus; `docker compose config --quiet` prüft nur.
+Ein Agent mit SSH-Zugang kann die Schritte 1 bis 3 und 5 ausführen. Ein Mensch bestellt den Server, setzt den DNS-Eintrag, legt die Kopie von `.env` im Passwortmanager ab, registriert die Apps beim Identity Provider und schließt den Installer ab. Der Agent darf `.env` nicht ausgeben oder in den Chat lesen; `cut -d= -f1 .env` zeigt die Namen ohne die Werte. Auch `docker compose config` und `docker inspect` geben die Werte aus; `docker compose config --quiet` prüft nur.
 :::
 
 ## 1. Konfiguration erzeugen
@@ -93,7 +93,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -U weldall -d weldall"]
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U weldall -d weldall"]
       interval: 5s
       retries: 30
 
@@ -106,11 +106,6 @@ volumes:
 # Caddyfile
 {$WELDALL_DOMAIN} {
 	encode
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
-	}
 	reverse_proxy weldall:3000
 }
 ```

@@ -5,7 +5,7 @@ sidebar:
   label: "How to: Set up Weldall"
 ---
 
-Running Weldall yourself means operating a single container. The image `docker.io/seibertgroup/weldall` contains the authorization server and the administration interface; [Docker images](../docker/) covers tags, upgrades and the database. The image requires a PostgreSQL database, a defined set of environment variables, and a publicly reachable HTTPS URL. Once these requirements are met, the instance serves the web installer: it connects your identity provider and creates the first administrator account. [How to: Run the installer](../installer/) walks through it.
+Running Weldall yourself means operating a single container. The image `docker.io/seibertgroup/weldall` contains the authorization server and the administration interface; [Docker images](../docker/) covers tags, upgrades and the database. The image requires a PostgreSQL database, a defined set of environment variables, and a publicly reachable HTTPS URL. Once these requirements are met, the instance serves the web installer: it connects your identity provider and creates the first administrator account. [How to: Run the installer](../installer/) walks through it. For a complete setup on one server, see [How to: Run Weldall on one server](../single-server/).
 
 This page assumes basic knowledge of Weldall. The [introduction](../) describes the product.
 
