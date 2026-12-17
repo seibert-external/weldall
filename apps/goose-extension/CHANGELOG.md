@@ -1,5 +1,11 @@
 # @weldall/goose
 
+## 0.5.6
+
+### Patch Changes
+
+- 5725d24: `discover_integrations` says that a generic MCP server is found with a query, not by connector type. Tools of a connector name the connector in their description, so same-named tools of two servers can be told apart.
+
 ## 0.5.5
 
 ### Patch Changes
