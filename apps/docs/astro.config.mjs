@@ -66,6 +66,11 @@ export default defineConfig({
               link: "/docker/",
             },
             {
+              label: "How to: One server",
+              translations: { de: "How to: Ein Server" },
+              link: "/single-server/",
+            },
+            {
               label: "How to: Google Cloud",
               translations: { de: "How to: Google Cloud" },
               link: "/google-cloud/",
