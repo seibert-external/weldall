@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "@weldall/db";
+import { z } from "zod";
 import { isAdminEmail } from "../admin/service";
 import { listManagedConnectorConfiguration } from "../connectors/configuration";
 import {
@@ -10,10 +11,41 @@ import {
 } from "../connectors/core/connections";
 import { httpsHref } from "../apps/href";
 import type { ConnectorConfig } from "../connectors/contracts";
+import { logger } from "../observability/logger";
 import { effectiveScopesRequiringSystemScopeFor } from "../policy/resources";
 import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../oauth/constants";
 
 export type ProviderType = ConnectorConfig["type"];
+
+const clientDownloadsSchema = z
+  .array(
+    z.strictObject({
+      os: z.enum(["mac", "windows", "linux"]),
+      arch: z.string().min(1).max(32).optional(),
+      label: z.string().min(1).max(80).optional(),
+      url: z.string().refine((url) => httpsHref(url) !== null, "must be an https URL"),
+    }),
+  )
+  .min(1)
+  .max(10);
+export type ClientDownload = z.infer<typeof clientDownloadsSchema>[number];
+
+/** `WELDALL_CLIENT_DOWNLOADS`: per-platform links; an invalid value falls back to the single URL. */
+export function parseClientDownloads(value: string | undefined): ClientDownload[] | undefined {
+  if (!value) return undefined;
+  let json: unknown;
+  try {
+    json = JSON.parse(value);
+  } catch {
+    json = undefined;
+  }
+  const parsed = clientDownloadsSchema.safeParse(json);
+  if (parsed.success) return parsed.data;
+  logger.warn("Ignoring invalid WELDALL_CLIENT_DOWNLOADS", {
+    issues: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+  });
+  return undefined;
+}
 
 export type OnboardingState = {
   isAdmin: boolean;
@@ -36,6 +68,8 @@ export type OnboardingState = {
   canUseApp: boolean;
   clientSignedIn: boolean;
   downloadUrl?: string;
+  /** Per-platform downloads; when present they replace `downloadUrl` on `/start`. */
+  downloads?: ClientDownload[];
   done: boolean;
 };
 
@@ -111,6 +145,7 @@ export async function onboardingState(user: {
     : [];
 
   const downloadUrl = httpsHref(process.env.WELDALL_CLIENT_DOWNLOAD_URL);
+  const downloads = parseClientDownloads(process.env.WELDALL_CLIENT_DOWNLOADS);
   return {
     isAdmin,
     connectors,
@@ -121,6 +156,7 @@ export async function onboardingState(user: {
     canUseApp: Boolean(scopeKeys),
     clientSignedIn,
     ...(downloadUrl && { downloadUrl }),
+    ...(downloads && { downloads }),
     done: clientSignedIn && usableForMe.some((c) => c.connectedByMe),
   };
 }
