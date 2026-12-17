@@ -297,7 +297,13 @@ afterEach(() => {
 });
 const setup = () => submitScopeSelection({ actor, id: attempt.id, selection });
 const complete = () =>
-  completeConnection({ browser: actor, state, code: "code", cancelled: false });
+  completeConnection({
+    browser: actor,
+    state,
+    code: "code",
+    cancelled: false,
+    callbackPath: "/api/connectors/google/callback",
+  });
 const execute = () =>
   executeConnectionRequest({
     actor,
@@ -676,5 +682,17 @@ describe("OpenBao configuration without deployment variables", () => {
       where: { id: connector.id, version: 3 },
     });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("leaves the connector-type dependency out for a connector that is a service of its own", async () => {
+    Object.assign(connector, { key: "notes", providerType: "mcp" });
+    vi.spyOn(db.connector, "findUniqueOrThrow").mockImplementation((async () =>
+      structuredClone(connector)) as never);
+    vi.spyOn(db.connector, "delete").mockResolvedValue(connector as never);
+    vi.spyOn(db.connector, "count").mockResolvedValue(0);
+    const skillCount = vi.spyOn(db.skill, "count").mockResolvedValue(0);
+    await deleteConnectorConfiguration({ tx: db, id: connector.id, version: 1, actor });
+    expect(skillCount).toHaveBeenCalledExactlyOnceWith({
+      where: { OR: [{ mcpDependencies: { array_contains: [{ connectorKey: "notes" }] } }] },
+    });
   });
 });

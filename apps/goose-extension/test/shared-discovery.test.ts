@@ -60,6 +60,26 @@ describe("shared CLI discovery publication", () => {
       "_meta",
     );
   });
+  it("names the connector on tools that two servers call the same", async () => {
+    const { entries, activation } = fixture();
+    const server = (key: string, name: string) => ({
+      ...connector(),
+      id: `connector:${key}`,
+      key,
+      name,
+      selectors: [`connector-type:mcp:${key}`],
+      route: { connectorKey: key, connectorType: "mcp", connectionId: key },
+      tools: [{ name: "search", description: "Search pages", inputSchema: { type: "object" } }],
+    });
+    entries.splice(0, entries.length, server("a", "Alpha notes"), server("b", "Beta notes"));
+    await activation.call("discover_integrations", { query: "notes" });
+    expect(
+      activation
+        .listTools()
+        .filter((tool) => tool.name.startsWith("mcp_search_"))
+        .map((tool) => tool.description),
+    ).toEqual(["[Alpha notes] Search pages", "[Beta notes] Search pages"]);
+  });
   it("read_skill_document delegates to discovery and exposes tools before returning instructions", async () => {
     const { cli } = fixture();
     const server = createServer(cli, "test", "Organization first");

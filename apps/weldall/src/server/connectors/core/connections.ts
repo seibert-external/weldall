@@ -37,7 +37,7 @@ import {
   canUseConnection,
   liveConnectorActor,
 } from "./connection-access";
-import { ensureConnectorRegistration } from "./registration";
+import { ensureConnectorRegistration, readConnectorRegistration } from "./registration";
 import { managementBindingInclude, managementMetadata } from "../../domain/configuration";
 
 type Tx = Prisma.TransactionClient;
@@ -86,9 +86,13 @@ async function readSecret({
 }
 export const connectorCallbackUrl = (providerType: string) =>
   `${WELDALL_ISSUER}/api/connectors/${providerType}/callback`;
-/** Callback routing is fixed by the reviewed provider discriminator, never caller input. */
-const buildCallbackUrl = (connector: Connector) =>
-  connectorCallbackUrl(getConnectorProvider(connector.providerType).type);
+/** Callback routing is fixed by the reviewed provider discriminator and, for an `ownService`
+ * provider, the stored connector key, never caller input. */
+const buildCallbackUrl = (connector: Connector) => {
+  const { type, ownService } = getConnectorProvider(connector.providerType);
+  const callback = connectorCallbackUrl(type);
+  return ownService ? `${callback}/${connector.key}` : callback;
+};
 /** Serializes opaque provider objects without teaching persistence their internal shape. */
 const serializeProviderJson = (value: object): Prisma.InputJsonObject =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonObject;
@@ -315,6 +319,7 @@ export async function listConnectors(actor: AuthorizedConnectorActor) {
       name: connector.name,
       type: getConnectorProvider(connector.providerType).type,
       capabilities: connectorCapabilities(getConnectorProvider(connector.providerType)),
+      ...(getConnectorProvider(connector.providerType).ownService ? { ownService: true } : {}),
       requiredScopes: getConnectorRequiredScopeKeys(connector),
       ...getConnectorProvider(connector.providerType).describeSetup({
         config: connector.providerConfig,
@@ -577,11 +582,13 @@ export async function completeConnection({
   state,
   code,
   cancelled,
+  callbackPath,
 }: {
   browser: Pick<ConnectorActor, "id">;
   state: string;
   code: string | null;
   cancelled: boolean;
+  callbackPath: string;
 }) {
   const pending = await db.connectionAuthorization.findUnique({
     where: { stateHash: hashValue(state) },
@@ -595,7 +602,9 @@ export async function completeConnection({
     !pending.owner.emailVerified ||
     pending.status !== "AUTHORIZING" ||
     pending.expiresAt <= new Date() ||
-    pending.connectorVersion !== pending.connector.version
+    pending.connectorVersion !== pending.connector.version ||
+    // A code received on another connector's route must not reach this connector's token endpoint.
+    callbackPath !== new URL(buildCallbackUrl(pending.connector)).pathname
   )
     throw new ConnectorError("stale_attempt", "Authorization expired or already used.", 409);
   assertConnectionOwner({ ownerId: pending.ownerId, actorId: browser.id });
@@ -729,6 +738,7 @@ export async function completeConnection({
       callback: new URLSearchParams({ code }),
       attempt: payload.attempt,
       callbackUrl: buildCallbackUrl(a.connector),
+      registration: await readConnectorRegistration(a.connector),
       connections: connections.map((connection) => ({
         accountId: connection.accountId,
         grant: provider.parseGrant(connection.providerGrant),
@@ -1183,6 +1193,7 @@ export async function accessCredentials({
           selection: claim.row.providerSelection,
           credentials: claim.credentials,
           previousGrant: provider.parseGrant(claim.row.providerGrant),
+          registration: await readConnectorRegistration(claim.row.connector),
         });
         credentials = result.credentials;
         grant = result.grant;

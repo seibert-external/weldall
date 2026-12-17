@@ -13,7 +13,7 @@ import {
   type SkillMcpDependency,
 } from "@weldall/sdk/mcp";
 import type { ConnectorConfig } from "../connectors/contracts";
-import { buildConnectorState } from "../connectors/configuration";
+import { buildConnectorState, tokenHoldingAttemptStatuses } from "../connectors/configuration";
 import { connectorScopeInclude } from "../connectors/access";
 import { getConnectorProvider } from "../connectors/registry";
 import {
@@ -371,7 +371,12 @@ export async function loadPlanningState({
     ]);
   const connectors = await tx.connector.findMany({
     include: {
-      _count: { select: { connections: true, attempts: true } },
+      _count: {
+        select: {
+          connections: true,
+          attempts: { where: { status: { in: tokenHoldingAttemptStatuses } } },
+        },
+      },
       ...connectorScopeInclude,
     },
   });
@@ -808,7 +813,7 @@ function mcpGraphBlockers(manifest: DesiredState, current: CurrentObject[]): Iac
         getConnectorProvider(config.type).mcp &&
         ("connectorKey" in dep
           ? object.identity === dep.connectorKey
-          : config.type === dep.connectorType)
+          : config.type === dep.connectorType && !getConnectorProvider(config.type).ownService)
       );
     });
   const blockers: IacBlocker[] = [];

@@ -19,6 +19,7 @@ vi.mock("../src/server/connectors/core/connections", () => ({
 import { GET as googleCallback } from "../src/app/api/connectors/google/callback/route";
 import { GET as atlassianCallback } from "../src/app/api/connectors/atlassian/callback/route";
 import { GET as microsoftCallback } from "../src/app/api/connectors/microsoft/callback/route";
+import { GET as mcpCallback } from "../src/app/api/connectors/mcp/callback/[connector]/route";
 import { POST as submit } from "../src/app/api/connectors/setup/[id]/route";
 import { WELDALL_ISSUER } from "../src/server/oauth/constants";
 import { EnvelopeEncryptionError } from "../src/server/connectors/envelope-errors";
@@ -96,6 +97,7 @@ describe.each([
       state: "state",
       code: "code",
       cancelled: false,
+      callbackPath: `/api/connectors/${type}/callback`,
     });
     expect(response.headers.get("location")).toBe(`${WELDALL_ISSUER}/connections/result/success`);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -133,6 +135,7 @@ describe.each([
       state: "state",
       code: null,
       cancelled: true,
+      callbackPath: `/api/connectors/${type}/callback`,
     });
     expect(response.headers.get("location")).toMatch(/\/cancelled$/);
   });
@@ -167,4 +170,10 @@ describe.each([
     expect(untrusted.status).toBe(403);
     expect(mocks.submitScopeSelection).not.toHaveBeenCalled();
   });
+});
+
+it("completes an MCP callback with the path it arrived on", async () => {
+  const callbackPath = "/api/connectors/mcp/callback/my-mcp-server";
+  await mcpCallback(new Request(`${WELDALL_ISSUER}${callbackPath}?state=state&code=code`));
+  expect(mocks.completeConnection).toHaveBeenCalledWith(expect.objectContaining({ callbackPath }));
 });

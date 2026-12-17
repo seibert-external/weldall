@@ -12,7 +12,7 @@ export const MCP_LIMITS = Object.freeze({
   descriptionBytes: 16 * 1024,
   uriBytes: 8192,
   cursorBytes: 1024,
-  jsonDepth: 16,
+  jsonDepth: 32,
   jsonNodes: 20_000,
   initializeMs: 10_000,
   discoveryMs: 20_000,

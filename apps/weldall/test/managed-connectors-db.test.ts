@@ -99,10 +99,11 @@ const actor = {
   email: `${prefix}@example.com`,
   scopeKeys: [],
 };
+const callbackPath = "/api/connectors/google/callback";
 /** Existing lifecycle cases return as the authenticated setup owner. */
 const completeConnection = (
-  input: Omit<Parameters<typeof completeBrowserConnection>[0], "browser">,
-) => completeBrowserConnection({ ...input, browser: actor });
+  input: Omit<Parameters<typeof completeBrowserConnection>[0], "browser" | "callbackPath">,
+) => completeBrowserConnection({ ...input, browser: actor, callbackPath });
 const read = "https://www.googleapis.com/auth/gmail.readonly",
   calendar = "https://www.googleapis.com/auth/calendar.readonly";
 const selected = [...requiredScopes, calendar];
@@ -428,6 +429,7 @@ describe.skipIf(!approvedTarget)(
             state,
             code: "code",
             cancelled,
+            callbackPath,
           }),
         ).rejects.toMatchObject({ code: "not_found", status: 404 });
       expect(completeGoogle).not.toHaveBeenCalled();

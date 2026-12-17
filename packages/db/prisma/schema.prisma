@@ -574,16 +574,18 @@ model Connector {
   registration             ConnectorRegistration?
 }
 
-/// Public-client DCR state; contains no client secret or user token. A claimed registration is
-/// never automatically reclaimed after a crash/ambiguous upstream result.
+/// DCR state; contains no user token. A claimed registration is never automatically reclaimed
+/// after a crash/ambiguous upstream result. A client secret is stored sealed only when the server
+/// requires it at its token endpoint.
 model ConnectorRegistration {
-  connectorId String    @id
-  status      String
-  binding     String
-  clientId    String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  connector   Connector @relation(fields: [connectorId], references: [id], onDelete: Cascade)
+  connectorId           String    @id
+  status                String
+  binding               String
+  clientId              String?
+  encryptedClientSecret String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  connector             Connector @relation(fields: [connectorId], references: [id], onDelete: Cascade)
 }
 
 model ConnectorRequiredScope {
