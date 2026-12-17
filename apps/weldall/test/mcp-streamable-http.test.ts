@@ -211,11 +211,11 @@ describe("deterministic Streamable HTTP MCP fixture", () => {
     async (kind) => {
       const upstream = await fixture({
         pageSize: 25,
-        tools: Array.from({ length: 101 }, (_, index) => ({
+        tools: Array.from({ length: MCP_LIMITS.tools + 1 }, (_, index) => ({
           ...fixtureTools[0]!,
           name: `tool${index}`,
         })),
-        resources: Array.from({ length: 101 }, (_, index) => ({
+        resources: Array.from({ length: MCP_LIMITS.resources + 1 }, (_, index) => ({
           ...fixtureResources[0]!,
           uri: `fixture:///${index}`,
         })),
@@ -225,7 +225,9 @@ describe("deterministic Streamable HTTP MCP fixture", () => {
           kind === "tools" ? discoverMcpTools(client) : discoverMcpResources(client),
         ),
       ).rejects.toMatchObject({ code: "response_too_large" });
-      expect(methods(upstream, `${kind}/list`)).toHaveLength(5);
+      expect(methods(upstream, `${kind}/list`)).toHaveLength(
+        Math.ceil((MCP_LIMITS[kind] + 1) / 25),
+      );
     },
   );
 

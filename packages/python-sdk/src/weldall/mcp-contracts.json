@@ -1,6 +1,6 @@
 {
   "limits": {
-    "tools": 100,
+    "tools": 200,
     "resources": 100,
     "pages": 20,
     "definitionsBytes": 1048576,
@@ -100,7 +100,7 @@
       "type": "object",
       "properties": {
         "tools": {
-          "maxItems": 100,
+          "maxItems": 200,
           "type": "array",
           "items": {
             "type": "object",
@@ -329,7 +329,7 @@
                     "properties": {
                       "allowedTools": {
                         "default": [],
-                        "maxItems": 100,
+                        "maxItems": 200,
                         "type": "array",
                         "items": {
                           "type": "string",
@@ -478,7 +478,7 @@
               },
               "tools": {
                 "default": [],
-                "maxItems": 100,
+                "maxItems": 200,
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -614,7 +614,7 @@
                     "additionalProperties": false
                   },
                   "tools": {
-                    "maxItems": 100,
+                    "maxItems": 200,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -811,7 +811,7 @@
                               "properties": {
                                 "allowedTools": {
                                   "default": [],
-                                  "maxItems": 100,
+                                  "maxItems": 200,
                                   "type": "array",
                                   "items": {
                                     "type": "string",
@@ -917,7 +917,7 @@
                     }
                   },
                   "tools": {
-                    "maxItems": 100,
+                    "maxItems": 200,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -1518,7 +1518,7 @@
       "type": "object",
       "properties": {
         "tools": {
-          "maxItems": 100,
+          "maxItems": 200,
           "type": "array",
           "items": {
             "type": "object",
