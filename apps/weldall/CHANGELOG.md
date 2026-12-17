@@ -1,5 +1,23 @@
 # @weldall/weldall
 
+## 0.23.0
+
+### Minor Changes
+
+- 5725d24: Connect any remote MCP server as a connector (`type: mcp`): administrators enter the server URL, OAuth scopes and, when the server offers no dynamic client registration, an OAuth client ID, its authorization server and a secret. Without a client ID, Weldall discovers the authorization server from the server's OAuth metadata. It always uses PKCE. The SDK exports `mcpServerConfigSchema`, and IaC manifests accept the new type on servers that advertise `mcp-server-v1`.
+
+  MCP messages may now be nested 32 levels deep instead of 16, because real servers send tool schemas deeper than 16 levels. A CLI or SDK older than this release still rejects such tool lists.
+
+  A CLI older than this release treats all generic MCP servers as one source in `weldall discover` and can answer a search for one server with the tools of another. Update the CLI everywhere before you connect more than one.
+
+- d21a0f8: Offer the Google Tasks permission (`tasks`) on Google connectors and allow the Google Tasks API origin, so a connection can read and edit the person's tasks. Accept the scope in connector IaC configuration and the manifest JSON schema.
+- a99a21e: Connection setup continues straight to the provider when there is nothing to choose, with optional permissions as preselected (people no longer untick them there), and falls back to the form if that fails. `/start` can offer per-platform app downloads through the new optional `WELDALL_CLIENT_DOWNLOADS` (JSON array of `os`, optional `arch` and `label`, HTTPS `url`): the visitor's platform is the main button, the others are listed below. Without it the single `WELDALL_CLIENT_DOWNLOAD_URL` button stays.
+
+### Patch Changes
+
+- Updated dependencies [5725d24]
+  - @weldall/sdk@0.19.0
+
 ## 0.22.2
 
 ### Patch Changes
