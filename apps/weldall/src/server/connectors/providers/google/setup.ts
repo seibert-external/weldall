@@ -134,6 +134,13 @@ export const scopeCatalog: ScopeDescriptor[] = [
     group: "Google Ads",
     required: false,
   },
+  {
+    id: `${google}tasks`,
+    label: "Read and edit your tasks",
+    description: "Read, create, change and delete your Google Tasks and task lists.",
+    group: "Tasks",
+    required: false,
+  },
 ];
 export const requiredScopes = scopeCatalog.filter((s) => s.required).map((s) => s.id);
 /** Canonicalizes scope sets without aliases or inferred permissions. */
