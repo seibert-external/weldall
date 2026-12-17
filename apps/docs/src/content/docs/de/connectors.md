@@ -65,7 +65,7 @@ Die Google-Tasks-Berechtigung `tasks` liest, erstellt, ändert und löscht Aufga
 weldall request --connection my-google \
   https://tasks.googleapis.com/tasks/v1/users/@me/lists
 weldall request --connection my-google \
-  'https://tasks.googleapis.com/tasks/v1/lists/<list-id>/tasks?showCompleted=false'
+  'https://tasks.googleapis.com/tasks/v1/lists/<list-id>/tasks?showCompleted=false&showAssigned=true'
 ```
 
 Mit `weldall connections disconnect my-google` entfernst du sie wieder. Weldall versucht, den Zugriff bei Google zu widerrufen, und löscht die gespeicherte Verbindung. Lässt sich der Widerruf nicht bestätigen, bittet dich die CLI, ihn in deinen Google-Kontoeinstellungen abzuschließen.

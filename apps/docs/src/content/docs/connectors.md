@@ -65,7 +65,7 @@ The Google Tasks permission `tasks` reads, creates, changes and deletes the pers
 weldall request --connection my-google \
   https://tasks.googleapis.com/tasks/v1/users/@me/lists
 weldall request --connection my-google \
-  'https://tasks.googleapis.com/tasks/v1/lists/<list-id>/tasks?showCompleted=false'
+  'https://tasks.googleapis.com/tasks/v1/lists/<list-id>/tasks?showCompleted=false&showAssigned=true'
 ```
 
 To remove it, run `weldall connections disconnect my-google`. Weldall attempts to revoke access at Google and removes the stored connection. If revocation cannot be confirmed, the CLI asks you to finish in your Google account settings.
