@@ -88,7 +88,7 @@ function hasTarget(input: unknown): boolean {
 const discoveryTool: Tool = {
   name: "discover_integrations",
   description:
-    "Primary entry point for company-service tasks and capability questions unless suitable tools are already active or organization instructions require another workflow. Search with a focused query, or select known resources, connector types and skills, never both in one call; activate by default without a preliminary skill search. Successful sources become tools for the next model request. Every call needs query or at least one selector. Use catalogOnly only beside them, for an explicitly requested catalog-only overview without activation. Follow nextCursor only when relevant; ask the user to choose ambiguous accounts. Activation does not authorize writes.",
+    "Primary entry point for company-service tasks and capability questions unless suitable tools are already active or organization instructions require another workflow. Search with a focused query, or select known resources, connector types and skills, never both in one call; activate by default without a preliminary skill search. A generic MCP server (connector type mcp) is found with a query, never by connector type. Successful sources become tools for the next model request. Every call needs query or at least one selector. Use catalogOnly only beside them, for an explicitly requested catalog-only overview without activation. Follow nextCursor only when relevant; ask the user to choose ambiguous accounts. Activation does not authorize writes.",
   inputSchema: {
     type: "object",
     properties: {
@@ -520,6 +520,10 @@ export class McpActivation {
             definition: {
               ...definition,
               name: local,
+              // Servers reuse names such as "search", and the hash in `local` names none of them.
+              ...(native
+                ? {}
+                : { description: `[${name}] ${definition.description ?? ""}`.trim() }),
               ...(ui
                 ? {
                     _meta: {

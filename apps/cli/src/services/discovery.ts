@@ -25,7 +25,14 @@ type Summary = Pick<
   DiscoveryEntry,
   "id" | "kind" | "key" | "name" | "description" | "direct" | "viaSkills"
 >;
-type Selection = { summary: Summary; dependency: SkillMcpDependency };
+/** `onlyConnector` narrows a type dependency to that one connector. */
+type Selection = {
+  summary: Summary;
+  dependency: SkillMcpDependency;
+  onlyConnector: string | undefined;
+};
+/** One hit of a query. A skill has no `dep`. */
+type QueryHit = { summary: Summary; dep?: SkillMcpDependency; onlyConnector?: string };
 const summary = (
   kind: Summary["kind"],
   key: string,
@@ -131,8 +138,10 @@ export async function discoverNativeResources(
     }));
   const selected = new Map<string, Selection>();
   const selectedSkills = new Map<string, Summary>();
-  const add = (dep: SkillMcpDependency, direct: boolean, skill?: string, hint?: Summary) => {
-    const id = mcpDependencyKey(dep);
+  const add = (dep: SkillMcpDependency, direct: boolean, skill?: string, hit?: QueryHit) => {
+    // A hit narrowed to one connector has an id of its own, which keeps it apart from an exact
+    // dependency on the same connector until both are resolved.
+    const id = hit?.summary.id ?? mcpDependencyKey(dep);
     const previous = selected.get(id);
     if (previous) {
       previous.summary.direct ||= direct;
@@ -155,8 +164,9 @@ export async function discoverNativeResources(
           : dep.connectorType;
     selected.set(id, {
       dependency: dep,
+      onlyConnector: hit?.onlyConnector,
       summary: {
-        ...(hint ??
+        ...(hit?.summary ??
           summary(
             "kind" in dep && dep.kind === "resource" ? "resource" : "connector",
             key,
@@ -177,7 +187,7 @@ export async function discoverNativeResources(
   for (const key of request.skills) selectedSkills.set(key, summary("skill", key));
   if (request.query) {
     const query = request.query.toLowerCase();
-    const candidates: { summary: Summary; dep?: SkillMcpDependency }[] = snapshot.result.resources
+    const candidates: QueryHit[] = snapshot.result.resources
       .filter(
         (resource) =>
           resource.mcp &&
@@ -202,8 +212,9 @@ export async function discoverNativeResources(
     );
     const connectorResult = catalogResults[0];
     if (connectorResult.status === "fulfilled") {
-      for (const type of [...new Set(connectorResult.value.map((row) => row.type))].sort()) {
-        const rows = connectorResult.value.filter((row) => row.type === type);
+      const grouped = connectorResult.value.filter((row) => !row.ownService);
+      for (const type of [...new Set(grouped.map((row) => row.type))].sort()) {
+        const rows = grouped.filter((row) => row.type === type);
         if (rows.some((row) => `${row.key} ${row.name} ${row.type}`.toLowerCase().includes(query)))
           candidates.push({
             summary: summary(
@@ -219,6 +230,20 @@ export async function discoverNativeResources(
             dep: { kind: "connector", connectorType: type },
           });
       }
+      // Each of these is a service of its own, and its type does not say which one.
+      for (const row of connectorResult.value.filter((row) => row.ownService))
+        if (`${row.key} ${row.name}`.toLowerCase().includes(query))
+          candidates.push({
+            summary: summary(
+              "connector",
+              row.key,
+              row.name.slice(0, 200),
+              "",
+              `connector-type:${row.type}:${row.key}`,
+            ),
+            dep: { kind: "connector", connectorType: row.type },
+            onlyConnector: row.key,
+          });
     }
     const skillResult = catalogResults[1];
     if (skillResult.status === "fulfilled")
@@ -249,7 +274,7 @@ export async function discoverNativeResources(
     }
     const page = candidates.slice(offset, offset + DISCOVERY_LIMITS.sources);
     for (const candidate of page) {
-      if (candidate.dep) add(candidate.dep, true, undefined, candidate.summary);
+      if (candidate.dep) add(candidate.dep, true, undefined, candidate);
       else selectedSkills.set(candidate.summary.key, candidate.summary);
     }
     if (offset + page.length < candidates.length)
@@ -304,7 +329,7 @@ export async function discoverNativeResources(
       for (;;) {
         const index = cursor++;
         if (index >= Math.min(selections.length, DISCOVERY_LIMITS.sources)) break;
-        const { summary: source, dependency } = selections[index]!;
+        const { summary: source, dependency, onlyConnector } = selections[index]!;
         try {
           signal.throwIfAborted();
           if ("kind" in dependency && dependency.kind === "resource") {
@@ -337,9 +362,19 @@ export async function discoverNativeResources(
           const availableConnectors = (await connectors()).filter((row) =>
             "connectorKey" in dependency
               ? row.key === dependency.connectorKey
-              : row.type === dependency.connectorType,
+              : row.type === dependency.connectorType &&
+                (!onlyConnector || row.key === onlyConnector),
           );
           if (!availableConnectors.length) throw new Error("unavailable");
+          // A type whose connectors are each a service of their own selects none of them.
+          if (
+            !("connectorKey" in dependency) &&
+            !onlyConnector &&
+            availableConnectors.some((row) => row.ownService)
+          ) {
+            values[index] = unavailable(source, "unsupported");
+            continue;
+          }
           if (request.catalogOnly) {
             values[index] = {
               ...source,

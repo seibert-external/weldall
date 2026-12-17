@@ -10,7 +10,11 @@ import {
   clientPolicySchema,
   defaultClientPolicySchema,
 } from "@weldall/sdk";
-import { skillMcpDependenciesSchema, atlassianMcpConfigSchema } from "@weldall/sdk/mcp";
+import {
+  skillMcpDependenciesSchema,
+  atlassianMcpConfigSchema,
+  mcpServerConfigSchema,
+} from "@weldall/sdk/mcp";
 import { CliError } from "../errors.js";
 import { secretSections, secretPrimitiveSchemas } from "./secret-primitives.js";
 import { isRecord } from "../http.js";
@@ -456,7 +460,7 @@ function validatePrimitive({
     if (object.envelopeProvider !== "LOCAL_ENV" && object.envelopeProvider !== "OPENBAO")
       throw new CliError("Envelope provider must be LOCAL_ENV or OPENBAO");
     if (
-      !["google", "atlassian", "atlassian-mcp", "microsoft"].includes(String(object.type)) ||
+      !["google", "atlassian", "atlassian-mcp", "microsoft", "mcp"].includes(String(object.type)) ||
       typeof object.enabled !== "boolean"
     )
       throw new CliError("Invalid connector type or enabled flag");
@@ -479,6 +483,9 @@ function validatePrimitive({
     else if (object.type === "atlassian-mcp") {
       if (!atlassianMcpConfigSchema.safeParse(object.provider).success)
         throw new CliError("Invalid Atlassian MCP scope policy");
+    } else if (object.type === "mcp") {
+      if (!mcpServerConfigSchema.safeParse(object.provider).success)
+        throw new CliError("Invalid MCP server configuration");
     } else if (object.type === "microsoft") validateMicrosoftConfiguration(object.provider);
     else validateGoogleConfiguration(object.provider);
   } else if (section === "scopes") {
@@ -734,15 +741,18 @@ export function canonicalServerManifest(manifest: Record<string, any>) {
           connectors: canonicalRecords("connectors", (value) => ({
             ...value,
             requiredScopes: canonicalSet(value.requiredScopes),
-            provider: {
-              ...(value.type === "atlassian"
-                ? canonicalAtlassianConfiguration(value.provider)
-                : value.provider),
-              allowedScopes: canonicalSet(value.provider.allowedScopes),
-              ...(value.provider.defaultScopes && {
-                defaultScopes: canonicalSet(value.provider.defaultScopes),
-              }),
-            },
+            provider:
+              value.type === "mcp"
+                ? mcpServerConfigSchema.parse(value.provider)
+                : {
+                    ...(value.type === "atlassian"
+                      ? canonicalAtlassianConfiguration(value.provider)
+                      : value.provider),
+                    allowedScopes: canonicalSet(value.provider.allowedScopes),
+                    ...(value.provider.defaultScopes && {
+                      defaultScopes: canonicalSet(value.provider.defaultScopes),
+                    }),
+                  },
           })),
         }
       : {}),

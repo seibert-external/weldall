@@ -6,6 +6,11 @@ import type { ScopeDescriptor } from "../src/server/connectors/display";
 
 const mocks = vi.hoisted(() => ({ useQuery: vi.fn(), useMutation: vi.fn() }));
 vi.mock("@tanstack/react-query", () => mocks);
+// Static rendering skips effects; run them inline so the auto-submit is observable.
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return { ...react, useEffect: (effect: () => void) => effect() };
+});
 
 const selectedScope = "mail:read";
 const scopeCatalog: ScopeDescriptor[] = [
@@ -38,12 +43,24 @@ const scopeCatalog: ScopeDescriptor[] = [
     required: false,
   },
 ];
+const targetChoice = {
+  key: "target",
+  label: "Target",
+  description: "Choose a target",
+  options: [
+    { value: "first", label: "First" },
+    { value: "second", label: "Second" },
+  ],
+};
+// A real choice keeps the form on screen; attempts without one continue automatically.
 const attempt = {
   status: "SETUP",
   connector: { name: "Example service", providerType: "google" },
   scopes: scopeCatalog,
-  selection: { scopes: [selectedScope] },
+  selection: { scopes: [selectedScope], target: "second" },
+  choices: [targetChoice],
 };
+const { choices: _choices, ...attemptWithoutChoice } = attempt;
 
 afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
@@ -129,18 +146,6 @@ describe("connection setup presentation", () => {
       isPending: false,
       data: {
         ...attempt,
-        selection: { ...attempt.selection, target: "second" },
-        choices: [
-          {
-            key: "target",
-            label: "Target",
-            description: "Choose a target",
-            options: [
-              { value: "first", label: "First" },
-              { value: "second", label: "Second" },
-            ],
-          },
-        ],
       },
     });
     const html = renderToStaticMarkup(<SetupForm id="attempt" />);
@@ -151,7 +156,7 @@ describe("connection setup presentation", () => {
   it("preserves opaque provider selection fields when submitting scopes", async () => {
     mocks.useQuery.mockReturnValue({
       isPending: false,
-      data: { ...attempt, selection: { ...attempt.selection, target: "second" } },
+      data: attempt,
     });
     const fetcher = vi
       .fn()
@@ -166,6 +171,45 @@ describe("connection setup presentation", () => {
     });
     expect(assign).toHaveBeenCalledWith("https://provider.example.com/authorize");
   });
+  it.each([
+    ["no choices", undefined],
+    ["only single-option choices", [{ ...targetChoice, options: [targetChoice.options[0]] }]],
+  ])("submits at once and shows a redirect state with %s", (_label, choices) => {
+    const mutate = vi.fn();
+    mocks.useMutation.mockReturnValue({ isPending: false, error: null, mutate });
+    mocks.useQuery.mockReturnValue({
+      isPending: false,
+      error: null,
+      data: { ...attemptWithoutChoice, choices },
+    });
+    const html = renderToStaticMarkup(<SetupForm id="attempt" />);
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(html).toContain("Redirecting to Example service…");
+    expect(html).toContain('alt="Google"');
+    expect(html).not.toContain("<form");
+  });
+
+  it("falls back to the form with the error when the automatic submit fails", () => {
+    mocks.useQuery.mockReturnValue({ isPending: false, error: null, data: attemptWithoutChoice });
+    mocks.useMutation.mockReturnValue({
+      isPending: false,
+      error: new Error("Select an API permission"),
+      mutate: vi.fn(),
+    });
+    const html = renderToStaticMarkup(<SetupForm id="attempt" />);
+    expect(html).not.toContain("Redirecting");
+    expect(html).toContain("<form");
+    expect(html).toContain("Cannot continue");
+    expect(html).toContain("Select an API permission");
+  });
+
+  it("does not submit when a real choice is pending", () => {
+    const mutate = vi.fn();
+    mocks.useMutation.mockReturnValue({ isPending: false, error: null, mutate });
+    renderToStaticMarkup(<SetupForm id="attempt" />);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
   it("shows a loading message without a form", () => {
     mocks.useQuery.mockReturnValue({ isPending: true });
     const html = renderToStaticMarkup(<SetupForm id="attempt" />);

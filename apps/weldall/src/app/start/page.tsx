@@ -11,6 +11,7 @@ import { getEffectiveCliLogoUrls } from "@/server/branding";
 import { WELDALL_ISSUER } from "@/server/oauth/constants";
 import {
   onboardingState,
+  type ClientDownload,
   type OnboardingState,
   type ProviderType,
 } from "@/server/onboarding/state";
@@ -23,7 +24,7 @@ import { RefreshOnFocus } from "./refresh-on-focus";
 export const dynamic = "force-dynamic";
 
 /** Both Atlassian connector types read the same systems, so the page treats them as one. */
-type Provider = "atlassian" | "microsoft" | "google";
+type Provider = "atlassian" | "microsoft" | "google" | "mcp";
 const providerOf = (type: ProviderType): Provider =>
   type === "atlassian-mcp" ? "atlassian" : type;
 
@@ -31,6 +32,8 @@ const providers: Record<Provider, { label: string; topics: string[] }> = {
   microsoft: { label: "Microsoft 365", topics: ["mail", "calendar"] },
   atlassian: { label: "Atlassian", topics: ["Confluence", "Jira"] },
   google: { label: "Google Workspace", topics: ["mail", "calendar", "Drive"] },
+  // A generic MCP server's topics depend on the server, so its admin-given name stands alone.
+  mcp: { label: "MCP server", topics: [] },
 };
 const setupDocs = "https://docs.weldall.ai/weldall-setup/";
 /** Only the current step's main action is a primary button. */
@@ -48,9 +51,10 @@ const ownAppLabel = (type: OnboardingState["redirectUrls"][number]["type"]) =>
  * redirect URLs never reach anyone else, because the state omits them.
  */
 export default async function StartPage() {
+  const requestHeaders = await headers();
   const [logoUrls, session] = await Promise.all([
     getEffectiveCliLogoUrls(),
-    auth.api.getSession({ headers: await headers() }),
+    auth.api.getSession({ headers: requestHeaders }),
   ]);
   if (!session?.user.email) redirect("/login");
 
@@ -78,7 +82,7 @@ export default async function StartPage() {
       key: "app",
       title: "Install the app and sign in",
       checked: state.clientSignedIn,
-      body: (variant) => <AppStep state={state} variant={variant} />,
+      body: (variant) => <AppStep state={state} variant={variant} os={detectOs(requestHeaders)} />,
     },
     {
       key: "connect",
@@ -348,18 +352,94 @@ function ConnectStep({ state }: { state: OnboardingState }) {
   );
 }
 
-function AppStep({ state, variant }: { state: OnboardingState; variant: Variant }) {
+type Os = ClientDownload["os"];
+const osNames: Record<Os, string> = { mac: "macOS", windows: "Windows", linux: "Linux" };
+
+/** The client hint names the platform directly; the user agent is the fallback. Phones get none. */
+function detectOs(requestHeaders: Headers): Os | undefined {
+  const platform = requestHeaders.get("sec-ch-ua-platform")?.replaceAll('"', "").toLowerCase();
+  if (platform === "macos") return "mac";
+  if (platform === "windows" || platform === "linux") return platform;
+  if (platform) return undefined;
+  const agent = requestHeaders.get("user-agent") ?? "";
+  if (/iPhone|iPad|Android/.test(agent)) return undefined;
+  if (/Windows/.test(agent)) return "windows";
+  if (/Macintosh|Mac OS X/.test(agent)) return "mac";
+  if (/Linux/.test(agent)) return "linux";
+  return undefined;
+}
+
+const downloadLabel = (download: ClientDownload) =>
+  download.label ?? `${osNames[download.os]}${download.arch ? ` (${download.arch})` : ""}`;
+
+/**
+ * The detected platform's downloads come first, Apple silicon before Intel because the user agent
+ * hides the Mac architecture; the rest stay one click away. Unknown platform: all are buttons.
+ */
+function PlatformDownloads({
+  downloads,
+  os,
+  variant,
+}: {
+  downloads: ClientDownload[];
+  os: Os | undefined;
+  variant: Variant;
+}) {
+  const sorted = [...downloads].sort(
+    (a, b) => Number(b.arch === "arm64") - Number(a.arch === "arm64"),
+  );
+  const mine = sorted.filter((download) => !os || download.os === os);
+  const others = sorted.filter((download) => !mine.includes(download));
+  return (
+    <>
+      <div className="start-actions">
+        {(mine.length ? mine : sorted).map((download, index) => (
+          <Button
+            key={download.url}
+            href={download.url}
+            label={`Download for ${downloadLabel(download)}`}
+            variant={index === 0 ? variant : "secondary"}
+          />
+        ))}
+      </div>
+      {mine.length > 0 && others.length > 0 && (
+        <p>
+          Other platforms:{" "}
+          {others.map((download, index) => (
+            <span key={download.url}>
+              {index > 0 && ", "}
+              <a href={download.url}>{downloadLabel(download)}</a>
+            </span>
+          ))}
+        </p>
+      )}
+    </>
+  );
+}
+
+function AppStep({
+  state,
+  variant,
+  os,
+}: {
+  state: OnboardingState;
+  variant: Variant;
+  os: Os | undefined;
+}) {
   const host = new URL(WELDALL_ISSUER).host;
   return (
     <>
-      {state.downloadUrl ? (
+      {state.downloads ? (
+        <PlatformDownloads downloads={state.downloads} os={os} variant={variant} />
+      ) : state.downloadUrl ? (
         <div className="start-actions">
           <Button href={state.downloadUrl} label="Download the Weldall app" variant={variant} />
         </div>
       ) : state.isAdmin ? (
         <p>
-          The download link is not configured. Set <code>WELDALL_CLIENT_DOWNLOAD_URL</code> as
-          described in the <a href={setupDocs}>setup guide</a>.
+          The download link is not configured. Set <code>WELDALL_CLIENT_DOWNLOADS</code> or{" "}
+          <code>WELDALL_CLIENT_DOWNLOAD_URL</code> as described in the{" "}
+          <a href={setupDocs}>setup guide</a>.
         </p>
       ) : (
         <p>Your admin provides the Weldall app.</p>
@@ -387,6 +467,7 @@ const microsoftSquares = [
 ] as const;
 
 function ProviderLogo({ provider }: { provider: Provider }) {
+  if (provider === "mcp") return null;
   if (provider === "microsoft") {
     return (
       <svg className="start-logo" viewBox="0 0 21 21" aria-hidden="true">

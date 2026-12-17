@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@astryxdesign/core/Button";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -137,6 +137,16 @@ export function SetupForm({ id }: { id: string }) {
       window.location.assign(result.url);
     },
   });
+  // Without a real choice the page has nothing to ask, so it continues to the provider at once.
+  // The submit stays a CSRF-protected POST; a GET must not consume the attempt (link scanners).
+  const autoSubmit =
+    query.data?.status === "SETUP" && !query.data.choices?.some((c) => c.options.length > 1);
+  const hasAutoSubmitted = useRef(false);
+  useEffect(() => {
+    if (!autoSubmit || hasAutoSubmitted.current) return;
+    hasAutoSubmitted.current = true;
+    submit.mutate();
+  }, [autoSubmit, submit]);
   if (query.isPending) return <Text color="secondary">Loading connection setup…</Text>;
   if (query.error)
     return (
@@ -153,6 +163,15 @@ export function SetupForm({ id }: { id: string }) {
   const attempt = query.data!;
   if (attempt.status !== "SETUP")
     return <Text as="p">Authorization status: {attempt.status}. Return to the CLI.</Text>;
+  if (autoSubmit && !submit.error)
+    return (
+      <>
+        <ConnectionBrand providerType={attempt.connector.providerType} />
+        <Text as="p" className="mt-4" color="secondary">
+          Redirecting to {attempt.connector.name}…
+        </Text>
+      </>
+    );
   return (
     <>
       <ConnectionBrand providerType={attempt.connector.providerType} />

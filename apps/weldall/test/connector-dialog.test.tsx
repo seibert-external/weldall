@@ -6,6 +6,7 @@ import { GoogleConnectorDialog } from "../src/app/admin/connectors/configuration
 import { AtlassianConnectorDialog } from "../src/app/admin/connectors/providers/atlassian-dialog";
 import { AtlassianMcpConnectorDialog } from "../src/app/admin/connectors/providers/atlassian-mcp-dialog";
 import { MicrosoftConnectorDialog } from "../src/app/admin/connectors/providers/microsoft-dialog";
+import { McpServerConnectorDialog } from "../src/app/admin/connectors/providers/mcp-dialog";
 
 // Render dialog content without a portal; this is an SSR unit test, not a browser test.
 vi.mock("@astryxdesign/core/Dialog", () => ({
@@ -56,7 +57,35 @@ describe("connector dialog presentation", () => {
     expect(html).toContain('fill="#4285F4"');
     expect(html).toContain('fill="#0052CC"');
     expect(html).toContain('fill="#F25022"');
-    expect(html.match(/<svg/g)).toHaveLength(4);
+    expect(html).toContain("Other MCP server");
+    expect(html.match(/<svg/g)).toHaveLength(5);
+  });
+  it("shows the redirect URI of an MCP server connector with its key", () => {
+    const html = renderToStaticMarkup(
+      <McpServerConnectorDialog
+        {...props}
+        connector={{
+          id: "id",
+          version: 1,
+          config: {
+            key: "my-mcp-server",
+            name: "My MCP server",
+            type: "mcp",
+            enabled: true,
+            envelopeProvider: "LOCAL_ENV",
+            requiredScopes: [],
+            provider: { url: "https://mcp.example.com/mcp", scopes: [] },
+          },
+          capabilities: ["mcp"],
+          staticProvisioning: false,
+          managed: false,
+          secretConfigured: false,
+        }}
+      />,
+    );
+    expect(html).toContain(
+      "the redirect URI https://&lt;weldall&gt;/api/connectors/mcp/callback/my-mcp-server<",
+    );
   });
   it("configures MCP without an endpoint, client ID or client secret", () => {
     const html = renderToStaticMarkup(<AtlassianMcpConnectorDialog {...props} />);

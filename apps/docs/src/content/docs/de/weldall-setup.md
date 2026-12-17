@@ -78,8 +78,9 @@ Optionale Variablen – wenn du OpenBao nicht nutzt, lass die beiden OpenBao-Var
 | `LOG_LEVEL`                   | Legt fest, wie ausführlich Weldall protokolliert. Standard ist `INFO`.                                                                                 |
 | `WELDALL_CLIENT_URL_SCHEME`   | URL-Schema des Desktop-Clients, den eure Leute nutzen, für „Open in client“. Standard ist `weldall-desktop`.                                           |
 | `WELDALL_CLIENT_DOWNLOAD_URL` | HTTPS-Link, unter dem Leute die Weldall-App herunterladen, angezeigt auf `/start`.                                                                     |
+| `WELDALL_CLIENT_DOWNLOADS`    | Downloads je Plattform für `/start`, ein JSON-Array mit bis zu 10 Einträgen, z. B. `[{"os":"mac","arch":"arm64","url":"https://…"}]`.                  |
 
-Neue Personen landen nach der Anmeldung auf `/start`, bis die Weldall-App angemeldet und ein Konto verbunden ist; Administratoren bereiten dort zuerst ihre Systeme vor, und alle erreichen die Seite später über "Get started" im Kontomenü. Ohne `WELDALL_CLIENT_DOWNLOAD_URL` sagt `/start` Administratoren, dass der Download-Link nicht konfiguriert ist, und allen anderen "Your admin provides the Weldall app."
+Neue Personen landen nach der Anmeldung auf `/start`, bis die Weldall-App angemeldet und ein Konto verbunden ist; Administratoren bereiten dort zuerst ihre Systeme vor, und alle erreichen die Seite später über "Get started" im Kontomenü. Ist `WELDALL_CLIENT_DOWNLOADS` gesetzt, bietet `/start` den Download für die Plattform der Person als Hauptbutton an und listet die übrigen darunter; `os` ist `mac`, `windows` oder `linux`, `arch` und `label` sind optional, und jede `url` muss HTTPS sein. Ein ungültiger Wert wird ignoriert und protokolliert, dann gilt `WELDALL_CLIENT_DOWNLOAD_URL`. Ohne beide sagt `/start` Administratoren, dass der Download-Link nicht konfiguriert ist, und allen anderen "Your admin provides the Weldall app."
 
 ## Secrets erzeugen
 

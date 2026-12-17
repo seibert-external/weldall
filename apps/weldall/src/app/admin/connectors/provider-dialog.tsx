@@ -9,6 +9,8 @@ import type { listScopeOptions } from "@/server/admin/service";
 import { AtlassianConnectorDialog } from "./providers/atlassian-dialog";
 import { AtlassianMcpConnectorDialog } from "./providers/atlassian-mcp-dialog";
 import { MicrosoftConnectorDialog } from "./providers/microsoft-dialog";
+import { McpServerConnectorDialog } from "./providers/mcp-dialog";
+import { Plug } from "lucide-react";
 
 // Google and Atlassian marks from Simple Icons (https://simpleicons.org), bundled locally.
 function GoogleLogo() {
@@ -69,6 +71,17 @@ export function ConnectorDialog({
         {...props}
         connector={
           props.connector?.config.type === "atlassian-mcp"
+            ? { ...props.connector, config: props.connector.config }
+            : null
+        }
+      />
+    );
+  if (type === "mcp")
+    return (
+      <McpServerConnectorDialog
+        {...props}
+        connector={
+          props.connector?.config.type === "mcp"
             ? { ...props.connector, config: props.connector.config }
             : null
         }
@@ -135,6 +148,11 @@ export function ConnectorDialog({
                 label="Microsoft 365"
                 icon={<MicrosoftLogo />}
                 onClick={() => setType("microsoft")}
+              />
+              <Button
+                label="Other MCP server"
+                icon={<Plug aria-hidden="true" size={20} />}
+                onClick={() => setType("mcp")}
               />
             </VStack>
           </LayoutContent>

@@ -21,19 +21,33 @@ export type ConnectorProxyRequest = {
   body?: Uint8Array;
 };
 
+/** A dynamically registered OAuth client. A public client has no secret. */
+export interface RegisteredClient {
+  clientId: string;
+  clientSecret?: string | undefined;
+  tokenEndpointAuthMethod?: "client_secret_post" | "client_secret_basic" | undefined;
+  /** Set with a registered secret: the authorization server that issued it. */
+  issuer?: string | undefined;
+}
+
 /** Provider-owned values remain opaque to lifecycle and transport code. Each adapter parses boundary input. */
 export interface ConnectorProvider {
   readonly type: string;
   readonly staticConnection?: {
     parseRotateInput(value: unknown): object;
   };
-  /** Public-client registration. Client IDs are public; unused secrets are never retained. */
+  /** Dynamic client registration. Client IDs are public; a secret is kept only when the server
+   * requires it at its token endpoint. `register` throws `provider_unavailable` only before it
+   * has asked for a client. */
   readonly registration?: {
     binding(input: { callbackUrl: string; config: unknown }): string;
-    register(input: { callbackUrl: string; config: unknown }): Promise<{ clientId: string }>;
+    register(input: { callbackUrl: string; config: unknown }): Promise<RegisteredClient>;
   };
   /** Set when an owner may name the site to connect, kept as `site` in the selection. */
   readonly sites?: true;
+  /** Set when every connector of this provider is a service of its own: each gets its own
+   * callback address, and none is selected through the provider type. */
+  readonly ownService?: true;
   readonly mcp?: {
     getEndpoint(config: unknown): URL;
     validateEndpoint(input: { endpoint: URL; config: unknown }): void;
@@ -70,7 +84,7 @@ export interface ConnectorProvider {
     input: ProviderContext & {
       secrets: unknown;
       callbackUrl: string;
-      registration?: { clientId: string } | undefined;
+      registration?: RegisteredClient | undefined;
     },
   ): Promise<{ url: string; state: string; attempt: object }>;
   /** Verifies identity and provider-specific consent before returning executable credentials and a branded grant. */
@@ -80,6 +94,7 @@ export interface ConnectorProvider {
       callback: URLSearchParams;
       attempt: unknown;
       callbackUrl: string;
+      registration?: RegisteredClient | undefined;
       /** The owner's connections on this connector, so a provider can tell a new consent from earlier ones. */
       connections: { accountId: string; grant: ProviderGrant }[];
       /** Set when reconnecting an existing connection. */
@@ -98,6 +113,7 @@ export interface ConnectorProvider {
       secrets: unknown;
       credentials: unknown;
       previousGrant: ProviderGrant;
+      registration?: RegisteredClient | undefined;
     },
   ): Promise<{ credentials: object; grant: ProviderGrant }>;
   /** Runs before every dispatch, even when credentials did not need refresh. */

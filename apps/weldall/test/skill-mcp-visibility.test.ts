@@ -32,7 +32,7 @@ async function expectVisibility(visible: boolean, caller = email) {
   }
 }
 
-async function setDependencies(value: typeof dependencies) {
+async function setDependencies(value: object[]) {
   await db.skill.update({ where: { slug: manualSlug }, data: { mcpDependencies: value } });
   await db.discoveredSkill.update({
     where: { id: publishedId },
@@ -148,6 +148,24 @@ describe.skipIf(!approved)("MCP-dependent skill visibility", () => {
     await db.connector.create({
       data: { ...connector, providerConfig: {}, requiredScopes: { create: { scopeId } } },
     });
+    await expectVisibility(true);
+  });
+
+  it("resolves a connector-type dependency only where every connector of the type is one service", async () => {
+    const listed = async () =>
+      (await listVisibleSkills(email)).items.filter((skill) => skill.slug.startsWith(key)).length;
+    await setDependencies([{ kind: "connector", connectorType: "atlassian-mcp" }]);
+    expect(await listed()).toBe(2);
+    await db.connector.update({
+      where: { key },
+      data: {
+        providerType: "mcp",
+        providerConfig: { url: "https://notes.example.com/mcp", scopes: [] },
+      },
+    });
+    await setDependencies([{ kind: "connector", connectorType: "mcp" }]);
+    expect(await listed()).toBe(0);
+    await setDependencies(dependencies);
     await expectVisibility(true);
   });
 

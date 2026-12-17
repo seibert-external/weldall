@@ -33,7 +33,7 @@ describe("OAuth authorization-server machine metadata", () => {
       weldall_iac: {
         endpoint: expect.stringMatching(/\/api\/iac\/v1$/),
         manifestVersions: ["weldall.dev/v1"],
-        features: expect.arrayContaining([WORKLOAD_FEDERATION_FEATURE]),
+        features: expect.arrayContaining([WORKLOAD_FEDERATION_FEATURE, "mcp-server-v1"]),
         apiVersions: ["v1"],
         scope: "weldall:iac",
         installationId: "00000000-0000-4000-8000-000000000001",

@@ -8,7 +8,7 @@ import {
   type ConnectorActor,
   type ConnectorConfig,
 } from "./contracts";
-import { getConnectorProvider } from "./registry";
+import { connectorProviders, getConnectorProvider } from "./registry";
 import { connectorCapabilities } from "./provider";
 import { encrypt } from "./encryption";
 import { writeConnectorAuditLog } from "./audit";
@@ -82,7 +82,9 @@ async function resolveRequiredScopes({
 /** Reads fixed application encryption, never the connector envelope provider. */
 export function readConnectorSecrets(connector: Connector) {
   const provider = getConnectorProvider(connector.providerType);
-  if (provider.registration) return provider.parseSecrets({});
+  // A registered client keeps its secret with its registration; this one is admin-entered.
+  if (provider.registration && !connector.encryptedProviderSecrets)
+    return provider.parseSecrets({});
   if (!connector.encryptedProviderSecrets)
     throw new ConnectorError("unavailable", "Connector is not configured.", 503);
   try {
@@ -99,6 +101,13 @@ export function readConnectorSecrets(connector: Connector) {
     );
   }
 }
+
+/**
+ * Attempt statuses in which a code exchange is in flight or tokens of the OAuth client may exist.
+ * Only these block a changed OAuth client. The version bump makes every other unfinished attempt
+ * stale.
+ */
+export const tokenHoldingAttemptStatuses = ["PROCESSING", "NEEDS_REVOCATION", "REVOCATION_PENDING"];
 
 /** Shared UI/IaC write path: identity and envelope provider cannot change after creation. */
 export async function saveConnectorConfiguration({
@@ -150,7 +159,9 @@ export async function saveConnectorConfiguration({
     current &&
     clientIdChanged &&
     ((await tx.connection.count({ where: { connectorId: current.id } })) ||
-      (await tx.connectionAuthorization.count({ where: { connectorId: current.id } })))
+      (await tx.connectionAuthorization.count({
+        where: { connectorId: current.id, status: { in: tokenHoldingAttemptStatuses } },
+      })))
   )
     throw new ConnectorError(
       "in_use",
@@ -232,6 +243,10 @@ export async function saveConnectorConfiguration({
         },
         include: connectorScopeInclude,
       });
+  // A new server or OAuth client needs a new registration. No connection uses the old one and no
+  // attempt can still complete with it.
+  if (clientIdChanged)
+    await tx.connectorRegistration.deleteMany({ where: { connectorId: row.id } });
   await writeConnectorAuditLog({
     tx,
     actor,
@@ -326,11 +341,17 @@ export async function deleteConnectorConfiguration({
   });
 }
 
-/** A family dependency survives removal only while another enabled provider remains. */
+/** A family dependency survives removal only while another enabled provider remains. It never
+ * resolves to a connector of an `ownService` provider and does not hold one back, so an apply
+ * agrees with the plan, which reports nothing for it. */
 async function hasMcpDependents(
   tx: Tx,
   connector: { id: string; key: string; providerType: string },
 ) {
+  // Not getConnectorProvider: a connector whose type is no longer supported must stay deletable.
+  const ownService = connectorProviders.find(
+    (provider) => provider.type === connector.providerType,
+  )?.ownService;
   const alternatives = await tx.connector.count({
     where: { id: { not: connector.id }, providerType: connector.providerType, enabled: true },
   });
@@ -338,7 +359,7 @@ async function hasMcpDependents(
     where: {
       OR: [
         { mcpDependencies: { array_contains: [{ connectorKey: connector.key }] } },
-        ...(alternatives
+        ...(alternatives || ownService
           ? []
           : [
               {
