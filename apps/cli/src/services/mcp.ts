@@ -129,7 +129,6 @@ export async function requestMcp(
             throw new CliError(
               "MCP connector unavailable or this Weldall version does not support MCP",
             );
-          // A known error code maps to a fixed local text; the server's body is never printed.
           const code = response.headers.get("x-weldall-error");
           const reason = isMcpErrorCode(code)
             ? ` (${code}): ${new McpBoundaryError(code).message}`

@@ -3,7 +3,7 @@ import { connectorCapabilitiesSchema } from "../connectors.js";
 import { McpBoundaryError } from "./errors.js";
 
 export const MCP_LIMITS = Object.freeze({
-  // Large servers such as a CRM offer an administrator well over 100 tools.
+  // Large servers such as a CRM offer an administrator more than 100 tools.
   tools: 200,
   resources: 100,
   pages: 20,
