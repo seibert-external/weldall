@@ -10,6 +10,8 @@ const errors = {
 } as const;
 
 export type McpErrorCode = keyof typeof errors;
+export const isMcpErrorCode = (value: unknown): value is McpErrorCode =>
+  typeof value === "string" && Object.hasOwn(errors, value);
 export class McpBoundaryError extends Error {
   readonly status: number;
   constructor(readonly code: McpErrorCode) {

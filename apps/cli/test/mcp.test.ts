@@ -58,6 +58,22 @@ describe("private MCP JSON API client", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
     await expect(requestMcp(config, "list", {})).rejects.toThrow("does not support MCP");
   });
+  it("names a known MCP error code with its fixed local text", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response("private upstream detail", {
+          status: 502,
+          headers: { "x-weldall-error": "response_too_large" },
+        }),
+      ),
+    );
+    const failure = requestMcp(config, "tools", { connectorKey: "work", connection: "mine" });
+    await expect(failure).rejects.toThrow(
+      "HTTP 502 (response_too_large): The MCP response exceeds the allowed limit. No tool call was retried.",
+    );
+    await expect(failure).rejects.not.toThrow("private upstream detail");
+  });
   it("rejects an excessive response before reading it", async () => {
     vi.stubGlobal(
       "fetch",

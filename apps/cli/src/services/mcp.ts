@@ -12,6 +12,8 @@ import {
   mcpToolCallSchema,
   mcpResourceReadSchema,
   parseMcpResponse,
+  isMcpErrorCode,
+  McpBoundaryError,
 } from "@weldall/sdk/mcp";
 import type { WeldallConfig } from "../config.js";
 import { CliError } from "../errors.js";
@@ -127,8 +129,13 @@ export async function requestMcp(
             throw new CliError(
               "MCP connector unavailable or this Weldall version does not support MCP",
             );
+          // A known error code maps to a fixed local text; the server's body is never printed.
+          const code = response.headers.get("x-weldall-error");
+          const reason = isMcpErrorCode(code)
+            ? ` (${code}): ${new McpBoundaryError(code).message}`
+            : ".";
           throw new CliError(
-            `Weldall MCP request failed with HTTP ${response.status}. No tool call was retried.`,
+            `Weldall MCP request failed with HTTP ${response.status}${reason} No tool call was retried.`,
           );
         }
         try {
