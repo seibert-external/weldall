@@ -26,6 +26,8 @@ export interface RegisteredClient {
   clientId: string;
   clientSecret?: string | undefined;
   tokenEndpointAuthMethod?: "client_secret_post" | "client_secret_basic" | undefined;
+  /** Set with a registered secret: the authorization server that issued it. */
+  issuer?: string | undefined;
 }
 
 /** Provider-owned values remain opaque to lifecycle and transport code. Each adapter parses boundary input. */
@@ -35,7 +37,8 @@ export interface ConnectorProvider {
     parseRotateInput(value: unknown): object;
   };
   /** Dynamic client registration. Client IDs are public; a secret is kept only when the server
-   * requires it at its token endpoint. */
+   * requires it at its token endpoint. `register` throws `provider_unavailable` only before it
+   * has asked for a client. */
   readonly registration?: {
     binding(input: { callbackUrl: string; config: unknown }): string;
     register(input: { callbackUrl: string; config: unknown }): Promise<RegisteredClient>;

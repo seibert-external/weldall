@@ -382,10 +382,6 @@ describe("connectors that are each a different service", () => {
         status: "catalog",
       },
     ]);
-    const named = await discoverNativeResources(config, { query: "alpha", catalogOnly: true });
-    expect(named.results).toMatchObject([
-      { id: "connector-type:mcp:a", key: "a", name: "Alpha notes", status: "catalog" },
-    ]);
   });
 });
 

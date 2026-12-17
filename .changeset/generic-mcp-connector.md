@@ -8,4 +8,4 @@ Connect any remote MCP server as a connector (`type: mcp`): administrators enter
 
 MCP messages may now be nested 32 levels deep instead of 16, because real servers send tool schemas deeper than 16 levels. A CLI or SDK older than this release still rejects such tool lists.
 
-A CLI older than this release lists all generic MCP servers as one source in `weldall discover`, so update the CLI before connecting more than one.
+A CLI older than this release treats all generic MCP servers as one source in `weldall discover` and can answer a search for one server with the tools of another. Update the CLI everywhere before you connect more than one.

@@ -89,7 +89,7 @@ export async function beginAtlassianMcpAuthorization(
   fetchFn = createAtlassianOAuthFetch(),
 ) {
   return beginMcpAuthorization(atlassian(fetchFn), {
-    client: { clientId: input.clientId },
+    clientId: input.clientId,
     callbackUrl: input.callbackUrl,
     scopes: input.scopes,
   });

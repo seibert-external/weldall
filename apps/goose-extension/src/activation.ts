@@ -520,6 +520,10 @@ export class McpActivation {
             definition: {
               ...definition,
               name: local,
+              // Servers reuse names such as "search", and the hash in `local` names none of them.
+              ...(native
+                ? {}
+                : { description: `[${name}] ${definition.description ?? ""}`.trim() }),
               ...(ui
                 ? {
                     _meta: {

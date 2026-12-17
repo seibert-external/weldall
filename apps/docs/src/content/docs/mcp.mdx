@@ -95,7 +95,7 @@ weldall connections connect my-mcp-server --name my-mcp
 weldall mcp tools my-mcp-server --connection my-mcp
 ```
 
-The employee signs in at the provider and approves the scopes. Weldall stores the tokens encrypted and refreshes them when the server issued a refresh token; otherwise the employee connects again once the token expires. Weldall cannot see which upstream account was used and cannot revoke the grant there; `weldall connections disconnect` removes it from Weldall only. Shared service-account connections are available for Atlassian MCP only.
+The employee signs in at the provider and approves the scopes. Weldall stores the tokens encrypted and refreshes them when the server issued a refresh token; otherwise the employee connects again once the token expires. Weldall cannot see which upstream account was used and cannot revoke the grant there; `weldall connections disconnect` removes it from Weldall only.
 
 ## Set up Atlassian MCP
 

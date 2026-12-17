@@ -8,6 +8,7 @@ import { getConnectorProvider } from "../registry";
 const sealedSecretSchema = z.strictObject({
   clientSecret: z.string().min(1).max(4096),
   tokenEndpointAuthMethod: z.enum(["client_secret_post", "client_secret_basic"]),
+  issuer: z.string().url(),
 });
 
 function registeredClient(row: ConnectorRegistration): RegisteredClient | undefined {
@@ -67,7 +68,7 @@ export async function ensureConnectorRegistration(connector: Connector, callback
   }
   try {
     const registered = await capability.register(input);
-    const { clientSecret, tokenEndpointAuthMethod } = registered;
+    const { clientId, ...secret } = registered;
     const saved = await db.connectorRegistration.updateMany({
       where: {
         connectorId: connector.id,
@@ -77,12 +78,12 @@ export async function ensureConnectorRegistration(connector: Connector, callback
       },
       data: {
         status: "READY",
-        clientId: registered.clientId,
-        encryptedClientSecret: clientSecret
+        clientId,
+        encryptedClientSecret: secret.clientSecret
           ? seal(
               "connector-registration-secret",
               connector.id,
-              JSON.stringify(sealedSecretSchema.parse({ clientSecret, tokenEndpointAuthMethod })),
+              JSON.stringify(sealedSecretSchema.parse(secret)),
             )
           : null,
       },
@@ -90,10 +91,11 @@ export async function ensureConnectorRegistration(connector: Connector, callback
     if (!saved.count) throw new Error();
     return registered;
   } catch (error) {
-    await db.connectorRegistration.updateMany({
-      where: { connectorId: connector.id, status: "REGISTERING", binding },
-      data: { status: "FAILED" },
-    });
+    const where = { connectorId: connector.id, status: "REGISTERING" as const, binding };
+    // No client was requested yet, so the next sign-in may try again.
+    if (error instanceof ConnectorError && error.code === "provider_unavailable")
+      await db.connectorRegistration.deleteMany({ where });
+    else await db.connectorRegistration.updateMany({ where, data: { status: "FAILED" } });
     // Provider errors are sanitized and say what the administrator has to change.
     if (error instanceof ConnectorError) throw error;
     throw new ConnectorError(

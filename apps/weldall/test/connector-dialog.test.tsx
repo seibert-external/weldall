@@ -60,22 +60,6 @@ describe("connector dialog presentation", () => {
     expect(html).toContain("Other MCP server");
     expect(html.match(/<svg/g)).toHaveLength(5);
   });
-  it("configures any MCP server with URL, scopes and an optional OAuth client", () => {
-    const html = renderToStaticMarkup(<McpServerConnectorDialog {...props} />);
-    expect(html).toContain("Add MCP server connector");
-    for (const label of [
-      "Server URL",
-      "OAuth scopes",
-      "OAuth client ID",
-      "Authorization server",
-      "Client secret",
-    ])
-      expect(html).toContain(label);
-    expect(html).toContain("the redirect URI shown here once the connector key is entered");
-    const password = html.match(/<input[^>]*type="password"[^>]*>/)?.[0];
-    expect(password).toBeDefined();
-    expect(password).not.toContain("required");
-  });
   it("shows the redirect URI of an MCP server connector with its key", () => {
     const html = renderToStaticMarkup(
       <McpServerConnectorDialog

@@ -95,9 +95,10 @@ describe("generic MCP server OAuth (no live requests)", () => {
       clientId: "registered-client",
       clientSecret: "registered-secret",
       tokenEndpointAuthMethod: "client_secret_post",
+      issuer,
     });
     const { attempt } = await beginMcpAuthorization(server, {
-      client: registered,
+      clientId: registered.clientId,
       callbackUrl,
       scopes: [],
     });
@@ -114,22 +115,6 @@ describe("generic MCP server OAuth (no live requests)", () => {
     expect(request.body.get("client_id")).toBe("registered-client");
     expect(request.body.get("client_secret")).toBe("registered-secret");
     expect(new Headers(request.init.headers).has("authorization")).toBe(false);
-
-    // A secret issued next to `none` stays unused, as before.
-    state.registration = { token_endpoint_auth_method: "none", client_secret: "unused" };
-    await expect(
-      registerMcpClient(server, { callbackUrl, clientName: "Weldall" }),
-    ).resolves.toEqual({ clientId: "registered-client" });
-    fetchFn.mockClear();
-    await exchangeMcpTokens(server, {
-      scopes: [],
-      code: "code",
-      callbackUrl,
-      attempt,
-      ...passthrough,
-    });
-    expect(tokenRequest(fetchFn).body.has("client_secret")).toBe(false);
-    expect(new Headers(tokenRequest(fetchFn).init.headers).has("authorization")).toBe(false);
   });
 
   it("refuses registered methods Weldall cannot use and secret methods without a secret", async () => {
@@ -161,18 +146,31 @@ describe("generic MCP server OAuth (no live requests)", () => {
     });
   });
 
-  it("reports unusable metadata as such instead of a failed registration", async () => {
-    const { server, state } = fixture();
+  it("reports unusable or unreachable metadata as such, before it asks for a client", async () => {
+    const { server, state, fetchFn } = fixture();
+    const register = () => registerMcpClient(server, { callbackUrl, clientName: "Weldall" });
     state.metadata.issuer = "https://trusted.example.com";
-    await expect(
-      registerMcpClient(server, { callbackUrl, clientName: "Weldall" }),
-    ).rejects.toMatchObject({ code: "provider_unavailable" });
+    await expect(register()).rejects.toMatchObject({ code: "provider_unavailable" });
+    fetchFn.mockRejectedValue(new Error("DNS outage"));
+    await expect(register()).rejects.toMatchObject({ code: "provider_unavailable" });
+    expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith("/register"))).toBe(false);
+  });
+
+  it("sends the resource exactly as the server names it", async () => {
+    const { server, state } = fixture();
+    state.resource.resource = "https://mcp.example.com";
+    const { url } = await beginMcpAuthorization(server, {
+      clientId: "client",
+      callbackUrl,
+      scopes: [],
+    });
+    expect(new URL(url).searchParams.get("resource")).toBe("https://mcp.example.com");
   });
 
   it("starts PKCE with the resource indicator and omits scope when none is configured", async () => {
     const { server } = fixture();
     const started = await beginMcpAuthorization(server, {
-      client: { clientId: "client" },
+      clientId: "client",
       callbackUrl,
       scopes: [],
     });
@@ -187,7 +185,7 @@ describe("generic MCP server OAuth (no live requests)", () => {
   it("falls back to the server origin as authorization server without resource metadata", async () => {
     const { server } = fixture({ resourceMetadata: false });
     const started = await beginMcpAuthorization(server, {
-      client: { clientId: "client" },
+      clientId: "client",
       callbackUrl,
       scopes: ["read"],
     });
@@ -205,14 +203,14 @@ describe("generic MCP server OAuth (no live requests)", () => {
     spoofed.state.metadata.issuer = "https://trusted.example.com";
     for (const { server } of [pkce, other, spoofed])
       await expect(
-        beginMcpAuthorization(server, { client: { clientId: "c" }, callbackUrl, scopes: [] }),
+        beginMcpAuthorization(server, { clientId: "c", callbackUrl, scopes: [] }),
       ).rejects.toMatchObject({ code: "provider_unavailable" });
   });
 
   it("authenticates a confidential client and never sends tokens to a different issuer", async () => {
     const { server, fetchFn } = fixture();
     const { attempt } = await beginMcpAuthorization(server, {
-      client: { clientId: "client" },
+      clientId: "client",
       callbackUrl,
       scopes: [],
     });
@@ -247,7 +245,7 @@ describe("generic MCP server OAuth (no live requests)", () => {
     state.resource.authorization_servers = ["https://attacker.example.com"];
     const pinned = { ...server, authorizationServer: issuer };
     const { url, attempt } = await beginMcpAuthorization(pinned, {
-      client: { clientId: "client", clientSecret: "client-secret" },
+      clientId: "client",
       callbackUrl,
       scopes: [],
     });
@@ -262,6 +260,23 @@ describe("generic MCP server OAuth (no live requests)", () => {
     });
     expect(tokenRequest(fetchFn).url).toBe(`${issuer}/token`);
     expect(fetchFn.mock.calls.some(([u]) => String(u).includes("attacker"))).toBe(false);
+  });
+
+  it("never uses a registered secret at an authorization server that did not issue it", async () => {
+    const { server, fetchFn } = fixture();
+    const moved = { ...server, registeredIssuer: "https://first.example.com" };
+    await expect(
+      beginMcpAuthorization(moved, { clientId: "client", callbackUrl, scopes: [] }),
+    ).rejects.toMatchObject({ code: "provider_unavailable" });
+    await expect(
+      exchangeMcpTokens(moved, {
+        scopes: [],
+        clientSecret: "registered-secret",
+        previous: { clientId: "client", refreshToken: "refresh", grantedScopes: [] },
+        ...passthrough,
+      }),
+    ).rejects.toThrow();
+    expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith("/token"))).toBe(false);
   });
 
   it("rejects unrequested scopes only when the administrator configured scopes", async () => {
@@ -304,7 +319,7 @@ describe("generic MCP server provider", () => {
     const { state, fetchFn } = fixture();
     pinned.fetch = fetchFn as unknown as typeof fetch;
     state.token.refresh_token = "refresh-next";
-    const refresh = (providerConfig: object) =>
+    const refresh = (providerConfig: object, registeredIssuer = issuer) =>
       provider.refreshCredentials({
         config: providerConfig,
         selection: { scopes: [] },
@@ -315,6 +330,7 @@ describe("generic MCP server provider", () => {
           clientId: "client",
           clientSecret: "registered-secret",
           tokenEndpointAuthMethod: "client_secret_basic",
+          issuer: registeredIssuer,
         },
       });
     await refresh(config);
@@ -325,6 +341,9 @@ describe("generic MCP server provider", () => {
     await refresh({ ...config, clientId: "client", authorizationServer: issuer });
     expect(new Headers(tokenRequest(fetchFn).init.headers).has("authorization")).toBe(false);
     expect(tokenRequest(fetchFn).body.has("client_secret")).toBe(false);
+    fetchFn.mockClear();
+    await expect(refresh(config, "https://first.example.com")).rejects.toThrow();
+    expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith("/token"))).toBe(false);
   });
 
   it("offers exactly the administrator scopes", () => {

@@ -95,7 +95,7 @@ weldall connections connect my-mcp-server --name my-mcp
 weldall mcp tools my-mcp-server --connection my-mcp
 ```
 
-Der Mitarbeiter meldet sich beim Provider an und bestätigt die Scopes. Weldall speichert die Tokens verschlüsselt und erneuert sie, wenn der Server ein Refresh-Token ausgestellt hat. Sonst verbindet sich der Mitarbeiter neu, sobald das Token abläuft. Weldall sieht nicht, welches Konto beim Provider verwendet wurde, und kann die Freigabe dort nicht widerrufen. `weldall connections disconnect` entfernt sie nur aus Weldall. Geteilte Service-Account-Verbindungen gibt es nur für Atlassian MCP.
+Der Mitarbeiter meldet sich beim Provider an und bestätigt die Scopes. Weldall speichert die Tokens verschlüsselt und erneuert sie, wenn der Server ein Refresh-Token ausgestellt hat. Sonst verbindet sich der Mitarbeiter neu, sobald das Token abläuft. Weldall sieht nicht, welches Konto beim Provider verwendet wurde, und kann die Freigabe dort nicht widerrufen. `weldall connections disconnect` entfernt sie nur aus Weldall.
 
 ## Atlassian MCP einrichten
 

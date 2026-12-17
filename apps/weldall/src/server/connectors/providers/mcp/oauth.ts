@@ -36,13 +36,14 @@ export interface McpOAuthServer {
   fetchFn: FetchLike;
   /** Fixed issuer for an admin-entered client; without it the MCP server's metadata names one. */
   authorizationServer?: string | undefined;
+  /** Issuer that registered a client with a secret; no other one may receive that secret. */
+  registeredIssuer?: string | undefined;
   verify?(input: {
     resourceMetadata: OAuthProtectedResourceMetadata | undefined;
     metadata: AuthorizationServerMetadata;
     scopes: string[];
   }): boolean;
 }
-type McpOAuthClient = RegisteredClient;
 export const oauthTokenSchema = z
   .string()
   .min(1)
@@ -92,6 +93,7 @@ async function discoverMcpAuthorizationServer(server: McpOAuthServer, scopes: st
     !metadata ||
     // RFC 8414: the issuer must be the server the metadata came from, or the issuer pin means nothing.
     new URL(metadata.issuer).href !== new URL(info.authorizationServerUrl).href ||
+    (server.registeredIssuer && server.registeredIssuer !== metadata.issuer) ||
     new URL(metadata.authorization_endpoint).protocol !== "https:" ||
     !metadata.code_challenge_methods_supported?.includes("S256") ||
     (resourceMetadata &&
@@ -109,21 +111,18 @@ async function discoverMcpAuthorizationServer(server: McpOAuthServer, scopes: st
   return {
     issuer: metadata.issuer,
     metadata,
-    resource: new URL(resourceMetadata?.resource ?? server.resource),
+    // Verbatim: some authorization servers compare it as a string, and URL would append a slash.
+    resource: resourceMetadata?.resource ?? server.resource,
   };
 }
 
-const clientInformation = (client: McpOAuthClient): OAuthClientInformationMixed =>
-  !client.clientSecret
-    ? { client_id: client.clientId, token_endpoint_auth_method: "none", redirect_uris: [] }
-    : client.tokenEndpointAuthMethod
-      ? {
-          client_id: client.clientId,
-          client_secret: client.clientSecret,
-          token_endpoint_auth_method: client.tokenEndpointAuthMethod,
-          redirect_uris: [],
-        }
-      : { client_id: client.clientId, client_secret: client.clientSecret };
+/** Without a method, the SDK picks one the token endpoint supports. */
+const clientInformation = (client: RegisteredClient): OAuthClientInformationMixed => ({
+  client_id: client.clientId,
+  client_secret: client.clientSecret,
+  token_endpoint_auth_method: client.clientSecret ? client.tokenEndpointAuthMethod : "none",
+  redirect_uris: [],
+});
 
 /** Asks for a public client. RFC 7591 lets the server substitute another token endpoint
  * authentication; a returned client secret is kept only for `client_secret_post` or
@@ -132,7 +131,11 @@ export async function registerMcpClient(
   server: McpOAuthServer,
   input: { callbackUrl: string; clientName: string },
 ): Promise<RegisteredClient> {
-  const { issuer, metadata } = await discoverMcpAuthorizationServer(server, []);
+  const { issuer, metadata } = await discoverMcpAuthorizationServer(server, []).catch((error) => {
+    throw error instanceof ConnectorError
+      ? error
+      : new ConnectorError("provider_unavailable", "Could not read the MCP OAuth metadata.", 502);
+  });
   if (!metadata.registration_endpoint)
     throw new ConnectorError(
       "registration_failed",
@@ -170,7 +173,7 @@ export async function registerMcpClient(
     // A secret issued alongside `none` is unused and never retained.
     return method === "none"
       ? { clientId: value.client_id }
-      : { clientId: value.client_id, clientSecret, tokenEndpointAuthMethod: method };
+      : { clientId: value.client_id, clientSecret, tokenEndpointAuthMethod: method, issuer };
   } catch (error) {
     if (error instanceof ConnectorError) throw error;
     throw new ConnectorError(
@@ -183,7 +186,7 @@ export async function registerMcpClient(
 
 export async function beginMcpAuthorization(
   server: McpOAuthServer,
-  input: { client: McpOAuthClient; callbackUrl: string; scopes: string[] },
+  input: { clientId: string; callbackUrl: string; scopes: string[] },
 ) {
   try {
     const { issuer, metadata, resource } = await discoverMcpAuthorizationServer(
@@ -193,7 +196,7 @@ export async function beginMcpAuthorization(
     const state = randomBytes(32).toString("base64url");
     const { authorizationUrl, codeVerifier } = await startAuthorization(issuer, {
       metadata,
-      clientInformation: clientInformation(input.client),
+      clientInformation: { client_id: input.clientId },
       redirectUrl: input.callbackUrl,
       ...(input.scopes.length ? { scope: input.scopes.join(" ") } : {}),
       state,
@@ -203,7 +206,7 @@ export async function beginMcpAuthorization(
       state,
       url: authorizationUrl.href,
       attempt: mcpAttemptSchema.parse({
-        clientId: input.client.clientId,
+        clientId: input.clientId,
         codeVerifier,
         callbackUrl: input.callbackUrl,
         issuer,
