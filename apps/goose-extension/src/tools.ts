@@ -118,26 +118,20 @@ const allowedHeaders = new Set([
   "if-unmodified-since",
   "prefer",
   "idempotency-key",
+  // Jira refuses a multipart upload without it.
+  "x-atlassian-token",
 ]);
-// Jira refuses a multipart upload without X-Atlassian-Token.
-const sendHeaders = new Set([...allowedHeaders, "x-atlassian-token"]);
-const headersFrom = (allowed: Set<string>) =>
-  z
-    .array(
-      z
-        .string()
-        .max(2000)
-        .refine((value) => {
-          const colon = value.indexOf(":");
-          return (
-            colon > 0 &&
-            allowed.has(value.slice(0, colon).trim().toLowerCase()) &&
-            !/[\u0000-\u001f\u007f]/.test(value)
-          );
-        }, "Unsupported header. Authentication and routing headers are managed by Weldall."),
-    )
-    .max(16)
-    .optional();
+const header = z
+  .string()
+  .max(2000)
+  .refine((value) => {
+    const colon = value.indexOf(":");
+    return (
+      colon > 0 &&
+      allowedHeaders.has(value.slice(0, colon).trim().toLowerCase()) &&
+      !/[\u0000-\u001f\u007f]/.test(value)
+    );
+  }, "Unsupported header. Authentication and routing headers are managed by Weldall.");
 const responseMode = z
   .literal("text")
   .optional()
@@ -148,7 +142,7 @@ const requestFields = {
   url,
   scope: z.union([identifier, z.array(identifier).min(1).max(32)]).optional(),
   connection: identifier.optional(),
-  headers: headersFrom(allowedHeaders),
+  headers: z.array(header).max(16).optional(),
   responseMode,
 };
 const getSchema = z.strictObject({
@@ -213,7 +207,6 @@ const requestBody = {
 };
 const sendSchema = z.strictObject({
   ...requestFields,
-  headers: headersFrom(sendHeaders),
   method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
   requiredScopes: requiredScopes.optional(),
   ...requestBody,
