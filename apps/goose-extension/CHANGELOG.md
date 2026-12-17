@@ -1,5 +1,11 @@
 # @weldall/goose
 
+## 0.5.7
+
+### Patch Changes
+
+- 21ef849: An MCP server may offer up to 200 tools instead of 100, and the CLI names the reason when Weldall rejects an MCP response.
+
 ## 0.5.6
 
 ### Patch Changes

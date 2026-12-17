@@ -1,5 +1,13 @@
 # @weldall/weldall
 
+## 0.23.1
+
+### Patch Changes
+
+- 4084f6b: Connection setup shows its page again before every provider sign-in, so people can tick or untick the optional permissions Weldall offers.
+- Updated dependencies [21ef849]
+  - @weldall/sdk@0.20.0
+
 ## 0.23.0
 
 ### Minor Changes
