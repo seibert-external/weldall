@@ -11,6 +11,7 @@ import {
   createGroupAssignments,
   createGroupProvider,
 } from "../src/server/group-providers/service.js";
+import { expireCachedMemberships } from "./membership-cache.js";
 
 const runId = randomUUID();
 const allowedUserId = `login-allowed-${runId}`;
@@ -211,6 +212,7 @@ describe("weldall:login policy", () => {
       state: "browser-group-state",
     });
     groupMembership = false;
+    expireCachedMemberships();
     try {
       for (const grantType of ["authorization_code", "refresh_token"]) {
         await expect(
@@ -246,6 +248,7 @@ describe("weldall:login policy", () => {
 
   it("fails group-derived CLI authorization closed during provider failure", async () => {
     providerUnavailable = true;
+    expireCachedMemberships();
     try {
       await expect(
         requireLoginScopeForOAuthGrant({ grantType: "refresh_token", user: { id: groupUserId } }),

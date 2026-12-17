@@ -16,6 +16,7 @@ import {
   WELDALL_REVOCATION_ENDPOINT,
   WELDALL_TOKEN_ENDPOINT,
 } from "../src/server/oauth/constants.js";
+import { expireCachedMemberships } from "./membership-cache.js";
 
 const EXPENSES_ISSUER = "https://expenses.seibert.localdev";
 const EXPENSES_RESOURCE = `${EXPENSES_ISSUER}/api`;
@@ -404,6 +405,7 @@ describe("Weldall token exchange", () => {
       expect((await refreshRequest(allowedGroupRefreshToken)).status).toBe(200);
       expect((await exchangeRequest()).status).toBe(200);
       member = false;
+      expireCachedMemberships();
       const revokedRefresh = await refreshRequest(revokedGroupRefreshToken);
       expect(revokedRefresh.status).toBe(400);
       await expect(revokedRefresh.json()).resolves.toMatchObject({ error: "invalid_grant" });

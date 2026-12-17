@@ -1,5 +1,11 @@
 # @weldall/goose
 
+## 0.5.5
+
+### Patch Changes
+
+- 3473e52: `send` accepts the header `X-Atlassian-Token`, so files the user attached to the chat can be uploaded to a Jira issue. Before, the call failed as an invalid request.
+
 ## 0.5.4
 
 ### Patch Changes

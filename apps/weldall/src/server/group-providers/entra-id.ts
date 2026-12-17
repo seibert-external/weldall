@@ -47,7 +47,7 @@ export interface EntraIdConfig {
   clientSecret: string;
 }
 
-// Only the Graph access token is kept, never directory data: membership is read on every request.
+// Only the Graph access token is kept here; memberships are cached in policy/resources.ts.
 const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 
 /** Reads groups and transitive memberships of one Entra ID tenant through Microsoft Graph (app-only). */

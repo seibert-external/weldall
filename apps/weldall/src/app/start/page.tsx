@@ -27,28 +27,12 @@ type Provider = "atlassian" | "microsoft" | "google" | "mcp";
 const providerOf = (type: ProviderType): Provider =>
   type === "atlassian-mcp" ? "atlassian" : type;
 
-const providers: Record<Provider, { label: string; topics: string[]; question: string }> = {
-  microsoft: {
-    label: "Microsoft 365",
-    topics: ["mail", "calendar"],
-    question: "What is on my calendar this week, and what should I prepare for?",
-  },
-  atlassian: {
-    label: "Atlassian",
-    topics: ["Confluence", "Jira"],
-    question: "Summarize what changed in Confluence this week.",
-  },
-  google: {
-    label: "Google Workspace",
-    topics: ["mail", "calendar", "Drive"],
-    question: "Summarize my unread emails from today.",
-  },
+const providers: Record<Provider, { label: string; topics: string[] }> = {
+  microsoft: { label: "Microsoft 365", topics: ["mail", "calendar"] },
+  atlassian: { label: "Atlassian", topics: ["Confluence", "Jira"] },
+  google: { label: "Google Workspace", topics: ["mail", "calendar", "Drive"] },
   // A generic MCP server's topics depend on the server, so its admin-given name stands alone.
-  mcp: {
-    label: "MCP server",
-    topics: [],
-    question: "Which tools from my connected systems can you use?",
-  },
+  mcp: { label: "MCP server", topics: [] },
 };
 const setupDocs = "https://docs.weldall.ai/weldall-setup/";
 /** Only the current step's main action is a primary button. */
@@ -62,7 +46,7 @@ const ownAppLabel = (type: OnboardingState["redirectUrls"][number]["type"]) =>
 /**
  * The way from a fresh sign-in to the first answer, derived from instance state
  * (`onboardingState`): admins get one card for the organization's systems, and everyone the
- * same three steps: install the app, connect one account, ask a first question. Admin rows and
+ * same two steps: install the app and connect one account. Admin rows and
  * redirect URLs never reach anyone else, because the state omits them.
  */
 export default async function StartPage() {
@@ -90,9 +74,6 @@ export default async function StartPage() {
         .flatMap((connector) => providers[providerOf(connector.type)].topics),
     ),
   ];
-  const firstProvider = providerOf(
-    (usable.find((connector) => connector.connectedByMe) ?? usable[0])?.type ?? "microsoft",
-  );
 
   const steps: Step[] = [
     {
@@ -106,17 +87,6 @@ export default async function StartPage() {
       title: "Connect one account",
       checked: connected,
       body: () => <ConnectStep state={state} />,
-    },
-    {
-      key: "ask",
-      title: "Ask your first question",
-      checked: false,
-      body: (variant) =>
-        usable.length ? (
-          <ChatPreview provider={firstProvider} variant={variant} />
-        ) : (
-          <p>An example question appears here once a system is ready for you.</p>
-        ),
     },
   ];
   const currentIndex = adminFirst ? -1 : steps.findIndex((step) => !step.checked);
@@ -408,32 +378,6 @@ function CopyField({ label, value }: { label: string; value: string }) {
       <code>{value}</code>
       <CopyValue label={label} value={value} />
     </div>
-  );
-}
-
-/** A preview of the first chat: one question as the person would send it. */
-function ChatPreview({ provider, variant }: { provider: Provider; variant: Variant }) {
-  const { label, question } = providers[provider];
-  return (
-    <>
-      <div className="start-chat">
-        <span className="start-provider">
-          <ProviderLogo provider={provider} />
-          {label}
-        </span>
-        <div className="start-chat-bubble">{question}</div>
-      </div>
-      <div className="start-actions">
-        <CopyValue
-          label="question"
-          size="md"
-          text="Copy question"
-          value={question}
-          variant={variant}
-        />
-      </div>
-      <p>Paste it into a new chat in the app.</p>
-    </>
   );
 }
 

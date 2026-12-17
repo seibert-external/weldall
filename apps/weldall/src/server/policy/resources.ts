@@ -540,47 +540,12 @@ async function resolveProviderMemberships(
   // Sequential provider resolution is an intentionally conservative concurrency bound.
   for (const provider of providers) {
     const started = performance.now();
-    const logCompleted = () =>
-      logger.info(
-        {
-          event: "group_provider.authorization_lookup.completed",
-          providerId: provider.id,
-          providerKey: provider.key,
-          durationMs: Math.max(0, Math.round(performance.now() - started)),
-        },
-        "Group provider authorization lookup completed",
-      );
     try {
-      const adapter = createGroupProviderAdapter(
-        adapterConfigFor(provider, decryptProviderToken(provider)),
-      );
-      const summary = await adapter.findUserByEmail(normalizedEmail);
-      if (!summary) {
-        resolvedGroupProviders.push({ id: provider.id, version: provider.version });
-        logCompleted();
-        continue;
+      const groupIds = await providerGroupsFor(provider, normalizedEmail);
+      if (groupIds) {
+        memberships.push({ providerId: provider.id, providerVersion: provider.version, groupIds });
       }
-      if (!summary.active || normalizePolicyEmail(summary.email) !== normalizedEmail) {
-        throw new Error("invalid_summary_identity");
-      }
-      const detail = await adapter.getUser(summary.id);
-      if (
-        !detail.active ||
-        detail.id !== summary.id ||
-        normalizePolicyEmail(detail.email) !== normalizedEmail
-      ) {
-        throw new Error("invalid_detail_identity");
-      }
-      // The provider's user record is the only avatar source and is already in hand here.
-      // The cache write is best-effort and uses its own connection, so it cannot fail the check.
-      await cacheProviderAvatar(normalizedEmail, detail.avatarUrl ?? summary.avatarUrl);
-      memberships.push({
-        providerId: provider.id,
-        providerVersion: provider.version,
-        groupIds: sortedUnique(detail.groupIds),
-      });
       resolvedGroupProviders.push({ id: provider.id, version: provider.version });
-      logCompleted();
     } catch (error) {
       unavailableGroupProviders.push({ id: provider.id, key: provider.key, name: provider.name });
       logger.warn(
@@ -598,6 +563,78 @@ async function resolveProviderMemberships(
   }
 
   return { memberships, resolvedGroupProviders, unavailableGroupProviders };
+}
+
+type MembershipProvider = Parameters<typeof adapterConfigFor>[0] &
+  Parameters<typeof decryptProviderToken>[0] & { key: string; version: number };
+
+// A directory lookup takes up to a second, so a person's groups are kept for 30 s per provider
+// configuration. Removing someone from a group takes effect within that time.
+const MEMBERSHIP_CACHE_MS = 30_000;
+const membershipCache = new Map<
+  string,
+  { expiresAt: number; groupIds: Promise<string[] | null> }
+>();
+
+function providerGroupsFor(
+  provider: MembershipProvider,
+  normalizedEmail: string,
+): Promise<string[] | null> {
+  const key = `${provider.id}:${provider.version}:${normalizedEmail}`;
+  const now = performance.now();
+  const cached = membershipCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.groupIds;
+  for (const [entryKey, entry] of membershipCache) {
+    if (entry.expiresAt <= now) membershipCache.delete(entryKey);
+  }
+  // Parallel requests share one lookup; a failed lookup is not kept.
+  const groupIds = lookUpProviderGroups(provider, normalizedEmail);
+  const entry = { expiresAt: now + MEMBERSHIP_CACHE_MS, groupIds };
+  membershipCache.set(key, entry);
+  groupIds.catch(() => {
+    if (membershipCache.get(key) === entry) membershipCache.delete(key);
+  });
+  return groupIds;
+}
+
+/** The person's group IDs at the provider, or null when the provider does not know the email. */
+async function lookUpProviderGroups(
+  provider: MembershipProvider,
+  normalizedEmail: string,
+): Promise<string[] | null> {
+  const started = performance.now();
+  const adapter = createGroupProviderAdapter(
+    adapterConfigFor(provider, decryptProviderToken(provider)),
+  );
+  const summary = await adapter.findUserByEmail(normalizedEmail);
+  let groupIds: string[] | null = null;
+  if (summary) {
+    if (!summary.active || normalizePolicyEmail(summary.email) !== normalizedEmail) {
+      throw new Error("invalid_summary_identity");
+    }
+    const detail = await adapter.getUser(summary.id);
+    if (
+      !detail.active ||
+      detail.id !== summary.id ||
+      normalizePolicyEmail(detail.email) !== normalizedEmail
+    ) {
+      throw new Error("invalid_detail_identity");
+    }
+    // The provider's user record is the only avatar source and is already in hand here.
+    // The cache write is best-effort and uses its own connection, so it cannot fail the check.
+    await cacheProviderAvatar(normalizedEmail, detail.avatarUrl ?? summary.avatarUrl);
+    groupIds = sortedUnique(detail.groupIds);
+  }
+  logger.info(
+    {
+      event: "group_provider.authorization_lookup.completed",
+      providerId: provider.id,
+      providerKey: provider.key,
+      durationMs: Math.max(0, Math.round(performance.now() - started)),
+    },
+    "Group provider authorization lookup completed",
+  );
+  return groupIds;
 }
 
 async function loadEffectiveScopeGrants(

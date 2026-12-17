@@ -9,6 +9,7 @@ import {
   updateGroupProvider,
 } from "../src/server/group-providers/service.js";
 import { effectiveScopesFor } from "../src/server/policy/resources.js";
+import { expireCachedMemberships } from "./membership-cache.js";
 
 const runId = randomUUID().replaceAll("-", "");
 const email = `entra-member-${runId}@example.com`;
@@ -67,7 +68,7 @@ afterAll(async () => {
 });
 
 describe("entra-id group provider", () => {
-  it("grants scopes through Entra groups and follows membership changes on every decision", async () => {
+  it("grants scopes through Entra groups and follows membership changes once the cache expires", async () => {
     await expect(
       testGroupProvider(
         {
@@ -113,6 +114,7 @@ describe("entra-id group provider", () => {
     );
     await expect(effectiveScopesFor(email)).resolves.toEqual(["expenses:read"]);
     memberGroups = [finance];
+    expireCachedMemberships();
     await expect(effectiveScopesFor(email)).resolves.toEqual([]);
 
     await expect(
