@@ -1,5 +1,11 @@
 # @weldall/weldall
 
+## 0.22.2
+
+### Patch Changes
+
+- 7e09b2b: The start page drops the example question step and ends after connecting one account.
+
 ## 0.22.1
 
 ### Patch Changes
