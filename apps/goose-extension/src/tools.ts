@@ -118,6 +118,8 @@ const allowedHeaders = new Set([
   "if-unmodified-since",
   "prefer",
   "idempotency-key",
+  // Jira refuses a multipart upload without it.
+  "x-atlassian-token",
 ]);
 const header = z
   .string()

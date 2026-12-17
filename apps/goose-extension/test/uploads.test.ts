@@ -78,6 +78,15 @@ describe("uploads of attached files", () => {
     ]);
   });
 
+  it("passes the header Jira needs for an attachment", async () => {
+    const { result, cli } = await send({
+      form: [{ name: "file", file: attached }],
+      headers: ["X-Atlassian-Token: no-check"],
+    });
+    expect(result.isError).not.toBe(true);
+    expect(cli.run.mock.calls[0]?.[0]).toContain("--header=X-Atlassian-Token: no-check");
+  });
+
   it("reads the attached list again on every call", async () => {
     attach();
     await refused({ file: attached }, "upload_not_attached");
