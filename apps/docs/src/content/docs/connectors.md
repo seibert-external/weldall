@@ -59,6 +59,15 @@ weldall request --connection my-google -X POST \
   https://googleads.googleapis.com/v26/customers/<customer-id>/googleAds:search
 ```
 
+The Google Tasks permission `tasks` reads, creates, changes and deletes the person's tasks and task lists. The Google Tasks API must be enabled in the Google Cloud project of the OAuth client. For example, list the task lists, then the open tasks of one list:
+
+```sh
+weldall request --connection my-google \
+  https://tasks.googleapis.com/tasks/v1/users/@me/lists
+weldall request --connection my-google \
+  'https://tasks.googleapis.com/tasks/v1/lists/<list-id>/tasks?showCompleted=false&showAssigned=true'
+```
+
 To remove it, run `weldall connections disconnect my-google`. Weldall attempts to revoke access at Google and removes the stored connection. If revocation cannot be confirmed, the CLI asks you to finish in your Google account settings.
 
 ## Set up Atlassian Cloud

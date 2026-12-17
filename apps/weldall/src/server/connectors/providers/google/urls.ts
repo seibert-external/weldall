@@ -11,6 +11,7 @@ const allowedOrigins = new Set([
   "https://docs.googleapis.com",
   "https://chat.googleapis.com",
   "https://googleads.googleapis.com",
+  "https://tasks.googleapis.com",
 ]);
 /**
  * Authorizes only reviewed Google origins, without interpreting API paths or query parameters.

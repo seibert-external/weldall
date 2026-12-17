@@ -262,6 +262,7 @@ function validateGoogleConfiguration(value: unknown) {
       "chat.messages.readonly",
       "chat.messages.create",
       "adwords",
+      "tasks",
     ].map((scope) => `https://www.googleapis.com/auth/${scope}`),
   );
   const allowed = value.allowedScopes;

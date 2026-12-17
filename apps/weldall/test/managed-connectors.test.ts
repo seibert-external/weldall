@@ -255,6 +255,7 @@ describe("managed provider boundaries", () => {
       "https://docs.googleapis.com",
       "https://chat.googleapis.com",
       "https://googleads.googleapis.com",
+      "https://tasks.googleapis.com",
     ]) {
       const requestedUrl = parseCanonicalHttps(
         `${origin}/future/v99/accounts/someone@example.com/arbitrary?newKey=yes&newKey=no&q=hello%20world`,
