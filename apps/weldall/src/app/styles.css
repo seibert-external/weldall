@@ -1666,22 +1666,6 @@
     color: var(--color-text-secondary);
   }
 
-  .start-chat {
-    display: grid;
-    justify-items: start;
-    gap: 0.5rem;
-  }
-
-  .start-chat-bubble {
-    max-width: 32rem;
-    margin: 0;
-    border-radius: var(--radius-container) var(--radius-container) var(--radius-container) 0.25rem;
-    background: var(--color-background-muted);
-    padding: 1rem 1.25rem;
-    font-size: 1.0625rem;
-    line-height: 1.5;
-  }
-
   .start-intro h1 {
     margin: 0;
     font-size: 1.5rem;
