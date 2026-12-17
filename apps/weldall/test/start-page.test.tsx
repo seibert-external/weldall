@@ -57,23 +57,16 @@ describe("start page", () => {
   };
   const render = async () => renderToStaticMarkup(await StartPage());
 
-  it("names what you get and previews the first chat as the last step", async () => {
+  it("names what you get in two steps, without example questions", async () => {
     mocks.state = {
       ...base,
       connectors: [ms, { ...ms, key: "at", name: "Atlassian", type: "atlassian-mcp" }],
     };
     const html = await render();
     expect(html).toContain("Ask Weldall about your own mail, calendar, Confluence and Jira");
-    expect(html.indexOf("What is on my calendar this week")).toBeGreaterThan(
-      html.indexOf("Ask your first question"),
-    );
-    expect(html).toContain("Copy question");
+    expect(html.match(/data-step="/g)?.length).toBe(2);
+    expect(html).not.toContain("Ask your first question");
     expect(html).not.toContain("Prepare your systems");
-  });
-
-  it("shows no example question without a usable connector", async () => {
-    mocks.state = base;
-    expect(await render()).not.toContain("Copy question");
   });
 
   it("gives a person who is not signed in the download as the only primary action", async () => {
@@ -95,7 +88,7 @@ describe("start page", () => {
     expect(html).not.toContain("Download the Weldall app");
   });
 
-  it("makes copying the question the main action once an account is connected", async () => {
+  it("checks both steps without a next action once an account is connected", async () => {
     mocks.state = {
       ...base,
       clientSignedIn: true,
@@ -103,8 +96,9 @@ describe("start page", () => {
       connectors: [{ ...ms, connectedByMe: true }],
     };
     const html = await render();
-    expect(html).toContain('data-status="current" data-step="ask"');
-    expect(html).toMatch(/data-variant="primary"[^>]*>.*?Copy question/);
+    expect(html).toContain('data-status="done" data-step="connect"');
+    expect(html).not.toContain('data-status="current"');
+    expect(html).not.toContain('data-variant="primary"');
     expect(html).not.toContain('href="/skills"');
   });
 
@@ -169,7 +163,7 @@ describe("start page", () => {
     // The download stays the only primary action in a fresh trial.
     expect(html.match(/data-variant="primary"/g)?.length).toBe(1);
     expect(html).toContain('data-status="current" data-step="app"');
-    expect(html).toMatch(/data-step="ask">.*?aria-hidden="true">3</);
+    expect(html).toMatch(/data-step="connect">.*?aria-hidden="true">2</);
   });
 
   it("shows a working Atlassian MCP connector as ready", async () => {
@@ -252,7 +246,6 @@ describe("start page", () => {
     );
     expect(html).not.toContain("Install the app and sign in");
     expect(html).not.toContain("Connect one account");
-    expect(html).not.toContain("Ask your first question");
   });
 });
 

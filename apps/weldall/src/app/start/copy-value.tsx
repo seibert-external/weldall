@@ -10,21 +10,8 @@ const labels: Record<Exclude<CopyState, "idle">, string> = {
   failed: "Copy failed",
 };
 
-/** Copies one value, such as a question or an address, and says so for three seconds. */
-export function CopyValue({
-  value,
-  label,
-  text = "Copy",
-  variant = "secondary",
-  size = "sm",
-}: {
-  value: string;
-  label: string;
-  /** The visible label before copying. */
-  text?: string;
-  variant?: "primary" | "secondary";
-  size?: "sm" | "md";
-}) {
+/** Copies one value, such as an address, and says so for three seconds. */
+export function CopyValue({ value, label }: { value: string; label: string }) {
   const [state, setState] = useState<CopyState>("idle");
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -42,10 +29,10 @@ export function CopyValue({
         icon={<Icon aria-hidden="true" width={14} height={14} />}
         label={state === "idle" ? `Copy ${label}` : labels[state]}
         onClick={() => void copy()}
-        size={size}
-        variant={variant}
+        size="sm"
+        variant="secondary"
       >
-        {state === "idle" ? text : labels[state]}
+        {state === "idle" ? "Copy" : labels[state]}
       </Button>
     </span>
   );
