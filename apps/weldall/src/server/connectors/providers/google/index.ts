@@ -22,7 +22,7 @@ import {
 } from "./oauth";
 import { parseGoogleGrant, validateGoogleGrant } from "./credentials";
 import { resolveGoogleUpstreamUrl } from "./urls";
-import { googleLeasePolicy } from "./leases";
+import { googleLeaseWrites } from "./leases";
 
 const attemptSchema = z
   .object({ verifier: z.string().min(32), nonce: z.string().min(32) })
@@ -185,7 +185,7 @@ export const googleProvider = {
       throw new ConnectorError("grant_mismatch", "Provider grant differs from the request.");
     return resolveGoogleUpstreamUrl({ requestedUrl });
   },
-  leases: leaseRules(googleLeasePolicy),
+  leases: leaseRules(googleLeaseWrites),
   /** Only the adapter adds provider authorization; caller billing and identity overrides are removed. */
   buildUpstreamRequest({ credentials, request, signal }) {
     const headers = new Headers(request.headers);

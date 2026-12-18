@@ -146,13 +146,12 @@ export interface ConnectorProvider {
       body: Uint8Array | undefined;
       upstreamUrl: URL;
     }): Uint8Array | undefined;
-    /** What the confirmation page shows beside a call, with the list places and the mention rule. */
+    /** What the confirmation page shows beside a call, with the list places. */
     describeCall?(call: StoredLeaseCall): {
       about?: string;
       any?: string | undefined;
       link?: string | undefined;
-      lists?: string[] | undefined;
-      mentions?: true | undefined;
+      lists?: readonly string[] | undefined;
     };
   };
   /** Adds provider authorization after core header filtering. */

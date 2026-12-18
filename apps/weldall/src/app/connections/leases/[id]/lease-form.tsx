@@ -43,13 +43,13 @@ const parts = (value: unknown, path: string): [string, unknown, string][] | unde
         ]);
 
 /** The computed places of a template: `list` where one may hold a list, `value` elsewhere. */
-const places = (value: unknown, lists: string[], path = ""): ("value" | "list")[] =>
+const places = (value: unknown, lists: readonly string[], path = ""): ("value" | "list")[] =>
   typeof value === "string" && SLOT.test(value)
     ? [lists.includes(path) ? "list" : "value"]
     : (parts(value, path) ?? []).flatMap(([, item, at]) => places(item, lists, at));
 
 /** What a person reads over the templates: whether anything varies, and how. */
-function bodySentence(bodies: unknown[], lists: string[]) {
+function bodySentence(bodies: unknown[], lists: readonly string[]) {
   const what = bodies.length > 1 ? "one of these contents" : "this content";
   const found = bodies.flatMap((body) => places(body, lists));
   if (!found.length) return `Sends exactly ${what}.`;
@@ -65,7 +65,7 @@ function bodySentence(bodies: unknown[], lists: string[]) {
  * A body template as indented JSON. A computed place is an unquoted marker in its own element with
  * a label for screen readers, so fixed text that reads `<computed>` still shows in quotes.
  */
-function template(value: unknown, lists: string[], path = "", indent = ""): ReactNode {
+function template(value: unknown, lists: readonly string[], path = "", indent = ""): ReactNode {
   if (typeof value === "string" && SLOT.test(value)) {
     const list = lists.includes(path);
     return (
@@ -160,7 +160,8 @@ export function LeaseForm({ id }: { id: string }) {
         </Text>
       </VStack>
     );
-  const described = lease.calls.some((call) => call.description);
+  // A provider with describeCall gives a read an empty description, and the page its sentence on *.
+  const described = lease.calls.some((call) => call.description !== undefined);
   const free = lease.calls.some((call) =>
     call.queries?.some((query) => Object.values(query).includes(null)),
   );
@@ -229,7 +230,6 @@ export function LeaseForm({ id }: { id: string }) {
                 </pre>
               </Fragment>
             ))}
-            {call.description?.mentions && <Text color="secondary">Mentions are refused.</Text>}
           </li>
         ))}
       </ul>
