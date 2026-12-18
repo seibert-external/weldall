@@ -96,6 +96,8 @@ Wähle auf Atlassians Freigabeseite eine Site. Weldall prüft sie gegen die Allo
 
 Requests verwenden `api.atlassian.com`, nicht die Domain der Site. Für Confluence-Seiten lautet der Pfad `/ex/confluence/CLOUD_ID/wiki/api/v2/pages`.
 
+Eine Automation kann die Jira-und-Confluence-Verbindung einer Person für die Aufrufe nutzen, die die Person bestätigt hat: lesende Aufrufe und schreibende aus einer festen Liste. Siehe [Verbindungsfreigaben](../connection-leases/#schreibende-aufrufe-für-jira-und-confluence).
+
 :::note[Verbindung entfernen]
 `weldall connections disconnect my-jira` entfernt die Verbindung aus Weldall. Um den Atlassian-Zugriff zu widerrufen, entferne die App in deinen [Atlassian-Kontoeinstellungen](https://id.atlassian.com/manage-profile/apps). Das kann weitere Verbindungen derselben App betreffen.
 :::

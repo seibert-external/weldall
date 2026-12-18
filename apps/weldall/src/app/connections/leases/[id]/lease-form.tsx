@@ -174,6 +174,11 @@ export function LeaseForm({ id }: { id: string }) {
           The automation may use your account {lease.account} at {lease.connector} for these calls
           until {dateFormatter.format(new Date(lease.expiresAt))}.
         </Text>
+        {lease.details.map(({ label, value }) => (
+          <Text key={label} as="p" color="secondary" className="break-all">
+            {label}: {value}
+          </Text>
+        ))}
       </VStack>
       <ul className="flex flex-col gap-3 border-y border-[var(--color-border)] py-4">
         {lease.calls.map((call) => (

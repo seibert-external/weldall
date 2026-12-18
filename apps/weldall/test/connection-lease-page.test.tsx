@@ -33,6 +33,7 @@ const lease = {
   status: "pending",
   confirmed: false,
   expiresAt: "2027-03-12T07:00:00.000Z",
+  details: [],
   calls: [
     {
       method: "GET",
@@ -154,6 +155,7 @@ describe("connection lease confirmation page", () => {
     const google = {
       ...lease,
       connector: "Google Automation",
+      details: [],
       calls: [chat, sheet, remove],
     };
     const show = (data: object) =>
@@ -239,6 +241,20 @@ describe("connection lease confirmation page", () => {
     ] as const)("says what a body with %s sends", async (_label, [url, bodies], sentence) => {
       showCalls(call("POST", url, [...bodies!]));
       expect(await read()).toContain(sentence);
+    });
+
+    it("names the connection's details under the account", async () => {
+      show({
+        ...google,
+        connector: "Jira and Confluence",
+        details: [
+          { label: "Site", value: "Example (11111111-2222)" },
+          { label: "Site URL", value: "https://example.atlassian.net" },
+        ],
+      });
+      const html = await render();
+      expect(html).toContain("Site: Example (11111111-2222)");
+      expect(html).toContain("Site URL: https://example.atlassian.net");
     });
   });
 
