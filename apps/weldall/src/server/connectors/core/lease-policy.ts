@@ -5,7 +5,7 @@ import { parseCanonicalHttps } from "./transport";
 
 /** One write a provider allows under a lease. */
 export type LeaseWrite = {
-  method: "POST" | "DELETE";
+  method: "POST" | "PUT" | "DELETE";
   /** The full address; `{fixed}` is a segment the file fixes, `{id}` one that may contain `*`. */
   url: string;
   /** The rule for the value at `{id}`, fixed when requested and filled in at run time. */

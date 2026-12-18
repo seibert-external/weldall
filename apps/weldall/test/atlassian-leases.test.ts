@@ -30,6 +30,7 @@ const refusal = (run: () => unknown) => {
   return "no error";
 };
 const mention = "lease_call_denied 403: The body holds a mention.";
+const noLongerFits = "lease_call_denied 403: The confirmed template no longer fits the list.";
 const notListed = "lease_call_denied 403: the call is not on the list of writes.";
 const computed = (path: string) =>
   `lease_call_denied 403: ${path} must be fixed in the file, not a placeholder.`;
@@ -239,6 +240,24 @@ describe("Atlassian lease list", () => {
     ).toBe("lease_call_denied 403: The body does not fit the confirmed template.");
   });
 
+  it("refuses a stored page template in another format at every run", () => {
+    const stored: StoredLeaseCall = {
+      method: "POST",
+      url: pages,
+      dailyLimit: 10,
+      bodies: [{ ...page, body: { representation: "atlas_doc_format", value: "${ .doc }" } }],
+    };
+    const body = { ...page, title: "t", body: { representation: "atlas_doc_format", value: "x" } };
+    expect(refusal(() => authorize(stored, "POST", pages, body))).toBe(noLongerFits);
+  });
+
+  it("refuses a page body without a representation", () => {
+    const { body: _body, ...bare } = page;
+    expect(refusal(() => prepare("POST", pages, [bare]))).toBe(
+      'lease_call_denied 403: the body must set body.representation to "storage".',
+    );
+  });
+
   it("refuses the nested body form of a page", () => {
     expect(
       refusal(() =>
@@ -311,7 +330,7 @@ describe("Atlassian lease list", () => {
     expect(refusal(() => prepare("POST", at, [deep]))).toBe(mention);
     // A stored template is held to the list at every run too.
     const stored: StoredLeaseCall = { method: "POST", url: at, dailyLimit: 10, bodies: [deep] };
-    expect(refusal(() => authorize(stored, "POST", at, deep))).toBe(mention);
+    expect(refusal(() => authorize(stored, "POST", at, deep))).toBe(noLongerFits);
   });
 
   it("refuses a mention written as fixed text, when requested and in the run", () => {
@@ -333,7 +352,7 @@ describe("Atlassian lease list", () => {
           fields: { ...withComment.fields, summary: "x" },
         }),
       ),
-    ).toBe(mention);
+    ).toBe(noLongerFits);
     expect(
       refusal(() =>
         prepare("POST", jira(2, "issue/*/comment"), [{ body: '${ "[~" + .id + "]" }' }]),
@@ -370,14 +389,13 @@ describe("Atlassian lease list", () => {
   it("names what each write does and what * stands for", () => {
     expect(rules().describeCall!(prepare("POST", jira(3, "issue/*/comment"), [comment3]))).toEqual({
       about:
-        "Watchers of the issue are notified. On a service desk request the customer sees the comment.",
+        "Watchers of the issue are notified. On a service desk request the customer sees the comment. A text that mentions someone is refused.",
       any: "any issue you can see",
       link: undefined,
       lists: undefined,
-      mentions: true,
     });
     expect(rules().describeCall!(prepare("POST", pages, [page])).about).toBe(
-      "Everyone who can see the space sees the page, created under your name.",
+      "Everyone who can see the space sees the page, created under your name. A text that mentions someone is refused.",
     );
   });
 

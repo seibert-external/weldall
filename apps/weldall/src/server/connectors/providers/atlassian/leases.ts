@@ -1,4 +1,4 @@
-import type { LeasePolicy, LeaseWrite } from "../../core/lease-policy";
+import type { LeaseWrite } from "../../core/lease-policy";
 
 const jira = "https://api.atlassian.com/ex/jira/{fixed}/rest/api";
 const pages = "https://api.atlassian.com/ex/confluence/{fixed}/wiki/api/v2/pages";
@@ -17,7 +17,18 @@ const hasMention = (value: unknown): boolean =>
       value !== null &&
       ((value as { type?: unknown }).type === "mention" || Object.values(value).some(hasMention));
 
+const noMention = (body: Record<string, unknown>) =>
+  hasMention(body) ? "The body holds a mention." : undefined;
+
+// Storage format is text the mention rule reads; atlas_doc_format carries ADF as a string, and
+// Confluence's nested form has no representation at this place.
+const storagePage = (body: Record<string, unknown>) =>
+  (body.body as { representation?: unknown } | undefined)?.representation === "storage"
+    ? noMention(body)
+    : 'the body must set body.representation to "storage".';
+
 const watchers = "Watchers of the issue are notified.";
+const refused = "A text that mentions someone is refused.";
 
 // `update` sets what `fields` sets, the assignee and a comment included, in any spelling of a
 // person: it stays fixed as a whole.
@@ -27,9 +38,8 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     url: `${jira}/${version}/issue`,
     keys: ["fields", "update"],
     fixed: ["fields.project", "fields.issuetype", "fields.assignee", "fields.reporter", "update"],
-    mentions: true,
-    about:
-      "Everyone who can see the project sees the issue, created under your name. Jira tells its watchers and the people the project's notification settings name.",
+    check: noMention,
+    about: `Everyone who can see the project sees the issue, created under your name. Jira tells its watchers and the people the project's notification settings name. ${refused}`,
   },
   {
     method: "POST",
@@ -37,9 +47,9 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     ids: issueId,
     keys: ["body", "visibility", "properties"],
     fixed: ["visibility"],
-    mentions: true,
+    check: noMention,
     // A comment made through this API is public on a service desk request.
-    about: `${watchers} On a service desk request the customer sees the comment.`,
+    about: `${watchers} On a service desk request the customer sees the comment. ${refused}`,
     any: "any issue you can see",
   },
   {
@@ -48,8 +58,8 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     ids: issueId,
     keys: ["transition", "fields", "update"],
     fixed: ["transition", "fields.assignee", "update"],
-    mentions: true,
-    about: `The issue moves on in its workflow as shown below, under your name. ${watchers}`,
+    check: noMention,
+    about: `The issue moves on in its workflow as shown below, under your name. ${watchers} ${refused}`,
     any: "any issue you can see",
   },
   {
@@ -58,38 +68,31 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     ids: issueId,
     keys: ["fields", "update"],
     fixed: ["fields.assignee", "fields.reporter", "fields.project", "fields.issuetype", "update"],
-    mentions: true,
-    about: `The fields shown below change, under your name. ${watchers}`,
+    check: noMention,
+    about: `The fields shown below change, under your name. ${watchers} ${refused}`,
     any: "any issue you can see",
   },
 ];
 
 /** The Jira and Confluence writes a person can confirm for an automation. */
-export const atlassianLeasePolicy: LeasePolicy = {
-  writes: [
-    ...jiraWrites(2),
-    ...jiraWrites(3),
-    {
-      method: "POST",
-      url: pages,
-      // Storage format is text the mention rule reads; atlas_doc_format carries ADF as a string.
-      required: { "body.representation": "storage" },
-      keys: ["spaceId", "status", "title", "parentId", "body"],
-      fixed: ["spaceId", "parentId", "status"],
-      mentions: true,
-      about: "Everyone who can see the space sees the page, created under your name.",
-    },
-    {
-      method: "PUT",
-      url: `${pages}/{fixed}`,
-      required: { "body.representation": "storage" },
-      keys: ["id", "status", "title", "spaceId", "parentId", "ownerId", "body", "version"],
-      // parentId moves the page, ownerId hands it to someone else, status restores a trashed page.
-      fixed: ["id", "spaceId", "ownerId", "parentId", "status"],
-      mentions: true,
-      about:
-        "Everyone who can see the page sees the new version, saved under your name. People who watch the page are told about it.",
-    },
-  ],
-  hasMention,
-};
+export const atlassianLeaseWrites: readonly LeaseWrite[] = [
+  ...jiraWrites(2),
+  ...jiraWrites(3),
+  {
+    method: "POST",
+    url: pages,
+    keys: ["spaceId", "status", "title", "parentId", "body"],
+    fixed: ["spaceId", "parentId", "status"],
+    check: storagePage,
+    about: `Everyone who can see the space sees the page, created under your name. ${refused}`,
+  },
+  {
+    method: "PUT",
+    url: `${pages}/{fixed}`,
+    keys: ["id", "status", "title", "spaceId", "parentId", "ownerId", "body", "version"],
+    // parentId moves the page, ownerId hands it to someone else, status restores a trashed page.
+    fixed: ["id", "spaceId", "ownerId", "parentId", "status"],
+    check: storagePage,
+    about: `Everyone who can see the page sees the new version, saved under your name. People who watch the page are told about it. ${refused}`,
+  },
+];
