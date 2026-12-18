@@ -29,7 +29,7 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, die Anzahl der Tage und die Aufrufe. Weldall prüft jeden Aufruf gegen die Verbindung der Person und die Regeln des Providers für Freigaben (siehe [Wenn eine Freigabe angefragt wird](#wenn-eine-freigabe-angefragt-wird)) und antwortet mit einem Link. Die Person öffnet ihn innerhalb von 15 Minuten und bestätigt oder lehnt die Aufrufe so ab, wie Weldall sie gespeichert hat. Eine bestätigte Freigabe läuft die angefragten Tage, höchstens `maxDays`, gerechnet ab der Anfrage, und ersetzt eine ältere Freigabe der Person für dieselbe Automation. Administratoren sehen aktive Freigaben unter **Connection leases** und können sie widerrufen.
+Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, die Anzahl der Tage und die Aufrufe; eine Automation, die mehrere Verbindungen nutzt, nennt alle in einer Anfrage (siehe [Mehrere Verbindungen in einer Freigabe](#mehrere-verbindungen-in-einer-freigabe)). Weldall prüft jeden Aufruf gegen die Verbindung der Person und die Regeln des Providers für Freigaben (siehe [Wenn eine Freigabe angefragt wird](#wenn-eine-freigabe-angefragt-wird)) und antwortet mit einem Link. Die Person öffnet ihn innerhalb von 15 Minuten und bestätigt oder lehnt die Aufrufe so ab, wie Weldall sie gespeichert hat. Eine bestätigte Freigabe läuft die angefragten Tage, höchstens `maxDays`, gerechnet ab der Anfrage, und ersetzt eine ältere Freigabe der Person für dieselbe Automation. Administratoren sehen aktive Freigaben unter **Connection leases** und können sie widerrufen.
 
 Eine Freigabe ist `pending`, `active`, `expired` oder `revoked`. Eine abgelehnte Anfrage ist `revoked`.
 
@@ -161,6 +161,49 @@ Eine Anfrage mit einem Kommentar an jedem Ticket, dessen Schlüssel mit `OPS-` b
 
 Ein Lauf kann dann `OPS-41` mit `{ "body": "Cleared at 10:05." }` kommentieren.
 
+## Mehrere Verbindungen in einer Freigabe
+
+Eine Automation, die mehr als eine Verbindung nutzt, etwa eine, die neue Jira-Tickets liest und in einen Google-Chat-Bereich schreibt, fragt eine Freigabe für alle an. Statt `connector`, `connection` und `calls` nennt die Anfrage `connections`: 1 bis 10 Einträge, jeder mit seinem `connector`, seiner `connection`, wenn die Person an diesem Connector mehrere hat, und seinen `calls`. Weldall prüft die Einträge der Reihe nach, jeden wie eine eigene Anfrage, mit denselben Codes, und zählt die Aufrufe je Eintrag ab 1; eine Ablehnung lehnt die ganze Anfrage ab, und nichts wird gespeichert. Eine Anfrage, die einen Connector zweimal nennt, bekommt `400` `invalid_request` mit `A request names each connector once.`, eine mit mehr als 10 Einträgen `400` `invalid_request`. Eine Datei nutzt also eine Verbindung je Connector, nicht zwei Sites desselben Connectors. Die Form mit `connector`, `connection` und `calls` oben bleibt gültig: Sie ist eine Anfrage mit einem Eintrag.
+
+Weldall speichert je Verbindung eine Freigabe, und die Freigaben einer Anfrage bilden eine Gruppe. Die `id` der Antwort ist die der Gruppe, und die `confirmUrl` nennt sie. `days` wird auf das kleinste `maxDays` der beteiligten Connectors gekürzt. Die Bestätigungsseite zeigt jede Verbindung mit ihrem Konto und ihren Aufrufen und fragt einmal: Bestätigen erlaubt alle zusammen, Ablehnen keine. Wer eine Freigabe der Gruppe widerruft, über ihre eigene ID oder die der Gruppe, widerruft die ganze Gruppe, auch als Administrator. Das Bestätigen einer Gruppe ersetzt die älteren Freigaben der Person für dieselbe Automation an jedem Connector, auch an einem, den die Gruppe nicht mehr nutzt.
+
+`weldall connections leases` listet eine Zeile je Freigabe, jede mit ihrer `groupId`. Die Abfrage des Dienstes nennt je Verbindung eine Freigabe, und eine Freigabe gilt nur an der Route ihres eigenen Connectors. Wird eine Verbindung gelöscht, geht ihre Freigabe mit, und die übrigen Freigaben der Gruppe bleiben; die ID der Gruppe findet sie weiter.
+
+```json
+{
+  "automationId": "ops/new-issues-to-chat",
+  "title": "Neue Tickets in den Team-Bereich",
+  "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+  "days": 90,
+  "connections": [
+    {
+      "connector": "company-jira",
+      "connection": "my-jira",
+      "calls": [
+        {
+          "method": "GET",
+          "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-4b33-8444-def123456789/rest/api/3/search/jql",
+          "dailyLimit": 300,
+          "queries": [{ "jql": "project = OPS AND created >= -15m", "fields": "summary" }]
+        }
+      ]
+    },
+    {
+      "connector": "google",
+      "connection": "my-google",
+      "calls": [
+        {
+          "method": "POST",
+          "url": "https://chat.googleapis.com/v1/spaces/AAAAexample/messages",
+          "dailyLimit": 300,
+          "bodies": [{ "text": "${ .summary }" }]
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## Wenn eine Freigabe angefragt wird
 
 Weldall prüft zuerst die Queries aller lesenden Aufrufe; eine Ablehnung dort bekommt `400` `invalid_request`, ohne den Aufruf zu nennen. Dann prüft es jeden Aufruf der Reihe nach, zuerst gegen die Verbindung der Person, so wie der Proxy sie bei jedem Lauf prüft, dann gegen die Regeln des Providers für Freigaben. Eine Ablehnung dort behält ihren Code und Status und stellt ihrer `error_description` den Aufruf voran, gezählt ab 1, so wie die Anfrage ihn nennt: `Call 2 (POST https://chat.googleapis.com/v1/spaces/*/messages): the call is not on the list of writes.` Diese Prüfungen können antworten:
@@ -219,6 +262,6 @@ Die Abfrage braucht ein Maschinen-Token mit `weldall:automations` und liefert nu
 Freigaben stehen unter **Audit logs**:
 
 - `connector.request` für jeden Aufruf mit Freigabe: Akteur ist die Maschine, die Correlation-ID ist die `x-correlation-id`, und die Metadaten enthalten `ownerId`, `authorizationSource: "lease"`, `leaseId` und `automationId`. Jede Ablehnung nennt ihren Code in `leaseError`; eine mit einem `lease_`-Code ist `denied`, auch bei Status 409 und 429. Eine Freigabe-ID, die die Route des Connectors nicht findet, hinterlässt ebenfalls ein `denied`-Ereignis der Maschine.
-- `connector.lifecycle` mit dem Subjekt `connection_lease`, mit `ownerId`, `automationId` und `connectionId`: `lease.grant`, wenn die Person bestätigt, mit dem bestätigten `fileHash`, der `machineClientId` und `expiresAt`; `lease.decline`, wenn die Person eine Anfrage ablehnt; `lease.revoke`, wenn die Person oder ein Administrator widerruft oder eine neue Bestätigung die Freigabe ersetzt, dann mit der neuen Freigabe in `replacedBy`.
+- `connector.lifecycle` mit dem Subjekt `connection_lease`, mit `ownerId`, `automationId` und `connectionId`: `lease.grant`, wenn die Person bestätigt, mit dem bestätigten `fileHash`, der `machineClientId` und `expiresAt`; `lease.decline`, wenn die Person eine Anfrage ablehnt; `lease.revoke`, wenn die Person oder ein Administrator widerruft oder eine neue Bestätigung die Freigabe ersetzt, dann mit der ID der neuen Freigabe oder ihrer Gruppe in `replacedBy`. Eine Gruppe schreibt je Freigabe ein Ereignis.
 
 Das Audit-Log enthält keine Antwortinhalte, Request-Bodies, Tokens oder Mailinhalte.
