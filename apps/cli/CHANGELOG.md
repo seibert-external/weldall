@@ -1,5 +1,11 @@
 # @weldall/cli
 
+## 0.35.2
+
+### Patch Changes
+
+- acc5abc: Offer the Google Drive per-file permission (`drive.file`) on Google connectors, so a connection can create files and, together with `drive.readonly`, copy existing templates into a chosen folder. Full Drive access stays unavailable. Accept the scope in connector IaC configuration and the manifest JSON schema.
+
 ## 0.35.1
 
 ### Patch Changes
