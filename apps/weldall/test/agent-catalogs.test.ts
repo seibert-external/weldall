@@ -485,10 +485,14 @@ describe("agent discovery", () => {
       if (String(input) === metadataUrl)
         await new Promise((resolve, reject) => {
           const started = setTimeout(resolve, 6_000);
-          init?.signal?.addEventListener("abort", () => {
-            clearTimeout(started);
-            reject(init.signal!.reason);
-          });
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(started);
+              reject(init.signal!.reason);
+            },
+            { once: true },
+          );
         });
       return fetcher(input, init);
     }) as typeof fetch;
