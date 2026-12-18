@@ -6,6 +6,7 @@ import { ADMIN_SCOPE_KEY } from "../src/server/admin/service";
 import { WELDALL_ISSUER } from "../src/server/oauth/constants";
 import type { TrpcContext } from "../src/server/trpc/context";
 import { appRouter } from "../src/server/trpc/router";
+import { listLeasesForMachine } from "../src/server/connectors/core/leases";
 import {
   canonicalizeScopes,
   requiredScopes,
@@ -36,6 +37,14 @@ const owner = person("owner");
 const other = person("other");
 const admin = person("admin");
 const connectorKey = `${prefix}-microsoft`;
+const googleKey = `${prefix}-google`;
+const secondKey = `${prefix}-microsoft-second`;
+const googleScopes = [
+  "openid",
+  "https://www.googleapis.com/auth/chat.messages.create",
+  "https://www.googleapis.com/auth/spreadsheets",
+  "https://www.googleapis.com/auth/userinfo.email",
+];
 const allowedScopes = ["Mail.Send", "Sites.Read.All"];
 const scopes = canonicalizeScopes([...requiredScopes, ...allowedScopes]);
 // The call list of an example automation file.
@@ -110,6 +119,7 @@ const adminCaller = () =>
   });
 
 let connectorId: string;
+let secondConnectorId: string;
 let automationsScopeId: string;
 async function addMachine(name: string) {
   await db.machineClient.create({
@@ -177,6 +187,42 @@ beforeAll(async () => {
   ).id;
   await addMachine("automations");
   await addConnection("work");
+  const google = await db.connector.create({
+    data: {
+      key: googleKey,
+      name: "Google Automation",
+      providerType: "google",
+      providerConfig: {
+        clientId: "test.apps.googleusercontent.com",
+        allowedScopes: googleScopes.slice(1, 3),
+        defaultScopes: [],
+      },
+      envelopeProvider: "LOCAL_ENV",
+      leaseMaxDays: 30,
+      createdBy: prefix,
+      updatedBy: prefix,
+    },
+  });
+  await addConnection("google", owner, google.id, googleScopes);
+  secondConnectorId = (
+    await db.connector.create({
+      data: {
+        key: secondKey,
+        name: "Microsoft 365 Second Tenant",
+        providerType: "microsoft",
+        providerConfig: {
+          tenantId: "66666666-7777-8888-9999-000000000000",
+          clientId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+          allowedScopes,
+        },
+        envelopeProvider: "LOCAL_ENV",
+        leaseMaxDays: 90,
+        createdBy: prefix,
+        updatedBy: prefix,
+      },
+    })
+  ).id;
+  await addConnection("second-tenant", owner, secondConnectorId);
 });
 
 beforeEach(async () => {
@@ -613,14 +659,18 @@ describe("confirming a connection lease", () => {
     expect(await response.json()).toMatchObject({
       id: body.id,
       title: "Offene Rechnungen täglich melden",
-      account: "work@example.com",
       status: "pending",
       expiresAt: expect.any(String),
-      calls: [
-        { method: "GET", url: `${graph}/me/messages`, dailyLimit: 6, queries: [{}] },
-        { method: "POST", url: sendMail, dailyLimit: 2, recipients: ["team@example.com"] },
+      parts: [
+        {
+          account: "work@example.com",
+          calls: [
+            { method: "GET", url: `${graph}/me/messages`, dailyLimit: 6, queries: [{}] },
+            { method: "POST", url: sendMail, dailyLimit: 2, recipients: ["team@example.com"] },
+          ],
+          details: [],
+        },
       ],
-      details: [],
     });
   });
 
@@ -707,6 +757,7 @@ describe("listing and revoking connection leases", () => {
       leases: [
         {
           id: body.id,
+          groupId: body.id,
           automationId: "finance/offene-rechnungen",
           title: "Offene Rechnungen täglich melden",
           connector: connectorKey,
@@ -807,5 +858,265 @@ describe("lease audit", () => {
         metadata: expect.objectContaining({ operation: "lease.revoke", ...fields }),
       }),
     ]);
+  });
+});
+
+describe("a lease over several connections", () => {
+  const chatUrl = "https://chat.googleapis.com/v1/spaces/AAAAxyz/messages";
+  const microsoft = { connector: connectorKey, calls: exampleCalls };
+  const google = {
+    connector: googleKey,
+    calls: [{ method: "POST", url: chatUrl, dailyLimit: 100, bodies: [{ text: "${ .summary }" }] }],
+  };
+  const second = { connector: secondKey, calls: [exampleCalls[0]] };
+  const group = (connections: object[], overrides: Record<string, unknown> = {}) => ({
+    automationId: "finance/offene-rechnungen",
+    title: "Offene Rechnungen täglich melden",
+    fileHash: "a".repeat(64),
+    days: 90,
+    connections,
+    ...overrides,
+  });
+  // In id order; the group's id is the id of its first row.
+  const rows = (groupId: string) =>
+    db.connectionLease.findMany({ where: { groupId }, orderBy: { id: "asc" } });
+  const secondRow = async (groupId: string) =>
+    (await rows(groupId)).find(({ id }) => id !== groupId)!;
+  const events = (id: string) =>
+    db.auditEvent.findMany({
+      where: { eventType: "connector.lifecycle", subjectType: "connection_lease", subjectId: id },
+      orderBy: { occurredAt: "asc" },
+    });
+  const operations = async (id: string) =>
+    (await events(id)).map(({ metadata }) => (metadata as { operation: string }).operation);
+  const page = async (id: string) => {
+    mocks.actor = owner;
+    const response = await leaseRoute.GET(
+      new Request(`${WELDALL_ISSUER}/api/connectors/leases/${id}`),
+      context(id),
+    );
+    return { status: response.status, body: await response.json() };
+  };
+
+  it("stores one pending row per connection under one group, cut to the shortest maximum", async () => {
+    const { status, body } = await requestLease(owner, group([microsoft, google], { days: 400 }));
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      id: expect.any(String),
+      confirmUrl: `${WELDALL_ISSUER}/connections/leases/${body.id}`,
+    });
+    const stored = await rows(body.id);
+    expect(stored).toHaveLength(2);
+    const [a, b] = [
+      stored.find(({ id }) => id === body.id)!,
+      stored.find(({ id }) => id !== body.id)!,
+    ];
+    expect(a).toMatchObject({ status: "PENDING", groupId: body.id, days: 30 });
+    expect(b).toMatchObject({ status: "PENDING", groupId: body.id, days: 30 });
+    expect(b.confirmBy).toEqual(a.confirmBy);
+    expect(b.createdAt).toEqual(a.createdAt);
+    const connections = await db.connection.findMany({
+      where: { id: { in: [a.connectionId, b.connectionId] } },
+    });
+    expect(connections.find(({ id }) => id === a.connectionId)!.name).toBe("work");
+    expect(connections.find(({ id }) => id === b.connectionId)!.name).toBe("google");
+  });
+
+  it("refuses a connector named twice, 11 connections and a connection the person lacks", async () => {
+    expect(await requestLease(owner, group([microsoft, microsoft]))).toMatchObject({
+      status: 400,
+      body: { error: "invalid_request", error_description: "A request names each connector once." },
+    });
+    const eleven = Array.from({ length: 11 }, (_, n) => ({ ...microsoft, connector: `c${n}` }));
+    expect(await requestLease(owner, group(eleven))).toMatchObject({
+      status: 400,
+      body: { error: "invalid_request" },
+    });
+    expect(
+      await requestLease(owner, group([microsoft, { ...google, connection: "missing" }])),
+    ).toMatchObject({ status: 409, body: { error: "no_connection" } });
+    expect(await db.connectionLease.count({ where: { ownerId: owner.id } })).toBe(0);
+  });
+
+  it("shows every connection of the group with its account and calls", async () => {
+    const { body } = await requestLease(owner, group([microsoft, google]));
+    const { status, body: lease } = await page((await secondRow(body.id)).id);
+    expect(status).toBe(200);
+    expect(lease).toMatchObject({
+      id: body.id,
+      title: "Offene Rechnungen täglich melden",
+      automationId: "finance/offene-rechnungen",
+      status: "pending",
+      confirmed: false,
+      parts: [
+        {
+          connector: "Google Automation",
+          account: "google@example.com",
+          details: [],
+          calls: [{ url: chatUrl, description: { link: "https://chat.google.com/room/AAAAxyz" } }],
+        },
+        {
+          connector: "Microsoft 365 Automation",
+          account: "work@example.com",
+          details: [],
+          calls: [{ url: exampleCalls[0]!.url }, { url: sendMail }],
+        },
+      ],
+    });
+  });
+
+  it("orders connections with the same connector name by connector key", async () => {
+    await db.connector.update({
+      where: { id: secondConnectorId },
+      data: { name: "Microsoft 365 Automation" },
+    });
+    try {
+      const { body } = await requestLease(owner, group([second, microsoft, google]));
+      const parts = (await page(body.id)).body.parts.map(
+        ({ connector, account }: { connector: string; account: string }) =>
+          `${connector} ${account}`,
+      );
+      // connectorKey sorts before secondKey, which only appends to it.
+      expect(parts).toEqual([
+        "Google Automation google@example.com",
+        "Microsoft 365 Automation work@example.com",
+        "Microsoft 365 Automation second-tenant@example.com",
+      ]);
+    } finally {
+      await db.connector.update({
+        where: { id: secondConnectorId },
+        data: { name: "Microsoft 365 Second Tenant" },
+      });
+    }
+  });
+
+  it("refuses another person the page, the confirmation and the revoke of a group through its second row", async () => {
+    const { body } = await requestLease(owner, group([microsoft, google]));
+    const id = (await secondRow(body.id)).id;
+    mocks.actor = other;
+    const response = await leaseRoute.GET(
+      new Request(`${WELDALL_ISSUER}/api/connectors/leases/${id}`),
+      context(id),
+    );
+    expect(response.status).toBe(404);
+    expect(await decide(other, id, "confirm")).toMatchObject({
+      status: 403,
+      body: { error: "forbidden" },
+    });
+    expect(await revoke(other, id)).toMatchObject({ status: 404, body: { error: "not_found" } });
+    expect((await rows(body.id)).map(({ status }) => status)).toEqual(["PENDING", "PENDING"]);
+  });
+
+  it("confirms the group from any row's id and replaces older leases at every connector", async () => {
+    const older = (await requestLease(owner, group([second, microsoft]))).body.id;
+    expect(await decide(owner, older, "confirm")).toMatchObject({ status: 200 });
+    const newer = (await requestLease(owner, group([microsoft, google]))).body.id;
+    expect(await decide(owner, (await secondRow(newer)).id, "confirm")).toEqual({
+      status: 200,
+      body: { status: "active" },
+    });
+    for (const row of await rows(newer)) {
+      expect(row).toMatchObject({ status: "ACTIVE", expiresAt: expect.any(Date) });
+      expect(await operations(row.id)).toEqual(["lease.grant"]);
+    }
+    const replaced = await rows(older);
+    expect(replaced.map(({ status }) => status)).toEqual(["REVOKED", "REVOKED"]);
+    for (const row of replaced)
+      expect((await events(row.id)).map(({ metadata }) => metadata)).toEqual([
+        expect.objectContaining({ operation: "lease.grant" }),
+        expect.objectContaining({ operation: "lease.revoke", replacedBy: newer }),
+      ]);
+  });
+
+  it("declines the whole group", async () => {
+    const { body } = await requestLease(owner, group([microsoft, google]));
+    expect(await decide(owner, body.id, "decline")).toMatchObject({ status: 200 });
+    for (const row of await rows(body.id)) {
+      expect(row.status).toBe("REVOKED");
+      expect(await operations(row.id)).toEqual(["lease.decline"]);
+    }
+  });
+
+  it("revokes the whole group when the person revokes one row, and when an admin does", async () => {
+    const mine = (await requestLease(owner, group([microsoft, google]))).body.id;
+    await decide(owner, mine, "confirm");
+    expect(await revoke(owner, mine)).toMatchObject({ status: 200 });
+    for (const row of await rows(mine)) {
+      expect(row).toMatchObject({ status: "REVOKED", revokedById: owner.id });
+      expect(await operations(row.id)).toEqual(["lease.grant", "lease.revoke"]);
+    }
+    const theirs = (await requestLease(owner, group([microsoft, google]))).body.id;
+    await decide(owner, theirs, "confirm");
+    await adminCaller().admin.managed.revokeLease({ id: (await secondRow(theirs)).id });
+    for (const row of await rows(theirs))
+      expect(row).toMatchObject({ status: "REVOKED", revokedById: admin.id });
+  });
+
+  it("keeps the group findable by its id after the first row's connection is deleted", async () => {
+    const { body } = await requestLease(owner, group([second, google]));
+    await decide(owner, body.id, "confirm");
+    const remaining = await secondRow(body.id);
+    await db.connection.deleteMany({ where: { connectorId: secondConnectorId } });
+    try {
+      expect(await rows(body.id)).toEqual([expect.objectContaining({ id: remaining.id })]);
+      expect(remaining.status).toBe("ACTIVE");
+      const { body: shown } = await page(body.id);
+      expect(shown).toMatchObject({
+        id: body.id,
+        status: "active",
+        parts: [{ account: "google@example.com" }],
+      });
+      const machine = await db.machineClient.findUniqueOrThrow({
+        where: { clientId: `${prefix}-automations` },
+      });
+      const listed = await listLeasesForMachine({
+        actor: { id: machine.id, requestId: prefix, type: "machine" },
+        automationId: "finance/offene-rechnungen",
+      });
+      expect(listed.leases.map(({ id }) => id)).toEqual([remaining.id]);
+      expect(await revoke(owner, body.id)).toMatchObject({ status: 200 });
+      expect((await lease(remaining.id)).status).toBe("REVOKED");
+    } finally {
+      await addConnection("second-tenant", owner, secondConnectorId);
+    }
+  });
+
+  it("lists rows of the same moment by id, whatever order they were stored in", async () => {
+    const createdAt = new Date();
+    const machine = await db.machineClient.findUniqueOrThrow({
+      where: { clientId: `${prefix}-automations` },
+    });
+    const connections = await db.connection.findMany({
+      where: { ownerId: owner.id, name: { in: ["work", "google"] } },
+      orderBy: { name: "asc" },
+    });
+    // Stored in reverse id order: only the id tiebreaker puts them in id order.
+    const ids = [`${prefix}-group-b`, `${prefix}-group-a`];
+    for (const [index, id] of ids.entries())
+      await db.connectionLease.create({
+        data: {
+          id,
+          groupId: ids[0]!,
+          connectionId: connections[index]!.id,
+          ownerId: owner.id,
+          machineClientId: machine.id,
+          automationId: "finance/offene-rechnungen",
+          title: "Offene Rechnungen täglich melden",
+          fileHash: "a".repeat(64),
+          calls: [],
+          status: "PENDING",
+          createdAt,
+          confirmBy: new Date(createdAt.getTime() + 60_000),
+          days: 30,
+        },
+      });
+    mocks.actor = owner;
+    const response = await leasesRoute.GET(
+      new Request(`${WELDALL_ISSUER}/api/me/connection-leases`),
+    );
+    const { leases } = await response.json();
+    expect(leases.map(({ id, groupId }: { id: string; groupId: string }) => [id, groupId])).toEqual(
+      [...ids].reverse().map((id) => [id, ids[0]]),
+    );
   });
 });

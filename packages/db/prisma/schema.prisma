@@ -689,6 +689,8 @@ enum ConnectionLeaseStatus {
 /// `expiresAt` is set when the owner confirms; a declined request is stored as REVOKED without it.
 model ConnectionLease {
   id              String                 @id
+  /// The rows one request created, one per connection; the id of its first row.
+  groupId         String
   connectionId    String
   connection      Connection             @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   ownerId         String
@@ -709,6 +711,7 @@ model ConnectionLease {
 
   @@index([machineClientId, automationId, status])
   @@index([ownerId])
+  @@index([groupId])
 }
 
 model ConnectionLeaseUsage {
