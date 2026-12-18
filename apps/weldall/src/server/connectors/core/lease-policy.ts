@@ -1,6 +1,6 @@
 import { ConnectorError } from "../errors";
 import type { ConnectorProvider } from "../provider";
-import { fitsLeaseBody, SLOT, type StoredLeaseCall } from "./lease-calls";
+import { fitsLeaseBody, SLOT } from "./lease-calls";
 import { parseCanonicalHttps } from "./transport";
 
 /** One write a provider allows under a lease. */
