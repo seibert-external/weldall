@@ -174,6 +174,25 @@ describe("start page", () => {
     expect(html).not.toContain("https://w.example.com/**");
   });
 
+  it("asks an admin to trust a Google app shared through a relay", async () => {
+    mocks.state = {
+      ...admin,
+      connectors: [
+        {
+          ...ms,
+          key: "gw",
+          name: "Google Workspace",
+          type: "google",
+          googleTrustClientId: "relay.apps.googleusercontent.com",
+        },
+      ],
+    };
+    const html = await render();
+    expect(html).toContain("Security, API controls, App access control");
+    expect(html).toContain("<code>relay.apps.googleusercontent.com</code>");
+    expect(html).toContain('href="https://admin.google.com"');
+  });
+
   it("folds the admin card with a check once the admin has a connection", async () => {
     mocks.state = { ...admin, clientSignedIn: true, connectors: [{ ...ms, connectedByMe: true }] };
     const html = await render();

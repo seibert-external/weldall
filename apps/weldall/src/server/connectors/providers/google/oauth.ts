@@ -121,13 +121,24 @@ function buildGoogleCredentials({
         : canonicalizeScopes(value.scope.split(" ").filter(Boolean)),
   };
 }
+/** Accepts an exact domain or a subdomain; a look-alike such as evil-acme.com never matches acme.com. */
+function isAllowedEmailDomain(email: string, domains: string[]) {
+  const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+  return domains.some((allowed) => domain === allowed || domain.endsWith(`.${allowed}`));
+}
 /** Completes Google OAuth and verifies the selected account before Weldall stores credentials. */
 export async function completeGoogleAuthorization({
   client,
   input,
 }: {
   client: GoogleClient;
-  input: { code: string; redirectUri: string; nonce: string; verifier: string };
+  input: {
+    code: string;
+    redirectUri: string;
+    allowedEmailDomains?: string[] | undefined;
+    nonce: string;
+    verifier: string;
+  };
 }) {
   const value = await exchangeGoogleToken(
     new URLSearchParams({
@@ -156,7 +167,8 @@ export async function completeGoogleAuthorization({
       typeof payload.email !== "string" ||
       payload.email.length > 320 ||
       payload.email_verified !== true ||
-      (payload.azp !== undefined && payload.azp !== client.clientId)
+      (payload.azp !== undefined && payload.azp !== client.clientId) ||
+      (input.allowedEmailDomains && !isAllowedEmailDomain(payload.email, input.allowedEmailDomains))
     )
       throw new ProviderTokenError({ authorizationLost: true });
     return {
