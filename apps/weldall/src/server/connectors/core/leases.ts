@@ -49,8 +49,10 @@ const leaseInclude = {
     select: {
       name: true,
       accountName: true,
+      providerSelection: true,
+      providerGrant: true,
       owner: { select: { email: true } },
-      connector: { select: { key: true, name: true } },
+      connector: { select: { key: true, name: true, providerType: true } },
     },
   },
 } satisfies Prisma.ConnectionLeaseInclude;
@@ -182,13 +184,25 @@ export async function requestLease({
 export async function getLease({ actor, id }: { actor: ConnectorActor; id: string }) {
   const lease = await db.connectionLease.findUnique({ where: { id }, include: leaseInclude });
   if (!lease || lease.ownerId !== actor.id) throw notFound();
+  const { connection } = lease;
+  const provider = getConnectorProvider(connection.connector.providerType);
   return {
     id: lease.id,
     title: lease.title,
     automationId: lease.automationId,
-    connector: lease.connection.connector.name,
-    account: lease.connection.accountName,
-    calls: lease.calls as StoredLeaseCall[],
+    connector: connection.connector.name,
+    account: connection.accountName,
+    // Which site or tenant, for providers whose connection names one.
+    details:
+      provider.describeConnection({
+        selection: connection.providerSelection,
+        grant: connection.providerGrant,
+      }).details ?? [],
+    // A provider without describeCall leaves description out, and the page reads it in Microsoft's terms.
+    calls: (lease.calls as StoredLeaseCall[]).map((call) => ({
+      ...call,
+      description: provider.leases?.describeCall?.(call),
+    })),
     status: leaseStatus(lease),
     // Only confirming sets expiresAt, so the page can tell a declined request from a revoked lease.
     confirmed: lease.expiresAt !== null,

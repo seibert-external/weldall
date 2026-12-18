@@ -24,6 +24,7 @@ import {
 } from "../src/server/connectors/providers/microsoft/setup";
 import { prepareMicrosoftLeaseCall } from "../src/server/connectors/providers/microsoft/leases";
 import { googleProvider } from "../src/server/connectors/providers/google";
+import { getLease } from "../src/server/connectors/core/leases";
 import * as route from "../src/app/connectors/[key]/route";
 
 vi.mock("../src/server/connectors/providers/microsoft/oauth", async (original) => ({
@@ -903,6 +904,19 @@ describe("Google writes", () => {
       JSON.stringify({ text: "Neue Tickets: 3" }),
     );
     expect(new Headers(init!.headers).get("authorization")).toBe("Bearer google-access-token");
+  });
+
+  it("tells the confirmation page what each write does and where it goes", async () => {
+    const { id } = await googleLease();
+    const lease = await getLease({ actor: { id: owner.id, requestId: prefix }, id });
+    expect(lease.details).toEqual([]);
+    expect(lease.calls.map(({ description }) => description)).toEqual([
+      {},
+      {
+        about: "Everyone in this Chat space sees the message, posted under your name.",
+        link: "https://chat.google.com/room/AAAA",
+      },
+    ]);
   });
 
   it("refuses a chat message that mentions everyone before Google sees it", async () => {

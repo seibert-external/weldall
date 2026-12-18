@@ -32,6 +32,7 @@ const lease = {
   status: "pending",
   confirmed: false,
   expiresAt: "2027-03-12T07:00:00.000Z",
+  details: [],
   calls: [
     {
       method: "GET",
@@ -111,6 +112,7 @@ describe("connection lease confirmation page", () => {
       "Confirm",
     ])
       expect(html).toContain(text);
+    expect(html).not.toContain("Sends exactly this content.");
   });
 
   it.each([
@@ -132,6 +134,104 @@ describe("connection lease confirmation page", () => {
       (text) => !sentence.includes(text),
     ))
       expect(html).not.toContain(other);
+  });
+
+  describe("for a provider with a list of writes", () => {
+    const chat = "Everyone in this Chat space sees the message, posted under your name.";
+    const sheet =
+      "Everyone with access to the spreadsheet sees the values, changed under your name.";
+    const google = {
+      ...lease,
+      connector: "Google Automation",
+      account: "anna@example.com",
+      details: [],
+      calls: [
+        {
+          method: "POST",
+          url: "https://chat.googleapis.com/v1/spaces/AAAAxyz/messages",
+          dailyLimit: 100,
+          // A fixed text that reads like the marker must not look like a computed place.
+          bodies: [{ text: "${ .summary }", footer: "<computed>" }],
+          mentions: true,
+          description: { about: chat, link: "https://chat.google.com/room/AAAAxyz" },
+        },
+        {
+          method: "POST",
+          url: "https://sheets.googleapis.com/v4/spreadsheets/SHEET1/values:batchUpdate",
+          dailyLimit: 100,
+          bodies: [
+            {
+              valueInputOption: "RAW",
+              data: [{ range: "Offboarding!A1", values: "${ .rows }" }],
+            },
+          ],
+          lists: ["data[].values"],
+          description: { about: sheet, link: "https://docs.google.com/spreadsheets/d/SHEET1" },
+        },
+        {
+          method: "DELETE",
+          url: "https://www.googleapis.com/calendar/v3/calendars/team/events/*",
+          dailyLimit: 10,
+          ids: "^[A-Za-z0-9_-]{1,1024}$",
+          description: {
+            about: "The event disappears for everyone who can see this calendar.",
+            any: "any event in this calendar",
+          },
+        },
+      ],
+    };
+    const show = (data: object) =>
+      mocks.useQuery.mockReturnValue({ isPending: false, error: null, data });
+    const marker = (text: string) =>
+      new RegExp(`<span[^>]*>${text.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</span>`);
+
+    it("shows each body template with its computed places, what it does and where it goes", async () => {
+      show(google);
+      const html = await render();
+      expect(html).toContain(
+        "Sends exactly this content. Values marked as computed can be any text, number or yes/no at every run.",
+      );
+      expect(html).toMatch(marker("<computed>"));
+      expect(html).toMatch(marker("<computed list>"));
+      expect(html).toContain("&quot;range&quot;: &quot;Offboarding!A1&quot;");
+      expect(html).toContain("&quot;valueInputOption&quot;: &quot;RAW&quot;");
+      // The file's own text stays quoted text, outside the marker.
+      expect(html).toContain("&quot;footer&quot;: &quot;&lt;computed&gt;&quot;");
+      expect(html).not.toContain("${");
+      for (const text of [
+        chat,
+        sheet,
+        "Mentions are refused.",
+        "* stands for any event in this calendar.",
+      ])
+        expect(html).toContain(text);
+      expect(html).toContain('href="https://docs.google.com/spreadsheets/d/SHEET1"');
+      expect(html).toContain('href="https://chat.google.com/room/AAAAxyz"');
+      expect(html).toContain(
+        "* stands for one part of the address, such as an ID: any one the automation computes.",
+      );
+      expect(html).not.toContain("Microsoft");
+      expect(html).not.toContain("Mail only to");
+    });
+
+    it("escapes characters that would hide or reorder the file's text", async () => {
+      show({ ...google, calls: [{ ...google.calls[0]!, bodies: [{ text: "a‮b" }] }] });
+      expect(await render()).toContain("&quot;a\\u202eb&quot;");
+    });
+
+    it("names the connection's details under the account", async () => {
+      show({
+        ...google,
+        connector: "Jira and Confluence",
+        details: [
+          { label: "Site", value: "Example (11111111-2222)" },
+          { label: "Site URL", value: "https://example.atlassian.net" },
+        ],
+      });
+      const html = await render();
+      expect(html).toContain("Site: Example (11111111-2222)");
+      expect(html).toContain("Site URL: https://example.atlassian.net");
+    });
   });
 
   it("reads declined right after the owner declines", async () => {
