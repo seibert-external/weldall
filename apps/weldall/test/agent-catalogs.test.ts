@@ -478,6 +478,27 @@ describe("agent discovery", () => {
     expect(requested).not.toContain(skillsEndpoint);
   });
 
+  it("waits for a resource that is still starting before it answers the metadata", async () => {
+    served.agentPages = [page([agent({ id: "agt_cold", name: "Cold" })])];
+    // A resource that scales to zero answers its first request once it has started.
+    const starting = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) === metadataUrl)
+        await new Promise((resolve, reject) => {
+          const started = setTimeout(resolve, 6_000);
+          init?.signal?.addEventListener("abort", () => {
+            clearTimeout(started);
+            reject(init.signal!.reason);
+          });
+        });
+      return fetcher(input, init);
+    }) as typeof fetch;
+
+    await expect(refreshResourceCatalog(resource.id, { fetcher: starting })).resolves.toBe(
+      "succeeded",
+    );
+    expect((await storedAgents()).map((stored) => stored.localId)).toEqual(["agt_cold"]);
+  }, 15_000);
+
   it("reads agents only from a resource the administrator switched it on for", async () => {
     served.skillsEndpoint = true;
     await db.downstreamResource.update({
