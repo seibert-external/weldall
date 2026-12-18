@@ -59,6 +59,8 @@ export type OnboardingState = {
     inUse?: boolean;
     connectedByMe: boolean;
     allowlistOrigin?: string;
+    /** Admin-only: a Google client shared through a relay, which admins trust in Google Workspace. */
+    googleTrustClientId?: string;
   }[];
   /** Providers an administrator has not configured; setup happens in Connectors. */
   missingProviders: { type: ProviderType }[];
@@ -133,6 +135,8 @@ export async function onboardingState(user: {
       inUse: ready.some((connection) => connection.connectorId === id),
       connectedByMe: connectedKeys.has(config.key),
       ...(config.type === "atlassian-mcp" && { allowlistOrigin }),
+      ...(config.type === "google" &&
+        config.provider.redirectUri && { googleTrustClientId: config.provider.clientId }),
     }));
   }
 

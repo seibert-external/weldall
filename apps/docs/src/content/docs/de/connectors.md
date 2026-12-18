@@ -13,6 +13,8 @@ Connectoren/geteilte Verbindungen können deaktiviert angelegt, in der UI provis
 
 Lege unter **Admin → Connectors** einen Google-Connector mit deiner Google-OAuth-Client-ID und dem Client-Secret an. Hinterlege `https://weldall.example.com/api/connectors/google/callback` bei Google als erlaubte Redirect-URI und ersetze die Domain durch deine Weldall-URL. Wähle die angebotenen Google-Berechtigungen und die nötigen Weldall-Scopes aus und aktiviere den Connector.
 
+Mehrere Deployments können sich einen OAuth-Client über eine Weiterleitung auf einem anderen Host teilen. Beschreibe den Connector dafür per [Infrastructure as Code](../infrastructure-as-code/) mit `redirectUri` auf die Adresse der Weiterleitung und hinterlege bei Google nur diese Adresse. Weldall schickt dann `redirectUri` an Google und beginnt den OAuth-`state` mit dem eigenen Host und `~`; die Weiterleitung gibt `code` und `state` an `/api/connectors/google/callback` auf diesem Host weiter. Mit dem optionalen `allowedEmailDomains` können sich nur Google-Konten verbinden, deren E-Mail-Domain genau einer dieser Domains entspricht; bei allen anderen Konten widerruft Weldall die Tokens. Beim Bearbeiten in der Admin-Oberfläche bleiben beide Felder erhalten. Vertraue dem OAuth-Client in der Google-Admin-Konsole unter Security, API controls, App access control, sonst sehen Nutzende Googles Warnung vor einer nicht verifizierten App.
+
 Danach können alle berechtigten Personen ihr eigenes Konto verbinden. Für einen Connector mit dem Key `google`:
 
 ```sh

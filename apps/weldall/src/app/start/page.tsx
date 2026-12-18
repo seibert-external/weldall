@@ -288,6 +288,29 @@ function SystemStatus({ connector }: { connector: OnboardingState["connectors"][
       </div>
     );
   }
+  // Like the Atlassian allowlist, a connector in use shows the app is already trusted.
+  if (connector.googleTrustClientId && !connector.inUse) {
+    return (
+      <div className="start-system-detail">
+        <span className="start-system-note">
+          Trust this app in the Google Admin console under Security, API controls, App access
+          control (as Trusted). Without that, users see Google&apos;s unverified-app warning.
+        </span>
+        <CopyField label="client ID" value={connector.googleTrustClientId} />
+        <div className="start-actions">
+          <Button
+            endContent={<Icon icon="externalLink" size="sm" />}
+            href="https://admin.google.com"
+            label="Google Admin console"
+            rel="noopener noreferrer"
+            size="sm"
+            target="_blank"
+            variant="secondary"
+          />
+        </div>
+      </div>
+    );
+  }
   // A working Atlassian MCP connector shows the allowlist entry exists.
   if (connector.allowlistOrigin && !connector.inUse) {
     return (

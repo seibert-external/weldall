@@ -92,7 +92,8 @@ export const googleProvider = {
       config: parsed,
       selected: selectionSchema.parse(selection).scopes,
     });
-    const state = generateRandomToken(),
+    // The relay routes Google's callback back to this deployment by the host in the state.
+    const state = `${parsed.redirectUri ? `${new URL(callbackUrl).host}~` : ""}${generateRandomToken()}`,
       verifier = generateRandomToken(),
       nonce = generateRandomToken();
     return {
@@ -100,7 +101,7 @@ export const googleProvider = {
       attempt: { verifier, nonce },
       url: buildGoogleAuthorizationUrl({
         clientId: parsed.clientId,
-        redirectUri: callbackUrl,
+        redirectUri: parsed.redirectUri ?? callbackUrl,
         state,
         nonce,
         challenge: createHash("sha256").update(verifier).digest("base64url"),
@@ -116,7 +117,12 @@ export const googleProvider = {
     const state = attemptSchema.parse(attempt);
     const result = await completeGoogleAuthorization({
       client: { clientId: parsed.clientId, ...googleSecretsSchema.parse(secrets) },
-      input: { code, redirectUri: callbackUrl, ...state },
+      input: {
+        code,
+        redirectUri: parsed.redirectUri ?? callbackUrl,
+        allowedEmailDomains: parsed.allowedEmailDomains,
+        ...state,
+      },
     });
     try {
       return {
