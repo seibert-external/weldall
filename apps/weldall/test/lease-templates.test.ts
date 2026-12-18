@@ -228,6 +228,57 @@ const authorize = (
   use = rules,
 ) => use.authorizeRequest({ call: stored, method, body, upstreamUrl: new URL(url) });
 
+describe("leaseRules keys", () => {
+  const keyed = leaseRules({
+    writes: writes.map((write) =>
+      write.url === chatUrl
+        ? { ...write, keys: ["text"] }
+        : write.url === eventUrl
+          ? { ...write, keys: [] }
+          : write,
+    ),
+    hasMention,
+  });
+
+  it("refuses a template with a top-level key the entry does not list, naming it", () => {
+    expect(refusal(() => keyed.prepareCall(call("POST", space, [{ ...chat, cardsV2: [] }])))).toBe(
+      "lease_call_denied 403: the body does not take cardsV2.",
+    );
+    expect(keyed.prepareCall(call("POST", space, [chat])).bodies).toEqual([chat]);
+  });
+
+  it("takes no body where keys is empty", () => {
+    for (const body of [{}, { summary: "x" }])
+      expect(refusal(() => keyed.prepareCall(call("POST", event, [body])))).toBe(
+        "lease_call_denied 403: the call takes no body.",
+      );
+    expect(keyed.prepareCall(call("POST", event))).toEqual({
+      method: "POST",
+      url: event,
+      dailyLimit: 10,
+    });
+  });
+
+  it("refuses in the run a stored template with a key the entry no longer lists", () => {
+    const stored = rules.prepareCall(call("POST", space, [{ ...chat, cardsV2: "${ .c }" }]));
+    expect(
+      refusal(() =>
+        keyed.authorizeRequest({
+          call: stored,
+          method: "POST",
+          body: new TextEncoder().encode('{"text":"a","cardsV2":"b"}'),
+          upstreamUrl: new URL(space),
+        }),
+      ),
+    ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
+  });
+
+  it("leaves an entry without keys as it was", () => {
+    const body = { ...chat, cardsV2: "${ .c }" };
+    expect(rules.prepareCall(call("POST", space, [body])).bodies).toEqual([body]);
+  });
+});
+
 describe("leaseRules authorizeRequest", () => {
   const message = () => rules.prepareCall(call("POST", space, [{ text: "${ .m }" }]));
 

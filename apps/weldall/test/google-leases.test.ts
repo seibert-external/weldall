@@ -68,16 +68,27 @@ describe("Google lease list", () => {
 
   it("refuses a mention filled into a chat message", () => {
     const call = prepare("POST", chat, [message]);
-    for (const text of ["<users/all>", "Bitte <users/123> ansehen"])
+    for (const text of [
+      "<users/all>",
+      "Bitte <users/123> ansehen",
+      "<USERS/all>",
+      '<chat-user data-user="users/123">x</chat-user>',
+    ])
       expect(refusal(() => authorize(call, "POST", chat, { text }))).toBe(
         "lease_call_denied 403: The body holds a mention.",
       );
   });
 
-  it("refuses a mention fixed in the chat template", () => {
-    const call = prepare("POST", chat, [{ text: "<users/all>" }]);
-    expect(refusal(() => authorize(call, "POST", chat, { text: "<users/all>" }))).toBe(
-      "lease_call_denied 403: The body holds a mention.",
+  it("refuses a mention in the chat template when the lease is requested", () => {
+    for (const text of ["<users/all>", '${ "<users/" + .id + ">" }'])
+      expect(refusal(() => prepare("POST", chat, [{ text }]))).toBe(
+        "lease_call_denied 403: The body holds a mention.",
+      );
+  });
+
+  it("takes only text in a chat message", () => {
+    expect(refusal(() => prepare("POST", chat, [{ ...message, thread: { name: "x" } }]))).toBe(
+      "lease_call_denied 403: the body does not take thread.",
     );
   });
 
@@ -94,6 +105,12 @@ describe("Google lease list", () => {
     ).toBe('lease_call_denied 403: the body must set valueInputOption to "RAW".');
   });
 
+  it("refuses a second spelling of a spreadsheet option", () => {
+    expect(
+      refusal(() => prepare("POST", sheet, [{ ...values, value_input_option: "${ .o }" }])),
+    ).toBe("lease_call_denied 403: the body does not take value_input_option.");
+  });
+
   it("holds the spreadsheet range fixed", () => {
     expect(
       refusal(() =>
@@ -102,12 +119,28 @@ describe("Google lease list", () => {
     ).toBe("lease_call_denied 403: data[].range must be fixed in the file, not a placeholder.");
   });
 
-  it("holds event attendees fixed and allows an event without them", () => {
+  it("holds event attendees and type fixed and allows an event without attendees", () => {
     expect(
       refusal(() => prepare("POST", events, [{ ...event, attendees: [{ email: "${ .who }" }] }])),
     ).toBe("lease_call_denied 403: attendees must be fixed in the file, not a placeholder.");
+    expect(refusal(() => prepare("POST", events, [{ ...event, eventType: "${ .kind }" }]))).toBe(
+      "lease_call_denied 403: eventType must be fixed in the file, not a placeholder.",
+    );
     const { attendees: _attendees, ...alone } = event;
     expect(prepare("POST", events, [alone]).bodies).toEqual([alone]);
+  });
+
+  it("deletes only an event with a plain id", () => {
+    const call = prepare("DELETE", `${events}/*`);
+    expect(refusal(() => authorize(call, "DELETE", `${events}/a.b`))).toBe(
+      "lease_call_denied 403: The address does not fit the confirmed call.",
+    );
+  });
+
+  it("refuses a body template for the trash", () => {
+    expect(refusal(() => prepare("POST", trash("*"), [{}]))).toBe(
+      "lease_call_denied 403: the call takes no body.",
+    );
   });
 
   it("moves any mail of a plain id to the trash, without a body", () => {

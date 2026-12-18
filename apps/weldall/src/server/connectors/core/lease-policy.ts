@@ -16,6 +16,11 @@ export type LeaseWrite = {
   fixed?: string[];
   /** Paths at which a free place may hold a list. */
   lists?: string[];
+  /**
+   * The top-level keys a body may have; empty when the call takes no body. A list of what is
+   * allowed cannot go stale when the provider adds fields or accepts a second spelling.
+   */
+  keys?: readonly string[];
   mentions?: true;
   /** For the confirmation page: who sees the write, what `*` means, a link to the fixed target. */
   about: string;
@@ -53,6 +58,9 @@ const hasFreePlace = (value: unknown): boolean =>
 function templateProblem(write: LeaseWrite, template: unknown) {
   if (typeof template !== "object" || template === null || Array.isArray(template))
     return "a body is an object.";
+  if (write.keys?.length === 0) return "the call takes no body.";
+  const extra = write.keys && Object.keys(template).find((key) => !write.keys!.includes(key));
+  if (extra !== undefined) return `the body does not take ${extra}.`;
   for (const [path, value] of Object.entries(write.required ?? {})) {
     const found = valuesAt(template, path);
     if (found.length === 0 || found.some((item) => item !== value))
@@ -113,6 +121,8 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
       for (const body of bodies ?? []) {
         const problem = templateProblem(write, body);
         if (problem) throw denied(problem);
+        // A mention in the template would fail every run, so the owner never confirms one.
+        if (write.mentions && hasMention(body)) throw denied("The body holds a mention.");
       }
       return {
         method,

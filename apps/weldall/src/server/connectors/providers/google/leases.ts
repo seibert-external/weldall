@@ -3,10 +3,12 @@ import type { LeasePolicy } from "../../core/lease-policy";
 /** The fixed space or spreadsheet: the segment after `/v1/spaces/` or `/v4/spreadsheets/`. */
 const target = (url: string) => new URL(url).pathname.split("/")[3];
 
-// Any `<users/...>` notifies someone the file does not name, `<users/all>` the whole space.
+// `<users/...>` and Google's tag form `<chat-user ...>` notify someone the file does not name,
+// `<users/all>` the whole space.
+const mention = /<users\/|<chat-user/i;
 const hasMention = (value: unknown): boolean =>
   typeof value === "string"
-    ? value.includes("<users/")
+    ? mention.test(value)
     : typeof value === "object" && value !== null && Object.values(value).some(hasMention);
 
 /** The Google writes a person can confirm for an automation. */
@@ -15,6 +17,10 @@ export const googleLeasePolicy: LeasePolicy = {
     {
       method: "POST",
       url: "https://chat.googleapis.com/v1/spaces/{fixed}/messages",
+      // Under a person's sign-in Google documents a message as text only; other fields point
+      // elsewhere (a thread, a message quoted from another space, a private viewer) or change how
+      // the text is read.
+      keys: ["text"],
       mentions: true,
       about: "Everyone in this Chat space sees the message, posted under your name.",
       link: (url) => `https://chat.google.com/room/${target(url)}`,
@@ -24,6 +30,7 @@ export const googleLeasePolicy: LeasePolicy = {
       url: "https://sheets.googleapis.com/v4/spreadsheets/{fixed}/values:batchUpdate",
       // RAW keeps a value from becoming a formula.
       required: { valueInputOption: "RAW" },
+      keys: ["valueInputOption", "data"],
       fixed: ["data[].range"],
       lists: ["data[].values"],
       about: "Everyone with access to the spreadsheet sees the values, changed under your name.",
@@ -32,21 +39,26 @@ export const googleLeasePolicy: LeasePolicy = {
     {
       method: "POST",
       url: "https://www.googleapis.com/calendar/v3/calendars/{fixed}/events",
-      // Attendees get an invitation, so they stand in the file like mail recipients.
-      fixed: ["attendees"],
-      about: "Everyone who can see this calendar sees the event.",
+      // Attendees get an invitation, so they stand in the file like mail recipients. An
+      // out-of-office or focus-time event declines other meetings and so reaches their organisers.
+      fixed: ["attendees", "eventType"],
+      about:
+        "Everyone who can see this calendar sees the event. Guests named in the file are invited, and Google may mail guests outside Google.",
     },
     {
       method: "DELETE",
       url: "https://www.googleapis.com/calendar/v3/calendars/{fixed}/events/{id}",
       ids: /^[A-Za-z0-9_-]{1,1024}$/,
-      about: "The event disappears for everyone who can see this calendar.",
+      about:
+        "The event is deleted. If you organise it, it is cancelled for all its guests, and Google may tell them by mail.",
       any: "any event in this calendar",
     },
     {
       method: "POST",
       url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/{id}/trash",
       ids: /^[A-Za-z0-9]{1,64}$/,
+      // Google: "The request body must be empty."
+      keys: [],
       about: "The mail moves to your trash; only you see it.",
       any: "any mail you can open",
     },
