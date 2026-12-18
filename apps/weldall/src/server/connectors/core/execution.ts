@@ -107,11 +107,16 @@ export async function executeConnectionRequest({
             upstreamUrl,
           });
         }
-        const headers = filterProxyHeaders({ input: request.headers });
-        // The hook checked the body as UTF-8 JSON; the provider must read the bytes the same way.
-        if (actor.lease && body) {
-          headers.set("content-type", "application/json");
-          headers.delete("content-encoding");
+        // A leased call carries only what the automations service needs: no header can widen
+        // what the person confirmed. The provider sets authorization.
+        const headers = actor.lease
+          ? new Headers()
+          : filterProxyHeaders({ input: request.headers });
+        if (actor.lease) {
+          const accept = request.headers.get("accept");
+          if (accept) headers.set("accept", accept);
+          // The hook checked the body as UTF-8 JSON; the provider must read the bytes the same way.
+          if (body) headers.set("content-type", "application/json");
         }
         await assertCurrent();
         const response = await dispatchUpstream({

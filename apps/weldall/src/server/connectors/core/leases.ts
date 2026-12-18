@@ -8,6 +8,7 @@ import { runConnectorTransaction } from "../configuration";
 import { ConnectorError, type AuthorizedConnectorActor, type ConnectorActor } from "../contracts";
 import { getConnectorProvider } from "../registry";
 import { checkLeaseQueries, HIDDEN_TEXT, type StoredLeaseCall } from "./lease-calls";
+import { parseCanonicalHttps } from "./transport";
 
 const day = 86_400_000;
 // The person reads title and automation id as what they confirm: no hidden or reordering text.
@@ -93,7 +94,8 @@ export async function requestLease({
   });
   if (!connector) throw new ConnectorError("not_found", "Connector not found.", 404);
   assertConnectorAccess({ connector, actor });
-  const { leases } = getConnectorProvider(connector.providerType);
+  const provider = getConnectorProvider(connector.providerType);
+  const { leases } = provider;
   const machines = await db.machineAllowedScope.findMany({
     where: { scope: { key: AUTOMATIONS_SCOPE_KEY }, client: { enabled: true } },
     select: { client: { select: { id: true } } },
@@ -118,7 +120,7 @@ export async function requestLease({
       accessMode: "OWNER_ONLY",
       ...(input.connection ? { OR: [{ id: input.connection }, { name: input.connection }] } : {}),
     },
-    select: { id: true },
+    select: { id: true, providerSelection: true, providerGrant: true },
     take: 2,
   });
   if (connections.length === 0)
@@ -130,9 +132,27 @@ export async function requestLease({
       409,
     );
   const queries = input.calls.map(({ method, queries }) => checkLeaseQueries(method, queries));
+  const [connection] = connections;
   const calls = input.calls.map((call, index) => {
-    const prepared = leases.prepareCall(call);
-    return queries[index] ? { ...prepared, queries: queries[index] } : prepared;
+    // An address the connection cannot reach fails here, with the provider's code, not in a run.
+    try {
+      provider.resolveUpstreamUrl({
+        requestedUrl: parseCanonicalHttps(call.url),
+        method: call.method,
+        config: connector.providerConfig,
+        selection: connection!.providerSelection,
+        grant: provider.parseGrant(connection!.providerGrant),
+      });
+      const prepared = leases.prepareCall(call);
+      return queries[index] ? { ...prepared, queries: queries[index] } : prepared;
+    } catch (error) {
+      if (!(error instanceof ConnectorError)) throw error;
+      throw new ConnectorError(
+        error.code,
+        `Call ${index + 1} (${call.method} ${call.url}): ${error.message}`,
+        error.status,
+      );
+    }
   });
   // Two equal calls after normalization are refused: only the first would be enforced.
   if (new Set(calls.map(({ method, url }) => `${method} ${url}`)).size !== calls.length)
@@ -141,7 +161,7 @@ export async function requestLease({
   const lease = await db.connectionLease.create({
     data: {
       id: randomUUID(),
-      connectionId: connections[0]!.id,
+      connectionId: connection!.id,
       ownerId: actor.id,
       machineClientId: machines[0]!.client.id,
       automationId: input.automationId,

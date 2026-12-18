@@ -777,6 +777,23 @@ describe("sendMail", () => {
       }),
     );
   });
+  it("forwards only accept and the JSON content type besides the owner's token", async () => {
+    const { id } = await grant();
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 202 }));
+    const { status } = await call({
+      lease: id,
+      method: "POST",
+      url: sendMail,
+      body: JSON.stringify(mail("team@example.com")),
+      headers: { accept: "application/json", prefer: "x", "x-custom": "1" },
+    });
+    expect(status).toBe(202);
+    expect([...new Headers(fetcher.mock.calls[0]![1]!.headers)]).toEqual([
+      ["accept", "application/json"],
+      ["authorization", "Bearer owner-access-token"],
+      ["content-type", "application/json"],
+    ]);
+  });
 });
 
 describe("lease audit", () => {
