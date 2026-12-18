@@ -130,7 +130,13 @@ Site und Seite stehen in der Adresse so, wie die Datei sie nennt. Das Ticket ist
 
 Ein Seiten-Body ist `{ "representation": "storage", "value": ... }`. Eine Seite ohne Body, eine andere Darstellung oder Confluences verschachtelte Form wie `{ "atlas_doc_format": { ... } }` wird beim Anfragen abgelehnt, und ein Lauf, der eine solche sendet, passt nicht zur Vorlage.
 
-Kein schreibender Jira- oder Confluence-Aufruf enthält eine Erwähnung: Ein Text, der `[~` enthält (eine Erwähnung in Wiki-Markup, etwa `[~accountid:...]`), ein Text, der ein Benutzer-Element des Speicherformats von Confluence unter beliebigem Präfix enthält, etwa `<ri:user`, oder eine Namensraum-Deklaration (`xmlns`), in beliebiger Groß- und Kleinschreibung, und jedes Objekt mit `"type": "mention"` in beliebiger Tiefe (eine Erwähnung im Atlassian Document Format, die ein Team ebenso nennen kann wie eine Person) werden abgelehnt. Eine Vorlage mit Erwähnung wird beim Anfragen abgelehnt, ein Body eines Laufs mit Erwähnung bekommt `The body holds a mention.`
+Kein schreibender Jira- oder Confluence-Aufruf enthält eine Erwähnung. Ein Body wird abgelehnt, wenn er enthält:
+
+- einen Text mit `[~`, eine Erwähnung in Wiki-Markup wie `[~accountid:...]`;
+- einen Text mit einem Benutzer-Element des Speicherformats von Confluence unter beliebigem Präfix, etwa `<ri:user`, oder mit einer Namensraum-Deklaration (`xmlns`), in beliebiger Groß- und Kleinschreibung;
+- ein Objekt mit `"type": "mention"` in beliebiger Tiefe, eine Erwähnung im Atlassian Document Format, die ein Team ebenso nennen kann wie eine Person.
+
+Eine Vorlage mit Erwähnung wird beim Anfragen abgelehnt, ein Body eines Laufs mit Erwähnung bekommt `The body holds a mention.`
 
 Body-Vorlagen, wann der Body eines Laufs zu ihnen passt und dass die Liste entscheidet, wie sie heute ist, gelten wie oben für Google beschrieben.
 
