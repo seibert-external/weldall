@@ -24,7 +24,7 @@ import {
 } from "../src/server/connectors/providers/microsoft/setup";
 import { prepareMicrosoftLeaseCall } from "../src/server/connectors/providers/microsoft/leases";
 import { googleProvider } from "../src/server/connectors/providers/google";
-import { getLease } from "../src/server/connectors/core/leases";
+import { getLease, requestLease } from "../src/server/connectors/core/leases";
 import * as route from "../src/app/connectors/[key]/route";
 
 vi.mock("../src/server/connectors/providers/microsoft/oauth", async (original) => ({
@@ -41,6 +41,7 @@ const sendMail = `${graph}/me/sendMail`;
 const connectorKey = `${prefix}-microsoft`;
 const otherConnectorKey = `${prefix}-other`;
 const googleConnectorKey = `${prefix}-google`;
+const atlassianConnectorKey = `${prefix}-atlassian`;
 const owner = { id: `${prefix}-owner`, email: `${prefix}-owner@example.com` };
 const hash = "a".repeat(64);
 const allowedScopes = ["Mail.Send", "Sites.Read.All"];
@@ -367,7 +368,9 @@ afterAll(async () => {
     where: { id: { in: rows.flatMap(({ credentialId }) => credentialId ?? []) } },
   });
   await db.connector.deleteMany({
-    where: { key: { in: [connectorKey, otherConnectorKey, googleConnectorKey] } },
+    where: {
+      key: { in: [connectorKey, otherConnectorKey, googleConnectorKey, atlassianConnectorKey] },
+    },
   });
   await db.machineClient.deleteMany({ where: { clientId: { startsWith: prefix } } });
   await db.emailScopeAssignment.deleteMany({ where: { normalizedEmail: owner.email } });
@@ -909,6 +912,7 @@ describe("Google writes", () => {
   it("tells the confirmation page what each write does and where it goes", async () => {
     const { id } = await googleLease();
     const lease = await getLease({ actor: { id: owner.id, requestId: prefix }, id });
+    expect(lease.details).toEqual([]);
     expect(lease.calls.map(({ description }) => description)).toEqual([
       {},
       {
@@ -928,6 +932,154 @@ describe("Google writes", () => {
         url: chat,
         connector: googleConnectorKey,
         body: JSON.stringify({ text: "<users/all> bitte ansehen" }),
+      },
+      403,
+      "lease_call_denied",
+    );
+  });
+});
+
+describe("Atlassian writes", () => {
+  const cloud1 = "8594f221-9797-5f78-afa4-485e198d7cd0";
+  const cloud2 = "11223344-a1b2-4b33-8444-def123456789";
+  const comment = (cloud: string, issue: string) =>
+    `https://api.atlassian.com/ex/jira/${cloud}/rest/api/2/issue/${issue}/comment`;
+  const atlassianScopes = ["offline_access", "read:jira-work", "read:me", "write:jira-work"];
+  const resources = [
+    {
+      id: cloud1,
+      name: "Example",
+      url: "https://example.atlassian.net",
+      scopes: ["read:jira-work", "write:jira-work"],
+    },
+  ];
+
+  beforeAll(async () => {
+    const connector = await db.connector.create({
+      data: {
+        key: atlassianConnectorKey,
+        name: "Jira and Confluence",
+        providerType: "atlassian",
+        providerConfig: {
+          clientId: "client",
+          grantType: "resource",
+          products: ["jira"],
+          allowedCloudIds: [cloud1, cloud2],
+          allowedScopes: ["read:jira-work", "write:jira-work"],
+          defaultScopes: [],
+        },
+        envelopeProvider: "LOCAL_ENV",
+        enabled: true,
+        leaseMaxDays: 90,
+        createdBy: prefix,
+        updatedBy: prefix,
+      },
+    });
+    await saveConnectorSecrets({
+      id: connector.id,
+      secrets: { clientSecret: "test-client-secret" },
+      expectedVersion: connector.version,
+      actor: { id: prefix, requestId: prefix },
+    });
+    const { id } = await db.connection.create({
+      data: {
+        ownerId: owner.id,
+        connectorId: connector.id,
+        name: "jira",
+        accountId: "atlassian-account",
+        accountName: "jira@example.com",
+        providerSelection: { scopes: atlassianScopes },
+        providerGrant: {
+          cloudId: cloud1,
+          siteName: "Example",
+          siteUrl: "https://example.atlassian.net",
+          scopes: atlassianScopes,
+          products: ["jira"],
+        },
+      },
+    });
+    const credential = await persistSecretEnvelope({
+      tx: db,
+      envelope: await prepareSecretEnvelope({
+        provider: "LOCAL_ENV",
+        context: `connection:${id}:credentials`,
+        plaintext: JSON.stringify({
+          accessToken: "atlassian-access-token",
+          refreshToken: "atlassian-refresh-token",
+          expiresAt: Date.now() + 3_600_000,
+          grantedScopes: atlassianScopes,
+        }),
+      }),
+    });
+    await db.connection.update({
+      where: { id },
+      data: { credentialId: credential.id, status: "READY", enabled: true },
+    });
+  });
+
+  beforeEach(() => {
+    // Each call first rereads the connection's site from Atlassian.
+    fetcher.mockImplementation(async (url) =>
+      String(url).endsWith("/oauth/token/accessible-resources")
+        ? Response.json(resources)
+        : Response.json({}),
+    );
+  });
+
+  const request = (url: string) =>
+    requestLease({
+      actor: { type: "user", id: owner.id, requestId: prefix, scopeKeys: [] },
+      input: {
+        connector: atlassianConnectorKey,
+        automationId: "ops/kommentare",
+        title: "Kommentare",
+        fileHash: hash,
+        days: 90,
+        calls: [{ method: "POST", url, dailyLimit: 10, bodies: [{ body: "${ .text }" }] }],
+      },
+    });
+
+  it("refuses an address at another site when the lease is requested", async () => {
+    await expect(request(comment(cloud2, "ABC-*"))).rejects.toMatchObject({
+      code: "upstream_denied",
+      status: 403,
+      message: expect.stringMatching(/^Call 1 \(POST /),
+    });
+  });
+
+  it("holds a comment to the confirmed key prefix and names the site on the page", async () => {
+    const { id } = await request(comment(cloud1, "ABC-*"));
+    const lease = await getLease({ actor: { id: owner.id, requestId: prefix }, id });
+    expect(lease.details).toEqual([
+      { label: "Site", value: `Example (${cloud1})` },
+      { label: "Site URL", value: "https://example.atlassian.net" },
+    ]);
+    expect(lease.calls[0]!.description).toMatchObject({ any: "any issue you can see" });
+    await db.connectionLease.update({
+      where: { id },
+      data: { status: "ACTIVE", expiresAt: new Date(Date.now() + 86_400_000) },
+    });
+    const posted = await call({
+      lease: id,
+      method: "POST",
+      url: comment(cloud1, "ABC-12"),
+      connector: atlassianConnectorKey,
+      body: JSON.stringify({ body: "Erledigt" }),
+    });
+    expect(posted.status).toBe(200);
+    const sent = fetcher.mock.calls.filter(([url]) => String(url).includes("/ex/jira/"));
+    expect(sent.map(([url]) => String(url))).toEqual([comment(cloud1, "ABC-12")]);
+    expect(new Headers(sent[0]![1]!.headers).get("authorization")).toBe(
+      "Bearer atlassian-access-token",
+    );
+    fetcher.mockClear();
+    await expectDenied(
+      {
+        lease: id,
+        method: "POST",
+        url: comment(cloud1, "XYZ-12"),
+        connector: atlassianConnectorKey,
+        body: JSON.stringify({ body: "Erledigt" }),
       },
       403,
       "lease_call_denied",

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { leaseRules } from "../../core/lease-policy";
 import { ConnectorError, RejectedProviderCredentials } from "../../errors";
 import type { ConnectorProvider } from "../../provider";
 import {
@@ -14,6 +15,7 @@ import {
 } from "./config";
 import { credentialsSchema, exchangeToken, getAtlassianJson, getResources } from "./oauth";
 import { parseGrant, resolveUpstream, validateResources } from "./grant";
+import { atlassianLeasePolicy } from "./leases";
 import { describeAtlassianUsage } from "./usage";
 
 function parseSite(value: string) {
@@ -203,6 +205,7 @@ export const atlassianProvider = {
     };
   },
   resolveUpstreamUrl: resolveUpstream,
+  leases: leaseRules(atlassianLeasePolicy),
   buildUpstreamRequest({ credentials, request, signal }) {
     const headers = new Headers(request.headers);
     // Jira needs X-Atlassian-Token: no-check for multipart uploads; it only skips the cookie XSRF check.
