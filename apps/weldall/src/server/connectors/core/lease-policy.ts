@@ -64,8 +64,11 @@ function templateProblem(write: LeaseWrite, template: unknown) {
   return undefined;
 }
 
-/** `url` is canonical and without a query, so its segments compare one by one. */
-function fitsWrite(write: LeaseWrite, method: string, url: string) {
+/**
+ * `url` is canonical and without a query, so its segments compare one by one. Only a request may
+ * hold `*` at a fixed place, to be refused with a message that names it.
+ */
+function fitsWrite(write: LeaseWrite, method: string, url: string, request = false) {
   const pattern = write.url.split("/");
   const segments = url.split("/");
   return (
@@ -73,7 +76,7 @@ function fitsWrite(write: LeaseWrite, method: string, url: string) {
     pattern.length === segments.length &&
     pattern.every((part, index) => {
       const segment = segments[index]!;
-      if (part === "{fixed}") return segment !== "";
+      if (part === "{fixed}") return segment !== "" && (request || !segment.includes("*"));
       // A `*` segment meets `ids` at run time, where the value is known.
       if (part === "{id}")
         return segment !== "" && (segment.includes("*") || (write.ids?.test(segment) ?? true));
@@ -87,8 +90,8 @@ function fitsWrite(write: LeaseWrite, method: string, url: string) {
  * only when it is on the list and its body fits a template the owner confirmed.
  */
 export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
-  const find = (method: string, url: string) =>
-    writes.find((write) => fitsWrite(write, method, url));
+  const find = (method: string, url: string, request = false) =>
+    writes.find((write) => fitsWrite(write, method, url, request));
 
   return {
     prepareCall({ method, url: raw, dailyLimit, bodies }) {
@@ -96,7 +99,7 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
       if (url.includes("?"))
         throw denied("a call names its options as queries, not in the address.");
       if (method === "GET") return { method, url, dailyLimit };
-      const write = find(method, url);
+      const write = find(method, url, true);
       if (!write) throw denied("the call is not on the list of writes.");
       const segments = url.split("/");
       write.url.split("/").forEach((part, index) => {

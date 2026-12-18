@@ -32,6 +32,11 @@ describe("fitsLeaseBody", () => {
     expect(fitsLeaseBody([chat], body)).toBe(false);
   });
 
+  it("refuses a number JSON cannot write back, alone or in a list", () => {
+    expect(fitsLeaseBody([chat], JSON.parse('{"text":1e400}'))).toBe(false);
+    expect(fitsLeaseBody([sheet], sheetBody(JSON.parse("[[1e400]]")), sheetLists)).toBe(false);
+  });
+
   it("lets a free place hold a list of two levels only where lists names it", () => {
     for (const values of [[["TRUE"], ["FALSE"]], [[1, true, "x"]], "x"])
       expect(fitsLeaseBody([sheet], sheetBody(values), sheetLists)).toBe(true);
@@ -258,6 +263,22 @@ describe("leaseRules authorizeRequest", () => {
     expect(authorize(remove, "DELETE", at)).toBeUndefined();
     expect(refusal(() => authorize(remove, "DELETE", at, bytes("{}")))).toBe(
       "lease_call_denied 403: The body does not fit the confirmed template.",
+    );
+  });
+
+  it("refuses a stored * where the entry now wants a fixed segment", () => {
+    const remove = rules.prepareCall(
+      call("DELETE", "https://www.googleapis.com/calendar/v3/calendars/primary/events/*"),
+    );
+    const stricter = leaseRules({
+      writes: writes.map((write) =>
+        write.method === "DELETE" ? { ...write, url: write.url.replace("{id}", "{fixed}") } : write,
+      ),
+      hasMention,
+    });
+    const at = "https://www.googleapis.com/calendar/v3/calendars/primary/events/abc123";
+    expect(refusal(() => authorize(remove, "DELETE", at, undefined, stricter))).toBe(
+      "lease_call_denied 403: The lease allows a write that is no longer on the list.",
     );
   });
 

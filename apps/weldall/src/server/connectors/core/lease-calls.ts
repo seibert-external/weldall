@@ -29,7 +29,9 @@ export type StoredLeaseCall = {
 /** A free place: a template string that is a single expression, as the automation format writes it. */
 export const SLOT = /^\s*\$\{(.+)\}\s*$/;
 
-const isValue = (value: unknown) => ["string", "number", "boolean"].includes(typeof value);
+// JSON.parse reads 1e400 as Infinity, which JSON.stringify would forward as null.
+const isValue = (value: unknown) =>
+  typeof value === "string" || typeof value === "boolean" || Number.isFinite(value);
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
