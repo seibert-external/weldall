@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ConnectorError, RejectedProviderCredentials } from "../../errors";
 import type { ConnectorProvider } from "../../provider";
+import { leaseRules } from "../../core/lease-policy";
 import { googleSecretsSchema, parseGoogleConfiguration } from "./config";
 import {
   canonicalizeScopes,
@@ -21,6 +22,7 @@ import {
 } from "./oauth";
 import { parseGoogleGrant, validateGoogleGrant } from "./credentials";
 import { resolveGoogleUpstreamUrl } from "./urls";
+import { googleLeasePolicy } from "./leases";
 
 const attemptSchema = z
   .object({ verifier: z.string().min(32), nonce: z.string().min(32) })
@@ -183,6 +185,7 @@ export const googleProvider = {
       throw new ConnectorError("grant_mismatch", "Provider grant differs from the request.");
     return resolveGoogleUpstreamUrl({ requestedUrl });
   },
+  leases: leaseRules(googleLeasePolicy),
   /** Only the adapter adds provider authorization; caller billing and identity overrides are removed. */
   buildUpstreamRequest({ credentials, request, signal }) {
     const headers = new Headers(request.headers);

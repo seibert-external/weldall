@@ -487,16 +487,12 @@ describe("requesting a connection lease", () => {
   });
 
   it("is off for a provider without lease rules: 403 leases_disabled", async () => {
-    const google = await db.connector.create({
+    const mcp = await db.connector.create({
       data: {
-        key: `${prefix}-google`,
-        name: "Google",
-        providerType: "google",
-        providerConfig: {
-          clientId: "test.apps.googleusercontent.com",
-          allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
-          defaultScopes: [],
-        },
+        key: `${prefix}-mcp`,
+        name: "Notes",
+        providerType: "mcp",
+        providerConfig: { url: "https://notes.example.com/mcp", scopes: [] },
         envelopeProvider: "LOCAL_ENV",
         leaseMaxDays: 90,
         createdBy: prefix,
@@ -506,15 +502,15 @@ describe("requesting a connection lease", () => {
     await db.connection.create({
       data: {
         ownerId: owner.id,
-        connectorId: google.id,
-        name: "google",
-        accountId: "google",
-        accountName: "google@example.com",
+        connectorId: mcp.id,
+        name: "notes",
+        accountId: "notes",
+        accountName: "notes@example.com",
         providerSelection: {},
         providerGrant: {},
       },
     });
-    expect(await requestLease(owner, request({ connector: google.key }))).toMatchObject({
+    expect(await requestLease(owner, request({ connector: mcp.key }))).toMatchObject({
       status: 403,
       body: { error: "leases_disabled" },
     });

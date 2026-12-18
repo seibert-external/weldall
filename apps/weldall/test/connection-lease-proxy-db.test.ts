@@ -23,6 +23,7 @@ import {
   requiredScopes,
 } from "../src/server/connectors/providers/microsoft/setup";
 import { prepareMicrosoftLeaseCall } from "../src/server/connectors/providers/microsoft/leases";
+import { googleProvider } from "../src/server/connectors/providers/google";
 import * as route from "../src/app/connectors/[key]/route";
 
 vi.mock("../src/server/connectors/providers/microsoft/oauth", async (original) => ({
@@ -38,6 +39,7 @@ const items = `${graph}/sites/root/lists/Rechnungen/items`;
 const sendMail = `${graph}/me/sendMail`;
 const connectorKey = `${prefix}-microsoft`;
 const otherConnectorKey = `${prefix}-other`;
+const googleConnectorKey = `${prefix}-google`;
 const owner = { id: `${prefix}-owner`, email: `${prefix}-owner@example.com` };
 const hash = "a".repeat(64);
 const allowedScopes = ["Mail.Send", "Sites.Read.All"];
@@ -363,7 +365,9 @@ afterAll(async () => {
   await db.encryptedValue.deleteMany({
     where: { id: { in: rows.flatMap(({ credentialId }) => credentialId ?? []) } },
   });
-  await db.connector.deleteMany({ where: { key: { in: [connectorKey, otherConnectorKey] } } });
+  await db.connector.deleteMany({
+    where: { key: { in: [connectorKey, otherConnectorKey, googleConnectorKey] } },
+  });
   await db.machineClient.deleteMany({ where: { clientId: { startsWith: prefix } } });
   await db.emailScopeAssignment.deleteMany({ where: { normalizedEmail: owner.email } });
   await db.auditEvent.deleteMany({
@@ -793,6 +797,127 @@ describe("sendMail", () => {
       ["authorization", "Bearer owner-access-token"],
       ["content-type", "application/json"],
     ]);
+  });
+});
+
+describe("Google writes", () => {
+  const chat = "https://chat.googleapis.com/v1/spaces/AAAA/messages";
+  const sheet = "https://sheets.googleapis.com/v4/spreadsheets/SHEET1/values/Offboarding!A1:B9";
+  const google = "https://www.googleapis.com/auth/";
+  const googleScopes = [
+    "openid",
+    `${google}chat.messages.create`,
+    `${google}spreadsheets`,
+    `${google}userinfo.email`,
+  ];
+  let googleConnectionId: string;
+
+  beforeAll(async () => {
+    const connector = await db.connector.create({
+      data: {
+        key: googleConnectorKey,
+        name: "Google Automation",
+        providerType: "google",
+        providerConfig: {
+          clientId: "test.apps.googleusercontent.com",
+          allowedScopes: [`${google}chat.messages.create`, `${google}spreadsheets`],
+          defaultScopes: [],
+        },
+        envelopeProvider: "LOCAL_ENV",
+        enabled: true,
+        leaseMaxDays: 90,
+        createdBy: prefix,
+        updatedBy: prefix,
+      },
+    });
+    await saveConnectorSecrets({
+      id: connector.id,
+      secrets: { clientSecret: "test-client-secret" },
+      expectedVersion: connector.version,
+      actor: { id: prefix, requestId: prefix },
+    });
+    googleConnectionId = (
+      await db.connection.create({
+        data: {
+          ownerId: owner.id,
+          connectorId: connector.id,
+          name: "google",
+          accountId: "google-account",
+          accountName: "google@example.com",
+          providerSelection: { scopes: googleScopes },
+          providerGrant: { scopes: googleScopes },
+        },
+      })
+    ).id;
+    const credential = await persistSecretEnvelope({
+      tx: db,
+      envelope: await prepareSecretEnvelope({
+        provider: "LOCAL_ENV",
+        context: `connection:${googleConnectionId}:credentials`,
+        plaintext: JSON.stringify({
+          accessToken: "google-access-token",
+          refreshToken: "google-refresh-token",
+          expiresAt: Date.now() + 3_600_000,
+          grantedScopes: googleScopes,
+        }),
+      }),
+    });
+    await db.connection.update({
+      where: { id: googleConnectionId },
+      data: { credentialId: credential.id, status: "READY", enabled: true },
+    });
+  });
+
+  const googleLease = () =>
+    grant({
+      connectionId: googleConnectionId,
+      calls: [
+        {
+          ...googleProvider.leases!.prepareCall({ method: "GET", url: sheet, dailyLimit: 100 }),
+          queries: [{}],
+        },
+        googleProvider.leases!.prepareCall({
+          method: "POST",
+          url: chat,
+          dailyLimit: 100,
+          bodies: [{ text: "${ .summary }" }],
+        }),
+      ],
+    });
+
+  it("reads the sheet and posts the parsed chat message", async () => {
+    const { id } = await googleLease();
+    const read = await call({ lease: id, url: sheet, connector: googleConnectorKey });
+    expect(read.status).toBe(200);
+    const posted = await call({
+      lease: id,
+      method: "POST",
+      url: chat,
+      connector: googleConnectorKey,
+      body: '{ "text" : "Neue Tickets: 3" }',
+    });
+    expect(posted.status).toBe(200);
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([sheet, chat]);
+    const [, init] = fetcher.mock.calls[1]!;
+    expect(new TextDecoder().decode(init!.body as Uint8Array)).toBe(
+      JSON.stringify({ text: "Neue Tickets: 3" }),
+    );
+    expect(new Headers(init!.headers).get("authorization")).toBe("Bearer google-access-token");
+  });
+
+  it("refuses a chat message that mentions everyone before Google sees it", async () => {
+    const { id } = await googleLease();
+    await expectDenied(
+      {
+        lease: id,
+        method: "POST",
+        url: chat,
+        connector: googleConnectorKey,
+        body: JSON.stringify({ text: "<users/all> bitte ansehen" }),
+      },
+      403,
+      "lease_call_denied",
+    );
   });
 });
 
