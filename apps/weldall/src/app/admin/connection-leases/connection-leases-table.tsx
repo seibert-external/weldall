@@ -157,7 +157,7 @@ export function ConnectionLeasesTable() {
       <Text color="secondary">The 200 newest active leases are listed.</Text>
       <AlertDialog
         actionLabel="Revoke lease"
-        description={`Revoke ${leaseToRevoke?.title ?? "this lease"}? The automation can no longer use this connection. Its owner has to request and confirm a new lease.`}
+        description={`Revoke ${leaseToRevoke?.title ?? "this lease"}? The automation can no longer use this connection. Other connections confirmed with it for this automation are revoked too. Its owner has to request and confirm a new lease.`}
         isActionLoading={revoke.isPending}
         isOpen={Boolean(leaseToRevoke)}
         onAction={() => {

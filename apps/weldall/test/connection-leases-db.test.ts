@@ -877,7 +877,7 @@ describe("a lease over several connections", () => {
     connections,
     ...overrides,
   });
-  // The first row's id is the group's; the other rows follow in id order.
+  // In id order; the group's id is the id of its first row.
   const rows = (groupId: string) =>
     db.connectionLease.findMany({ where: { groupId }, orderBy: { id: "asc" } });
   const secondRow = async (groupId: string) =>
@@ -955,19 +955,50 @@ describe("a lease over several connections", () => {
       confirmed: false,
       parts: [
         {
-          connector: "Microsoft 365 Automation",
-          account: "work@example.com",
-          details: [],
-          calls: [{ url: exampleCalls[0]!.url }, { url: sendMail }],
-        },
-        {
           connector: "Google Automation",
           account: "google@example.com",
           details: [],
           calls: [{ url: chatUrl, description: { link: "https://chat.google.com/room/AAAAxyz" } }],
         },
+        {
+          connector: "Microsoft 365 Automation",
+          account: "work@example.com",
+          details: [],
+          calls: [{ url: exampleCalls[0]!.url }, { url: sendMail }],
+        },
       ],
     });
+  });
+
+  it("orders the connections by connector name, then by connector key", async () => {
+    const { body } = await requestLease(owner, group([second, microsoft, google]));
+    const accounts = async () =>
+      (await page(body.id)).body.parts.map(
+        ({ connector, account }: { connector: string; account: string }) =>
+          `${connector} ${account}`,
+      );
+    expect(await accounts()).toEqual([
+      "Google Automation google@example.com",
+      "Microsoft 365 Automation work@example.com",
+      "Microsoft 365 Second Tenant second-tenant@example.com",
+    ]);
+    await db.connector.update({
+      where: { id: secondConnectorId },
+      data: { name: "Microsoft 365 Automation" },
+    });
+    try {
+      // connectorKey sorts before secondKey, which only appends to it.
+      expect(await accounts()).toEqual([
+        "Google Automation google@example.com",
+        "Microsoft 365 Automation work@example.com",
+        "Microsoft 365 Automation second-tenant@example.com",
+      ]);
+    } finally {
+      await db.connector.update({
+        where: { id: secondConnectorId },
+        data: { name: "Microsoft 365 Second Tenant" },
+      });
+    }
   });
 
   it("confirms the group from any row's id and replaces older leases at every connector", async () => {

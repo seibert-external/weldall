@@ -99,17 +99,19 @@ const notFound = () => new ConnectorError("not_found", "Connection lease not fou
 
 /**
  * The rows of the group a lease id names: the id of any row, or the group's id, which stays valid
- * after its own row went with its connection. The group's first row comes first, then by id.
+ * after its own row went with its connection. Ordered as the page shows them: by connector name.
  */
-async function findGroup(tx: Prisma.TransactionClient, id: string): Promise<LeaseRow[]> {
+async function findGroup(tx: Prisma.TransactionClient, id: string) {
   const row = await tx.connectionLease.findFirst({ where: { OR: [{ id }, { groupId: id }] } });
   if (!row) return [];
-  const rows = await tx.connectionLease.findMany({
+  return tx.connectionLease.findMany({
     where: { groupId: row.groupId },
     include: leaseInclude,
-    orderBy: { id: "asc" },
+    orderBy: [
+      { connection: { connector: { name: "asc" } } },
+      { connection: { connector: { key: "asc" } } },
+    ],
   });
-  return rows.sort((a, b) => Number(b.id === row.groupId) - Number(a.id === row.groupId));
 }
 
 type LeaseRequest = z.infer<typeof leaseRequestSchema>;
@@ -262,7 +264,7 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
         })),
       };
     }),
-    // The rows of a group change together: the first one's state is the group's.
+    // The rows of a group change together: any one's state is the group's.
     status: leaseStatus(lease),
     // Only confirming sets expiresAt, so the page can tell a declined request from a revoked lease.
     confirmed: lease.expiresAt !== null,
