@@ -624,6 +624,23 @@ describe("confirming a connection lease", () => {
     });
   });
 
+  it("shows the lease without details when the connection's stored grant cannot be read", async () => {
+    const broken = await addConnection("broken");
+    const { body } = await requestLease(owner, request({ connection: "broken" }));
+    await db.connection.update({
+      where: { id: broken.id },
+      data: { providerGrant: { scopes: 5 } },
+    });
+    mocks.actor = owner;
+    const response = await leaseRoute.GET(
+      new Request(`${WELDALL_ISSUER}/api/connectors/leases/${body.id}`),
+      context(body.id),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: body.id, details: [], status: "pending" });
+    await db.connection.delete({ where: { id: broken.id } });
+  });
+
   it("hides the lease page from anyone but the owner", async () => {
     const { body } = await requestLease(owner);
     mocks.actor = other;

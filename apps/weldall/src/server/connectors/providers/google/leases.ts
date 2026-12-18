@@ -33,17 +33,20 @@ export const googleLeasePolicy: LeasePolicy = {
       keys: ["valueInputOption", "data"],
       fixed: ["data[].range"],
       lists: ["data[].values"],
-      about: "Everyone with access to the spreadsheet sees the values, changed under your name.",
+      // A range of one cell takes as many rows and columns as the values hold.
+      about:
+        "Everyone with access to the spreadsheet sees the values, changed under your name. The run fills the range shown below. A range of one cell, or one without an end, grows from there: the run can overwrite everything below and to the right of it.",
       link: (url) => `https://docs.google.com/spreadsheets/d/${target(url)}`,
     },
     {
       method: "POST",
       url: "https://www.googleapis.com/calendar/v3/calendars/{fixed}/events",
       // Attendees get an invitation, so they stand in the file like mail recipients. An
-      // out-of-office or focus-time event declines other meetings and so reaches their organisers.
-      fixed: ["attendees", "eventType"],
+      // out-of-office or focus-time event declines other meetings and so reaches their organisers;
+      // its properties decide whether it does.
+      fixed: ["attendees", "eventType", "outOfOfficeProperties", "focusTimeProperties"],
       about:
-        "Everyone who can see this calendar sees the event. Guests named in the file are invited, and Google may mail guests outside Google.",
+        "Everyone who can see this calendar sees the event. Guests listed below are invited, and Google may mail guests outside Google.",
     },
     {
       method: "DELETE",

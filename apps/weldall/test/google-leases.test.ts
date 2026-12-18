@@ -126,6 +126,14 @@ describe("Google lease list", () => {
     expect(refusal(() => prepare("POST", events, [{ ...event, eventType: "${ .kind }" }]))).toBe(
       "lease_call_denied 403: eventType must be fixed in the file, not a placeholder.",
     );
+    // A run must not choose whether an absence declines other meetings.
+    for (const [path, value] of [
+      ["outOfOfficeProperties", { outOfOfficeProperties: { autoDeclineMode: "${ .mode }" } }],
+      ["focusTimeProperties", { focusTimeProperties: { autoDeclineMode: "${ .mode }" } }],
+    ] as const)
+      expect(refusal(() => prepare("POST", events, [{ ...event, ...value }]))).toBe(
+        `lease_call_denied 403: ${path} must be fixed in the file, not a placeholder.`,
+      );
     const { attendees: _attendees, ...alone } = event;
     expect(prepare("POST", events, [alone]).bodies).toEqual([alone]);
   });
@@ -182,7 +190,13 @@ describe("Google lease list", () => {
     expect(shown(prepare("POST", sheet, [values])).link).toBe(
       "https://docs.google.com/spreadsheets/d/SHEET1",
     );
-    expect(shown(prepare("POST", events, [event])).link).toBeUndefined();
+    expect(shown(prepare("POST", sheet, [values])).about).toBe(
+      "Everyone with access to the spreadsheet sees the values, changed under your name. The run fills the range shown below. A range of one cell, or one without an end, grows from there: the run can overwrite everything below and to the right of it.",
+    );
+    expect(shown(prepare("POST", events, [event]))).toEqual({
+      about:
+        "Everyone who can see this calendar sees the event. Guests listed below are invited, and Google may mail guests outside Google.",
+    });
     expect(shown(prepare("DELETE", `${events}/*`)).any).toBe("any event in this calendar");
     expect(shown(prepare("POST", trash("*"))).any).toBe("any mail you can open");
   });

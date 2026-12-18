@@ -6,7 +6,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Link } from "@astryxdesign/core/Link";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { getLease } from "@/server/connectors/core/leases";
 import { HIDDEN_TEXT, SLOT } from "@/server/connectors/core/lease-calls";
 
@@ -30,27 +30,58 @@ const fixedText = (value: unknown) =>
       .join(""),
   );
 
+/** The parts of an object or list with their paths, spelled as `lists` spells them; none for a value. */
+const parts = (value: unknown, path: string): [string, unknown, string][] | undefined =>
+  typeof value !== "object" || value === null
+    ? undefined
+    : Array.isArray(value)
+      ? value.map((item) => ["", item, `${path}[]`])
+      : Object.entries(value).map(([key, item]) => [
+          `${fixedText(key)}: `,
+          item,
+          path ? `${path}.${key}` : key,
+        ]);
+
+/** The computed places of a template: `list` where one may hold a list, `value` elsewhere. */
+const places = (value: unknown, lists: string[], path = ""): ("value" | "list")[] =>
+  typeof value === "string" && SLOT.test(value)
+    ? [lists.includes(path) ? "list" : "value"]
+    : (parts(value, path) ?? []).flatMap(([, item, at]) => places(item, lists, at));
+
+/** What a person reads over the templates: whether anything varies, and how. */
+function bodySentence(bodies: unknown[], lists: string[]) {
+  const what = bodies.length > 1 ? "one of these contents" : "this content";
+  const found = bodies.flatMap((body) => places(body, lists));
+  if (!found.length) return `Sends exactly ${what}.`;
+  const list = found.includes("list");
+  return (
+    `Sends ${what}. Each place marked ${list ? "<computed> or <computed list>" : "<computed>"} is ` +
+    "filled in at every run, with any text, number or yes/no. Everything else is sent exactly as shown." +
+    (list ? " A computed list holds any number of rows of such values." : "")
+  );
+}
+
 /**
- * A body template as indented JSON. A computed place is an unquoted marker in its own element, so
- * fixed text that reads `<computed>` still shows in quotes. Paths are spelled as `lists` spells them.
+ * A body template as indented JSON. A computed place is an unquoted marker in its own element with
+ * a label for screen readers, so fixed text that reads `<computed>` still shows in quotes.
  */
 function template(value: unknown, lists: string[], path = "", indent = ""): ReactNode {
-  if (typeof value === "string" && SLOT.test(value))
+  if (typeof value === "string" && SLOT.test(value)) {
+    const list = lists.includes(path);
     return (
-      <Text color="accent" weight="semibold">
-        {lists.includes(path) ? "<computed list>" : "<computed>"}
+      <Text
+        color="accent"
+        weight="semibold"
+        role="img"
+        aria-label={list ? "computed list at every run" : "computed at every run"}
+      >
+        {list ? "<computed list>" : "<computed>"}
       </Text>
     );
-  if (typeof value !== "object" || value === null) return fixedText(value);
-  const list = Array.isArray(value);
-  const entries: [string, unknown, string][] = list
-    ? value.map((item) => ["", item, `${path}[]`])
-    : Object.entries(value).map(([key, item]) => [
-        `${fixedText(key)}: `,
-        item,
-        path ? `${path}.${key}` : key,
-      ]);
-  const [open, close] = list ? "[]" : "{}";
+  }
+  const entries = parts(value, path);
+  if (!entries) return fixedText(value);
+  const [open, close] = Array.isArray(value) ? "[]" : "{}";
   if (!entries.length) return `${open}${close}`;
   const inner = `${indent}  `;
   return (
@@ -150,10 +181,14 @@ export function LeaseForm({ id }: { id: string }) {
       <ul className="flex flex-col gap-3 border-y border-[var(--color-border)] py-4">
         {lease.calls.map((call) => (
           <li key={`${call.method} ${call.url}`} className="flex flex-col gap-1">
-            <Text className="break-all">
+            {/* What the call does comes first; its address is the proof below it. */}
+            {call.description?.about && <Text>{call.description.about}</Text>}
+            <Text color={call.description?.about ? "secondary" : "primary"} className="break-all">
               {call.method} {call.url}
             </Text>
-            <Text color="secondary">Up to {call.dailyLimit} calls per day</Text>
+            <Text color="secondary">
+              Up to {call.dailyLimit} {call.dailyLimit === 1 ? "call" : "calls"} per day
+            </Text>
             {call.queries?.map((query) => (
               <Text key={JSON.stringify(query)} color="secondary" className="break-all">
                 {Object.keys(query).length
@@ -172,7 +207,6 @@ export function LeaseForm({ id }: { id: string }) {
                 Mail only to {call.recipients.join(", ")}
               </Text>
             )}
-            {call.description?.about && <Text color="secondary">{call.description.about}</Text>}
             {call.description?.link && (
               <Text color="secondary" className="break-all">
                 <Link href={call.description.link} isExternalLink>
@@ -184,30 +218,34 @@ export function LeaseForm({ id }: { id: string }) {
               <Text color="secondary">* stands for {call.description.any}.</Text>
             )}
             {call.bodies && (
-              <Text color="secondary">
-                Sends exactly this content. Values marked as computed can be any text, number or
-                yes/no at every run.
-              </Text>
+              <Text color="secondary">{bodySentence(call.bodies, call.lists ?? [])}</Text>
             )}
-            {call.bodies?.map((body) => (
-              <pre
-                key={JSON.stringify(body)}
-                className="m-0 overflow-auto whitespace-pre-wrap break-all text-xs"
-              >
-                {template(body, call.lists ?? [])}
-              </pre>
+            {call.bodies?.map((body, index, bodies) => (
+              <Fragment key={JSON.stringify(body)}>
+                {bodies.length > 1 && <Text color="secondary">{index ? "or" : "Either"}</Text>}
+                <pre className="m-0 overflow-auto whitespace-pre-wrap break-all text-sm">
+                  {template(body, call.lists ?? [])}
+                </pre>
+              </Fragment>
             ))}
             {call.mentions && <Text color="secondary">Mentions are refused.</Text>}
           </li>
         ))}
       </ul>
-      {lease.calls.some((call) => call.url.includes("*")) && (
-        <Text as="p" color="secondary">
-          {lease.calls.some((call) => call.description)
-            ? "* stands for one part of the address, such as an ID: any one the automation computes."
-            : "* stands for one part of the address, such as an ID. It never stands for delta or for a part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads as a function can stand there."}
-        </Text>
-      )}
+      {!lease.calls.some((call) => call.description) &&
+        lease.calls.some((call) => call.url.includes("*")) && (
+          <Text as="p" color="secondary">
+            * stands for one part of the address, such as an ID. It never stands for delta or for a
+            part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads
+            as a function can stand there.
+          </Text>
+        )}
+      {lease.calls.some((call) => call.description) &&
+        lease.calls.some((call) => call.url.includes("*") && !call.description?.any) && (
+          <Text as="p" color="secondary">
+            * stands for one part of the address, such as an ID: any one the automation computes.
+          </Text>
+        )}
       {lease.calls.some((call) => call.method === "GET") && (
         <Text as="p" color="secondary">
           A read call is held to its address and the options listed under it. The automation can

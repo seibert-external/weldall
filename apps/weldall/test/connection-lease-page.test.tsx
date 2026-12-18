@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "../src/app/connections/leases/[id]/page";
 import AdminPage from "../src/app/admin/connection-leases/page";
+import { googleProvider } from "../src/server/connectors/providers/google";
 
 const mocks = vi.hoisted(() => ({
   useQuery: vi.fn(),
@@ -137,86 +138,166 @@ describe("connection lease confirmation page", () => {
   });
 
   describe("for a provider with a list of writes", () => {
-    const chat = "Everyone in this Chat space sees the message, posted under your name.";
-    const sheet =
-      "Everyone with access to the spreadsheet sees the values, changed under your name.";
+    const leases = googleProvider.leases!;
+    // Stored and described as the server does it, so the texts stay those of Google's list.
+    const call = (method: string, url: string, bodies?: unknown[], dailyLimit = 100) => {
+      const stored = leases.prepareCall({ method, url, dailyLimit, ...(bodies ? { bodies } : {}) });
+      return { ...stored, description: leases.describeCall!(stored) };
+    };
+    const chatUrl = "https://chat.googleapis.com/v1/spaces/AAAAxyz/messages";
+    const sheetUrl = "https://sheets.googleapis.com/v4/spreadsheets/SHEET1/values:batchUpdate";
+    const events = "https://www.googleapis.com/calendar/v3/calendars/team/events";
+    const chat = call("POST", chatUrl, [{ text: "${ .summary }" }]);
+    const sheet = call("POST", sheetUrl, [
+      { valueInputOption: "RAW", data: [{ range: "Offboarding!A1", values: "${ .rows }" }] },
+    ]);
+    const remove = call("DELETE", `${events}/*`, undefined, 10);
     const google = {
       ...lease,
       connector: "Google Automation",
-      account: "anna@example.com",
       details: [],
-      calls: [
-        {
-          method: "POST",
-          url: "https://chat.googleapis.com/v1/spaces/AAAAxyz/messages",
-          dailyLimit: 100,
-          // A fixed text that reads like the marker must not look like a computed place.
-          bodies: [{ text: "${ .summary }", footer: "<computed>" }],
-          mentions: true,
-          description: { about: chat, link: "https://chat.google.com/room/AAAAxyz" },
-        },
-        {
-          method: "POST",
-          url: "https://sheets.googleapis.com/v4/spreadsheets/SHEET1/values:batchUpdate",
-          dailyLimit: 100,
-          bodies: [
-            {
-              valueInputOption: "RAW",
-              data: [{ range: "Offboarding!A1", values: "${ .rows }" }],
-            },
-          ],
-          lists: ["data[].values"],
-          description: { about: sheet, link: "https://docs.google.com/spreadsheets/d/SHEET1" },
-        },
-        {
-          method: "DELETE",
-          url: "https://www.googleapis.com/calendar/v3/calendars/team/events/*",
-          dailyLimit: 10,
-          ids: "^[A-Za-z0-9_-]{1,1024}$",
-          description: {
-            about: "The event disappears for everyone who can see this calendar.",
-            any: "any event in this calendar",
-          },
-        },
-      ],
+      calls: [chat, sheet, remove],
     };
     const show = (data: object) =>
       mocks.useQuery.mockReturnValue({ isPending: false, error: null, data });
+    const showCalls = (...calls: object[]) => show({ ...google, calls });
+    const escaped = (text: string) =>
+      text.replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     const marker = (text: string) =>
-      new RegExp(`<span[^>]*>${text.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</span>`);
+      new RegExp(
+        `<span[^>]*aria-label="${text === "<computed>" ? "computed" : "computed list"} at every run"[^>]*>${escaped(text)}</span>`,
+      );
+    const computed =
+      "Each place marked <computed> is filled in at every run, with any text, number or yes/no. Everything else is sent exactly as shown.";
+    const listed =
+      "Each place marked <computed> or <computed list> is filled in at every run, with any text, number or yes/no. Everything else is sent exactly as shown. A computed list holds any number of rows of such values.";
 
     it("shows each body template with its computed places, what it does and where it goes", async () => {
       show(google);
       const html = await render();
-      expect(html).toContain(
-        "Sends exactly this content. Values marked as computed can be any text, number or yes/no at every run.",
-      );
       expect(html).toMatch(marker("<computed>"));
       expect(html).toMatch(marker("<computed list>"));
-      expect(html).toContain("&quot;range&quot;: &quot;Offboarding!A1&quot;");
-      expect(html).toContain("&quot;valueInputOption&quot;: &quot;RAW&quot;");
-      // The file's own text stays quoted text, outside the marker.
-      expect(html).toContain("&quot;footer&quot;: &quot;&lt;computed&gt;&quot;");
+      expect(html).toContain(escaped('"range": "Offboarding!A1"'));
+      expect(html).toContain(escaped('"valueInputOption": "RAW"'));
       expect(html).not.toContain("${");
       for (const text of [
-        chat,
-        sheet,
+        chat.description.about!,
+        sheet.description.about!,
+        remove.description.about!,
         "Mentions are refused.",
         "* stands for any event in this calendar.",
       ])
-        expect(html).toContain(text);
+        expect(html).toContain(escaped(text));
       expect(html).toContain('href="https://docs.google.com/spreadsheets/d/SHEET1"');
       expect(html).toContain('href="https://chat.google.com/room/AAAAxyz"');
-      expect(html).toContain(
-        "* stands for one part of the address, such as an ID: any one the automation computes.",
-      );
       expect(html).not.toContain("Microsoft");
       expect(html).not.toContain("Mail only to");
     });
 
-    it("escapes characters that would hide or reorder the file's text", async () => {
-      show({ ...google, calls: [{ ...google.calls[0]!, bodies: [{ text: "a‮b" }] }] });
-      expect(await render()).toContain("&quot;a\\u202eb&quot;");
+    it("leads a described call with what it does, its address muted below", async () => {
+      show(google);
+      const html = await render();
+      const about = html.indexOf(escaped(chat.description.about!));
+      const address = html.indexOf(`POST ${chatUrl}`);
+      expect(about).toBeGreaterThan(-1);
+      expect(about).toBeLessThan(address);
+      expect(address).toBeLessThan(html.indexOf("Up to 100 calls per day"));
+      expect(html).toMatch(
+        new RegExp(`data-color="primary">${escaped(chat.description.about!)}</span>`),
+      );
+      expect(html).toMatch(new RegExp(`data-color="secondary">POST ${chatUrl}</span>`));
+    });
+
+    it("keeps the order of a call without a description", async () => {
+      show(lease);
+      const html = await render();
+      const address = html.indexOf("POST https://graph.microsoft.com/v1.0/me/sendMail");
+      expect(address).toBeLessThan(html.indexOf("Up to 2 calls per day"));
+      expect(html).toMatch(
+        /data-color="primary">POST https:\/\/graph\.microsoft\.com\/v1\.0\/me\/sendMail<\/span>/,
+      );
+    });
+
+    it.each([
+      ["no computed place", [{ text: "Fertig" }], "Sends exactly this content."],
+      ["computed places", [{ text: "${ .summary }" }], `Sends this content. ${computed}`],
+      [
+        "two templates",
+        [{ text: "${ .summary }" }, { text: "Fertig" }],
+        `Sends one of these contents. ${computed}`,
+      ],
+      [
+        "two fixed templates",
+        [{ text: "Fertig" }, { text: "Los" }],
+        "Sends exactly one of these contents.",
+      ],
+    ])("says what a body with %s sends", async (_label, bodies, sentence) => {
+      showCalls(call("POST", chatUrl, bodies));
+      const html = await render();
+      expect(html).toContain(`>${escaped(sentence)}<`);
+      expect(html.includes(">Either<") && html.includes(">or<")).toBe(bodies.length > 1);
+    });
+
+    it("says that a computed list holds any number of rows", async () => {
+      showCalls(sheet);
+      expect(await render()).toContain(`>${escaped(`Sends this content. ${listed}`)}<`);
+    });
+
+    it("marks a computed place beside a list place as one value", async () => {
+      showCalls(
+        call("POST", sheetUrl, [
+          {
+            valueInputOption: "RAW",
+            data: [{ range: "Offboarding!A1", majorDimension: "${ .dim }", values: "${ .rows }" }],
+          },
+        ]),
+      );
+      const html = await render();
+      expect(html).toMatch(
+        new RegExp(`${escaped('"majorDimension": ')}<span[^>]*>${escaped("<computed>")}</span>`),
+      );
+      expect(html).toMatch(
+        new RegExp(`${escaped('"values": ')}<span[^>]*>${escaped("<computed list>")}</span>`),
+      );
+    });
+
+    it("shows a fixed text that reads <computed> as quoted text, without the marker's label", async () => {
+      const fixed = { ...chat, bodies: [{ text: "<computed>" }] };
+      showCalls(fixed);
+      const html = await render();
+      expect(html).toContain(escaped('"text": "<computed>"'));
+      expect(html).not.toContain("aria-label");
+      expect(html).toContain(">Sends exactly this content.<");
+    });
+
+    it.each([
+      ["a value", { text: "a‮b" }, '"text": "a\\u202eb"'],
+      ["a key", { "a‮b": "x" }, '"a\\u202eb": "x"'],
+    ])(
+      "escapes characters in %s that would hide or reorder the file's text",
+      async (_l, body, text) => {
+        showCalls({ ...chat, bodies: [body] });
+        expect(await render()).toContain(escaped(text));
+      },
+    );
+
+    it("counts one call per day in the singular", async () => {
+      showCalls(call("POST", chatUrl, [{ text: "${ .summary }" }], 1));
+      const html = await render();
+      expect(html).toContain("Up to 1 call per day");
+      expect(html).not.toContain("1 calls");
+    });
+
+    it("explains * in general only for a call without a sentence of its own", async () => {
+      const general =
+        "* stands for one part of the address, such as an ID: any one the automation computes.";
+      show(google);
+      expect(await render()).not.toContain(general);
+      const read = { ...call("GET", `${sheetUrl.split("/values")[0]}/values/*`), queries: [{}] };
+      showCalls(remove, read);
+      const html = await render();
+      expect(html).toContain(general);
+      expect(html).not.toContain("Microsoft");
     });
 
     it("names the connection's details under the account", async () => {
