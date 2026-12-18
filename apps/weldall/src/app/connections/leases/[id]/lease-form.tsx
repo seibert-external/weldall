@@ -276,8 +276,9 @@ export function LeaseForm({ id }: { id: string }) {
         {/* Weldall's own count: the title above is the automation author's words. */}
         {group && (
           <Text as="p">
-            This automation uses {lease.parts.length} of your connections and may make {reads} and{" "}
-            {writes} a run. Confirm allows all of them together; Decline allows none of them.
+            This automation uses {lease.parts.length} of your connections for {reads} and {writes},
+            each up to the daily limit shown with it. Confirm allows all of them together; Decline
+            allows none of them.
           </Text>
         )}
       </VStack>

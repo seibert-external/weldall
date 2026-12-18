@@ -277,7 +277,7 @@ describe("connection lease confirmation page", () => {
       inOrder(text, [
         "Confirm a connection lease",
         lease.title,
-        "This automation uses 2 of your connections and may make 1 read call and 1 write call a run. Confirm allows all of them together; Decline allows none of them.",
+        "This automation uses 2 of your connections for 1 read call and 1 write call, each up to the daily limit shown with it. Confirm allows all of them together; Decline allows none of them.",
         "Jira and Confluence",
         `The automation may use your account anna@example.com at Jira and Confluence for these calls until ${until}.`,
         "Site: Example (11111111-2222)",
@@ -304,19 +304,19 @@ describe("connection lease confirmation page", () => {
       [
         "no writes",
         [jira, { ...jira, connector: "Jira Second", calls: [{ ...jiraRead, url: `${jiraUrl}x` }] }],
-        "may make 2 read calls and no write calls a run.",
+        "for 2 read calls and no write calls, each up to the daily limit shown with it.",
         "2 connections, 2 read calls, no write calls.",
       ],
       [
         "no reads",
         [space, { ...space, connector: "Google Second", calls: [sheet, remove] }],
-        "may make no read calls and 3 write calls a run.",
+        "for no read calls and 3 write calls, each up to the daily limit shown with it.",
         "2 connections, no read calls, 3 write calls.",
       ],
     ])("counts a group with %s", async (_label, parts, sentence, short) => {
       show({ ...lease, parts });
       const text = await read();
-      expect(text).toContain(`This automation uses 2 of your connections and ${sentence}`);
+      expect(text).toContain(`This automation uses 2 of your connections ${sentence}`);
       expect(text).toContain(short);
     });
 
