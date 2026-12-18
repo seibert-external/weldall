@@ -125,8 +125,7 @@ export async function requestLease({
   input: LeaseRequest;
 }) {
   const { connections } = input;
-  // A group holds one lease row per connection at a connector: a second entry for the same
-  // connector would be a second lease on the same connection.
+  // A group holds at most one lease at each connector.
   if (new Set(connections.map(({ connector }) => connector)).size !== connections.length)
     throw new ConnectorError("invalid_request", "A request names each connector once.");
   const machines = await db.machineAllowedScope.findMany({
@@ -134,9 +133,15 @@ export async function requestLease({
     select: { client: { select: { id: true } } },
     take: 2,
   });
+  if (machines.length !== 1)
+    throw new ConnectorError(
+      "leases_disabled",
+      "Connection leases need exactly one enabled machine client with weldall:automations.",
+      403,
+    );
   // Every connection passes all checks before any row is written.
   const parts = [];
-  for (const entry of connections) parts.push(await prepareConnection({ actor, entry, machines }));
+  for (const entry of connections) parts.push(await prepareConnection({ actor, entry }));
   const groupId = randomUUID();
   const createdAt = new Date();
   const days = Math.min(input.days, ...parts.map(({ maxDays }) => maxDays));
@@ -166,11 +171,9 @@ export async function requestLease({
 async function prepareConnection({
   actor,
   entry,
-  machines,
 }: {
   actor: AuthorizedConnectorActor;
   entry: LeaseRequest["connections"][number];
-  machines: unknown[];
 }) {
   const connector = await db.connector.findUnique({
     where: { key: entry.connector },
@@ -184,12 +187,6 @@ async function prepareConnection({
     throw new ConnectorError(
       "leases_disabled",
       "Connection leases are not enabled for this connector.",
-      403,
-    );
-  if (machines.length !== 1)
-    throw new ConnectorError(
-      "leases_disabled",
-      "Connection leases need exactly one enabled machine client with weldall:automations.",
       403,
     );
   const connections = await db.connection.findMany({

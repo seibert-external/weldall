@@ -990,7 +990,7 @@ describe("a lease over several connections", () => {
     }
   });
 
-  it("shows, confirms and revokes a group for its owner only, also through its second row", async () => {
+  it("refuses another person the page, the confirmation and the revoke of a group through its second row", async () => {
     const { body } = await requestLease(owner, group([microsoft, google]));
     const id = (await secondRow(body.id)).id;
     mocks.actor = other;
