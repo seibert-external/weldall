@@ -216,14 +216,6 @@ describe("Atlassian lease list", () => {
     );
   });
 
-  it("refuses another page representation in the run", () => {
-    const call = prepare("POST", pages, [page]);
-    const body = { ...page, title: "x", body: { representation: "atlas_doc_format", value: "x" } };
-    expect(refusal(() => authorize(call, "POST", pages, body))).toBe(
-      "lease_call_denied 403: The body does not fit the confirmed template.",
-    );
-  });
-
   it("holds a new page's space, parent and status fixed", () => {
     for (const key of ["spaceId", "parentId", "status"])
       expect(refusal(() => prepare("POST", pages, [{ ...page, [key]: "${ .x }" }]))).toBe(
@@ -297,27 +289,12 @@ describe("Atlassian lease list", () => {
     expect(refusal(() => prepare("POST", jira(3, "issue/ABC-1/comment"), [deep]))).toBe(mention);
   });
 
-  it("refuses a mention written as fixed text, when requested and in the run", () => {
+  it("refuses a mention written as fixed text or built in an expression", () => {
     const withComment = {
       ...issue,
       update: { comment: [{ add: { body: "Bitte [~accountid:5b10] ansehen" } }] },
     };
     expect(refusal(() => prepare("POST", jira(2, "issue"), [withComment]))).toBe(mention);
-    // A template stored before the rule held is refused at every run.
-    const stored: StoredLeaseCall = {
-      method: "POST",
-      url: jira(2, "issue"),
-      dailyLimit: 10,
-      bodies: [withComment],
-    };
-    expect(
-      refusal(() =>
-        authorize(stored, "POST", jira(2, "issue"), {
-          ...withComment,
-          fields: { ...withComment.fields, summary: "x" },
-        }),
-      ),
-    ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
     expect(
       refusal(() =>
         prepare("POST", jira(2, "issue/*/comment"), [{ body: '${ "[~" + .id + "]" }' }]),

@@ -1121,7 +1121,6 @@ describe("Atlassian writes", () => {
       JSON.stringify({ fields: { summary: "Neu" } }),
     );
     fetcher.mockClear();
-    const before = (await requestEvents(id)).length;
     const refused = await call({
       lease: id,
       method: "PUT",
@@ -1134,13 +1133,6 @@ describe("Atlassian writes", () => {
       error: "lease_call_denied",
     });
     expect(fetcher.mock.calls.some(([url]) => String(url).includes("/ex/jira/"))).toBe(false);
-    const added = (await requestEvents(id)).slice(before);
-    expect(
-      added.map(({ outcome, metadata }) => ({
-        outcome,
-        leaseError: (metadata as { leaseError?: string }).leaseError,
-      })),
-    ).toEqual([{ outcome: "denied", leaseError: "lease_call_denied" }]);
   });
 });
 

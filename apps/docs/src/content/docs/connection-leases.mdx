@@ -130,7 +130,13 @@ The site and the page stand in the address as written in the file. The issue is 
 
 A page body is `{ "representation": "storage", "value": ... }`. A page without a body, another representation, or Confluence's nested form such as `{ "atlas_doc_format": { ... } }`, is refused when the lease is requested, and a run that sends one does not fit the template.
 
-No Jira or Confluence write holds a mention: a text that contains `[~` (a mention in wiki markup, such as `[~accountid:...]`), a text that contains a user element of Confluence's storage format under any prefix, such as `<ri:user`, or a namespace declaration (`xmlns`), in any letter case, and any object with `"type": "mention"` at any depth (a mention in Atlassian Document Format, which can name a team as well as a person) are refused. A template with a mention is refused when the lease is requested, a run's body with one answers `The body holds a mention.`
+No Jira or Confluence write holds a mention. A body is refused when it has:
+
+- a text with `[~`, a mention in wiki markup such as `[~accountid:...]`;
+- a text with a user element of Confluence's storage format under any prefix, such as `<ri:user`, or with a namespace declaration (`xmlns`), in any letter case;
+- an object with `"type": "mention"` at any depth, a mention in Atlassian Document Format, which can name a team as well as a person.
+
+A template with a mention is refused when the lease is requested, a run's body with one answers `The body holds a mention.`
 
 Body templates, how a run's body fits them, and that the list as it is today decides, are as described for Google above.
 

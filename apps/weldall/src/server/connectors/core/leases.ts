@@ -235,28 +235,6 @@ async function prepareConnection({
   return { connectionId: connection!.id, calls, maxDays: connector.leaseMaxDays };
 }
 
-/**
- * Which site or tenant, for providers whose connection names one. A stored grant or selection the
- * provider cannot read (its schema refuses it, or the provider calls it a mismatch) loses only these
- * lines, not the page that decides the lease; any other error surfaces.
- */
-function connectionDetails(
-  provider: ReturnType<typeof getConnectorProvider>,
-  connection: { providerSelection: unknown; providerGrant: unknown },
-) {
-  try {
-    return (
-      provider.describeConnection({
-        selection: connection.providerSelection,
-        grant: connection.providerGrant,
-      }).details ?? []
-    );
-  } catch (error) {
-    if (error instanceof z.ZodError || error instanceof ConnectorError) return [];
-    throw error;
-  }
-}
-
 /** Returns what the owner confirms: per connection the stored calls after normalization, and the expiry date. */
 export async function getLease({ actor, id }: { actor: ConnectorActor; id: string }) {
   const rows = await findGroup(db, id);
@@ -271,7 +249,12 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
       return {
         connector: connection.connector.name,
         account: connection.accountName,
-        details: connectionDetails(provider, connection),
+        // Which site or tenant, for providers whose connection names one.
+        details:
+          provider.describeConnection({
+            selection: connection.providerSelection,
+            grant: connection.providerGrant,
+          }).details ?? [],
         // A provider without describeCall leaves description out, and the page reads it in Microsoft's terms.
         calls: (calls as StoredLeaseCall[]).map((call) => ({
           ...call,
