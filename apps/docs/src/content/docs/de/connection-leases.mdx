@@ -5,7 +5,7 @@ description: Den Automations-Dienst die Verbindung einer Person für die Aufrufe
 
 Eine Automation läuft nach Zeitplan, während niemand am Rechner sitzt. Eine Verbindungsfreigabe lässt den Automations-Dienst die Verbindung einer Person für eine Automationsdatei nutzen: nur für die Aufrufe, die die Person bestätigt hat, je bis zu einem Tageslimit und bis die Freigabe abläuft. Das Provider-Token bleibt auf dem Server; der Dienst ruft den Proxy von Weldall auf. Der Automations-Dienst führt Automationsdateien außerhalb von Weldall nach Zeitplan aus und meldet sich als der eine Maschinen-Client mit `weldall:automations` an.
 
-Freigaben gibt es für Microsoft-365-Connectors.
+Freigaben gibt es für Microsoft-365- und Google-Connectors. Eine Anfrage für einen Connector eines anderen Typs bekommt `leases_disabled`.
 
 ## Freigaben einschalten
 
@@ -19,7 +19,7 @@ connectors:
       maxDays: 90
 ```
 
-Ohne den Block sind Freigaben aus. Der Block wirkt nur bei einem Connector, dessen Provider Regeln für Freigaben hat, heute Microsoft 365. `maxDays` ist die längste Freigabe, die der Connector erlaubt, von 1 bis 365 Tagen. Der Wert gilt bei der Anfrage; wird er später gesenkt, bleiben bestehende Freigaben, wie sie sind. Genau ein aktiver Machine Client muss den Scope `weldall:automations` haben; sonst antwortet eine Anfrage mit `leases_disabled`.
+Ohne den Block sind Freigaben aus. Der Block wirkt nur bei einem Connector, dessen Provider Regeln für Freigaben hat, heute Microsoft 365 und Google. `maxDays` ist die längste Freigabe, die der Connector erlaubt, von 1 bis 365 Tagen. Der Wert gilt bei der Anfrage; wird er später gesenkt, bleiben bestehende Freigaben, wie sie sind. Genau ein aktiver Machine Client muss den Scope `weldall:automations` haben; sonst antwortet eine Anfrage mit `leases_disabled`.
 
 ## Anfragen, bestätigen, widerrufen
 
@@ -29,11 +29,11 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, die Anzahl der Tage und die Aufrufe. Weldall antwortet mit einem Link. Die Person öffnet ihn innerhalb von 15 Minuten und bestätigt oder lehnt die Aufrufe so ab, wie Weldall sie gespeichert hat. Eine bestätigte Freigabe läuft die angefragten Tage, höchstens `maxDays`, gerechnet ab der Anfrage, und ersetzt eine ältere Freigabe der Person für dieselbe Automation. Administratoren sehen aktive Freigaben unter **Connection leases** und können sie widerrufen.
+Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, die Anzahl der Tage und die Aufrufe. Weldall prüft jeden Aufruf gegen die Verbindung der Person und die Regeln des Providers für Freigaben (siehe [Wenn eine Freigabe angefragt wird](#wenn-eine-freigabe-angefragt-wird)) und antwortet mit einem Link. Die Person öffnet ihn innerhalb von 15 Minuten und bestätigt oder lehnt die Aufrufe so ab, wie Weldall sie gespeichert hat. Eine bestätigte Freigabe läuft die angefragten Tage, höchstens `maxDays`, gerechnet ab der Anfrage, und ersetzt eine ältere Freigabe der Person für dieselbe Automation. Administratoren sehen aktive Freigaben unter **Connection leases** und können sie widerrufen.
 
 Eine Freigabe ist `pending`, `active`, `expired` oder `revoked`. Eine abgelehnte Anfrage ist `revoked`.
 
-Jeder Aufruf besteht aus Methode, Adresse und Tageslimit je UTC-Tag. Eine Anfrage passt zu einem Aufruf, wenn die Herkunft gleich ist und der Pfad Segment für Segment passt; `*` steht für ein oder mehr Zeichen ohne `/` innerhalb eines Segments. Bei Microsoft 365 steht `*` für einen Teil der Adresse, etwa eine ID: Ein Teil, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt (dort ohne Rücksicht auf Groß- und Kleinschreibung), passt nicht zu diesem Aufruf, und der Proxy sucht beim nächsten Aufruf weiter. Andere Namen, die Microsoft als Funktion liest, können an der Stelle eines `*` stehen. Ein Name, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt, etwa eine Liste namens `Delta`, muss in der Adresse selbst stehen. Groß- und Kleinschreibung zählt. Die Adresse eines Aufrufs enthält keine Query.
+Jeder Aufruf besteht aus Methode, Adresse und Tageslimit je UTC-Tag. Eine Anfrage passt zu einem Aufruf, wenn die Herkunft gleich ist und der Pfad Segment für Segment passt; `*` steht für ein oder mehr Zeichen ohne `/` innerhalb eines Segments. Bei Microsoft 365 steht `*` für einen Teil der Adresse, etwa eine ID: Ein Teil, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt (dort ohne Rücksicht auf Groß- und Kleinschreibung), passt nicht zu diesem Aufruf, und der Proxy sucht beim nächsten Aufruf weiter. Andere Namen, die Microsoft als Funktion liest, können an der Stelle eines `*` stehen. Ein Name, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt, etwa eine Liste namens `Delta`, muss in der Adresse selbst stehen. Groß- und Kleinschreibung zählt. In einer Google-Adresse passen diese Teile ebenfalls nie zu einem `*`, und ein schreibender Aufruf darf `*` nur dort haben, wo sein Eintrag in der [Liste der schreibenden Aufrufe](#schreibende-aufrufe-für-google) es erlaubt. Die Adresse eines Aufrufs enthält keine Query.
 
 Ein lesender Aufruf (`GET`) nennt seine Queries in `queries`:
 
@@ -44,9 +44,101 @@ Ein lesender Aufruf (`GET`) nennt seine Queries in `queries`:
 - Eine Anfrage passt zu einem Eintrag, wenn jeder Name, den sie sendet, im Eintrag steht, jeder feste Name mit genau seinem Text vorkommt und kein Name doppelt ist. Eine Option mit dem Wert `null` kann jeden Wert tragen oder fehlen. Namen werden nach dem Prozent-Dekodieren genau verglichen; `expand` oder `$Expand` passen also nicht zu `$expand`, und `+` bleibt ein Plus. Der Proxy sendet die geprüften Namen und Werte, je prozentkodiert, nicht die Schreibweise des Aufrufers.
 - Die Automation kann genau lesen, was diese Aufrufe liefern; ohne `null`-Option nichts daneben. Ein `null` bei `$expand` oder `$select` reicht an verknüpfte Ressourcen und jede Eigenschaft, ein `null` bei `$filter` an die ganze Sammlung.
 
-Ein schreibender Aufruf hat keine Query und keine `queries`.
+Ein schreibender Aufruf hat keine Query und keine `queries`. Bei Microsoft 365 ist der eine schreibende Aufruf das Senden einer Mail, wie unten beschrieben. Bei Google muss ein schreibender Aufruf auf der [Liste der schreibenden Aufrufe](#schreibende-aufrufe-für-google) stehen, und sein Body muss zu einer Vorlage passen, die die Person bestätigt hat.
 
 Die Bestätigungsseite listet die Optionen unter jedem lesenden Aufruf. Eine Mail geht nur an die Empfänger, die die Person bestätigt hat, je eine einfache Adresse, und behält ihre Kopie in den gesendeten Elementen; Betreff und Text sendet die Automation, wie sie will. Der Proxy sendet eine Mail als `application/json` in UTF-8.
+
+## Schreibende Aufrufe für Google
+
+Eine Google-Freigabe erlaubt lesende Aufrufe (`GET`) an jeder Adresse, die die Verbindung erreicht, gebunden an ihre Adresse und ihre Queries wie oben. Ein schreibender Aufruf ist nur erlaubt, wenn Methode und Adresse zu einem Eintrag dieser Liste passen:
+
+- **Chat-Nachricht senden**: `POST https://chat.googleapis.com/v1/spaces/<space>/messages`. Der Body nimmt nur `text`. Erwähnungen werden abgelehnt (siehe unten).
+- **Werte in eine Tabelle schreiben**: `POST https://sheets.googleapis.com/v4/spreadsheets/<spreadsheet>/values:batchUpdate`. Der Body nimmt nur `valueInputOption` und `data`. `valueInputOption` muss `"RAW"` sein, damit ein Wert so gespeichert wird, wie er geschrieben ist, und nie zur Formel wird. Jedes `data[].range` ist fest. `data[].values` darf eine berechnete Liste sein.
+- **Kalendertermin anlegen**: `POST https://www.googleapis.com/calendar/v3/calendars/<calendar>/events`. Der Body darf beliebige Schlüssel haben. `attendees`, `eventType`, `outOfOfficeProperties` und `focusTimeProperties` müssen fest sein: Sie enthalten keine berechnete Stelle und dürfen fehlen.
+- **Kalendertermin löschen**: `DELETE https://www.googleapis.com/calendar/v3/calendars/<calendar>/events/<event>`. Kein Body. Der Termin darf berechnet sein: 1 bis 1024 ASCII-Buchstaben, Ziffern, `_` oder `-`.
+- **Mail in den Papierkorb verschieben**: `POST https://gmail.googleapis.com/gmail/v1/users/me/messages/<message>/trash`. Kein Body. Die Mail darf berechnet sein: 1 bis 64 ASCII-Buchstaben oder Ziffern.
+
+Space, Tabelle und Kalender stehen in der Adresse so, wie die Datei sie nennt; ein `*` dort wird abgelehnt, etwa mit `the space must be fixed in the file, not a placeholder.` Termin oder Mail sind entweder ausgeschrieben und erfüllen dann ihre Regel, oder sie enthalten ein `*`. Ein `*` dort steht für einen Wert, der bei jedem Lauf berechnet wird, und bei jedem Lauf muss der ganze Teil der Adresse die Regel erfüllen. Eine Anfrage, die sie nicht erfüllt, bekommt `The address does not fit the confirmed call.` Jeder andere Aufruf außer einem `GET` wird beim Anfragen der Freigabe mit `the call is not on the list of writes.` abgelehnt.
+
+Ein schreibender Aufruf nennt seine Body-Vorlagen in `bodies`. Eine Vorlage ist ein JSON-Objekt. Ein Text, der ein einzelner `${ … }`-Ausdruck ist, nur mit Leerzeichen davor oder danach, ist eine berechnete Stelle: Die Automation füllt sie bei jedem Lauf aus. Alles andere ist fest, auch ein Text mit weiteren Zeichen um den Ausdruck. Beim Anfragen muss jede Vorlage die Regeln des Eintrags einhalten: nur die Schlüssel, die der Eintrag erlaubt, die vorgeschriebenen Werte, keine berechnete Stelle, wo ein Wert fest sein muss. Ein schreibender Aufruf ohne `bodies` sendet keinen Body, und ein `DELETE` nimmt keine `bodies`.
+
+Der Body eines Laufs passt zu einer Vorlage, wenn:
+
+- er genau die Schlüssel der Vorlage hat, auf jeder Ebene;
+- jeder feste Wert dem der Vorlage gleicht, in Typ und Wert, und eine Liste so viele Elemente hat wie die der Vorlage, von denen jedes der Reihe nach passt;
+- jede berechnete Stelle einen Text, eine Zahl oder `true` oder `false` enthält, nie `null`, ein Objekt oder eine Liste. Nur wo der Eintrag eine Liste erlaubt, etwa bei `data[].values`, darf eine berechnete Stelle eine Liste von Zeilen enthalten, jede ein Wert oder eine Liste von Werten;
+- jede Zahl endlich ist: Eine Zahl, die zu groß zum Speichern ist, etwa `1e400`, wird abgelehnt.
+
+Der Body muss UTF-8-JSON sein. Der Proxy sendet den geprüften Wert als kompaktes JSON, nicht die Bytes, die der Dienst gesendet hat. Ein Body, der zu keiner Vorlage passt, oder jeder Body bei einem Aufruf ohne Vorlagen, bekommt `403` `lease_call_denied` mit `The body does not fit the confirmed template.`
+
+Eine Chat-Nachricht enthält keine Erwähnung: Ein Text, der `<users/` enthält (eine Person, mit `<users/all>` der ganze Space) oder Googles Tag-Form `<chat-user`, in beliebiger Groß- und Kleinschreibung, wird abgelehnt. Eine Vorlage mit Erwähnung wird beim Anfragen abgelehnt, ein Body eines Laufs mit Erwähnung bekommt `The body holds a mention.`
+
+Bei jedem Lauf entscheidet die Liste, wie sie heute ist. Ein schreibender Aufruf, der nicht mehr auf der Liste steht, bekommt `The lease allows a write that is no longer on the list.`, eine Vorlage, die die Regeln ihres Eintrags nicht mehr einhält, `The confirmed template no longer fits the list.` Jede dieser Ablehnungen ist `403` `lease_call_denied`.
+
+Die Bestätigungsseite beginnt jeden schreibenden Google-Aufruf mit dem, was er bewirkt:
+
+- Chat-Nachricht: „Everyone in this Chat space sees the message, posted under your name.“
+- Tabellenwerte: „Everyone with access to the spreadsheet sees the values, changed under your name. The run fills the range shown below. A range of one cell, or one without an end, grows from there: the run can overwrite everything below and to the right of it.“
+- Kalendertermin: „Everyone who can see this calendar sees the event. Guests listed below are invited, and Google may mail guests outside Google.“
+- Gelöschter Termin: „The event is deleted. If you organise it, it is cancelled for all its guests, and Google may tell them by mail.“
+- Mail in den Papierkorb: „The mail moves to your trash; only you see it.“
+
+Darunter stehen Adresse, Tageslimit, ein Link auf den Space oder die Tabelle und wofür ein `*` steht: „any event in this calendar“ oder „any mail you can open“. Dann folgt jede Vorlage, mit berechneten Stellen als `<computed>` markiert, oder als `<computed list>`, wo eine Liste erlaubt ist, und dem Hinweis, dass jede markierte Stelle bei jedem Lauf mit beliebigem Text, einer Zahl oder Ja/Nein ausgefüllt wird, während alles andere genau so gesendet wird, wie es dasteht. Eine Vorlage ohne berechnete Stelle lautet „Sends exactly this content.“ Eine Chat-Nachricht ergänzt „Mentions are refused.“
+
+Eine Anfrage mit einem Schreibaufruf in eine Tabelle und einer Chat-Nachricht sieht so aus:
+
+```json
+{
+  "connector": "google",
+  "connection": "my-google",
+  "automationId": "hr/offboarding",
+  "title": "Offboarding list and team message",
+  "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+  "days": 90,
+  "calls": [
+    {
+      "method": "POST",
+      "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfExampleSheet/values:batchUpdate",
+      "dailyLimit": 20,
+      "bodies": [
+        {
+          "valueInputOption": "RAW",
+          "data": [{ "range": "Offboarding!F2:F200", "values": "${ .flags }" }]
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "url": "https://chat.googleapis.com/v1/spaces/AAAAexample/messages",
+      "dailyLimit": 20,
+      "bodies": [{ "text": "${ .summary }" }]
+    }
+  ]
+}
+```
+
+Ein Lauf kann dann `"values": [["TRUE"], ["FALSE"]]` in den Bereich schreiben und `{ "text": "Two people leave this month." }` senden.
+
+## Wenn eine Freigabe angefragt wird
+
+Weldall prüft eine Anfrage in dieser Reihenfolge und antwortet mit der ersten Ablehnung:
+
+1. Die Form der Anfrage, die Anzahl der Aufrufe und ihre Tageslimits: `400` `invalid_request`.
+2. Der Connector: `404` `not_found`, wenn kein Connector den Key hat, `403` `connection_denied`, wenn die Person ihn nicht nutzen darf.
+3. `403` `leases_disabled`, wenn Freigaben für den Connector aus sind, sein Provider keine Regeln für Freigaben hat oder nicht genau ein aktiver Machine Client `weldall:automations` hat.
+4. Die Verbindung der Person beim Connector: `409` `no_connection`, wenn es keine gibt, `409` `connection_ambiguous`, wenn es mehrere gibt und die Anfrage in `connection` keine nennt.
+5. Die Queries jedes lesenden Aufrufs: `400` `invalid_request`.
+6. Jeder Aufruf der Reihe nach, zuerst gegen die Verbindung der Person, so wie der Proxy sie bei jedem Lauf prüft, dann gegen die Regeln des Providers für Freigaben.
+7. `400` `invalid_request`, wenn zwei Aufrufe nach der Normalisierung gleich sind.
+
+Eine Ablehnung in Schritt 6 behält ihren Code und Status und stellt ihrer `error_description` den Aufruf voran, gezählt ab 1, so wie die Anfrage ihn nennt: `Call 2 (POST https://chat.googleapis.com/v1/spaces/*/messages): the space must be fixed in the file, not a placeholder.` Ein Dienst behandelt dort diese Codes:
+
+- `400` `invalid_target`: Die Adresse ist keine gültige `https`-URL oder eine, die der Provider nicht bedient.
+- `400` `invalid_method`: Microsoft 365 erlaubt diese Methode an dieser Adresse für diese Verbindung nicht.
+- `400` `invalid_scopes`, `400` `grant_mismatch`: Die Berechtigungen der Verbindung passen nicht mehr zum Connector; die Person verbindet neu.
+- `403` `lease_call_denied`: Die Regeln für Freigaben lehnen den Aufruf ab.
+
+Für Microsoft 365 bleiben die Regeln für Freigaben, wie oben beschrieben. Da jeder Aufruf zuerst gegen die Verbindung geprüft wird, bekommt ein Aufruf, den die Verbindung nie ausführen könnte, den Code, den der Proxy beim Lauf geben würde, statt `lease_call_denied`: Ein `DELETE`, `permanentDelete`, das Verschieben von Mails, das Teilen eines Kalenders, das Weiterleiten ohne `Mail.Send` oder `Calendars.ReadWrite` und jeder schreibende Aufruf bei einem nur lesenden Connector bekommen `invalid_method`; eine Adresse außerhalb von Graph v1.0, ein Abonnement oder ein Batch bekommt `invalid_target`.
 
 ## Aufrufe über den Proxy
 
@@ -60,21 +152,22 @@ x-weldall-upstream-url: <Adresse mit Query>
 x-correlation-id: <runId>
 ```
 
-Die Freigabe nennt die Verbindung; `x-weldall-connection` wird nicht gelesen. Jede Antwort, die der Proxy selbst gibt, trägt `x-weldall-error` mit dem Code. Eine Antwort des Providers trägt ihn nie, auch wenn der Provider ihn sendet.
+Die Freigabe nennt die Verbindung; `x-weldall-connection` wird nicht gelesen. Außer der Autorisierung des Providers trägt ein Aufruf mit Freigabe nur den `accept`-Header der Anfrage und, wenn er einen Body hat, `content-type: application/json`; kein anderer Header der Anfrage erreicht den Provider. Jede Antwort, die der Proxy selbst gibt, trägt `x-weldall-error` mit dem Code. Eine Antwort des Providers trägt ihn nie, auch wenn der Provider ihn sendet.
 
-| `x-weldall-error`                             | Status | Bedeutung                                                      |
-| --------------------------------------------- | ------ | -------------------------------------------------------------- |
-| `lease_revoked`, `lease_expired`              | 403    | Die Freigabe gilt nicht mehr.                                  |
-| `lease_hash_mismatch`                         | 409    | Die Datei weicht von der bestätigten ab.                       |
-| `leases_disabled`, `connection_denied`        | 403    | Freigaben sind aus oder die Verbindung ist nicht verfügbar.    |
-| `reconnect_required`                          | 409    | Die Person muss die Verbindung neu verbinden.                  |
-| `lease_call_denied`, `lease_recipient_denied` | 403    | Die Freigabe erlaubt diesen Aufruf oder Empfänger nicht.       |
-| `lease_limit_reached`, `rate_limit`           | 429    | Ein Tages- oder Minutenlimit ist erreicht.                     |
-| `refresh_failed`                              | 502    | Weldall konnte das Token der Person nicht erneuern.            |
-| `connection_unavailable`, `conflict`          | 409    | Ein anderer Aufruf erneuert oder ändert gerade die Verbindung. |
-| `connector_unavailable`                       | 503    | Weldall konnte den Aufruf nicht abschließen.                   |
+| `x-weldall-error`                                                      | Status | Bedeutung                                                                                                          |
+| ---------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| `lease_revoked`, `lease_expired`                                       | 403    | Die Freigabe gilt nicht mehr.                                                                                      |
+| `lease_hash_mismatch`                                                  | 409    | Die Datei weicht von der bestätigten ab.                                                                           |
+| `leases_disabled`, `connection_denied`                                 | 403    | Freigaben sind aus oder die Verbindung ist nicht verfügbar.                                                        |
+| `reconnect_required`                                                   | 409    | Die Person muss die Verbindung neu verbinden.                                                                      |
+| `lease_call_denied`, `lease_recipient_denied`                          | 403    | Die Freigabe erlaubt diesen Aufruf oder Empfänger nicht.                                                           |
+| `lease_limit_reached`, `rate_limit`                                    | 429    | Ein Tages- oder Minutenlimit ist erreicht.                                                                         |
+| `refresh_failed`                                                       | 502    | Weldall konnte das Token der Person nicht erneuern.                                                                |
+| `connection_unavailable`, `conflict`                                   | 409    | Ein anderer Aufruf erneuert oder ändert gerade die Verbindung.                                                     |
+| `connector_unavailable`                                                | 503    | Weldall konnte den Aufruf nicht abschließen.                                                                       |
+| `invalid_target`, `invalid_method`, `invalid_scopes`, `grant_mismatch` | 400    | Die Verbindung erlaubt diese Adresse oder Methode nicht, oder ihre Berechtigungen passen nicht mehr zum Connector. |
 
-`rate_limit` trägt `Retry-After` mit den Sekunden, die in der Minute der Verbindung noch bleiben. `connection_unavailable`, `conflict` und `refresh_failed` kommen, bevor der Aufruf Weldall verlässt: Ein lesender Aufruf darf wiederholt werden, und ein abgelehnter schreibender Aufruf wurde nicht gesendet. Ein 503 `connector_unavailable` kann auch kommen, nachdem Microsoft den Aufruf angenommen hat, ebenso 502 `redirect_denied` und 413 `too_large`: Ein lesender Aufruf darf wiederholt werden, ein schreibender gilt als möglicherweise gesendet.
+`rate_limit` trägt `Retry-After` mit den Sekunden, die in der Minute der Verbindung noch bleiben. `connection_unavailable`, `conflict` und `refresh_failed` kommen, bevor der Aufruf Weldall verlässt: Ein lesender Aufruf darf wiederholt werden, und ein abgelehnter schreibender Aufruf wurde nicht gesendet. Ein 503 `connector_unavailable` kann auch kommen, nachdem der Provider den Aufruf angenommen hat, ebenso 502 `redirect_denied` und 413 `too_large`: Ein lesender Aufruf darf wiederholt werden, ein schreibender gilt als möglicherweise gesendet.
 
 ## Abfrage des Dienstes
 

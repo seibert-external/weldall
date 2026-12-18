@@ -68,6 +68,8 @@ weldall request --connection my-google \
   'https://tasks.googleapis.com/tasks/v1/lists/<list-id>/tasks?showCompleted=false&showAssigned=true'
 ```
 
+An automation can use a person's Google connection for the calls the person confirmed: reads, and writes from a reviewed list. See [Connection leases](../connection-leases/#writes-for-google).
+
 To remove it, run `weldall connections disconnect my-google`. Weldall attempts to revoke access at Google and removes the stored connection. If revocation cannot be confirmed, the CLI asks you to finish in your Google account settings.
 
 ## Set up Atlassian Cloud

@@ -68,6 +68,8 @@ weldall request --connection my-google \
   'https://tasks.googleapis.com/tasks/v1/lists/<list-id>/tasks?showCompleted=false&showAssigned=true'
 ```
 
+Eine Automation kann die Google-Verbindung einer Person für die Aufrufe nutzen, die die Person bestätigt hat: lesende Aufrufe und schreibende aus einer geprüften Liste. Siehe [Verbindungsfreigaben](../connection-leases/#schreibende-aufrufe-für-google).
+
 Mit `weldall connections disconnect my-google` entfernst du sie wieder. Weldall versucht, den Zugriff bei Google zu widerrufen, und löscht die gespeicherte Verbindung. Lässt sich der Widerruf nicht bestätigen, bittet dich die CLI, ihn in deinen Google-Kontoeinstellungen abzuschließen.
 
 ## Atlassian Cloud einrichten
