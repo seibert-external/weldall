@@ -253,17 +253,22 @@ describe("onboarding state", () => {
     expect(state.missingProviders.map((p) => p.type)).toEqual(["microsoft", "google"]);
   });
 
-  it("gives an administrator the client ID of a Google connector behind a relay", async () => {
+  it("gives an administrator the client ID only of a Google connector behind a relay", async () => {
     await addGoogle({ redirectUri: "https://relay.example.com/oauth/google/callback" });
     const state = await onboardingState(admin);
     expect(state.connectors[0]!.googleTrustClientId).toBe("relay.apps.googleusercontent.com");
     expect((await onboardingState(member)).connectors[0]!.googleTrustClientId).toBeUndefined();
-  });
-
-  it("gives no client ID for a Google connector with its own redirect", async () => {
-    await addGoogle({});
-    const state = await onboardingState(admin);
-    expect(state.connectors[0]!.googleTrustClientId).toBeUndefined();
+    await db.connector.update({
+      where: { key: `${prefix}-google` },
+      data: {
+        providerConfig: {
+          clientId: "relay.apps.googleusercontent.com",
+          allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+          defaultScopes: [],
+        },
+      },
+    });
+    expect((await onboardingState(admin)).connectors[0]!.googleTrustClientId).toBeUndefined();
   });
 
   it("shows a non-administrator nothing of the setup", async () => {

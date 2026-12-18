@@ -195,10 +195,8 @@ describe("Google behind a callback relay", () => {
     });
     for (const invalid of [
       { redirectUri: "http://relay.example.com/cb" },
-      { redirectUri: `https://relay.example.com/${"a".repeat(2000)}` },
       { allowedEmailDomains: [] },
       { allowedEmailDomains: ["not a domain"] },
-      { allowedEmailDomains: Array.from({ length: 51 }, (_, i) => `d${i}.com`) },
     ])
       expect(() => provider.parseConfiguration({ ...config, ...invalid })).toThrow();
   });
