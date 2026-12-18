@@ -259,6 +259,7 @@ function validateGoogleConfiguration(value: unknown) {
       "bigquery.readonly",
       "bigquery.insertdata",
       "bigquery",
+      "drive.file",
       "drive.readonly",
       "spreadsheets",
       "documents",
