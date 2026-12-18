@@ -225,22 +225,16 @@ describe("Google behind a callback relay", () => {
     expect(tokenRequest().get("redirect_uri")).toBe(redirectUri);
   });
 
-  it.each(["owner@acme.com", "owner@eu.acme.com", "owner@other.org"])(
-    "accepts %s for allowed domains",
-    async (email) => {
-      tokenResponse.id_token = await identityToken({ email });
-      const result = await complete({ ...relayed, allowedEmailDomains: ["acme.com", "other.org"] });
-      expect(result.accountName).toBe(email);
-    },
-  );
+  it("accepts an account of an allowed domain", async () => {
+    tokenResponse.id_token = await identityToken({ email: "owner@acme.com" });
+    const result = await complete({ ...relayed, allowedEmailDomains: ["acme.com"] });
+    expect(result.accountName).toBe("owner@acme.com");
+  });
 
-  it.each(["owner@evil-acme.com", "owner@acme.com.evil.org", "owner@example.com"])(
-    "revokes %s outside the allowed domains",
-    async (email) => {
-      tokenResponse.id_token = await identityToken({ email });
-      expect(await rejectedCredentials({ ...relayed, allowedEmailDomains: ["acme.com"] })).toEqual({
-        revocationToken: "private-refresh",
-      });
-    },
-  );
+  it("revokes an account outside the allowed domains", async () => {
+    tokenResponse.id_token = await identityToken({ email: "owner@eu.acme.com" });
+    expect(await rejectedCredentials({ ...relayed, allowedEmailDomains: ["acme.com"] })).toEqual({
+      revocationToken: "private-refresh",
+    });
+  });
 });

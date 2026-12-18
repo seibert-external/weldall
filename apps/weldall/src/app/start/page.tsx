@@ -288,7 +288,8 @@ function SystemStatus({ connector }: { connector: OnboardingState["connectors"][
       </div>
     );
   }
-  if (connector.googleTrustClientId) {
+  // Like the Atlassian allowlist, a connector in use shows the app is already trusted.
+  if (connector.googleTrustClientId && !connector.inUse) {
     return (
       <div className="start-system-detail">
         <span className="start-system-note">
