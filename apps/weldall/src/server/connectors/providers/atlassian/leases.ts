@@ -30,7 +30,7 @@ const storagePage = (body: Record<string, unknown>) =>
 
 const watchers = "Watchers of the issue are notified.";
 const refused = "A text that mentions someone is refused.";
-const anyIssue = "any issue you can see";
+const anyIssue = "any issue you can see whose key fits the address";
 
 // `update` sets what `fields` sets, the assignee and a comment included, in any spelling of a
 // person: it stays fixed as a whole.

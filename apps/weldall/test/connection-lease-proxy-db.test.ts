@@ -1059,7 +1059,9 @@ describe("Atlassian writes", () => {
       { label: "Site", value: `Example (${cloud1})` },
       { label: "Site URL", value: "https://example.atlassian.net" },
     ]);
-    expect(lease.calls[0]!.description).toMatchObject({ any: "any issue you can see" });
+    expect(lease.calls[0]!.description).toMatchObject({
+      any: "any issue you can see whose key fits the address",
+    });
     await activate(id);
     const posted = await call({
       lease: id,
