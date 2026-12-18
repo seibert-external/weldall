@@ -125,6 +125,8 @@ export async function requestLease({
   input: LeaseRequest;
 }) {
   const { connections } = input;
+  // A group holds one lease row per connection at a connector: a second entry for the same
+  // connector would be a second lease on the same connection.
   if (new Set(connections.map(({ connector }) => connector)).size !== connections.length)
     throw new ConnectorError("invalid_request", "A request names each connector once.");
   const machines = await db.machineAllowedScope.findMany({

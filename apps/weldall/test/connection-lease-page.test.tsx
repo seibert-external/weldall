@@ -120,6 +120,8 @@ describe("connection lease confirmation page", () => {
       expect(html).toContain(text);
     expect(html).not.toContain("Sends exactly this content.");
     expect(html).not.toContain("of your connections");
+    expect(html).not.toContain("connections,");
+    expect(html).not.toContain("<h2");
   });
 
   it.each([
@@ -243,48 +245,102 @@ describe("connection lease confirmation page", () => {
       expect(await read()).toContain(sentence);
     });
 
-    it("shows a group as one section per connection under one sentence, with one Confirm", async () => {
-      const jiraUrl =
-        "https://api.atlassian.com/ex/jira/11111111-2222-3333-4444-555555555555/rest/api/3/search/jql";
-      const jira = {
-        connector: "Jira and Confluence",
-        account: "anna@example.com",
-        details: [{ label: "Site", value: "Example (11111111-2222)" }],
-        calls: [
-          {
-            method: "GET",
-            url: jiraUrl,
-            dailyLimit: 300,
-            queries: [{ jql: "project = OPS", fields: "summary" }],
-            description: {},
-          },
-        ],
-      };
-      const space = { ...google, account: "anna.chat@example.com", calls: [chat] };
+    const jiraUrl =
+      "https://api.atlassian.com/ex/jira/11111111-2222-3333-4444-555555555555/rest/api/3/search/jql";
+    const jiraRead = {
+      method: "GET",
+      url: jiraUrl,
+      dailyLimit: 300,
+      queries: [{ jql: "project = OPS", fields: "summary" }],
+      description: {},
+    };
+    const jira = {
+      connector: "Jira and Confluence",
+      account: "anna@example.com",
+      details: [{ label: "Site", value: "Example (11111111-2222)" }],
+      calls: [jiraRead],
+    };
+    const space = { ...google, account: "anna.chat@example.com", calls: [chat] };
+    const until = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+      new Date(lease.expiresAt),
+    );
+    const readNote = "A read call is held to its address";
+    const inOrder = (text: string, shown: string[]) => {
+      const at = shown.map((part) => text.indexOf(part));
+      expect(at).not.toContain(-1);
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+    };
+
+    it("shows a group as one section per connection, each with its heading and notes, and counts the calls", async () => {
       show({ ...lease, parts: [jira, space] });
-      const until = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
-        new Date(lease.expiresAt),
-      );
       const text = await read();
-      const order = [
+      inOrder(text, [
         "Confirm a connection lease",
         lease.title,
-        "This automation uses 2 of your connections. Confirm allows all of them together; Decline allows none of them.",
+        "This automation uses 2 of your connections and may make 1 read call and 1 write call a run. Confirm allows all of them together; Decline allows none of them.",
+        "Jira and Confluence",
         `The automation may use your account anna@example.com at Jira and Confluence for these calls until ${until}.`,
         "Site: Example (11111111-2222)",
         `GET ${jiraUrl}`,
         "Options: jql = project = OPS; fields = summary",
+        readNote,
+        "Google Automation",
         `The automation may use your account anna.chat@example.com at Google Automation for these calls until ${until}.`,
         chat.description.about!,
         `POST ${chatUrl}`,
-        "A read call is held to its address",
-      ].map((shown) => text.indexOf(shown));
-      expect(order).not.toContain(-1);
-      expect(order).toEqual([...order].sort((a, b) => a - b));
+        "2 connections, 1 read call, 1 write call.",
+      ]);
+      // The read note belongs to Jira's section, not after the last one.
+      expect(text.lastIndexOf(readNote)).toBeLessThan(text.indexOf("Google Automation"));
       const html = await render();
+      expect(html.match(/<h2/g)).toHaveLength(2);
       expect(html.match(/<button/g)).toHaveLength(2);
-      expect(text.indexOf("Decline")).toBeLessThan(text.lastIndexOf("Confirm"));
-      expect(text.lastIndexOf("Confirm")).toBeGreaterThan(order.at(-1)!);
+      expect(text.lastIndexOf("Decline")).toBeGreaterThan(
+        text.indexOf("2 connections, 1 read call, 1 write call."),
+      );
+    });
+
+    it.each([
+      [
+        "no writes",
+        [jira, { ...jira, connector: "Jira Second", calls: [{ ...jiraRead, url: `${jiraUrl}x` }] }],
+        "may make 2 read calls and no write calls a run.",
+        "2 connections, 2 read calls, no write calls.",
+      ],
+      [
+        "no reads",
+        [space, { ...space, connector: "Google Second", calls: [sheet, remove] }],
+        "may make no read calls and 3 write calls a run.",
+        "2 connections, no read calls, 3 write calls.",
+      ],
+    ])("counts a group with %s", async (_label, parts, sentence, short) => {
+      show({ ...lease, parts });
+      const text = await read();
+      expect(text).toContain(`This automation uses 2 of your connections and ${sentence}`);
+      expect(text).toContain(short);
+    });
+
+    it("keeps Microsoft's note on * in the Microsoft section of a group", async () => {
+      const microsoft = {
+        connector: "Microsoft 365 Automation",
+        account: "anna@example.com",
+        details: [],
+        calls: [{ ...lease.calls[0]!, url: `${lease.calls[0]!.url}/*` }],
+      };
+      const events = {
+        ...space,
+        calls: [{ ...call("GET", `${sheetUrl.split("/values")[0]}/values/*`), queries: [{}] }],
+      };
+      show({ ...lease, parts: [events, microsoft] });
+      const text = await read();
+      const general =
+        "* stands for one part of the address, such as an ID: any one the automation computes.";
+      const ofMicrosoft = "It never stands for delta";
+      const heading = text.indexOf("Microsoft 365 Automation");
+      expect(text.indexOf(general)).toBeLessThan(heading);
+      expect(text.indexOf(general)).toBe(text.lastIndexOf(general));
+      expect(text.indexOf(ofMicrosoft)).toBeGreaterThan(heading);
+      expect(text.indexOf(ofMicrosoft)).toBe(text.lastIndexOf(ofMicrosoft));
     });
 
     it("names the connection's details under the account", async () => {

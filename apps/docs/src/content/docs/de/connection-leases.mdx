@@ -173,7 +173,7 @@ Eine Automation, die mehr als eine Verbindung nutzt, etwa eine, die neue Jira-Ti
 
 Weldall speichert je Verbindung eine Freigabe, und die Freigaben einer Anfrage bilden eine Gruppe. Die `id` der Antwort ist die der Gruppe, und die `confirmUrl` nennt sie. `days` wird auf das kleinste `maxDays` der beteiligten Connectors gekürzt. Die Bestätigungsseite zeigt jede Verbindung mit ihrem Konto und ihren Aufrufen und fragt einmal: Bestätigen erlaubt alle zusammen, Ablehnen keine. Wer eine Freigabe der Gruppe widerruft, über ihre eigene ID oder die der Gruppe, widerruft die ganze Gruppe, auch als Administrator. Das Bestätigen einer Gruppe ersetzt die älteren Freigaben der Person für dieselbe Automation an jedem Connector, auch an einem, den die Gruppe nicht mehr nutzt.
 
-`weldall connections leases` listet eine Zeile je Freigabe, jede mit ihrer `groupId`. Die Abfrage des Dienstes nennt je Verbindung eine Freigabe, und eine Freigabe gilt nur an der Route ihres eigenen Connectors. Wird eine Verbindung gelöscht, geht ihre Freigabe mit, und die übrigen Freigaben der Gruppe bleiben; die ID der Gruppe findet sie weiter.
+`weldall connections leases` listet eine Zeile je Freigabe mit ID, Titel, Status und Ablauf; mit `--json` trägt jede Freigabe auch ihre `groupId`. Die Abfrage des Dienstes nennt je Verbindung eine Freigabe, und eine Freigabe gilt nur an der Route ihres eigenen Connectors. Wird eine Verbindung gelöscht, geht ihre Freigabe mit, und die übrigen Freigaben der Gruppe bleiben; die ID der Gruppe findet sie weiter.
 
 ```json
 {

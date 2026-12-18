@@ -161,6 +161,48 @@ function CallList({ calls }: { calls: Call[] }) {
   );
 }
 
+/** What the calls of one connection allow beyond what each call shows. */
+function CallNotes({ calls }: { calls: Call[] }) {
+  const free = calls.some((call) =>
+    call.queries?.some((query) => Object.values(query).includes(null)),
+  );
+  return (
+    <>
+      {/* A provider with describeCall gives a read an empty description, and the page its sentence on *. */}
+      {calls.some(
+        (call) => call.url.includes("*") && call.description && !call.description.any,
+      ) && (
+        <Text as="p" color="secondary">
+          * stands for one part of the address, such as an ID: any one the automation computes.
+        </Text>
+      )}
+      {calls.some((call) => call.url.includes("*") && !call.description) && (
+        <Text as="p" color="secondary">
+          * stands for one part of the address, such as an ID. It never stands for delta or for a
+          part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads
+          as a function can stand there.
+        </Text>
+      )}
+      {calls.some((call) => call.method === "GET") && (
+        <Text as="p" color="secondary">
+          A read call is held to its address and the options listed under it. The automation can
+          read exactly what these calls return{free ? "." : " and nothing next to it."}
+          {free && " An option listed with any value can carry any value or be left out."}
+        </Text>
+      )}
+      {calls.some((call) => call.recipients) && (
+        <Text as="p" color="secondary">
+          Subject and text of a mail are whatever the automation sends.
+        </Text>
+      )}
+    </>
+  );
+}
+
+/** "no write calls", "1 write call", "3 write calls". */
+const count = (n: number, noun: string) =>
+  n === 0 ? `no ${noun}s` : `${n} ${noun}${n === 1 ? "" : "s"}`;
+
 /** Lets the owner confirm or decline exactly the calls Weldall stored for an automation. */
 export function LeaseForm({ id }: { id: string }) {
   const url = `/api/connectors/leases/${encodeURIComponent(id)}`;
@@ -221,78 +263,54 @@ export function LeaseForm({ id }: { id: string }) {
         </Text>
       </VStack>
     );
-  const calls = lease.parts.flatMap((part) => part.calls);
-  const free = calls.some((call) =>
-    call.queries?.some((query) => Object.values(query).includes(null)),
-  );
   const until = dateFormatter.format(new Date(lease.expiresAt));
-  const account = (part: (typeof lease.parts)[number]) => (
-    <>
-      <Text as="p">
-        The automation may use your account {part.account} at {part.connector} for these calls until{" "}
-        {until}.
-      </Text>
-      {part.details.map(({ label, value }) => (
-        <Text key={label} as="p" color="secondary" className="break-all">
-          {label}: {value}
-        </Text>
-      ))}
-    </>
-  );
-  const [single] = lease.parts.length === 1 ? lease.parts : [];
+  const group = lease.parts.length > 1;
+  const calls = lease.parts.flatMap((part) => part.calls);
+  const reads = count(calls.filter((call) => call.method === "GET").length, "read call");
+  const writes = count(calls.filter((call) => call.method !== "GET").length, "write call");
   return (
     <VStack gap={5} hAlign="stretch">
       <VStack gap={2} hAlign="stretch">
         <Heading level={1}>Confirm a connection lease</Heading>
         {about}
-        {single ? (
-          account(single)
-        ) : (
+        {/* Weldall's own count: the title above is the automation author's words. */}
+        {group && (
           <Text as="p">
-            This automation uses {lease.parts.length} of your connections. Confirm allows all of
-            them together; Decline allows none of them.
+            This automation uses {lease.parts.length} of your connections and may make {reads} and{" "}
+            {writes} a run. Confirm allows all of them together; Decline allows none of them.
           </Text>
         )}
       </VStack>
-      {single ? (
-        <CallList calls={single.calls} />
-      ) : (
-        lease.parts.map((part, index) => (
-          <VStack key={index} gap={2} hAlign="stretch">
-            {account(part)}
+      {lease.parts.map((part, index) => (
+        <section
+          key={index}
+          className={group ? "border-t-2 border-[var(--color-border)] pt-6" : undefined}
+        >
+          <VStack gap={5} hAlign="stretch">
+            <VStack gap={2} hAlign="stretch">
+              {group && <Heading level={2}>{part.connector}</Heading>}
+              <Text as="p">
+                The automation may use your account {part.account} at {part.connector} for these
+                calls until {until}.
+              </Text>
+              {part.details.map(({ label, value }) => (
+                <Text key={label} as="p" color="secondary" className="break-all">
+                  {label}: {value}
+                </Text>
+              ))}
+            </VStack>
             <CallList calls={part.calls} />
+            <CallNotes calls={part.calls} />
           </VStack>
-        ))
-      )}
-      {/* A provider with describeCall gives a read an empty description, and the page its sentence on *. */}
-      {calls.some(
-        (call) => call.url.includes("*") && call.description && !call.description.any,
-      ) && (
-        <Text as="p" color="secondary">
-          * stands for one part of the address, such as an ID: any one the automation computes.
-        </Text>
-      )}
-      {calls.some((call) => call.url.includes("*") && !call.description) && (
-        <Text as="p" color="secondary">
-          * stands for one part of the address, such as an ID. It never stands for delta or for a
-          part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads
-          as a function can stand there.
-        </Text>
-      )}
-      {calls.some((call) => call.method === "GET") && (
-        <Text as="p" color="secondary">
-          A read call is held to its address and the options listed under it. The automation can
-          read exactly what these calls return{free ? "." : " and nothing next to it."}
-          {free && " An option listed with any value can carry any value or be left out."}
-        </Text>
-      )}
-      {calls.some((call) => call.recipients) && (
-        <Text as="p" color="secondary">
-          Subject and text of a mail are whatever the automation sends.
-        </Text>
-      )}
+        </section>
+      ))}
       {decide.error && (
         <Banner status="error" title="Cannot continue" description={decide.error.message} />
+      )}
+      {group && (
+        <Text as="p">
+          {lease.parts.length} connections, {reads}, {writes}.
+        </Text>
       )}
       <HStack gap={2} hAlign="end">
         <Button
