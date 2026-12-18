@@ -16,7 +16,67 @@ export type StoredLeaseCall = {
   recipients?: string[];
   /** A GET fits one of these; `{}` is a call without a query. */
   queries?: LeaseQuery[];
+  /** A write's body fits one of these templates, as the owner confirmed them. */
+  bodies?: Record<string, unknown>[];
 };
+
+/**
+ * One plain ASCII mail address: a page shows the string and the provider parses it, and only such
+ * an address reads the same to both. toLowerCase maps some non-ASCII characters onto ASCII, such
+ * as the Kelvin sign onto k.
+ */
+export const isPlainAddress = (address: unknown): address is string =>
+  typeof address === "string" &&
+  address.length <= 254 &&
+  /^[^\s<>,;@\x00-\x1f\x7f]+@[^\s<>,;@\x00-\x1f\x7f]+$/.test(address) &&
+  /^[\x00-\x7f]*$/.test(address);
+
+/** A free place: a template string that is a single expression, as the automation format writes it. */
+export const SLOT = /^\s*\$\{(.+)\}\s*$/;
+
+// JSON.parse reads 1e400 as Infinity, which JSON.stringify would forward as null.
+const isValue = (value: unknown) =>
+  typeof value === "string" || typeof value === "boolean" || Number.isFinite(value);
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function fits(template: unknown, value: unknown, path: string, lists: readonly string[]): boolean {
+  if (typeof template === "string" && SLOT.test(template))
+    return (
+      isValue(value) ||
+      // Two levels at most: the rows and cells of a table.
+      (lists.includes(path) &&
+        Array.isArray(value) &&
+        value.every((item) => isValue(item) || (Array.isArray(item) && item.every(isValue))))
+    );
+  if (Array.isArray(template))
+    return (
+      Array.isArray(value) &&
+      value.length === template.length &&
+      template.every((item, index) => fits(item, value[index], `${path}[]`, lists))
+    );
+  if (isObject(template)) {
+    if (!isObject(value)) return false;
+    // Own keys only: `in` would see the prototype, and JSON.parse makes `__proto__` an own key.
+    const keys = Object.keys(template);
+    const have = Object.keys(value);
+    return (
+      have.length === keys.length &&
+      have.every((key) => Object.hasOwn(template, key)) &&
+      keys.every((key) => fits(template[key], value[key], path ? `${path}.${key}` : key, lists))
+    );
+  }
+  return template === value;
+}
+
+/** True when the body fits one of the templates; `lists` are paths at which a free place may hold a list. */
+export function fitsLeaseBody(
+  templates: unknown[],
+  body: unknown,
+  lists: readonly string[] = [],
+): boolean {
+  return templates.some((template) => fits(template, body, "", lists));
+}
 
 /**
  * The rule for text that a person confirms: control characters, line and paragraph separators, and
@@ -132,8 +192,8 @@ function matchesSegment(pattern: string, segment: string) {
   return segment.length - last.length >= at + 1 && segment.endsWith(last);
 }
 
-// Microsoft Graph, the one provider with leases, reads these in an ID position as the whole
-// collection or as a cast of it (graph. is the alias of the namespace).
+// Graph reads these in an ID position as the whole collection or as a cast of it (graph. is the
+// alias of the namespace).
 const notAnId = /^(\$|delta(\(|$)|(microsoft\.)?graph\.)/i;
 
 /** Returns the index of the first call that allows the request, or -1. Only GET may carry a query. */
