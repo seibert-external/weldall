@@ -135,6 +135,16 @@ describe("leaseRules prepareCall", () => {
     });
   });
 
+  it("holds a fixed path whatever shape the template gives it", () => {
+    for (const data of [{ range: "${ .r }", values: "${ .flags }" }, "${ .d }"])
+      expect(
+        refusal(() =>
+          rules.prepareCall(call("POST", sheetAt, [{ valueInputOption: "RAW", data }])),
+        ),
+      ).toBe("lease_call_denied 403: data[].range must be fixed in the file, not a placeholder.");
+    expect(rules.prepareCall(call("POST", sheetAt, [sheet])).bodies).toEqual([sheet]);
+  });
+
   it("refuses what is not on the list", () => {
     expect(
       refusal(() =>

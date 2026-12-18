@@ -1,3 +1,4 @@
+import { isPlainAddress } from "../../core/lease-calls";
 import type { LeasePolicy } from "../../core/lease-policy";
 
 /** The fixed space or spreadsheet: the segment after `/v1/spaces/` or `/v4/spreadsheets/`. */
@@ -10,6 +11,21 @@ const hasMention = (value: unknown): boolean =>
   typeof value === "string"
     ? mention.test(value)
     : typeof value === "object" && value !== null && Object.values(value).some(hasMention);
+
+/** The page shows each guest as text: only one plain address reads as the guest Google invites. */
+function checkGuests(attendees: unknown) {
+  if (attendees === undefined) return undefined;
+  if (!Array.isArray(attendees)) return "attendees is a list of guests.";
+  for (const guest of attendees) {
+    if (typeof guest !== "object" || guest === null || !isPlainAddress(guest.email))
+      return "each attendees[].email must be one plain ASCII mail address.";
+    const extra = Object.keys(guest).find(
+      (key) => !["email", "displayName", "optional"].includes(key),
+    );
+    if (extra !== undefined) return `an attendee does not take ${JSON.stringify(extra)}.`;
+  }
+  return undefined;
+}
 
 /** The Google writes a person can confirm for an automation. */
 export const googleLeasePolicy: LeasePolicy = {
@@ -41,10 +57,24 @@ export const googleLeasePolicy: LeasePolicy = {
     {
       method: "POST",
       url: "https://www.googleapis.com/calendar/v3/calendars/{fixed}/events",
-      // Attendees get an invitation, so they stand in the file like mail recipients. An
-      // out-of-office or focus-time event declines other meetings and so reaches their organisers;
-      // its properties decide whether it does.
-      fixed: ["attendees", "eventType", "outOfOfficeProperties", "focusTimeProperties"],
+      // No eventType: an absence event declines other people's meetings. A list of what is
+      // allowed needs no knowledge of a second spelling.
+      keys: [
+        "summary",
+        "description",
+        "location",
+        "start",
+        "end",
+        "attendees",
+        "reminders",
+        "transparency",
+        "visibility",
+        "colorId",
+        "recurrence",
+      ],
+      // Attendees get an invitation, so they stand in the file like mail recipients.
+      fixed: ["attendees"],
+      check: ({ attendees }) => checkGuests(attendees),
       about:
         "Everyone who can see this calendar sees the event. Guests listed below are invited, and Google may mail guests outside Google.",
     },

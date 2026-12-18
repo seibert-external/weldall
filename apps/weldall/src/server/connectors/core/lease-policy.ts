@@ -22,6 +22,8 @@ export type LeaseWrite = {
    */
   keys?: readonly string[];
   mentions?: true;
+  /** A further rule of this entry for each template when a lease is requested: why it is refused. */
+  check?: (template: Record<string, unknown>) => string | undefined;
   /** For the confirmation page: who sees the write, what `*` means, a link to the fixed target. */
   about: string;
   any?: string;
@@ -33,7 +35,10 @@ type LeaseRules = NonNullable<ConnectorProvider["leases"]>;
 
 const denied = (message: string) => new ConnectorError("lease_call_denied", message, 403);
 
-/** The values at a path such as `data[].range`; none when a step is missing. */
+/**
+ * The values at a path such as `data[].range`; none when a step is missing. At a `[]` step a value
+ * that is not a list is the one element, so a rule holds whatever shape the template has.
+ */
 function valuesAt(value: unknown, path: string): unknown[] {
   return path.split(".").reduce<unknown[]>(
     (found, key) => {
@@ -42,7 +47,7 @@ function valuesAt(value: unknown, path: string): unknown[] {
       return found.flatMap((item) => {
         if (typeof item !== "object" || item === null || !Object.hasOwn(item, name)) return [];
         const next = (item as Record<string, unknown>)[name];
-        return list ? (Array.isArray(next) ? next : []) : [next];
+        return list && Array.isArray(next) ? next : [next];
       });
     },
     [value],
@@ -66,9 +71,19 @@ function templateProblem(write: LeaseWrite, template: unknown) {
     if (found.length === 0 || found.some((item) => item !== value))
       return `the body must set ${path} to ${JSON.stringify(value)}.`;
   }
-  for (const path of write.fixed ?? [])
-    if (valuesAt(template, path).some(hasFreePlace))
+  for (const path of write.fixed ?? []) {
+    const steps = path.split(".");
+    // A free place at `data` would compute `data[].range` too.
+    const above = steps
+      .slice(0, -1)
+      .some((_, index) =>
+        valuesAt(template, steps.slice(0, index + 1).join(".")).some(
+          (value) => typeof value === "string" && SLOT.test(value),
+        ),
+      );
+    if (above || valuesAt(template, path).some(hasFreePlace))
       return `${path} must be fixed in the file, not a placeholder.`;
+  }
   return undefined;
 }
 
@@ -112,6 +127,8 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
         if (problem) throw denied(problem);
         // A mention in the template would fail every run, so the owner never confirms one.
         if (write.mentions && hasMention(body)) throw denied("The body holds a mention.");
+        const refusal = write.check?.(body as Record<string, unknown>);
+        if (refusal) throw denied(refusal);
       }
       return {
         method,
@@ -123,7 +140,8 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
 
     authorizeRequest({ call, method, body, upstreamUrl }) {
       if (method === "GET") return undefined;
-      // The list as it is today decides: a write taken off it or made stricter applies at once.
+      // The list as it is today decides, for leases already confirmed too: an entry made stricter
+      // narrows them, an entry made looser widens them.
       const write = find(method, call.url);
       if (!write) throw denied("The lease allows a write that is no longer on the list.");
       if (call.bodies?.some((template) => templateProblem(write, template)))

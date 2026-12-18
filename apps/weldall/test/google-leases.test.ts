@@ -123,23 +123,64 @@ describe("Google lease list", () => {
     ).toBe("lease_call_denied 403: data[].range must be fixed in the file, not a placeholder.");
   });
 
-  it("holds event attendees and type fixed and allows an event without attendees", () => {
+  it("holds the range fixed when data is one object or computed", () => {
+    for (const data of [{ range: "${ .r }", values: "${ .v }" }, "${ .d }"])
+      expect(refusal(() => prepare("POST", sheet, [{ ...values, data }]))).toBe(
+        "lease_call_denied 403: data[].range must be fixed in the file, not a placeholder.",
+      );
+    expect(prepare("POST", sheet, [values]).bodies).toEqual([values]);
+  });
+
+  it("refuses in the run one data object where the template has a list", () => {
+    const call = prepare("POST", sheet, [values]);
+    const single = { ...values, data: { range: "Offboarding!F2:F200", values: [["x"]] } };
+    expect(refusal(() => authorize(call, "POST", sheet, single))).toBe(
+      "lease_call_denied 403: The body does not fit the confirmed template.",
+    );
+  });
+
+  it("holds event attendees fixed and allows an event without attendees", () => {
     expect(
       refusal(() => prepare("POST", events, [{ ...event, attendees: [{ email: "${ .who }" }] }])),
     ).toBe("lease_call_denied 403: attendees must be fixed in the file, not a placeholder.");
-    expect(refusal(() => prepare("POST", events, [{ ...event, eventType: "${ .kind }" }]))).toBe(
-      "lease_call_denied 403: eventType must be fixed in the file, not a placeholder.",
-    );
     // A run must not choose whether an absence declines other meetings.
-    for (const [path, value] of [
+    for (const [key, value] of [
+      ["eventType", { eventType: "${ .kind }" }],
       ["outOfOfficeProperties", { outOfOfficeProperties: { autoDeclineMode: "${ .mode }" } }],
       ["focusTimeProperties", { focusTimeProperties: { autoDeclineMode: "${ .mode }" } }],
     ] as const)
       expect(refusal(() => prepare("POST", events, [{ ...event, ...value }]))).toBe(
-        `lease_call_denied 403: ${path} must be fixed in the file, not a placeholder.`,
+        `lease_call_denied 403: the body does not take ${key}.`,
       );
     const { attendees: _attendees, ...alone } = event;
     expect(prepare("POST", events, [alone]).bodies).toEqual([alone]);
+  });
+
+  it("takes only the listed keys for an event, in any spelling", () => {
+    for (const key of ["eventType", "event_type", "outOfOfficeProperties"])
+      expect(refusal(() => prepare("POST", events, [{ ...event, [key]: "default" }]))).toBe(
+        `lease_call_denied 403: the body does not take ${key}.`,
+      );
+    const full = { ...event, description: "${ .notes }", attendees: [{ email: "hr@example.com" }] };
+    expect(prepare("POST", events, [full]).bodies).toEqual([full]);
+  });
+
+  it("invites only guests with one plain address", () => {
+    const guests = (attendees: unknown) =>
+      refusal(() => prepare("POST", events, [{ ...event, attendees }]));
+    // A Cyrillic а in place of the Latin a.
+    expect(guests([{ email: "hr@ex\u0430mple.com" }])).toBe(
+      "lease_call_denied 403: each attendees[].email must be one plain ASCII mail address.",
+    );
+    expect(guests([{ displayName: "HR" }])).toBe(
+      "lease_call_denied 403: each attendees[].email must be one plain ASCII mail address.",
+    );
+    expect(guests([{ email: "hr@example.com", resource: true }])).toBe(
+      'lease_call_denied 403: an attendee does not take "resource".',
+    );
+    expect(guests([{ email: "hr@example.com", displayName: "HR", optional: true }])).toBe(
+      "no error",
+    );
   });
 
   it("deletes only an event with a plain id", () => {

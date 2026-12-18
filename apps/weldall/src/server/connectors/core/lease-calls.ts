@@ -20,6 +20,17 @@ export type StoredLeaseCall = {
   bodies?: Record<string, unknown>[];
 };
 
+/**
+ * One plain ASCII mail address: a page shows the string and the provider parses it, and only such
+ * an address reads the same to both. toLowerCase maps some non-ASCII characters onto ASCII, such
+ * as the Kelvin sign onto k.
+ */
+export const isPlainAddress = (address: unknown): address is string =>
+  typeof address === "string" &&
+  address.length <= 254 &&
+  /^[^\s<>,;@\x00-\x1f\x7f]+@[^\s<>,;@\x00-\x1f\x7f]+$/.test(address) &&
+  /^[\x00-\x7f]*$/.test(address);
+
 /** A free place: a template string that is a single expression, as the automation format writes it. */
 export const SLOT = /^\s*\$\{(.+)\}\s*$/;
 
