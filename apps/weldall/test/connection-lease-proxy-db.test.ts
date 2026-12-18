@@ -1026,7 +1026,7 @@ describe("Atlassian writes", () => {
     );
   });
 
-  const request = (url: string) =>
+  const request = (url: string, method = "POST", bodies: object[] = [{ body: "${ .text }" }]) =>
     requestLease({
       actor: { type: "user", id: owner.id, requestId: prefix, scopeKeys: [] },
       input: {
@@ -1035,8 +1035,13 @@ describe("Atlassian writes", () => {
         title: "Kommentare",
         fileHash: hash,
         days: 90,
-        calls: [{ method: "POST", url, dailyLimit: 10, bodies: [{ body: "${ .text }" }] }],
+        calls: [{ method: method as "POST", url, dailyLimit: 10, bodies }],
       },
+    });
+  const activate = (id: string) =>
+    db.connectionLease.update({
+      where: { id },
+      data: { status: "ACTIVE", expiresAt: new Date(Date.now() + 86_400_000) },
     });
 
   it("refuses an address at another site when the lease is requested", async () => {
@@ -1055,10 +1060,7 @@ describe("Atlassian writes", () => {
       { label: "Site URL", value: "https://example.atlassian.net" },
     ]);
     expect(lease.calls[0]!.description).toMatchObject({ any: "any issue you can see" });
-    await db.connectionLease.update({
-      where: { id },
-      data: { status: "ACTIVE", expiresAt: new Date(Date.now() + 86_400_000) },
-    });
+    await activate(id);
     const posted = await call({
       lease: id,
       method: "POST",
@@ -1084,6 +1086,49 @@ describe("Atlassian writes", () => {
       403,
       "lease_call_denied",
     );
+  });
+
+  it("changes an issue's fields with the checked body and refuses one that does not fit", async () => {
+    const issue = (key: string) =>
+      `https://api.atlassian.com/ex/jira/${cloud1}/rest/api/3/issue/${key}`;
+    const { id } = await request(issue("ABC-*"), "PUT", [{ fields: { summary: "${ .s }" } }]);
+    await activate(id);
+    const changed = await call({
+      lease: id,
+      method: "PUT",
+      url: issue("ABC-7"),
+      connector: atlassianConnectorKey,
+      body: '{ "fields" : { "summary" : "Neu" } }',
+    });
+    expect(changed.status).toBe(200);
+    const sent = fetcher.mock.calls.filter(([url]) => String(url).includes("/ex/jira/"));
+    expect(sent.map(([url, init]) => [String(url), init!.method])).toEqual([
+      [issue("ABC-7"), "PUT"],
+    ]);
+    expect(new TextDecoder().decode(sent[0]![1]!.body as Uint8Array)).toBe(
+      JSON.stringify({ fields: { summary: "Neu" } }),
+    );
+    fetcher.mockClear();
+    const before = (await requestEvents(id)).length;
+    const refused = await call({
+      lease: id,
+      method: "PUT",
+      url: issue("ABC-7"),
+      connector: atlassianConnectorKey,
+      body: JSON.stringify({ fields: { summary: "Neu", assignee: { id: "5b10" } } }),
+    });
+    expect({ status: refused.status, error: refused.error }).toEqual({
+      status: 403,
+      error: "lease_call_denied",
+    });
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes("/ex/jira/"))).toBe(false);
+    const added = (await requestEvents(id)).slice(before);
+    expect(
+      added.map(({ outcome, metadata }) => ({
+        outcome,
+        leaseError: (metadata as { leaseError?: string }).leaseError,
+      })),
+    ).toEqual([{ outcome: "denied", leaseError: "lease_call_denied" }]);
   });
 });
 

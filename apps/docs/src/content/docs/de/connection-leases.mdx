@@ -117,52 +117,38 @@ Ein Lauf kann dann `"values": [[true], [false]]` in den Bereich schreiben und `{
 
 Eine Jira-und-Confluence-Freigabe erlaubt lesende Aufrufe (`GET`) an jeder Adresse, die die Verbindung erreicht, gebunden an ihre Adresse und ihre Queries wie oben. Ein schreibender Aufruf ist nur erlaubt, wenn Methode und Adresse zu einem Eintrag dieser Liste passen. `<site>` ist die Cloud-ID der Site der Verbindung. Jeden Jira-Eintrag gibt es für `rest/api/2` und für `rest/api/3`; die Liste zeigt `3`.
 
-- **Ticket anlegen**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue`. Der Body nimmt nur `fields` und `update`. `fields.project`, `fields.issuetype`, `fields.assignee` und `fields.reporter` sind fest; jedes andere Feld, auch ein benutzerdefiniertes, darf berechnet sein.
+- **Ticket anlegen**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue`. Der Body nimmt nur `fields` und `update`. `fields.project`, `fields.issuetype`, `fields.assignee`, `fields.reporter` und `fields.security` (wer das Ticket sehen darf) sind fest; jedes andere Feld, auch ein benutzerdefiniertes, darf berechnet sein.
 - **Ticket kommentieren**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/comment`. Der Body nimmt nur `body`, `visibility` und `properties`. `visibility` ist fest. Jira macht einen so angelegten Kommentar an einer Service-Desk-Anfrage öffentlich; der Kunde sieht ihn.
-- **Status eines Tickets ändern**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/transitions`. Der Body nimmt nur `transition`, `fields` und `update`. `transition` und `fields.assignee` sind fest.
-- **Felder eines Tickets ändern**: `PUT https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>`. Der Body nimmt nur `fields` und `update`. `fields.assignee`, `fields.reporter`, `fields.project` und `fields.issuetype` sind fest.
+- **Status eines Tickets ändern**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/transitions`. Der Body nimmt nur `transition`, `fields` und `update`. `transition`, `fields.assignee`, `fields.reporter` und `fields.security` sind fest.
+- **Felder eines Tickets ändern**: `PUT https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>`. Der Body nimmt nur `fields` und `update`. `fields.assignee`, `fields.reporter`, `fields.project`, `fields.issuetype` und `fields.security` sind fest.
 - **Seite anlegen**: `POST https://api.atlassian.com/ex/confluence/<site>/wiki/api/v2/pages`. Der Body nimmt nur `spaceId`, `status`, `title`, `parentId` und `body`. `body.representation` muss `"storage"` sein. `spaceId`, `parentId` und `status` sind fest.
 - **Seite ändern**: `PUT https://api.atlassian.com/ex/confluence/<site>/wiki/api/v2/pages/<page>`. Der Body nimmt nur `id`, `status`, `title`, `spaceId`, `parentId`, `ownerId`, `body` und `version`. `body.representation` muss `"storage"` sein. `id`, `spaceId`, `ownerId`, `parentId` und `status` sind fest; ein Lauf kann die Seite also nicht verschieben, keiner anderen Person übergeben und nicht aus dem Papierkorb holen. Confluence braucht `version.number`, die aktuelle Version der Seite plus eins: Die Automation liest die Seite zuerst und berechnet sie.
 
 In jedem Jira-Eintrag ist `update` als Ganzes fest, weil es setzt, was `fields` setzt, auch den Zuständigen und einen Kommentar. Ein fester Schlüssel darf fehlen; wo er steht, steht an ihm, unter ihm und über ihm keine berechnete Stelle. Andere Jira-Felder als die festen, auch benutzerdefinierte Felder, die eine Person nennen, dürfen berechnet sein: Die Seite zeigt sie als berechnet.
 
-Site und Seite stehen in der Adresse so, wie die Datei sie nennt. Das Ticket ist entweder ausgeschrieben oder enthält ein `*`: ein Ticketschlüssel wie `ABC-12` oder eine numerische Ticket-ID, damit keines von Jiras Wörtern an dieser Stelle, etwa `bulk`, `picker`, `createmeta` oder `archive`, dort stehen kann. Ein Schlüssel mit festem Projekt, `ABC-*`, hält den Lauf an die Tickets dieses Projekts. Beim Anfragen bekommen ein `*` an der Stelle der Seite und ein Ticket, das die Regel verletzt, `the call is not on the list of writes.`; jede andere Site als die der Verbindung bekommt `upstream_denied` (siehe unten). Bei jedem Lauf muss das Ticket die Regel erfüllen, sonst bekommt der Lauf `The address does not fit the confirmed call.`
+Site und Seite stehen in der Adresse so, wie die Datei sie nennt. Das Ticket ist entweder ausgeschrieben oder enthält ein `*`: ein Ticketschlüssel wie `ABC-12` oder eine numerische Ticket-ID, damit keines von Jiras Wörtern an dieser Stelle, etwa `bulk`, `picker`, `createmeta` oder `archive`, dort stehen kann. Ein Schlüssel mit festem Anfang, `ABC-*`, hält den Lauf an Ticketschlüssel, die mit `ABC-` beginnen. Ein Projekt verspricht das nicht: Ein Ticket, das aus dem Projekt verschoben wurde, antwortet weiter auf seinen alten Schlüssel. Beim Anfragen bekommen ein `*` an der Stelle der Seite und ein Ticket, das die Regel verletzt, `the call is not on the list of writes.`; jede andere Site als die der Verbindung bekommt `upstream_denied` (siehe unten). Bei jedem Lauf muss das Ticket die Regel erfüllen, sonst bekommt der Lauf `The address does not fit the confirmed call.`
 
 Ein Seiten-Body ist `{ "representation": "storage", "value": ... }`. Eine Seite ohne Body, eine andere Darstellung oder Confluences verschachtelte Form wie `{ "atlas_doc_format": { ... } }` wird beim Anfragen abgelehnt, und ein Lauf, der eine solche sendet, passt nicht zur Vorlage.
 
-Kein schreibender Jira- oder Confluence-Aufruf enthält eine Erwähnung: Ein Text, der `[~` enthält (eine Erwähnung in Wiki-Markup, etwa `[~accountid:...]`), ein Text, der `<ri:user` enthält, in beliebiger Groß- und Kleinschreibung (eine Person im Speicherformat von Confluence), und jedes Objekt mit `"type": "mention"` in beliebiger Tiefe (eine Erwähnung im Atlassian Document Format, die ein Team ebenso nennen kann wie eine Person) werden abgelehnt. Eine Vorlage mit Erwähnung wird beim Anfragen abgelehnt, ein Body eines Laufs mit Erwähnung bekommt `The body holds a mention.`
+Kein schreibender Jira- oder Confluence-Aufruf enthält eine Erwähnung: Ein Text, der `[~` enthält (eine Erwähnung in Wiki-Markup, etwa `[~accountid:...]`), ein Text, der ein Benutzer-Element des Speicherformats von Confluence unter beliebigem Präfix enthält, etwa `<ri:user`, oder eine Namensraum-Deklaration (`xmlns`), in beliebiger Groß- und Kleinschreibung, und jedes Objekt mit `"type": "mention"` in beliebiger Tiefe (eine Erwähnung im Atlassian Document Format, die ein Team ebenso nennen kann wie eine Person) werden abgelehnt. Eine Vorlage mit Erwähnung wird beim Anfragen abgelehnt, ein Body eines Laufs mit Erwähnung bekommt `The body holds a mention.`
 
 Body-Vorlagen, wann der Body eines Laufs zu ihnen passt und dass die Liste entscheidet, wie sie heute ist, gelten wie oben für Google beschrieben.
 
 Der Abgleich mit der Verbindung hält jeden Aufruf, lesend oder schreibend, an Site und Produkte der Verbindung und an Jiras `rest/api/2`, `rest/api/3`, `rest/agile/1.0` und `rest/servicedeskapi` oder Confluences `wiki/rest/api` und `wiki/api/v2`; eine Adresse außerhalb davon oder mit `%` im Pfad bekommt `403` `upstream_denied`, beim Anfragen und bei jedem Lauf. Ein fester Wert, der prozentkodiert werden muss, etwa einer mit Leerzeichen, kann also nicht in einer Jira- oder Confluence-Adresse stehen. Ob die Berechtigungen der Verbindung einen Aufruf abdecken, wird nicht geprüft; ein Aufruf, den sie nicht abdecken, besteht die Anfrage und bekommt beim Lauf Atlassians eigenen Fehler, der kein `x-weldall-error` trägt.
 
-Die Bestätigungsseite nennt unter dem Konto Site und Site-URL der Verbindung. Sie beginnt jeden schreibenden Jira- oder Confluence-Aufruf damit, wer ihn sieht und dass ein Text, der jemanden erwähnt, abgelehnt wird, und zeigt dann Adresse, Tageslimit, wofür ein `*` steht (jedes Ticket, das die Person sehen kann), einen Satz dazu, was der Body sendet, und jede Vorlage mit markierten berechneten Stellen.
+Die Bestätigungsseite nennt unter dem Konto Site und Site-URL der Verbindung.
 
-Eine Anfrage mit einem Ticket und einem Kommentar sieht so aus:
+Eine Anfrage mit einem Kommentar an jedem Ticket, dessen Schlüssel mit `OPS-` beginnt, sieht so aus:
 
 ```json
 {
   "connector": "company-jira",
   "connection": "my-jira",
   "automationId": "ops/new-incidents",
-  "title": "Incident issues",
+  "title": "Incident comments",
   "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
   "days": 90,
   "calls": [
-    {
-      "method": "POST",
-      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-4b33-8444-def123456789/rest/api/2/issue",
-      "dailyLimit": 20,
-      "bodies": [
-        {
-          "fields": {
-            "project": { "key": "OPS" },
-            "issuetype": { "name": "Task" },
-            "summary": "${ .title }"
-          }
-        }
-      ]
-    },
     {
       "method": "POST",
       "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-4b33-8444-def123456789/rest/api/2/issue/OPS-*/comment",
@@ -173,7 +159,7 @@ Eine Anfrage mit einem Ticket und einem Kommentar sieht so aus:
 }
 ```
 
-Ein Lauf kann dann `{ "fields": { "project": { "key": "OPS" }, "issuetype": { "name": "Task" }, "summary": "Disk full on build-3" } }` anlegen und `OPS-41` mit `{ "body": "Cleared at 10:05." }` kommentieren.
+Ein Lauf kann dann `OPS-41` mit `{ "body": "Cleared at 10:05." }` kommentieren.
 
 ## Wenn eine Freigabe angefragt wird
 

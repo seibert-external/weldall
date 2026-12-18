@@ -7,9 +7,10 @@ const pages = "https://api.atlassian.com/ex/confluence/{fixed}/wiki/api/v2/pages
 // archive, properties, ...) never stand where an issue does.
 const issueId = /^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[1-9][0-9]*)$/;
 
-// `[~accountid:...]` in wiki markup, `<ri:user` with any attribute in Confluence's storage format,
-// and an ADF node of type mention at any depth, whose id may name a team as well as a person.
-const mentionText = /\[~|<ri:user/i;
+// `[~accountid:...]` in wiki markup, a user element in Confluence's storage format, and an ADF node
+// of type mention at any depth, whose id may name a team as well as a person. The prefix of an XML
+// element is only an alias, so any `:user` element and any namespace declaration count.
+const mentionText = /\[~|<[\w.-]*:user\b|xmlns/i;
 const hasMention = (value: unknown): boolean =>
   typeof value === "string"
     ? mentionText.test(value)
@@ -29,6 +30,7 @@ const storagePage = (body: Record<string, unknown>) =>
 
 const watchers = "Watchers of the issue are notified.";
 const refused = "A text that mentions someone is refused.";
+const anyIssue = "any issue you can see";
 
 // `update` sets what `fields` sets, the assignee and a comment included, in any spelling of a
 // person: it stays fixed as a whole.
@@ -37,7 +39,14 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     method: "POST",
     url: `${jira}/${version}/issue`,
     keys: ["fields", "update"],
-    fixed: ["fields.project", "fields.issuetype", "fields.assignee", "fields.reporter", "update"],
+    fixed: [
+      "fields.project",
+      "fields.issuetype",
+      "fields.assignee",
+      "fields.reporter",
+      "fields.security",
+      "update",
+    ],
     check: noMention,
     about: `Everyone who can see the project sees the issue, created under your name. Jira tells its watchers and the people the project's notification settings name. ${refused}`,
   },
@@ -48,29 +57,35 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     keys: ["body", "visibility", "properties"],
     fixed: ["visibility"],
     check: noMention,
-    // A comment made through this API is public on a service desk request.
     about: `${watchers} On a service desk request the customer sees the comment. ${refused}`,
-    any: "any issue you can see",
+    any: anyIssue,
   },
   {
     method: "POST",
     url: `${jira}/${version}/issue/{id}/transitions`,
     ids: issueId,
     keys: ["transition", "fields", "update"],
-    fixed: ["transition", "fields.assignee", "update"],
+    fixed: ["transition", "fields.assignee", "fields.reporter", "fields.security", "update"],
     check: noMention,
     about: `The issue moves on in its workflow as shown below, under your name. ${watchers} ${refused}`,
-    any: "any issue you can see",
+    any: anyIssue,
   },
   {
     method: "PUT",
     url: `${jira}/${version}/issue/{id}`,
     ids: issueId,
     keys: ["fields", "update"],
-    fixed: ["fields.assignee", "fields.reporter", "fields.project", "fields.issuetype", "update"],
+    fixed: [
+      "fields.assignee",
+      "fields.reporter",
+      "fields.project",
+      "fields.issuetype",
+      "fields.security",
+      "update",
+    ],
     check: noMention,
     about: `The fields shown below change, under your name. ${watchers} ${refused}`,
-    any: "any issue you can see",
+    any: anyIssue,
   },
 ];
 
@@ -93,6 +108,6 @@ export const atlassianLeaseWrites: readonly LeaseWrite[] = [
     // parentId moves the page, ownerId hands it to someone else, status restores a trashed page.
     fixed: ["id", "spaceId", "ownerId", "parentId", "status"],
     check: storagePage,
-    about: `Everyone who can see the page sees the new version, saved under your name. People who watch the page are told about it. ${refused}`,
+    about: `Everyone who can see the page sees the new version, saved under your name. People who watch the page may be told about it. ${refused}`,
   },
 ];

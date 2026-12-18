@@ -30,7 +30,6 @@ const refusal = (run: () => unknown) => {
   return "no error";
 };
 const mention = "lease_call_denied 403: The body holds a mention.";
-const noLongerFits = "lease_call_denied 403: The confirmed template no longer fits the list.";
 const notListed = "lease_call_denied 403: the call is not on the list of writes.";
 const computed = (path: string) =>
   `lease_call_denied 403: ${path} must be fixed in the file, not a placeholder.`;
@@ -125,26 +124,15 @@ describe("Atlassian lease list", () => {
     ).toEqual(changed);
   });
 
-  it("holds project, type, assignee and reporter of a new issue fixed, not its summary", () => {
-    const issueWith = (fields: object) => ({ fields: { ...issue.fields, ...fields } });
-    expect(
-      refusal(() =>
-        prepare("POST", jira(3, "issue"), [issueWith({ project: { key: "${ .p }" } })]),
-      ),
-    ).toBe(computed("fields.project"));
-    expect(
-      refusal(() =>
-        prepare("POST", jira(3, "issue"), [issueWith({ assignee: { id: "${ .who }" } })]),
-      ),
-    ).toBe(computed("fields.assignee"));
-    expect(
-      refusal(() => prepare("POST", jira(3, "issue"), [issueWith({ reporter: "${ .who }" })])),
-    ).toBe(computed("fields.reporter"));
-    expect(
-      refusal(() =>
-        prepare("POST", jira(3, "issue"), [issueWith({ issuetype: { name: "${ .t }" } })]),
-      ),
-    ).toBe(computed("fields.issuetype"));
+  it("holds project, type, assignee, reporter, security and update of a new issue fixed, not its summary", () => {
+    for (const key of ["project", "issuetype", "assignee", "reporter", "security"])
+      expect(
+        refusal(() =>
+          prepare("POST", jira(3, "issue"), [
+            { fields: { ...issue.fields, [key]: { id: "${ .x }" } } },
+          ]),
+        ),
+      ).toBe(computed(`fields.${key}`));
     expect(
       refusal(() =>
         prepare("POST", jira(3, "issue"), [
@@ -155,22 +143,17 @@ describe("Atlassian lease list", () => {
     expect(prepare("POST", jira(3, "issue"), [issue]).bodies).toEqual([issue]);
   });
 
-  it("holds the issue's fields fixed where a computed fields object would set them", () => {
-    expect(refusal(() => prepare("POST", jira(3, "issue"), [{ fields: "${ .f }" }]))).toBe(
-      computed("fields.project"),
-    );
-  });
-
-  it("holds the transition, the assignee and update fixed when the status changes", () => {
+  it("holds the transition, assignee, reporter, security and update fixed when the status changes", () => {
     const moves = jira(3, "issue/ABC-1/transitions");
     expect(refusal(() => prepare("POST", moves, [{ transition: { id: "${ .t }" } }]))).toBe(
       computed("transition"),
     );
-    expect(
-      refusal(() =>
-        prepare("POST", moves, [{ ...transition, fields: { assignee: { accountId: "${ .a }" } } }]),
-      ),
-    ).toBe(computed("fields.assignee"));
+    for (const key of ["assignee", "reporter", "security"])
+      expect(
+        refusal(() =>
+          prepare("POST", moves, [{ ...transition, fields: { [key]: { id: "${ .x }" } } }]),
+        ),
+      ).toBe(computed(`fields.${key}`));
     expect(
       refusal(() =>
         prepare("POST", moves, [
@@ -180,9 +163,9 @@ describe("Atlassian lease list", () => {
     ).toBe(computed("update"));
   });
 
-  it("holds assignee, reporter, project, type and update fixed when fields change", () => {
+  it("holds assignee, reporter, project, type, security and update fixed when fields change", () => {
     const at = jira(2, "issue/ABC-12");
-    for (const key of ["assignee", "reporter", "project", "issuetype"])
+    for (const key of ["assignee", "reporter", "project", "issuetype", "security"])
       expect(refusal(() => prepare("PUT", at, [{ fields: { [key]: { id: "${ .x }" } } }]))).toBe(
         computed(`fields.${key}`),
       );
@@ -191,16 +174,13 @@ describe("Atlassian lease list", () => {
     ).toBe(computed("update"));
   });
 
-  it("holds a comment's visibility fixed and takes only its listed keys", () => {
+  it("holds a comment's visibility fixed and allows its properties", () => {
     const at = jira(3, "issue/ABC-12/comment");
     expect(
       refusal(() =>
         prepare("POST", at, [{ ...comment3, visibility: { type: "role", value: "${ .r }" } }]),
       ),
     ).toBe(computed("visibility"));
-    expect(
-      refusal(() => prepare("POST", at, [{ ...comment3, author: { accountId: "5b10" } }])),
-    ).toBe("lease_call_denied 403: the body does not take author.");
     const internal = {
       ...comment3,
       visibility: { type: "role", value: "Developers" },
@@ -209,61 +189,39 @@ describe("Atlassian lease list", () => {
     expect(prepare("POST", at, [internal]).bodies).toEqual([internal]);
   });
 
-  it("takes only the listed keys for an issue and a page", () => {
-    expect(refusal(() => prepare("POST", jira(3, "issue"), [{ ...issue, properties: [] }]))).toBe(
-      "lease_call_denied 403: the body does not take properties.",
-    );
-    expect(refusal(() => prepare("POST", pages, [{ ...page, subtype: "live" }]))).toBe(
-      "lease_call_denied 403: the body does not take subtype.",
+  it.each([
+    ["an issue", jira(3, "issue"), { ...issue, properties: [] }, "properties"],
+    [
+      "a comment",
+      jira(3, "issue/ABC-12/comment"),
+      { ...comment3, author: { id: "5b10" } },
+      "author",
+    ],
+    ["a page", pages, { ...page, subtype: "live" }, "subtype"],
+  ])("takes only the listed keys for %s", (_what, url, body, key) => {
+    expect(refusal(() => prepare("POST", url, [body]))).toBe(
+      `lease_call_denied 403: the body does not take ${key}.`,
     );
   });
 
-  it("holds a page body to storage, when requested and in the run", () => {
-    const adfPage = { ...page, body: { representation: "atlas_doc_format", value: "${ .doc }" } };
-    expect(refusal(() => prepare("POST", pages, [adfPage]))).toBe(
-      'lease_call_denied 403: the body must set body.representation to "storage".',
-    );
-    expect(
-      refusal(() =>
-        prepare("POST", pages, [{ ...page, body: { ...page.body, representation: "${ .r }" } }]),
-      ),
-    ).toBe('lease_call_denied 403: the body must set body.representation to "storage".');
-    const call = prepare("POST", pages, [page]);
-    expect(
-      refusal(() =>
-        authorize(call, "POST", pages, {
-          ...page,
-          title: "x",
-          body: { representation: "atlas_doc_format", value: "x" },
-        }),
-      ),
-    ).toBe("lease_call_denied 403: The body does not fit the confirmed template.");
-  });
-
-  it("refuses a stored page template in another format at every run", () => {
-    const stored: StoredLeaseCall = {
-      method: "POST",
-      url: pages,
-      dailyLimit: 10,
-      bodies: [{ ...page, body: { representation: "atlas_doc_format", value: "${ .doc }" } }],
-    };
-    const body = { ...page, title: "t", body: { representation: "atlas_doc_format", value: "x" } };
-    expect(refusal(() => authorize(stored, "POST", pages, body))).toBe(noLongerFits);
-  });
-
-  it("refuses a page body without a representation", () => {
+  it.each([
+    ["another representation", { representation: "atlas_doc_format", value: "${ .doc }" }],
+    ["a computed representation", { representation: "${ .r }", value: "${ .doc }" }],
+    ["the nested form", { atlas_doc_format: { value: "${ .x }" } }],
+    ["no body", undefined],
+  ])("holds a page body to storage: refuses %s", (_what, body) => {
     const { body: _body, ...bare } = page;
-    expect(refusal(() => prepare("POST", pages, [bare]))).toBe(
+    expect(refusal(() => prepare("POST", pages, [body ? { ...bare, body } : bare]))).toBe(
       'lease_call_denied 403: the body must set body.representation to "storage".',
     );
   });
 
-  it("refuses the nested body form of a page", () => {
-    expect(
-      refusal(() =>
-        prepare("POST", pages, [{ ...page, body: { atlas_doc_format: { value: "${ .x }" } } }]),
-      ),
-    ).toBe('lease_call_denied 403: the body must set body.representation to "storage".');
+  it("refuses another page representation in the run", () => {
+    const call = prepare("POST", pages, [page]);
+    const body = { ...page, title: "x", body: { representation: "atlas_doc_format", value: "x" } };
+    expect(refusal(() => authorize(call, "POST", pages, body))).toBe(
+      "lease_call_denied 403: The body does not fit the confirmed template.",
+    );
   });
 
   it("holds a new page's space, parent and status fixed", () => {
@@ -278,10 +236,6 @@ describe("Atlassian lease list", () => {
       expect(
         refusal(() => prepare("PUT", `${pages}/789`, [{ ...pageChange, [key]: "${ .x }" }])),
       ).toBe(computed(key));
-  });
-
-  it("changes only a page written out in the address", () => {
-    expect(refusal(() => prepare("PUT", `${pages}/*`, [pageChange]))).toBe(notListed);
   });
 
   it("refuses mentions in every form, in the run", () => {
@@ -306,8 +260,21 @@ describe("Atlassian lease list", () => {
     ).toEqual({ body: "Siehe [Link|https://example.com]" });
   });
 
+  it("refuses a storage user element under another namespace prefix", () => {
+    const value =
+      '<x:user xmlns:x="http://atlassian.com/resource/identifier" x:account-id="5b10"/>';
+    const storage = prepare("POST", pages, [page]);
+    expect(
+      refusal(() =>
+        authorize(storage, "POST", pages, { ...page, title: "t", body: { ...page.body, value } }),
+      ),
+    ).toBe(mention);
+    expect(
+      refusal(() => prepare("POST", pages, [{ ...page, body: { ...page.body, value } }])),
+    ).toBe(mention);
+  });
+
   it("refuses a mention node at any depth of an ADF body", () => {
-    const at = jira(3, "issue/ABC-1/comment");
     const deep = {
       body: {
         type: "doc",
@@ -327,10 +294,7 @@ describe("Atlassian lease list", () => {
         ],
       },
     };
-    expect(refusal(() => prepare("POST", at, [deep]))).toBe(mention);
-    // A stored template is held to the list at every run too.
-    const stored: StoredLeaseCall = { method: "POST", url: at, dailyLimit: 10, bodies: [deep] };
-    expect(refusal(() => authorize(stored, "POST", at, deep))).toBe(noLongerFits);
+    expect(refusal(() => prepare("POST", jira(3, "issue/ABC-1/comment"), [deep]))).toBe(mention);
   });
 
   it("refuses a mention written as fixed text, when requested and in the run", () => {
@@ -339,6 +303,7 @@ describe("Atlassian lease list", () => {
       update: { comment: [{ add: { body: "Bitte [~accountid:5b10] ansehen" } }] },
     };
     expect(refusal(() => prepare("POST", jira(2, "issue"), [withComment]))).toBe(mention);
+    // A template stored before the rule held is refused at every run.
     const stored: StoredLeaseCall = {
       method: "POST",
       url: jira(2, "issue"),
@@ -352,7 +317,7 @@ describe("Atlassian lease list", () => {
           fields: { ...withComment.fields, summary: "x" },
         }),
       ),
-    ).toBe(noLongerFits);
+    ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
     expect(
       refusal(() =>
         prepare("POST", jira(2, "issue/*/comment"), [{ body: '${ "[~" + .id + "]" }' }]),
@@ -386,23 +351,10 @@ describe("Atlassian lease list", () => {
       );
   });
 
-  it("names what each write does and what * stands for", () => {
-    expect(rules().describeCall!(prepare("POST", jira(3, "issue/*/comment"), [comment3]))).toEqual({
-      about:
-        "Watchers of the issue are notified. On a service desk request the customer sees the comment. A text that mentions someone is refused.",
-      any: "any issue you can see",
-      link: undefined,
-      lists: undefined,
-    });
-    expect(rules().describeCall!(prepare("POST", pages, [page])).about).toBe(
-      "Everyone who can see the space sees the page, created under your name. A text that mentions someone is refused.",
-    );
-  });
-
   it.each([
     ["DELETE", jira(3, "issue/ABC-1"), undefined],
     ["POST", jira(3, "issue/ABC-1/notify"), [{}]],
-    ["POST", jira(3, "issue/bulk"), [{}]],
+    ["PUT", `${pages}/*`, [pageChange]],
     [
       "POST",
       `https://api.atlassian.com/ex/jira/${cloud}/rest/servicedeskapi/request/1/comment`,

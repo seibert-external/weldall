@@ -117,52 +117,38 @@ A run may then write `"values": [[true], [false]]` into the range and post `{ "t
 
 A Jira and Confluence lease allows a read call (`GET`) at any address the connection reaches, held to its address and queries as above. A write is allowed only when its method and address fit an entry on this list. `<site>` is the cloud ID of the connection's site. Each Jira entry is there for `rest/api/2` and for `rest/api/3`; the list shows `3`.
 
-- **Create an issue**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue`. The body takes only `fields` and `update`. `fields.project`, `fields.issuetype`, `fields.assignee` and `fields.reporter` are fixed; any other field, custom fields included, may be computed.
+- **Create an issue**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue`. The body takes only `fields` and `update`. `fields.project`, `fields.issuetype`, `fields.assignee`, `fields.reporter` and `fields.security` (who may see the issue) are fixed; any other field, custom fields included, may be computed.
 - **Comment on an issue**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/comment`. The body takes only `body`, `visibility` and `properties`. `visibility` is fixed. Jira makes a comment created this way public on a service desk request, so the customer sees it.
-- **Change an issue's status**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/transitions`. The body takes only `transition`, `fields` and `update`. `transition` and `fields.assignee` are fixed.
-- **Change an issue's fields**: `PUT https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>`. The body takes only `fields` and `update`. `fields.assignee`, `fields.reporter`, `fields.project` and `fields.issuetype` are fixed.
+- **Change an issue's status**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/transitions`. The body takes only `transition`, `fields` and `update`. `transition`, `fields.assignee`, `fields.reporter` and `fields.security` are fixed.
+- **Change an issue's fields**: `PUT https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>`. The body takes only `fields` and `update`. `fields.assignee`, `fields.reporter`, `fields.project`, `fields.issuetype` and `fields.security` are fixed.
 - **Create a page**: `POST https://api.atlassian.com/ex/confluence/<site>/wiki/api/v2/pages`. The body takes only `spaceId`, `status`, `title`, `parentId` and `body`. `body.representation` must be `"storage"`. `spaceId`, `parentId` and `status` are fixed.
 - **Change a page**: `PUT https://api.atlassian.com/ex/confluence/<site>/wiki/api/v2/pages/<page>`. The body takes only `id`, `status`, `title`, `spaceId`, `parentId`, `ownerId`, `body` and `version`. `body.representation` must be `"storage"`. `id`, `spaceId`, `ownerId`, `parentId` and `status` are fixed, so a run cannot move the page, hand it to another owner or restore it from the trash. Confluence needs `version.number`, the page's current version plus one: the automation reads the page first and computes it.
 
 In every Jira entry `update` is fixed as a whole, because it sets what `fields` sets, the assignee and a comment included. A fixed key may be left out; where it stands, no computed place stands at it, below it or above it. Jira fields other than the fixed ones, custom fields that name a person included, may be computed: the page shows them as computed.
 
-The site and the page stand in the address as written in the file. The issue is either written out or holds a `*`: an issue key such as `ABC-12` or a numeric issue ID, so that none of Jira's words in that place, such as `bulk`, `picker`, `createmeta` or `archive`, can stand there. A key with a fixed project, `ABC-*`, holds the run to that project's issues. When the lease is requested, a `*` in the place of the page and an issue that breaks the rule answer `the call is not on the list of writes.`; any site but the connection's answers `upstream_denied` (see below). At every run the issue must meet the rule, or the run answers `The address does not fit the confirmed call.`
+The site and the page stand in the address as written in the file. The issue is either written out or holds a `*`: an issue key such as `ABC-12` or a numeric issue ID, so that none of Jira's words in that place, such as `bulk`, `picker`, `createmeta` or `archive`, can stand there. A key with a fixed prefix, `ABC-*`, holds the run to issue keys that begin with `ABC-`. That is not a promise of one project: an issue moved out of the project still answers to its old key. When the lease is requested, a `*` in the place of the page and an issue that breaks the rule answer `the call is not on the list of writes.`; any site but the connection's answers `upstream_denied` (see below). At every run the issue must meet the rule, or the run answers `The address does not fit the confirmed call.`
 
 A page body is `{ "representation": "storage", "value": ... }`. A page without a body, another representation, or Confluence's nested form such as `{ "atlas_doc_format": { ... } }`, is refused when the lease is requested, and a run that sends one does not fit the template.
 
-No Jira or Confluence write holds a mention: a text that contains `[~` (a mention in wiki markup, such as `[~accountid:...]`), a text that contains `<ri:user` in any letter case (a person in Confluence's storage format), and any object with `"type": "mention"` at any depth (a mention in Atlassian Document Format, which can name a team as well as a person) are refused. A template with a mention is refused when the lease is requested, a run's body with one answers `The body holds a mention.`
+No Jira or Confluence write holds a mention: a text that contains `[~` (a mention in wiki markup, such as `[~accountid:...]`), a text that contains a user element of Confluence's storage format under any prefix, such as `<ri:user`, or a namespace declaration (`xmlns`), in any letter case, and any object with `"type": "mention"` at any depth (a mention in Atlassian Document Format, which can name a team as well as a person) are refused. A template with a mention is refused when the lease is requested, a run's body with one answers `The body holds a mention.`
 
 Body templates, how a run's body fits them, and that the list as it is today decides, are as described for Google above.
 
 The check against the connection holds every call, read or write, to the connection's site and products and to Jira's `rest/api/2`, `rest/api/3`, `rest/agile/1.0` and `rest/servicedeskapi` or Confluence's `wiki/rest/api` and `wiki/api/v2`; an address outside them, or with `%` in its path, answers `403` `upstream_denied`, when the lease is requested and at every run. So a fixed value that must be percent-encoded, such as one with a space, cannot stand in a Jira or Confluence address. Whether the connection's permissions cover a call is not checked; a call they do not cover passes when the lease is requested and is answered at run time by Atlassian's own error, which carries no `x-weldall-error`.
 
-The confirmation page names the connection's site and site URL under the account. It leads each Jira or Confluence write with who sees it and that a text that mentions someone is refused, then shows the address, the daily limit, what a `*` stands for (any issue the person can see), one sentence on what the body sends, and each template with its computed places marked.
+The confirmation page names the connection's site and site URL under the account.
 
-A request with an issue and a comment looks like this:
+A request with a comment on any issue whose key begins with `OPS-` looks like this:
 
 ```json
 {
   "connector": "company-jira",
   "connection": "my-jira",
   "automationId": "ops/new-incidents",
-  "title": "Incident issues",
+  "title": "Incident comments",
   "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
   "days": 90,
   "calls": [
-    {
-      "method": "POST",
-      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-4b33-8444-def123456789/rest/api/2/issue",
-      "dailyLimit": 20,
-      "bodies": [
-        {
-          "fields": {
-            "project": { "key": "OPS" },
-            "issuetype": { "name": "Task" },
-            "summary": "${ .title }"
-          }
-        }
-      ]
-    },
     {
       "method": "POST",
       "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-4b33-8444-def123456789/rest/api/2/issue/OPS-*/comment",
@@ -173,7 +159,7 @@ A request with an issue and a comment looks like this:
 }
 ```
 
-A run may then create `{ "fields": { "project": { "key": "OPS" }, "issuetype": { "name": "Task" }, "summary": "Disk full on build-3" } }` and comment on `OPS-41` with `{ "body": "Cleared at 10:05." }`.
+A run may then comment on `OPS-41` with `{ "body": "Cleared at 10:05." }`.
 
 ## When a lease is requested
 

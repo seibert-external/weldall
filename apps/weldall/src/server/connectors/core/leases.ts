@@ -181,8 +181,9 @@ export async function requestLease({
 }
 
 /**
- * Which site or tenant, for providers whose connection names one. A stored grant the provider
- * cannot read loses only these lines, not the page that decides the lease.
+ * Which site or tenant, for providers whose connection names one. A stored grant or selection the
+ * provider cannot read (its schema refuses it, or the provider calls it a mismatch) loses only these
+ * lines, not the page that decides the lease; any other error surfaces.
  */
 function connectionDetails(
   provider: ReturnType<typeof getConnectorProvider>,
@@ -195,8 +196,9 @@ function connectionDetails(
         grant: connection.providerGrant,
       }).details ?? []
     );
-  } catch {
-    return [];
+  } catch (error) {
+    if (error instanceof z.ZodError || error instanceof ConnectorError) return [];
+    throw error;
   }
 }
 
