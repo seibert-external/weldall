@@ -912,9 +912,9 @@ describe("Google writes", () => {
     expect(lease.calls.map(({ description }) => description)).toEqual([
       {},
       {
-        about: "Everyone in this Chat space sees the message, posted under your name.",
+        about:
+          "Everyone in this Chat space sees the message, posted under your name. A message that mentions someone is refused.",
         link: "https://chat.google.com/room/AAAA",
-        mentions: true,
       },
     ]);
   });

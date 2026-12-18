@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fitsLeaseBody, type StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
 import { leaseRules, type LeaseWrite } from "../src/server/connectors/core/lease-policy";
+import { googleLeaseWrites } from "../src/server/connectors/providers/google/leases";
 import { ConnectorError } from "../src/server/connectors/errors";
 
 const chat = { text: "${ .msg }" };
@@ -69,40 +70,19 @@ describe("fitsLeaseBody", () => {
 });
 
 const chatUrl = "https://chat.googleapis.com/v1/spaces/{fixed}/messages";
-const sheetUrl = "https://sheets.googleapis.com/v4/spreadsheets/{fixed}/values:batchUpdate";
-const eventUrl = "https://www.googleapis.com/calendar/v3/calendars/{fixed}/events";
-const jira = "https://api.atlassian.com/ex/jira/c1/rest/api/3";
-const jiraId = /^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[1-9][0-9]*)$/;
-const writes: LeaseWrite[] = [
-  { method: "POST", url: chatUrl, mentions: true, about: "Everyone in the space." },
-  {
-    method: "POST",
-    url: sheetUrl,
-    required: { valueInputOption: "RAW" },
-    fixed: ["data[].range"],
-    lists: ["data[].values"],
-    about: "Everyone with access to the spreadsheet.",
-  },
-  { method: "POST", url: eventUrl, fixed: ["attendees"], about: "The calendar's readers." },
-  {
-    method: "POST",
-    url: "https://api.atlassian.com/ex/jira/{fixed}/rest/api/3/issue/{id}/comment",
-    ids: jiraId,
-    fixed: ["visibility", "update"],
-    mentions: true,
-    about: "Everyone who sees the issue.",
-    any: "any issue the person can see",
-    link: (url) => url,
-  },
-  {
-    method: "DELETE",
-    url: "https://www.googleapis.com/calendar/v3/calendars/{fixed}/events/{id}",
-    ids: /^[A-Za-z0-9_-]{1,1024}$/,
-    about: "The calendar's readers.",
-  },
-];
-const hasMention = (value: unknown) => JSON.stringify(value).includes("<users/");
-const rules = leaseRules({ writes, hasMention });
+const example = "https://api.example.com/v1";
+// Google's list has no `{id}` that takes a fixed prefix such as `ABC-*`.
+const comment: LeaseWrite = {
+  method: "POST",
+  url: `${example}/items/{id}/comments`,
+  ids: /^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[1-9][0-9]*)$/,
+  keys: ["body"],
+  about: "Everyone who sees the item.",
+  any: "any item the person can see",
+  link: (url) => url,
+};
+const writes = [...googleLeaseWrites, comment];
+const rules = leaseRules(writes);
 
 const call = (method: string, url: string, bodies?: unknown[]) => ({
   method,
@@ -120,7 +100,7 @@ const refusal = (run: () => unknown) => {
   return "no error";
 };
 const space = "https://chat.googleapis.com/v1/spaces/AAAA/messages";
-const sheetAt = "https://sheets.googleapis.com/v4/spreadsheets/S1/values:batchUpdate";
+const events = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 
 describe("leaseRules prepareCall", () => {
   it("wants the space fixed and stores a chat message", () => {
@@ -135,16 +115,6 @@ describe("leaseRules prepareCall", () => {
     });
   });
 
-  it("holds a fixed path whatever shape the template gives it", () => {
-    for (const data of [{ range: "${ .r }", values: "${ .flags }" }, "${ .d }"])
-      expect(
-        refusal(() =>
-          rules.prepareCall(call("POST", sheetAt, [{ valueInputOption: "RAW", data }])),
-        ),
-      ).toBe("lease_call_denied 403: data[].range must be fixed in the file, not a placeholder.");
-    expect(rules.prepareCall(call("POST", sheetAt, [sheet])).bodies).toEqual([sheet]);
-  });
-
   it("refuses what is not on the list", () => {
     expect(
       refusal(() =>
@@ -156,37 +126,36 @@ describe("leaseRules prepareCall", () => {
     expect(refusal(() => rules.prepareCall(call("PATCH", space, [chat])))).toMatch(
       /^lease_call_denied 403: /,
     );
-    expect(refusal(() => rules.prepareCall(call("GET", `${jira}/myself?expand=groups`)))).toMatch(
+    expect(refusal(() => rules.prepareCall(call("GET", `${example}/me?expand=groups`)))).toMatch(
       /^lease_call_denied 403: /,
     );
-    expect(rules.prepareCall(call("GET", `${jira}/issue/*`))).toEqual({
+    expect(rules.prepareCall(call("GET", `${example}/items/*`))).toEqual({
       method: "GET",
-      url: `${jira}/issue/*`,
+      url: `${example}/items/*`,
       dailyLimit: 10,
     });
   });
 
-  it("takes * for the issue a comment goes to, and refuses a fixed non-issue", () => {
-    const comment = { body: "${ .text }" };
-    for (const issue of ["*", "ABC-*"])
-      expect(rules.prepareCall(call("POST", `${jira}/issue/${issue}/comment`, [comment]))).toEqual({
+  it("takes * for the item a comment goes to, and refuses a fixed non-item", () => {
+    const body = { body: "${ .text }" };
+    for (const item of ["*", "ABC-*"])
+      expect(rules.prepareCall(call("POST", `${example}/items/${item}/comments`, [body]))).toEqual({
         method: "POST",
-        url: `${jira}/issue/${issue}/comment`,
+        url: `${example}/items/${item}/comments`,
         dailyLimit: 10,
-        bodies: [comment],
+        bodies: [body],
       });
     expect(
-      refusal(() => rules.prepareCall(call("POST", `${jira}/issue/bulk/comment`, [comment]))),
+      refusal(() => rules.prepareCall(call("POST", `${example}/items/bulk/comments`, [body]))),
     ).toMatch(/^lease_call_denied 403: /);
   });
 
   it("describes a call from its entry", () => {
-    const url = `${jira}/issue/*/comment`;
+    const url = `${example}/items/*/comments`;
     expect(rules.describeCall!(rules.prepareCall(call("POST", url)))).toEqual({
-      about: "Everyone who sees the issue.",
-      any: "any issue the person can see",
+      about: "Everyone who sees the item.",
+      any: "any item the person can see",
       link: url,
-      mentions: true,
     });
   });
 });
@@ -201,40 +170,19 @@ const authorize = (
   use = rules,
 ) => use.authorizeRequest({ call: stored, method, body, upstreamUrl: new URL(url) });
 
-describe("leaseRules keys", () => {
-  const keyed = leaseRules({
-    writes: writes.map((write) => (write.url === chatUrl ? { ...write, keys: ["text"] } : write)),
-    hasMention,
-  });
-
-  it("refuses in the run a stored template with a key the entry no longer lists", () => {
-    const stored = rules.prepareCall(call("POST", space, [{ ...chat, cardsV2: "${ .c }" }]));
-    expect(
-      refusal(() =>
-        keyed.authorizeRequest({
-          call: stored,
-          method: "POST",
-          body: new TextEncoder().encode('{"text":"a","cardsV2":"b"}'),
-          upstreamUrl: new URL(space),
-        }),
-      ),
-    ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
-  });
-});
-
 describe("leaseRules authorizeRequest", () => {
   const message = () => rules.prepareCall(call("POST", space, [{ text: "${ .m }" }]));
 
-  it("allows a comment only on an issue key or number", () => {
-    const comment = rules.prepareCall(
-      call("POST", `${jira}/issue/*/comment`, [{ body: "${ .t }" }]),
+  it("allows a comment only on an item key or number", () => {
+    const stored = rules.prepareCall(
+      call("POST", `${example}/items/*/comments`, [{ body: "${ .t }" }]),
     );
     const body = bytes('{"body":"hi"}');
-    for (const issue of ["ABC-12", "10001"])
-      expect(text(authorize(comment, "POST", `${jira}/issue/${issue}/comment`, body))).toBe(
+    for (const item of ["ABC-12", "10001"])
+      expect(text(authorize(stored, "POST", `${example}/items/${item}/comments`, body))).toBe(
         '{"body":"hi"}',
       );
-    expect(refusal(() => authorize(comment, "POST", `${jira}/issue/bulk/comment`, body))).toBe(
+    expect(refusal(() => authorize(stored, "POST", `${example}/items/bulk/comments`, body))).toBe(
       "lease_call_denied 403: The address does not fit the confirmed call.",
     );
   });
@@ -243,15 +191,16 @@ describe("leaseRules authorizeRequest", () => {
     expect(text(authorize(message(), "POST", space, bytes('{"text":"a","text":"b"}')))).toBe(
       '{"text":"b"}',
     );
-    const limit = rules.prepareCall(call("POST", space, [{ limit: 50 }]));
-    expect(text(authorize(limit, "POST", space, bytes('{"limit":5e1}')))).toBe('{"limit":50}');
+    const at = `${example}/items/1/comments`;
+    const limit = rules.prepareCall(call("POST", at, [{ body: 50 }]));
+    expect(text(authorize(limit, "POST", at, bytes('{"body":5e1}')))).toBe('{"body":50}');
     expect(refusal(() => authorize(message(), "POST", space, new Uint8Array([0xff])))).toBe(
       "lease_call_denied 403: The body does not fit the confirmed template.",
     );
   });
 
   it("forwards no body for a DELETE", () => {
-    const url = "https://www.googleapis.com/calendar/v3/calendars/primary/events/*";
+    const url = `${events}/*`;
     const remove = rules.prepareCall(call("DELETE", url));
     const at = url.replace("*", "abc123");
     expect(authorize(remove, "DELETE", at)).toBeUndefined();
@@ -261,37 +210,33 @@ describe("leaseRules authorizeRequest", () => {
   });
 
   it("refuses a stored * where the entry now wants a fixed segment", () => {
-    const remove = rules.prepareCall(
-      call("DELETE", "https://www.googleapis.com/calendar/v3/calendars/primary/events/*"),
-    );
-    const stricter = leaseRules({
-      writes: writes.map((write) =>
+    const remove = rules.prepareCall(call("DELETE", `${events}/*`));
+    const stricter = leaseRules(
+      writes.map((write) =>
         write.method === "DELETE" ? { ...write, url: write.url.replace("{id}", "{fixed}") } : write,
       ),
-      hasMention,
-    });
-    const at = "https://www.googleapis.com/calendar/v3/calendars/primary/events/abc123";
-    expect(refusal(() => authorize(remove, "DELETE", at, undefined, stricter))).toBe(
-      "lease_call_denied 403: The lease allows a write that is no longer on the list.",
     );
+    expect(
+      refusal(() => authorize(remove, "DELETE", `${events}/abc123`, undefined, stricter)),
+    ).toBe("lease_call_denied 403: The lease allows a write that is no longer on the list.");
   });
 
   it("refuses a write taken off the list", () => {
-    const shorter = leaseRules({ writes: writes.slice(1), hasMention });
+    const shorter = leaseRules(writes.filter((write) => write.url !== chatUrl));
     expect(refusal(() => authorize(message(), "POST", space, bytes('{"text":"a"}'), shorter))).toBe(
       "lease_call_denied 403: The lease allows a write that is no longer on the list.",
     );
   });
 
-  it("refuses a stored template that the entry has since made stricter", () => {
-    const loose: StoredLeaseCall = {
-      method: "POST",
-      url: sheetAt,
-      dailyLimit: 10,
-      bodies: [{ ...sheet, valueInputOption: "${ .o }" }],
-    };
+  it("refuses in the run a stored template with a key the entry no longer lists", () => {
+    const wider = leaseRules(
+      writes.map((write) =>
+        write.url === chatUrl ? { ...write, keys: ["text", "cardsV2"] } : write,
+      ),
+    );
+    const stored = wider.prepareCall(call("POST", space, [{ ...chat, cardsV2: "${ .c }" }]));
     expect(
-      refusal(() => authorize(loose, "POST", sheetAt, bytes(JSON.stringify(sheetBody("x"))))),
+      refusal(() => authorize(stored, "POST", space, bytes('{"text":"a","cardsV2":"b"}'))),
     ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
   });
 });

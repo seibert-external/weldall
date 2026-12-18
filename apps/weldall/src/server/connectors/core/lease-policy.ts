@@ -5,31 +5,27 @@ import { parseCanonicalHttps } from "./transport";
 
 /** One write a provider allows under a lease. */
 export type LeaseWrite = {
-  method: "POST" | "PUT" | "DELETE";
+  method: "POST" | "DELETE";
   /** The full address; `{fixed}` is a segment the file fixes, `{id}` one that may contain `*`. */
   url: string;
   /** The rule for the value at `{id}`, fixed when requested and filled in at run time. */
   ids?: RegExp;
-  /** Path -> the value a template carries exactly. */
-  required?: Record<string, string | number | boolean>;
-  /** Paths below which no free place stands; a missing path is fine. */
-  fixed?: string[];
-  /** Paths at which a free place may hold a list. */
-  lists?: string[];
   /**
    * The top-level keys a body may have; empty when the call takes no body. A list of what is
    * allowed cannot go stale when the provider adds fields or accepts a second spelling.
    */
-  keys?: readonly string[];
-  mentions?: true;
-  /** A further rule of this entry for each template when a lease is requested: why it is refused. */
-  check?: (template: Record<string, unknown>) => string | undefined;
+  keys: readonly string[];
+  /** Paths below which no free place stands; a missing path is fine. */
+  fixed?: readonly string[];
+  /** Paths at which a free place may hold a list. */
+  lists?: readonly string[];
+  /** A further rule of this entry on a template and on a run's body: why it is refused. */
+  check?: (body: Record<string, unknown>) => string | undefined;
   /** For the confirmation page: who sees the write, what `*` means, a link to the fixed target. */
   about: string;
   any?: string;
   link?: (url: string) => string | undefined;
 };
-export type LeasePolicy = { writes: LeaseWrite[]; hasMention: (value: unknown) => boolean };
 
 type LeaseRules = NonNullable<ConnectorProvider["leases"]>;
 
@@ -63,14 +59,9 @@ const hasFreePlace = (value: unknown): boolean =>
 function templateProblem(write: LeaseWrite, template: unknown) {
   if (typeof template !== "object" || template === null || Array.isArray(template))
     return "a body is an object.";
-  if (write.keys?.length === 0) return "the call takes no body.";
-  const extra = write.keys && Object.keys(template).find((key) => !write.keys!.includes(key));
+  if (write.keys.length === 0) return "the call takes no body.";
+  const extra = Object.keys(template).find((key) => !write.keys.includes(key));
   if (extra !== undefined) return `the body does not take ${extra}.`;
-  for (const [path, value] of Object.entries(write.required ?? {})) {
-    const found = valuesAt(template, path);
-    if (found.length === 0 || found.some((item) => item !== value))
-      return `the body must set ${path} to ${JSON.stringify(value)}.`;
-  }
   for (const path of write.fixed ?? []) {
     const steps = path.split(".");
     // A free place at `data` would compute `data[].range` too.
@@ -84,7 +75,7 @@ function templateProblem(write: LeaseWrite, template: unknown) {
     if (above || valuesAt(template, path).some(hasFreePlace))
       return `${path} must be fixed in the file, not a placeholder.`;
   }
-  return undefined;
+  return write.check?.(template as Record<string, unknown>);
 }
 
 /** `url` is canonical and without a query, so its segments compare one by one. */
@@ -109,7 +100,7 @@ function fitsWrite(write: LeaseWrite, method: string, url: string) {
  * Lease rules from a provider's list of writes: every GET at its confirmed address, and a write
  * only when it is on the list and its body fits a template the owner confirmed.
  */
-export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
+export function leaseRules(writes: readonly LeaseWrite[]): LeaseRules {
   const find = (method: string, url: string) =>
     writes.find((write) => fitsWrite(write, method, url));
 
@@ -121,14 +112,9 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
       if (method === "GET") return { method, url, dailyLimit };
       const write = find(method, url);
       if (!write) throw denied("the call is not on the list of writes.");
-      if (method === "DELETE" && bodies?.length) throw denied("a DELETE has no body.");
       for (const body of bodies ?? []) {
         const problem = templateProblem(write, body);
         if (problem) throw denied(problem);
-        // A mention in the template would fail every run, so the owner never confirms one.
-        if (write.mentions && hasMention(body)) throw denied("The body holds a mention.");
-        const refusal = write.check?.(body as Record<string, unknown>);
-        if (refusal) throw denied(refusal);
       }
       return {
         method,
@@ -154,7 +140,7 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
       )
         throw denied("The address does not fit the confirmed call.");
       const misfit = () => denied("The body does not fit the confirmed template.");
-      if (method === "DELETE" || !call.bodies) {
+      if (!call.bodies) {
         if (body?.length) throw misfit();
         return undefined;
       }
@@ -165,7 +151,9 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
         throw misfit();
       }
       if (!fitsLeaseBody(call.bodies, value, write.lists)) throw misfit();
-      if (write.mentions && hasMention(value)) throw denied("The body holds a mention.");
+      // The values a run fills in keep the entry's rule as well.
+      const refusal = write.check?.(value as Record<string, unknown>);
+      if (refusal) throw denied(refusal);
       return new TextEncoder().encode(JSON.stringify(value));
     },
 
@@ -177,7 +165,6 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
         any: write.any,
         link: write.link?.(call.url),
         lists: write.lists,
-        mentions: write.mentions,
       };
     },
   };

@@ -100,9 +100,10 @@ describe("Google lease list", () => {
   });
 
   it("holds spreadsheet values to RAW", () => {
-    expect(
-      refusal(() => prepare("POST", sheet, [{ ...values, valueInputOption: "USER_ENTERED" }])),
-    ).toBe('lease_call_denied 403: the body must set valueInputOption to "RAW".');
+    for (const option of ["USER_ENTERED", "${ .o }"])
+      expect(refusal(() => prepare("POST", sheet, [{ ...values, valueInputOption: option }]))).toBe(
+        'lease_call_denied 403: the body must set valueInputOption to "RAW".',
+      );
     const { valueInputOption: _option, ...unset } = values;
     expect(refusal(() => prepare("POST", sheet, [unset]))).toBe(
       'lease_call_denied 403: the body must set valueInputOption to "RAW".',
@@ -163,6 +164,26 @@ describe("Google lease list", () => {
       );
     const full = { ...event, description: "${ .notes }", attendees: [{ email: "hr@example.com" }] };
     expect(prepare("POST", events, [full]).bodies).toEqual([full]);
+  });
+
+  // A stored template meets the entry's rule as it is today, at every run.
+  const rerun = (template: Record<string, unknown>, url: string) =>
+    refusal(() =>
+      authorize({ method: "POST", url, dailyLimit: 10, bodies: [template] }, "POST", url, template),
+    );
+
+  it("refuses in the run a stored guest with a name", () => {
+    const named = { ...event, attendees: [{ email: "hr@example.com", displayName: "HR" }] };
+    expect(rerun(named, events)).toBe(
+      "lease_call_denied 403: The confirmed template no longer fits the list.",
+    );
+  });
+
+  it("refuses in the run a stored sheet template without RAW", () => {
+    const { valueInputOption: _option, ...unset } = values;
+    expect(rerun(unset, sheet)).toBe(
+      "lease_call_denied 403: The confirmed template no longer fits the list.",
+    );
   });
 
   it("invites only guests with one plain address", () => {
