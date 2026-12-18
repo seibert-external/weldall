@@ -26,8 +26,8 @@ const MAX_STALE_MS = 24 * 60 * 60 * 1_000;
 const LEASE_MS = 45_000;
 /**
  * The metadata request is the first a refresh sends, so it is the one that waits while a resource
- * that scales to zero starts (measured up to about 17 s on Cloud Run). The requests after it find
- * the resource running.
+ * that scales to zero starts, which can take some 15 s. The requests after it find the resource
+ * running.
  */
 const METADATA_TIMEOUT_MS = 20_000;
 /** The skill catalog request. */
