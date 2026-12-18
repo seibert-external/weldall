@@ -12,16 +12,17 @@ const hasMention = (value: unknown): boolean =>
     ? mention.test(value)
     : typeof value === "object" && value !== null && Object.values(value).some(hasMention);
 
-/** The page shows each guest as text: only one plain address reads as the guest Google invites. */
+/**
+ * The page shows each guest as text: only one plain address reads as the guest Google invites, and
+ * no name beside it can read like another address.
+ */
 function checkGuests(attendees: unknown) {
   if (attendees === undefined) return undefined;
   if (!Array.isArray(attendees)) return "attendees is a list of guests.";
   for (const guest of attendees) {
     if (typeof guest !== "object" || guest === null || !isPlainAddress(guest.email))
       return "each attendees[].email must be one plain ASCII mail address.";
-    const extra = Object.keys(guest).find(
-      (key) => !["email", "displayName", "optional"].includes(key),
-    );
+    const extra = Object.keys(guest).find((key) => !["email", "optional"].includes(key));
     if (extra !== undefined) return `an attendee does not take ${JSON.stringify(extra)}.`;
   }
   return undefined;

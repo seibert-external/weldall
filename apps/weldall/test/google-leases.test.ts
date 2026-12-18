@@ -172,15 +172,17 @@ describe("Google lease list", () => {
     expect(guests([{ email: "hr@ex\u0430mple.com" }])).toBe(
       "lease_call_denied 403: each attendees[].email must be one plain ASCII mail address.",
     );
-    expect(guests([{ displayName: "HR" }])).toBe(
+    expect(guests([{ optional: true }])).toBe(
       "lease_call_denied 403: each attendees[].email must be one plain ASCII mail address.",
     );
     expect(guests([{ email: "hr@example.com", resource: true }])).toBe(
       'lease_call_denied 403: an attendee does not take "resource".',
     );
-    expect(guests([{ email: "hr@example.com", displayName: "HR", optional: true }])).toBe(
-      "no error",
+    // A name can read like another address next to the real one.
+    expect(guests([{ email: "hr@example.com", displayName: "ceo@example.com" }])).toBe(
+      'lease_call_denied 403: an attendee does not take "displayName".',
     );
+    expect(guests([{ email: "hr@example.com", optional: true }])).toBe("no error");
   });
 
   it("deletes only an event with a plain id", () => {
