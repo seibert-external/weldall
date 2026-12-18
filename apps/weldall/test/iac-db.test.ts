@@ -805,9 +805,11 @@ describe("IaC database transaction contracts", () => {
           providerGrant: {},
         },
       });
+      const id = randomUUID();
       const lease = await db.connectionLease.create({
         data: {
-          id: randomUUID(),
+          id,
+          groupId: id,
           connectionId: connection.id,
           ownerId: owner.id,
           machineClientId: machine.id,

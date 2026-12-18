@@ -137,9 +137,11 @@ async function readCredentials() {
 }
 
 async function grant(overrides: Partial<Prisma.ConnectionLeaseUncheckedCreateInput> = {}) {
+  const id = randomUUID();
   return db.connectionLease.create({
     data: {
-      id: randomUUID(),
+      id,
+      groupId: id,
       connectionId,
       ownerId: owner.id,
       machineClientId: machines.automations.id,
@@ -911,9 +913,9 @@ describe("Google writes", () => {
 
   it("tells the confirmation page what each write does and where it goes", async () => {
     const { id } = await googleLease();
-    const lease = await getLease({ actor: { id: owner.id, requestId: prefix }, id });
-    expect(lease.details).toEqual([]);
-    expect(lease.calls.map(({ description }) => description)).toEqual([
+    const [lease] = (await getLease({ actor: { id: owner.id, requestId: prefix }, id })).parts;
+    expect(lease!.details).toEqual([]);
+    expect(lease!.calls.map(({ description }) => description)).toEqual([
       {},
       {
         about:
@@ -921,6 +923,12 @@ describe("Google writes", () => {
         link: "https://chat.google.com/room/AAAA",
       },
     ]);
+  });
+
+  it("denies a row of a group at the route of the group's other connector", async () => {
+    const { id } = await grant();
+    await grant({ connectionId: googleConnectionId, groupId: id });
+    await expectDenied({ lease: id, connector: googleConnectorKey }, 403, "connection_denied");
   });
 
   it("refuses a chat message that mentions everyone before Google sees it", async () => {
@@ -1030,12 +1038,16 @@ describe("Atlassian writes", () => {
     requestLease({
       actor: { type: "user", id: owner.id, requestId: prefix, scopeKeys: [] },
       input: {
-        connector: atlassianConnectorKey,
         automationId: "ops/kommentare",
         title: "Kommentare",
         fileHash: hash,
         days: 90,
-        calls: [{ method: method as "POST", url, dailyLimit: 10, bodies }],
+        connections: [
+          {
+            connector: atlassianConnectorKey,
+            calls: [{ method: method as "POST", url, dailyLimit: 10, bodies }],
+          },
+        ],
       },
     });
   const activate = (id: string) =>
@@ -1054,12 +1066,12 @@ describe("Atlassian writes", () => {
 
   it("holds a comment to the confirmed key prefix and names the site on the page", async () => {
     const { id } = await request(comment(cloud1, "ABC-*"));
-    const lease = await getLease({ actor: { id: owner.id, requestId: prefix }, id });
-    expect(lease.details).toEqual([
+    const [lease] = (await getLease({ actor: { id: owner.id, requestId: prefix }, id })).parts;
+    expect(lease!.details).toEqual([
       { label: "Site", value: `Example (${cloud1})` },
       { label: "Site URL", value: "https://example.atlassian.net" },
     ]);
-    expect(lease.calls[0]!.description).toMatchObject({ any: "any issue you can see" });
+    expect(lease!.calls[0]!.description).toMatchObject({ any: "any issue you can see" });
     await activate(id);
     const posted = await call({
       lease: id,

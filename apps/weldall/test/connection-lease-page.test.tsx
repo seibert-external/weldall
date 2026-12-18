@@ -49,12 +49,22 @@ const lease = {
     },
   ],
 };
+type Part = { connector: string; account: string; details: object[]; calls: object[] };
+/** The page's data: a lease of one connection written flat, or a group with its parts. */
+const show = (data: Partial<Part> & { parts?: Part[] } & Record<string, unknown>) => {
+  const { connector, account, details, calls, parts, ...rest } = data;
+  mocks.useQuery.mockReturnValue({
+    isPending: false,
+    error: null,
+    data: { ...rest, parts: parts ?? [{ connector, account, details, calls }] },
+  });
+};
 const render = async () =>
   renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "lease-id" }) }));
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.useQuery.mockReturnValue({ isPending: false, error: null, data: lease });
+  show(lease);
   mocks.useMutation.mockReturnValue({ isPending: false, error: null, mutate: vi.fn() });
 });
 
@@ -69,8 +79,7 @@ describe("connection lease confirmation page", () => {
     expect(html).toContain(read);
     expect(html).toContain(mail);
     expect(html).not.toContain(star);
-    const only = (calls: typeof lease.calls) =>
-      mocks.useQuery.mockReturnValue({ isPending: false, error: null, data: { ...lease, calls } });
+    const only = (calls: typeof lease.calls) => show({ ...lease, calls });
     only([{ ...lease.calls[0]!, url: `${lease.calls[0]!.url}/*` }]);
     expect(await render()).toContain(star);
     expect(await render()).not.toContain(mail);
@@ -84,11 +93,7 @@ describe("connection lease confirmation page", () => {
     expect(html).toContain("Options: $top = 50; $skiptoken: any value, chosen at every run");
     expect(html).toContain(free);
     expect(html).not.toContain("nothing next to it");
-    mocks.useQuery.mockReturnValue({
-      isPending: false,
-      error: null,
-      data: { ...lease, calls: [{ ...lease.calls[0]!, queries: [{}, { $top: "50" }] }] },
-    });
+    show({ ...lease, calls: [{ ...lease.calls[0]!, queries: [{}, { $top: "50" }] }] });
     const fixed = await render();
     expect(fixed).not.toContain(free);
     expect(fixed).toContain("exactly what these calls return and nothing next to it.");
@@ -114,6 +119,7 @@ describe("connection lease confirmation page", () => {
     ])
       expect(html).toContain(text);
     expect(html).not.toContain("Sends exactly this content.");
+    expect(html).not.toContain("of your connections");
   });
 
   it.each([
@@ -121,11 +127,7 @@ describe("connection lease confirmation page", () => {
     ["a declined request or one an admin revoked", "revoked", false, "This request was declined."],
     ["a revoked lease that had been active", "revoked", true, "This lease was revoked."],
   ])("reads %s once decided, below the automation", async (_label, status, confirmed, sentence) => {
-    mocks.useQuery.mockReturnValue({
-      isPending: false,
-      error: null,
-      data: { ...lease, status, confirmed },
-    });
+    show({ ...lease, status, confirmed });
     const html = await render();
     expect(html).toContain(sentence);
     expect(html).toContain(lease.title);
@@ -158,8 +160,6 @@ describe("connection lease confirmation page", () => {
       details: [],
       calls: [chat, sheet, remove],
     };
-    const show = (data: object) =>
-      mocks.useQuery.mockReturnValue({ isPending: false, error: null, data });
     const showCalls = (...calls: object[]) => show({ ...google, calls });
     // The page as a person reads it: text without markup.
     const read = async () =>
@@ -241,6 +241,50 @@ describe("connection lease confirmation page", () => {
     ] as const)("says what a body with %s sends", async (_label, [url, bodies], sentence) => {
       showCalls(call("POST", url, [...bodies!]));
       expect(await read()).toContain(sentence);
+    });
+
+    it("shows a group as one section per connection under one sentence, with one Confirm", async () => {
+      const jiraUrl =
+        "https://api.atlassian.com/ex/jira/11111111-2222-3333-4444-555555555555/rest/api/3/search/jql";
+      const jira = {
+        connector: "Jira and Confluence",
+        account: "anna@example.com",
+        details: [{ label: "Site", value: "Example (11111111-2222)" }],
+        calls: [
+          {
+            method: "GET",
+            url: jiraUrl,
+            dailyLimit: 300,
+            queries: [{ jql: "project = OPS", fields: "summary" }],
+            description: {},
+          },
+        ],
+      };
+      const space = { ...google, account: "anna.chat@example.com", calls: [chat] };
+      show({ ...lease, parts: [jira, space] });
+      const until = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+        new Date(lease.expiresAt),
+      );
+      const text = await read();
+      const order = [
+        "Confirm a connection lease",
+        lease.title,
+        "This automation uses 2 of your connections. Confirm allows all of them together; Decline allows none of them.",
+        `The automation may use your account anna@example.com at Jira and Confluence for these calls until ${until}.`,
+        "Site: Example (11111111-2222)",
+        `GET ${jiraUrl}`,
+        "Options: jql = project = OPS; fields = summary",
+        `The automation may use your account anna.chat@example.com at Google Automation for these calls until ${until}.`,
+        chat.description.about!,
+        `POST ${chatUrl}`,
+        "A read call is held to its address",
+      ].map((shown) => text.indexOf(shown));
+      expect(order).not.toContain(-1);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      const html = await render();
+      expect(html.match(/<button/g)).toHaveLength(2);
+      expect(text.indexOf("Decline")).toBeLessThan(text.lastIndexOf("Confirm"));
+      expect(text.lastIndexOf("Confirm")).toBeGreaterThan(order.at(-1)!);
     });
 
     it("names the connection's details under the account", async () => {

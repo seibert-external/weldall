@@ -100,6 +100,67 @@ function template(value: unknown, lists: readonly string[], path = "", indent = 
   );
 }
 
+type Call = Lease["parts"][number]["calls"][number];
+
+/** The calls of one connection, each with what it does, its address, limit, options and body. */
+function CallList({ calls }: { calls: Call[] }) {
+  return (
+    <ul className="flex flex-col gap-3 border-y border-[var(--color-border)] py-4">
+      {calls.map((call) => (
+        <li key={`${call.method} ${call.url}`} className="flex flex-col gap-1">
+          {/* What the call does comes first; its address is the proof below it. */}
+          {call.description?.about && <Text>{call.description.about}</Text>}
+          <Text color={call.description?.about ? "secondary" : "primary"} className="break-all">
+            {call.method} {call.url}
+          </Text>
+          <Text color="secondary">Up to {call.dailyLimit} calls per day</Text>
+          {call.queries?.map((query) => (
+            <Text key={JSON.stringify(query)} color="secondary" className="break-all">
+              {Object.keys(query).length
+                ? `Options: ${Object.entries(query)
+                    .map(([name, value]) =>
+                      value === null
+                        ? `${name}: any value, chosen at every run`
+                        : `${name} = ${value}`,
+                    )
+                    .join("; ")}`
+                : "Without options"}
+            </Text>
+          ))}
+          {call.recipients && (
+            <Text color="secondary" className="break-all">
+              Mail only to {call.recipients.join(", ")}
+            </Text>
+          )}
+          {call.description?.link && (
+            <Text color="secondary" className="break-all">
+              <Link href={call.description.link} isExternalLink>
+                {call.description.link}
+              </Link>
+            </Text>
+          )}
+          {call.description?.any && call.url.includes("*") && (
+            <Text color="secondary">* stands for {call.description.any}.</Text>
+          )}
+          {call.bodies && (
+            <Text color="secondary">
+              {bodySentence(call.bodies, call.description?.lists ?? [])}
+            </Text>
+          )}
+          {call.bodies?.map((body, index, bodies) => (
+            <Fragment key={JSON.stringify(body)}>
+              {bodies.length > 1 && <Text color="secondary">{index ? "or" : "Either"}</Text>}
+              <pre className="m-0 overflow-auto whitespace-pre-wrap break-all text-sm">
+                {template(body, call.description?.lists ?? [])}
+              </pre>
+            </Fragment>
+          ))}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Lets the owner confirm or decline exactly the calls Weldall stored for an automation. */
 export function LeaseForm({ id }: { id: string }) {
   const url = `/api/connectors/leases/${encodeURIComponent(id)}`;
@@ -160,94 +221,72 @@ export function LeaseForm({ id }: { id: string }) {
         </Text>
       </VStack>
     );
-  // A provider with describeCall gives a read an empty description, and the page its sentence on *.
-  const described = lease.calls.some((call) => call.description !== undefined);
-  const free = lease.calls.some((call) =>
+  const calls = lease.parts.flatMap((part) => part.calls);
+  const free = calls.some((call) =>
     call.queries?.some((query) => Object.values(query).includes(null)),
   );
+  const until = dateFormatter.format(new Date(lease.expiresAt));
+  const account = (part: (typeof lease.parts)[number]) => (
+    <>
+      <Text as="p">
+        The automation may use your account {part.account} at {part.connector} for these calls until{" "}
+        {until}.
+      </Text>
+      {part.details.map(({ label, value }) => (
+        <Text key={label} as="p" color="secondary" className="break-all">
+          {label}: {value}
+        </Text>
+      ))}
+    </>
+  );
+  const [single] = lease.parts.length === 1 ? lease.parts : [];
   return (
     <VStack gap={5} hAlign="stretch">
       <VStack gap={2} hAlign="stretch">
         <Heading level={1}>Confirm a connection lease</Heading>
         {about}
-        <Text as="p">
-          The automation may use your account {lease.account} at {lease.connector} for these calls
-          until {dateFormatter.format(new Date(lease.expiresAt))}.
-        </Text>
-        {lease.details.map(({ label, value }) => (
-          <Text key={label} as="p" color="secondary" className="break-all">
-            {label}: {value}
+        {single ? (
+          account(single)
+        ) : (
+          <Text as="p">
+            This automation uses {lease.parts.length} of your connections. Confirm allows all of
+            them together; Decline allows none of them.
           </Text>
-        ))}
+        )}
       </VStack>
-      <ul className="flex flex-col gap-3 border-y border-[var(--color-border)] py-4">
-        {lease.calls.map((call) => (
-          <li key={`${call.method} ${call.url}`} className="flex flex-col gap-1">
-            {/* What the call does comes first; its address is the proof below it. */}
-            {call.description?.about && <Text>{call.description.about}</Text>}
-            <Text color={call.description?.about ? "secondary" : "primary"} className="break-all">
-              {call.method} {call.url}
-            </Text>
-            <Text color="secondary">Up to {call.dailyLimit} calls per day</Text>
-            {call.queries?.map((query) => (
-              <Text key={JSON.stringify(query)} color="secondary" className="break-all">
-                {Object.keys(query).length
-                  ? `Options: ${Object.entries(query)
-                      .map(([name, value]) =>
-                        value === null
-                          ? `${name}: any value, chosen at every run`
-                          : `${name} = ${value}`,
-                      )
-                      .join("; ")}`
-                  : "Without options"}
-              </Text>
-            ))}
-            {call.recipients && (
-              <Text color="secondary" className="break-all">
-                Mail only to {call.recipients.join(", ")}
-              </Text>
-            )}
-            {call.description?.link && (
-              <Text color="secondary" className="break-all">
-                <Link href={call.description.link} isExternalLink>
-                  {call.description.link}
-                </Link>
-              </Text>
-            )}
-            {call.description?.any && call.url.includes("*") && (
-              <Text color="secondary">* stands for {call.description.any}.</Text>
-            )}
-            {call.bodies && (
-              <Text color="secondary">
-                {bodySentence(call.bodies, call.description?.lists ?? [])}
-              </Text>
-            )}
-            {call.bodies?.map((body, index, bodies) => (
-              <Fragment key={JSON.stringify(body)}>
-                {bodies.length > 1 && <Text color="secondary">{index ? "or" : "Either"}</Text>}
-                <pre className="m-0 overflow-auto whitespace-pre-wrap break-all text-sm">
-                  {template(body, call.description?.lists ?? [])}
-                </pre>
-              </Fragment>
-            ))}
-          </li>
-        ))}
-      </ul>
-      {lease.calls.some((call) => call.url.includes("*") && !call.description?.any) && (
+      {single ? (
+        <CallList calls={single.calls} />
+      ) : (
+        lease.parts.map((part, index) => (
+          <VStack key={index} gap={2} hAlign="stretch">
+            {account(part)}
+            <CallList calls={part.calls} />
+          </VStack>
+        ))
+      )}
+      {/* A provider with describeCall gives a read an empty description, and the page its sentence on *. */}
+      {calls.some(
+        (call) => call.url.includes("*") && call.description && !call.description.any,
+      ) && (
         <Text as="p" color="secondary">
-          {described
-            ? "* stands for one part of the address, such as an ID: any one the automation computes."
-            : "* stands for one part of the address, such as an ID. It never stands for delta or for a part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads as a function can stand there."}
+          * stands for one part of the address, such as an ID: any one the automation computes.
         </Text>
       )}
-      {lease.calls.some((call) => call.method === "GET") && (
+      {calls.some((call) => call.url.includes("*") && !call.description) && (
+        <Text as="p" color="secondary">
+          * stands for one part of the address, such as an ID. It never stands for delta or for a
+          part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads
+          as a function can stand there.
+        </Text>
+      )}
+      {calls.some((call) => call.method === "GET") && (
         <Text as="p" color="secondary">
           A read call is held to its address and the options listed under it. The automation can
           read exactly what these calls return{free ? "." : " and nothing next to it."}
           {free && " An option listed with any value can carry any value or be left out."}
         </Text>
       )}
-      {lease.calls.some((call) => call.recipients) && (
+      {calls.some((call) => call.recipients) && (
         <Text as="p" color="secondary">
           Subject and text of a mail are whatever the automation sends.
         </Text>

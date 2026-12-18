@@ -18,14 +18,10 @@ const visibleText = z
   .max(200)
   .refine((text) => !HIDDEN_TEXT.test(text));
 
-export const leaseRequestSchema = z
+const leaseConnectionSchema = z
   .object({
     connector: z.string().max(120),
     connection: z.string().max(160).optional(),
-    automationId: visibleText,
-    title: visibleText,
-    fileHash: z.string().regex(/^[0-9a-f]{64}$/),
-    days: z.number().int().positive(),
     calls: z
       .array(
         z
@@ -43,6 +39,24 @@ export const leaseRequestSchema = z
       .max(50),
   })
   .strict();
+const leaseFields = {
+  automationId: visibleText,
+  title: visibleText,
+  fileHash: z.string().regex(/^[0-9a-f]{64}$/),
+  days: z.number().int().positive(),
+};
+
+/** One connection's calls, or several connections' calls that the owner confirms together. */
+export const leaseRequestSchema = z.union([
+  z.object({ ...leaseFields, connections: z.array(leaseConnectionSchema).min(1).max(10) }).strict(),
+  leaseConnectionSchema
+    .extend(leaseFields)
+    .strict()
+    .transform(({ connector, connection, calls, ...fields }) => ({
+      ...fields,
+      connections: [{ connector, connection, calls }],
+    })),
+]);
 
 const leaseInclude = {
   connection: {
@@ -66,6 +80,7 @@ const leaseStatus = ({ status, confirmBy, expiresAt }: LeaseRow) =>
 
 const leaseSummary = (lease: LeaseRow) => ({
   id: lease.id,
+  groupId: lease.groupId,
   automationId: lease.automationId,
   title: lease.title,
   connector: lease.connection.connector.key,
@@ -82,27 +97,85 @@ const leaseExpiry = ({ createdAt, days }: { createdAt: Date; days: number }) =>
 
 const notFound = () => new ConnectorError("not_found", "Connection lease not found.", 404);
 
+/**
+ * The rows of the group a lease id names: the id of any row, or the group's id, which stays valid
+ * after its own row went with its connection. The group's first row comes first, then by id.
+ */
+async function findGroup(tx: Prisma.TransactionClient, id: string): Promise<LeaseRow[]> {
+  const row = await tx.connectionLease.findFirst({ where: { OR: [{ id }, { groupId: id }] } });
+  if (!row) return [];
+  const rows = await tx.connectionLease.findMany({
+    where: { groupId: row.groupId },
+    include: leaseInclude,
+    orderBy: { id: "asc" },
+  });
+  return rows.sort((a, b) => Number(b.id === row.groupId) - Number(a.id === row.groupId));
+}
+
+type LeaseRequest = z.infer<typeof leaseRequestSchema>;
+
 /** Stores a pending lease for the one automations machine; it allows nothing until the owner confirms it. */
 export async function requestLease({
   actor,
   input,
 }: {
   actor: AuthorizedConnectorActor;
-  input: z.infer<typeof leaseRequestSchema>;
+  input: LeaseRequest;
+}) {
+  const { connections } = input;
+  if (new Set(connections.map(({ connector }) => connector)).size !== connections.length)
+    throw new ConnectorError("invalid_request", "A request names each connector once.");
+  const machines = await db.machineAllowedScope.findMany({
+    where: { scope: { key: AUTOMATIONS_SCOPE_KEY }, client: { enabled: true } },
+    select: { client: { select: { id: true } } },
+    take: 2,
+  });
+  // Every connection passes all checks before any row is written.
+  const parts = [];
+  for (const entry of connections) parts.push(await prepareConnection({ actor, entry, machines }));
+  const groupId = randomUUID();
+  const createdAt = new Date();
+  const days = Math.min(input.days, ...parts.map(({ maxDays }) => maxDays));
+  // One statement: the rows of a group are stored together or not at all.
+  await db.connectionLease.createMany({
+    data: parts.map(({ connectionId, calls }, index) => ({
+      id: index ? randomUUID() : groupId,
+      groupId,
+      connectionId,
+      ownerId: actor.id,
+      machineClientId: machines[0]!.client.id,
+      automationId: input.automationId,
+      title: input.title,
+      fileHash: input.fileHash,
+      // The templates come from the parsed JSON request.
+      calls: calls as Prisma.InputJsonValue,
+      status: "PENDING",
+      createdAt,
+      confirmBy: new Date(createdAt.getTime() + 15 * 60_000),
+      days,
+    })),
+  });
+  return { id: groupId, confirmUrl: `${WELDALL_ISSUER}/connections/leases/${groupId}` };
+}
+
+/** Checks one connection of a request: its connector, the person's connection there and the calls. */
+async function prepareConnection({
+  actor,
+  entry,
+  machines,
+}: {
+  actor: AuthorizedConnectorActor;
+  entry: LeaseRequest["connections"][number];
+  machines: unknown[];
 }) {
   const connector = await db.connector.findUnique({
-    where: { key: input.connector },
+    where: { key: entry.connector },
     include: connectorScopeInclude,
   });
   if (!connector) throw new ConnectorError("not_found", "Connector not found.", 404);
   assertConnectorAccess({ connector, actor });
   const provider = getConnectorProvider(connector.providerType);
   const { leases } = provider;
-  const machines = await db.machineAllowedScope.findMany({
-    where: { scope: { key: AUTOMATIONS_SCOPE_KEY }, client: { enabled: true } },
-    select: { client: { select: { id: true } } },
-    take: 2,
-  });
   if (connector.leaseMaxDays === null || !leases)
     throw new ConnectorError(
       "leases_disabled",
@@ -120,7 +193,7 @@ export async function requestLease({
       ownerId: actor.id,
       connectorId: connector.id,
       accessMode: "OWNER_ONLY",
-      ...(input.connection ? { OR: [{ id: input.connection }, { name: input.connection }] } : {}),
+      ...(entry.connection ? { OR: [{ id: entry.connection }, { name: entry.connection }] } : {}),
     },
     select: { id: true, providerSelection: true, providerGrant: true },
     take: 2,
@@ -133,9 +206,9 @@ export async function requestLease({
       "You have several connections at this connector. Name one.",
       409,
     );
-  const queries = input.calls.map(({ method, queries }) => checkLeaseQueries(method, queries));
+  const queries = entry.calls.map(({ method, queries }) => checkLeaseQueries(method, queries));
   const [connection] = connections;
-  const calls = input.calls.map((call, index) => {
+  const calls = entry.calls.map((call, index) => {
     // An address the connection cannot reach fails here, with the provider's code, not in a run.
     try {
       provider.resolveUpstreamUrl({
@@ -159,25 +232,7 @@ export async function requestLease({
   // Two equal calls after normalization are refused: only the first would be enforced.
   if (new Set(calls.map(({ method, url }) => `${method} ${url}`)).size !== calls.length)
     throw new ConnectorError("invalid_request", "Two calls are the same.");
-  const createdAt = new Date();
-  const lease = await db.connectionLease.create({
-    data: {
-      id: randomUUID(),
-      connectionId: connection!.id,
-      ownerId: actor.id,
-      machineClientId: machines[0]!.client.id,
-      automationId: input.automationId,
-      title: input.title,
-      fileHash: input.fileHash,
-      // The templates come from the parsed JSON request.
-      calls: calls as Prisma.InputJsonValue,
-      status: "PENDING",
-      createdAt,
-      confirmBy: new Date(createdAt.getTime() + 15 * 60_000),
-      days: Math.min(input.days, connector.leaseMaxDays),
-    },
-  });
-  return { id: lease.id, confirmUrl: `${WELDALL_ISSUER}/connections/leases/${lease.id}` };
+  return { connectionId: connection!.id, calls, maxDays: connector.leaseMaxDays };
 }
 
 /**
@@ -202,24 +257,29 @@ function connectionDetails(
   }
 }
 
-/** Returns what the owner confirms: the stored calls after normalization and the expiry date. */
+/** Returns what the owner confirms: per connection the stored calls after normalization, and the expiry date. */
 export async function getLease({ actor, id }: { actor: ConnectorActor; id: string }) {
-  const lease = await db.connectionLease.findUnique({ where: { id }, include: leaseInclude });
+  const rows = await findGroup(db, id);
+  const [lease] = rows;
   if (!lease || lease.ownerId !== actor.id) throw notFound();
-  const { connection } = lease;
-  const provider = getConnectorProvider(connection.connector.providerType);
   return {
-    id: lease.id,
+    id: lease.groupId,
     title: lease.title,
     automationId: lease.automationId,
-    connector: connection.connector.name,
-    account: connection.accountName,
-    details: connectionDetails(provider, connection),
-    // A provider without describeCall leaves description out, and the page reads it in Microsoft's terms.
-    calls: (lease.calls as StoredLeaseCall[]).map((call) => ({
-      ...call,
-      description: provider.leases?.describeCall?.(call),
-    })),
+    parts: rows.map(({ connection, calls }) => {
+      const provider = getConnectorProvider(connection.connector.providerType);
+      return {
+        connector: connection.connector.name,
+        account: connection.accountName,
+        details: connectionDetails(provider, connection),
+        // A provider without describeCall leaves description out, and the page reads it in Microsoft's terms.
+        calls: (calls as StoredLeaseCall[]).map((call) => ({
+          ...call,
+          description: provider.leases?.describeCall?.(call),
+        })),
+      };
+    }),
+    // The rows of a group change together: the first one's state is the group's.
     status: leaseStatus(lease),
     // Only confirming sets expiresAt, so the page can tell a declined request from a revoked lease.
     confirmed: lease.expiresAt !== null,
@@ -227,7 +287,7 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
   };
 }
 
-/** Only the owner decides. Confirming replaces the owner's active lease for the same automation. */
+/** Only the owner decides, for the whole group. Confirming replaces the owner's active leases for the same automation. */
 export async function decideLease({
   actor,
   id,
@@ -237,8 +297,10 @@ export async function decideLease({
   id: string;
   confirm: boolean;
 }) {
+  // Serializable: all rows of the group change, with their audit events, or none.
   return runConnectorTransaction(async (tx) => {
-    const lease = await tx.connectionLease.findUnique({ where: { id } });
+    const rows = await findGroup(tx, id);
+    const [lease] = rows;
     if (!lease) throw notFound();
     if (lease.ownerId !== actor.id)
       throw new ConnectorError("forbidden", "Only the owner can decide on this lease.", 403);
@@ -262,36 +324,37 @@ export async function decideLease({
           actor,
           lease: row,
           operation: "revoke",
-          details: { replacedBy: id },
+          details: { replacedBy: lease.groupId },
         });
     }
-    await tx.connectionLease.update({
-      where: { id },
+    await tx.connectionLease.updateMany({
+      where: { groupId: lease.groupId },
       data: confirm
         ? { status: "ACTIVE", expiresAt: leaseExpiry(lease) }
         : { status: "REVOKED", revokedAt: now, revokedById: actor.id },
     });
-    await writeLeaseAuditLog(
-      confirm
-        ? {
-            tx,
-            actor,
-            lease,
-            operation: "grant",
-            // What the owner confirmed and to whom, until when: the event outlives the row.
-            details: {
-              fileHash: lease.fileHash,
-              machineClientId: lease.machineClientId,
-              expiresAt: leaseExpiry(lease).toISOString(),
-            },
-          }
-        : { tx, actor, lease, operation: "decline" },
-    );
+    for (const row of rows)
+      await writeLeaseAuditLog(
+        confirm
+          ? {
+              tx,
+              actor,
+              lease: row,
+              operation: "grant",
+              // What the owner confirmed and to whom, until when: the event outlives the row.
+              details: {
+                fileHash: row.fileHash,
+                machineClientId: row.machineClientId,
+                expiresAt: leaseExpiry(row).toISOString(),
+              },
+            }
+          : { tx, actor, lease: row, operation: "decline" },
+      );
     return { status: confirm ? "active" : "revoked" };
   });
 }
 
-/** Ends a pending or active lease. Without `admin`, only the owner's own leases are found. */
+/** Ends a pending or active lease with its whole group. Without `admin`, only the owner's own leases are found. */
 export async function revokeLease({
   actor,
   id,
@@ -301,16 +364,16 @@ export async function revokeLease({
   id: string;
   admin?: boolean;
 }) {
-  const where = { id, ...(admin ? {} : { ownerId: actor.id }) };
   // Read committed: of two concurrent revokes the second updates nothing and writes no event.
   return db.$transaction(async (tx) => {
-    const lease = await tx.connectionLease.findFirst({ where });
-    if (!lease) throw notFound();
-    const { count } = await tx.connectionLease.updateMany({
-      where: { ...where, status: { in: ["PENDING", "ACTIVE"] } },
+    const [lease] = await findGroup(tx, id);
+    if (!lease || (!admin && lease.ownerId !== actor.id)) throw notFound();
+    const revoked = await tx.connectionLease.updateManyAndReturn({
+      where: { groupId: lease.groupId, status: { in: ["PENDING", "ACTIVE"] } },
       data: { status: "REVOKED", revokedAt: new Date(), revokedById: actor.id },
     });
-    if (count) await writeLeaseAuditLog({ tx, actor, lease, operation: "revoke" });
+    for (const row of revoked)
+      await writeLeaseAuditLog({ tx, actor, lease: row, operation: "revoke" });
     return { revoked: true };
   });
 }
@@ -327,7 +390,7 @@ export async function listLeasesForMachine({
     // Only confirming sets expiresAt: open and declined requests are no leases for the machine.
     where: { machineClientId: actor.id, automationId, expiresAt: { not: null } },
     include: leaseInclude,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     take: 200,
   });
   return {
@@ -376,7 +439,7 @@ export async function listLeasesForOwner(actor: ConnectorActor) {
   const leases = await db.connectionLease.findMany({
     where: { ownerId: actor.id },
     include: leaseInclude,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     take: 200,
   });
   return { leases: leases.map(leaseSummary) };
@@ -387,7 +450,7 @@ export async function listLeasesForAdmin() {
   const leases = await db.connectionLease.findMany({
     where: { status: "ACTIVE", expiresAt: { gt: new Date() } },
     include: leaseInclude,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     take: 200,
   });
   return leases.map((lease) => ({
