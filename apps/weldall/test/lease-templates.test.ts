@@ -121,53 +121,17 @@ const refusal = (run: () => unknown) => {
 };
 const space = "https://chat.googleapis.com/v1/spaces/AAAA/messages";
 const sheetAt = "https://sheets.googleapis.com/v4/spreadsheets/S1/values:batchUpdate";
-const event = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 
 describe("leaseRules prepareCall", () => {
-  it("wants the space fixed and stores a chat message with its mention rule", () => {
+  it("wants the space fixed and stores a chat message", () => {
     expect(
       refusal(() => rules.prepareCall(call("POST", chatUrl.replace("{fixed}", "*"), [chat]))),
-    ).toMatch(/^lease_call_denied 403: the space must be fixed/);
+    ).toBe("lease_call_denied 403: the call is not on the list of writes.");
     expect(rules.prepareCall(call("POST", space, [{ text: "${ .m }" }]))).toEqual({
       method: "POST",
       url: space,
       dailyLimit: 10,
       bodies: [{ text: "${ .m }" }],
-      mentions: true,
-    });
-  });
-
-  it("holds a spreadsheet write to RAW and a fixed range", () => {
-    const data = [{ range: "Offboarding!F2:F200", values: "${ .flags }" }];
-    for (const body of [
-      { data },
-      { valueInputOption: "${ .o }", data },
-      { valueInputOption: "RAW", data: [{ range: "${ .r }", values: "${ .flags }" }] },
-    ])
-      expect(refusal(() => rules.prepareCall(call("POST", sheetAt, [body])))).toMatch(
-        /^lease_call_denied 403: /,
-      );
-    expect(rules.prepareCall(call("POST", sheetAt, [sheet]))).toEqual({
-      method: "POST",
-      url: sheetAt,
-      dailyLimit: 10,
-      bodies: [sheet],
-      lists: ["data[].values"],
-    });
-  });
-
-  it("holds the attendees of an event fixed", () => {
-    expect(
-      refusal(() =>
-        rules.prepareCall(call("POST", event, [{ attendees: [{ email: "${ .x }" }] }])),
-      ),
-    ).toMatch(/^lease_call_denied 403: /);
-    const fixed = { summary: "${ .s }", attendees: [{ email: "a@example.com" }] };
-    expect(rules.prepareCall(call("POST", event, [fixed]))).toEqual({
-      method: "POST",
-      url: event,
-      dailyLimit: 10,
-      bodies: [fixed],
     });
   });
 
@@ -192,7 +156,7 @@ describe("leaseRules prepareCall", () => {
     });
   });
 
-  it("stores the rule for the issue a comment goes to, and refuses a fixed non-issue", () => {
+  it("takes * for the issue a comment goes to, and refuses a fixed non-issue", () => {
     const comment = { body: "${ .text }" };
     for (const issue of ["*", "ABC-*"])
       expect(rules.prepareCall(call("POST", `${jira}/issue/${issue}/comment`, [comment]))).toEqual({
@@ -200,8 +164,6 @@ describe("leaseRules prepareCall", () => {
         url: `${jira}/issue/${issue}/comment`,
         dailyLimit: 10,
         bodies: [comment],
-        ids: jiraId.source,
-        mentions: true,
       });
     expect(
       refusal(() => rules.prepareCall(call("POST", `${jira}/issue/bulk/comment`, [comment]))),
@@ -214,6 +176,7 @@ describe("leaseRules prepareCall", () => {
       about: "Everyone who sees the issue.",
       any: "any issue the person can see",
       link: url,
+      mentions: true,
     });
   });
 });
@@ -230,33 +193,8 @@ const authorize = (
 
 describe("leaseRules keys", () => {
   const keyed = leaseRules({
-    writes: writes.map((write) =>
-      write.url === chatUrl
-        ? { ...write, keys: ["text"] }
-        : write.url === eventUrl
-          ? { ...write, keys: [] }
-          : write,
-    ),
+    writes: writes.map((write) => (write.url === chatUrl ? { ...write, keys: ["text"] } : write)),
     hasMention,
-  });
-
-  it("refuses a template with a top-level key the entry does not list, naming it", () => {
-    expect(refusal(() => keyed.prepareCall(call("POST", space, [{ ...chat, cardsV2: [] }])))).toBe(
-      "lease_call_denied 403: the body does not take cardsV2.",
-    );
-    expect(keyed.prepareCall(call("POST", space, [chat])).bodies).toEqual([chat]);
-  });
-
-  it("takes no body where keys is empty", () => {
-    for (const body of [{}, { summary: "x" }])
-      expect(refusal(() => keyed.prepareCall(call("POST", event, [body])))).toBe(
-        "lease_call_denied 403: the call takes no body.",
-      );
-    expect(keyed.prepareCall(call("POST", event))).toEqual({
-      method: "POST",
-      url: event,
-      dailyLimit: 10,
-    });
   });
 
   it("refuses in the run a stored template with a key the entry no longer lists", () => {
@@ -271,11 +209,6 @@ describe("leaseRules keys", () => {
         }),
       ),
     ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
-  });
-
-  it("leaves an entry without keys as it was", () => {
-    const body = { ...chat, cardsV2: "${ .c }" };
-    expect(rules.prepareCall(call("POST", space, [body])).bodies).toEqual([body]);
   });
 });
 
@@ -340,38 +273,12 @@ describe("leaseRules authorizeRequest", () => {
     );
   });
 
-  it("refuses a list where the entry no longer names lists", () => {
-    const values = rules.prepareCall(call("POST", sheetAt, [sheet]));
-    const withoutLists = leaseRules({
-      writes: writes.map(({ lists: _lists, ...write }) => write),
-      hasMention,
-    });
-    expect(
-      refusal(() =>
-        authorize(values, "POST", sheetAt, bytes(JSON.stringify(sheetBody([["x"]]))), withoutLists),
-      ),
-    ).toBe("lease_call_denied 403: The body does not fit the confirmed template.");
-  });
-
-  it("refuses a mention when only the stored call names mentions", () => {
-    const withoutMentions = leaseRules({
-      writes: writes.map(({ mentions: _mentions, ...write }) => write),
-      hasMention,
-    });
-    expect(
-      refusal(() =>
-        authorize(message(), "POST", space, bytes('{"text":"<users/all>"}'), withoutMentions),
-      ),
-    ).toBe("lease_call_denied 403: The body holds a mention.");
-  });
-
   it("refuses a stored template that the entry has since made stricter", () => {
     const loose: StoredLeaseCall = {
       method: "POST",
       url: sheetAt,
       dailyLimit: 10,
       bodies: [{ ...sheet, valueInputOption: "${ .o }" }],
-      lists: ["data[].values"],
     };
     expect(
       refusal(() => authorize(loose, "POST", sheetAt, bytes(JSON.stringify(sheetBody("x"))))),

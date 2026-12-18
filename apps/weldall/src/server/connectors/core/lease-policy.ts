@@ -8,7 +8,7 @@ export type LeaseWrite = {
   method: "POST" | "PUT" | "DELETE";
   /** The full address; `{fixed}` is a segment the file fixes, `{id}` one that may contain `*`. */
   url: string;
-  /** The rule for the value at `{id}`, fixed when requested and filled in at run time; stored as `source`. */
+  /** The rule for the value at `{id}`, fixed when requested and filled in at run time. */
   ids?: RegExp;
   /** Path -> the value a template carries exactly. */
   required?: Record<string, string | number | boolean>;
@@ -72,11 +72,8 @@ function templateProblem(write: LeaseWrite, template: unknown) {
   return undefined;
 }
 
-/**
- * `url` is canonical and without a query, so its segments compare one by one. Only a request may
- * hold `*` at a fixed place, to be refused with a message that names it.
- */
-function fitsWrite(write: LeaseWrite, method: string, url: string, request = false) {
+/** `url` is canonical and without a query, so its segments compare one by one. */
+function fitsWrite(write: LeaseWrite, method: string, url: string) {
   const pattern = write.url.split("/");
   const segments = url.split("/");
   return (
@@ -84,7 +81,7 @@ function fitsWrite(write: LeaseWrite, method: string, url: string, request = fal
     pattern.length === segments.length &&
     pattern.every((part, index) => {
       const segment = segments[index]!;
-      if (part === "{fixed}") return segment !== "" && (request || !segment.includes("*"));
+      if (part === "{fixed}") return segment !== "" && !segment.includes("*");
       // A `*` segment meets `ids` at run time, where the value is known.
       if (part === "{id}")
         return segment !== "" && (segment.includes("*") || (write.ids?.test(segment) ?? true));
@@ -98,8 +95,8 @@ function fitsWrite(write: LeaseWrite, method: string, url: string, request = fal
  * only when it is on the list and its body fits a template the owner confirmed.
  */
 export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
-  const find = (method: string, url: string, request = false) =>
-    writes.find((write) => fitsWrite(write, method, url, request));
+  const find = (method: string, url: string) =>
+    writes.find((write) => fitsWrite(write, method, url));
 
   return {
     prepareCall({ method, url: raw, dailyLimit, bodies }) {
@@ -107,16 +104,8 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
       if (url.includes("?"))
         throw denied("a call names its options as queries, not in the address.");
       if (method === "GET") return { method, url, dailyLimit };
-      const write = find(method, url, true);
+      const write = find(method, url);
       if (!write) throw denied("the call is not on the list of writes.");
-      const segments = url.split("/");
-      write.url.split("/").forEach((part, index) => {
-        // The segment before a fixed one names it: spaces/{fixed} is the space.
-        if (part === "{fixed}" && segments[index]!.includes("*"))
-          throw denied(
-            `the ${segments[index - 1]!.replace(/s$/, "")} must be fixed in the file, not a placeholder.`,
-          );
-      });
       if (method === "DELETE" && bodies?.length) throw denied("a DELETE has no body.");
       for (const body of bodies ?? []) {
         const problem = templateProblem(write, body);
@@ -129,9 +118,6 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
         url,
         dailyLimit,
         ...(bodies?.length ? { bodies: bodies as Record<string, unknown>[] } : {}),
-        ...(write.lists ? { lists: write.lists } : {}),
-        ...(write.ids && url.includes("*") ? { ids: write.ids.source } : {}),
-        ...(write.mentions ? { mentions: true as const } : {}),
       };
     },
 
@@ -144,12 +130,9 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
         throw denied("The confirmed template no longer fits the list.");
       const confirmed = new URL(call.url).pathname.split("/");
       const requested = upstreamUrl.pathname.split("/");
-      const ids = [call.ids === undefined ? undefined : new RegExp(call.ids), write.ids];
       if (
-        confirmed.some(
-          (part, index) =>
-            part.includes("*") && ids.some((rule) => rule && !rule.test(requested[index]!)),
-        )
+        write.ids &&
+        confirmed.some((part, index) => part.includes("*") && !write.ids!.test(requested[index]!))
       )
         throw denied("The address does not fit the confirmed call.");
       const misfit = () => denied("The body does not fit the confirmed template.");
@@ -163,21 +146,20 @@ export function leaseRules({ writes, hasMention }: LeasePolicy): LeaseRules {
       } catch {
         throw misfit();
       }
-      const lists = (call.lists ?? []).filter((path) => write.lists?.includes(path));
-      if (!fitsLeaseBody(call.bodies, value, lists)) throw misfit();
-      if ((call.mentions || write.mentions) && hasMention(value))
-        throw denied("The body holds a mention.");
+      if (!fitsLeaseBody(call.bodies, value, write.lists)) throw misfit();
+      if (write.mentions && hasMention(value)) throw denied("The body holds a mention.");
       return new TextEncoder().encode(JSON.stringify(value));
     },
 
     describeCall(call) {
       const write = call.method === "GET" ? undefined : find(call.method, call.url);
       if (!write) return {};
-      const link = write.link?.(call.url);
       return {
         about: write.about,
-        ...(write.any ? { any: write.any } : {}),
-        ...(link ? { link } : {}),
+        any: write.any,
+        link: write.link?.(call.url),
+        lists: write.lists,
+        mentions: write.mentions,
       };
     },
   };

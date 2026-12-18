@@ -35,6 +35,14 @@ describe("matchLeaseCall", () => {
     expect(matchLeaseCall(calls, "GET", new URL(`${graph}/me/events`))).toBe(-1);
   });
 
+  it("returns the first stored call that fits, whether written out or with *", () => {
+    const written = get(`${graph}/me/messages/abc`);
+    const pattern = get(`${graph}/me/messages/*`);
+    const url = new URL(`${graph}/me/messages/abc`);
+    expect(matchLeaseCall([written, pattern], "GET", url)).toBe(0);
+    expect(matchLeaseCall([pattern, written], "GET", url)).toBe(0);
+  });
+
   it("matches one segment with *", () => {
     expect(match(get(`${graph}/me/messages/*`), "GET", `${graph}/me/messages/AAMk=`)).toBe(0);
     expect(

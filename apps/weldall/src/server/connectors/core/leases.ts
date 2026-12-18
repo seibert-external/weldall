@@ -49,8 +49,6 @@ const leaseInclude = {
     select: {
       name: true,
       accountName: true,
-      providerSelection: true,
-      providerGrant: true,
       owner: { select: { email: true } },
       connector: { select: { key: true, name: true, providerType: true } },
     },
@@ -180,26 +178,6 @@ export async function requestLease({
   return { id: lease.id, confirmUrl: `${WELDALL_ISSUER}/connections/leases/${lease.id}` };
 }
 
-/**
- * Which site or tenant, for providers whose connection names one. A stored grant the provider
- * cannot read loses only these lines, not the page that decides the lease.
- */
-function connectionDetails(
-  provider: ReturnType<typeof getConnectorProvider>,
-  connection: { providerSelection: unknown; providerGrant: unknown },
-) {
-  try {
-    return (
-      provider.describeConnection({
-        selection: connection.providerSelection,
-        grant: connection.providerGrant,
-      }).details ?? []
-    );
-  } catch {
-    return [];
-  }
-}
-
 /** Returns what the owner confirms: the stored calls after normalization and the expiry date. */
 export async function getLease({ actor, id }: { actor: ConnectorActor; id: string }) {
   const lease = await db.connectionLease.findUnique({ where: { id }, include: leaseInclude });
@@ -212,7 +190,6 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
     automationId: lease.automationId,
     connector: connection.connector.name,
     account: connection.accountName,
-    details: connectionDetails(provider, connection),
     // A provider without describeCall leaves description out, and the page reads it in Microsoft's terms.
     calls: (lease.calls as StoredLeaseCall[]).map((call) => ({
       ...call,

@@ -18,12 +18,6 @@ export type StoredLeaseCall = {
   queries?: LeaseQuery[];
   /** A write's body fits one of these templates, as the owner confirmed them. */
   bodies?: Record<string, unknown>[];
-  /** Paths at which a free place may hold a list. */
-  lists?: string[];
-  /** `RegExp.source` without flags that each `*` segment of the address meets as a whole. */
-  ids?: string;
-  /** The body holds no mention. */
-  mentions?: true;
 };
 
 /** A free place: a template string that is a single expression, as the automation format writes it. */
@@ -187,8 +181,8 @@ function matchesSegment(pattern: string, segment: string) {
   return segment.length - last.length >= at + 1 && segment.endsWith(last);
 }
 
-// Microsoft Graph, the one provider with leases, reads these in an ID position as the whole
-// collection or as a cast of it (graph. is the alias of the namespace).
+// Graph reads these in an ID position as the whole collection or as a cast of it (graph. is the
+// alias of the namespace).
 const notAnId = /^(\$|delta(\(|$)|(microsoft\.)?graph\.)/i;
 
 /** Returns the index of the first call that allows the request, or -1. Only GET may carry a query. */

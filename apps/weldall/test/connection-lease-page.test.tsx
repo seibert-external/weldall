@@ -33,7 +33,6 @@ const lease = {
   status: "pending",
   confirmed: false,
   expiresAt: "2027-03-12T07:00:00.000Z",
-  details: [],
   calls: [
     {
       method: "GET",
@@ -155,7 +154,6 @@ describe("connection lease confirmation page", () => {
     const google = {
       ...lease,
       connector: "Google Automation",
-      details: [],
       calls: [chat, sheet, remove],
     };
     const show = (data: object) =>
@@ -281,13 +279,6 @@ describe("connection lease confirmation page", () => {
       },
     );
 
-    it("counts one call per day in the singular", async () => {
-      showCalls(call("POST", chatUrl, [{ text: "${ .summary }" }], 1));
-      const html = await render();
-      expect(html).toContain("Up to 1 call per day");
-      expect(html).not.toContain("1 calls");
-    });
-
     it("explains * in general only for a call without a sentence of its own", async () => {
       const general =
         "* stands for one part of the address, such as an ID: any one the automation computes.";
@@ -298,20 +289,6 @@ describe("connection lease confirmation page", () => {
       const html = await render();
       expect(html).toContain(general);
       expect(html).not.toContain("Microsoft");
-    });
-
-    it("names the connection's details under the account", async () => {
-      show({
-        ...google,
-        connector: "Jira and Confluence",
-        details: [
-          { label: "Site", value: "Example (11111111-2222)" },
-          { label: "Site URL", value: "https://example.atlassian.net" },
-        ],
-      });
-      const html = await render();
-      expect(html).toContain("Site: Example (11111111-2222)");
-      expect(html).toContain("Site URL: https://example.atlassian.net");
     });
   });
 

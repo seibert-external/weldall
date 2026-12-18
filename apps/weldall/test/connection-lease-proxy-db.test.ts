@@ -909,12 +909,12 @@ describe("Google writes", () => {
   it("tells the confirmation page what each write does and where it goes", async () => {
     const { id } = await googleLease();
     const lease = await getLease({ actor: { id: owner.id, requestId: prefix }, id });
-    expect(lease.details).toEqual([]);
     expect(lease.calls.map(({ description }) => description)).toEqual([
       {},
       {
         about: "Everyone in this Chat space sees the message, posted under your name.",
         link: "https://chat.google.com/room/AAAA",
+        mentions: true,
       },
     ]);
   });

@@ -160,6 +160,7 @@ export function LeaseForm({ id }: { id: string }) {
         </Text>
       </VStack>
     );
+  const described = lease.calls.some((call) => call.description);
   const free = lease.calls.some((call) =>
     call.queries?.some((query) => Object.values(query).includes(null)),
   );
@@ -172,11 +173,6 @@ export function LeaseForm({ id }: { id: string }) {
           The automation may use your account {lease.account} at {lease.connector} for these calls
           until {dateFormatter.format(new Date(lease.expiresAt))}.
         </Text>
-        {lease.details.map(({ label, value }) => (
-          <Text key={label} as="p" color="secondary" className="break-all">
-            {label}: {value}
-          </Text>
-        ))}
       </VStack>
       <ul className="flex flex-col gap-3 border-y border-[var(--color-border)] py-4">
         {lease.calls.map((call) => (
@@ -186,9 +182,7 @@ export function LeaseForm({ id }: { id: string }) {
             <Text color={call.description?.about ? "secondary" : "primary"} className="break-all">
               {call.method} {call.url}
             </Text>
-            <Text color="secondary">
-              Up to {call.dailyLimit} {call.dailyLimit === 1 ? "call" : "calls"} per day
-            </Text>
+            <Text color="secondary">Up to {call.dailyLimit} calls per day</Text>
             {call.queries?.map((query) => (
               <Text key={JSON.stringify(query)} color="secondary" className="break-all">
                 {Object.keys(query).length
@@ -218,34 +212,29 @@ export function LeaseForm({ id }: { id: string }) {
               <Text color="secondary">* stands for {call.description.any}.</Text>
             )}
             {call.bodies && (
-              <Text color="secondary">{bodySentence(call.bodies, call.lists ?? [])}</Text>
+              <Text color="secondary">
+                {bodySentence(call.bodies, call.description?.lists ?? [])}
+              </Text>
             )}
             {call.bodies?.map((body, index, bodies) => (
               <Fragment key={JSON.stringify(body)}>
                 {bodies.length > 1 && <Text color="secondary">{index ? "or" : "Either"}</Text>}
                 <pre className="m-0 overflow-auto whitespace-pre-wrap break-all text-sm">
-                  {template(body, call.lists ?? [])}
+                  {template(body, call.description?.lists ?? [])}
                 </pre>
               </Fragment>
             ))}
-            {call.mentions && <Text color="secondary">Mentions are refused.</Text>}
+            {call.description?.mentions && <Text color="secondary">Mentions are refused.</Text>}
           </li>
         ))}
       </ul>
-      {!lease.calls.some((call) => call.description) &&
-        lease.calls.some((call) => call.url.includes("*")) && (
-          <Text as="p" color="secondary">
-            * stands for one part of the address, such as an ID. It never stands for delta or for a
-            part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads
-            as a function can stand there.
-          </Text>
-        )}
-      {lease.calls.some((call) => call.description) &&
-        lease.calls.some((call) => call.url.includes("*") && !call.description?.any) && (
-          <Text as="p" color="secondary">
-            * stands for one part of the address, such as an ID: any one the automation computes.
-          </Text>
-        )}
+      {lease.calls.some((call) => call.url.includes("*") && !call.description?.any) && (
+        <Text as="p" color="secondary">
+          {described
+            ? "* stands for one part of the address, such as an ID: any one the automation computes."
+            : "* stands for one part of the address, such as an ID. It never stands for delta or for a part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads as a function can stand there."}
+        </Text>
+      )}
       {lease.calls.some((call) => call.method === "GET") && (
         <Text as="p" color="secondary">
           A read call is held to its address and the options listed under it. The automation can

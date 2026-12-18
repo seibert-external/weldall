@@ -103,6 +103,10 @@ describe("Google lease list", () => {
     expect(
       refusal(() => prepare("POST", sheet, [{ ...values, valueInputOption: "USER_ENTERED" }])),
     ).toBe('lease_call_denied 403: the body must set valueInputOption to "RAW".');
+    const { valueInputOption: _option, ...unset } = values;
+    expect(refusal(() => prepare("POST", sheet, [unset]))).toBe(
+      'lease_call_denied 403: the body must set valueInputOption to "RAW".',
+    );
   });
 
   it("refuses a second spelling of a spreadsheet option", () => {
@@ -157,7 +161,6 @@ describe("Google lease list", () => {
       method: "POST",
       url: trash("*"),
       dailyLimit: 10,
-      ids: "^[A-Za-z0-9]{1,64}$",
     });
     expect(authorize(call, "POST", trash("18c9f0a1b2"))).toBeUndefined();
     expect(refusal(() => authorize(call, "POST", trash("a-b")))).toBe(
@@ -179,25 +182,5 @@ describe("Google lease list", () => {
     expect(refusal(() => prepare(method, url, [message]))).toBe(
       "lease_call_denied 403: the call is not on the list of writes.",
     );
-  });
-
-  it("describes who sees a write, what * means and where the target is", () => {
-    const shown = (call: StoredLeaseCall) => rules().describeCall!(call);
-    expect(shown(prepare("POST", chat, [message]))).toEqual({
-      about: "Everyone in this Chat space sees the message, posted under your name.",
-      link: "https://chat.google.com/room/AAAA",
-    });
-    expect(shown(prepare("POST", sheet, [values])).link).toBe(
-      "https://docs.google.com/spreadsheets/d/SHEET1",
-    );
-    expect(shown(prepare("POST", sheet, [values])).about).toBe(
-      "Everyone with access to the spreadsheet sees the values, changed under your name. The run fills the range shown below. A range of one cell, or one without an end, grows from there: the run can overwrite everything below and to the right of it.",
-    );
-    expect(shown(prepare("POST", events, [event]))).toEqual({
-      about:
-        "Everyone who can see this calendar sees the event. Guests listed below are invited, and Google may mail guests outside Google.",
-    });
-    expect(shown(prepare("DELETE", `${events}/*`)).any).toBe("any event in this calendar");
-    expect(shown(prepare("POST", trash("*"))).any).toBe("any mail you can open");
   });
 });
