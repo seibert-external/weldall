@@ -5,7 +5,7 @@ description: Let the automations service use a person's connection for the calls
 
 An automation runs on a schedule while nobody is at the keyboard. A connection lease lets the automations service use one person's connection for one automation file: only the calls the person confirmed, up to a daily limit each, until the lease expires. The provider token stays on the server; the service calls the Weldall proxy. The automations service runs automation files on a schedule outside Weldall and signs in as the one machine client that holds `weldall:automations`.
 
-Leases are available for Microsoft 365 and Google connectors. A request for a connector of another type answers `leases_disabled`.
+Leases are available for Microsoft 365, Google, and Jira and Confluence (Atlassian Cloud) connectors. A request for a connector of another type answers `leases_disabled`.
 
 ## Turn leases on
 
@@ -19,7 +19,7 @@ connectors:
       maxDays: 90
 ```
 
-Without the block leases are off. The block takes effect only on a connector whose provider has lease rules, today Microsoft 365 and Google. `maxDays` is the longest lease the connector allows, from 1 to 365 days. It applies when a lease is requested; lowering it later leaves existing leases as they are. Exactly one enabled machine client must hold the scope `weldall:automations`; otherwise a request answers `leases_disabled`.
+Without the block leases are off. The block takes effect only on a connector whose provider has lease rules, today Microsoft 365, Google and Atlassian Cloud. `maxDays` is the longest lease the connector allows, from 1 to 365 days. It applies when a lease is requested; lowering it later leaves existing leases as they are. Exactly one enabled machine client must hold the scope `weldall:automations`; otherwise a request answers `leases_disabled`.
 
 ## Request, confirm, revoke
 
@@ -33,7 +33,7 @@ The request names the connector, the automation, the SHA-256 hash of its file, t
 
 A lease is `pending`, `active`, `expired` or `revoked`. A declined request is `revoked`.
 
-Each call is a method, a URL and a daily limit per UTC day. A request matches a call when the origin is the same and the path matches segment by segment; `*` stands for one or more characters other than `/` within a segment. For Microsoft 365, `*` stands for one part of the address, such as an ID: a part that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.` (case does not count there) does not match that call, and the proxy goes on to the next call. Other names Microsoft reads as a function can stand in a `*` position. A name that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.`, such as a list called `Delta`, must stand in the address itself. Case counts. In a Google address these parts never match a `*` either, and a write may have `*` only where its entry in the [list of writes](#writes-for-google) allows it. The URL of a call holds no query.
+Each call is a method, a URL and a daily limit per UTC day. A request matches a call when the origin is the same and the path matches segment by segment; `*` stands for one or more characters other than `/` within a segment. For Microsoft 365, `*` stands for one part of the address, such as an ID: a part that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.` (case does not count there) does not match that call, and the proxy goes on to the next call. Other names Microsoft reads as a function can stand in a `*` position. A name that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.`, such as a list called `Delta`, must stand in the address itself. Case counts. In a Google, Jira or Confluence address these parts never match a `*` either, and a write may have `*` only where its entry in the list of writes ([Google](#writes-for-google), [Jira and Confluence](#writes-for-jira-and-confluence)) allows it. The URL of a call holds no query.
 
 Of the calls that fit a request, the first one in the lease decides: its daily limit counts and its body templates are compared; no later call is tried. So list a written-out address before a pattern with `*` that covers it, and put alternative bodies for one address into that call's `bodies`. Two calls with the same method and address are refused when the lease is requested, whatever their queries or bodies.
 
@@ -46,7 +46,7 @@ A read call (`GET`) names its queries in `queries`:
 - A request fits an entry when every name it sends is in the entry, every fixed name is present with exactly its text, and no name repeats. An option whose value is `null` can carry any value or be left out. Names are compared exactly after percent-decoding, so `expand` or `$Expand` do not fit `$expand`, and `+` stays a plus. The proxy sends the checked names and values, each percent-encoded, not the caller's spelling of the query.
 - The automation can read exactly what these calls return; with no `null` option, nothing next to it. A `null` `$expand` or `$select` reaches related resources and every property, a `null` `$filter` the whole collection.
 
-A write call takes no query and no `queries`. For Microsoft 365 the one write is sending mail, described below. For Google a write must be on the [list of writes](#writes-for-google), and its body must fit a template the person confirmed.
+A write call takes no query and no `queries`. For Microsoft 365 the one write is sending mail, described below. For Google and for Jira and Confluence a write must be on the provider's list of writes ([Google](#writes-for-google), [Jira and Confluence](#writes-for-jira-and-confluence)), and its body must fit a template the person confirmed.
 
 The confirmation page lists the options under each read call. A mail can go only to the recipients the person confirmed, each one plain address, and keeps its copy in Sent Items; subject and text are whatever the automation sends. The proxy sends a mail as `application/json` in UTF-8.
 
@@ -113,6 +113,68 @@ A request with a spreadsheet write and a Chat message looks like this. It is the
 
 A run may then write `"values": [[true], [false]]` into the range and post `{ "text": "Two people leave this month." }`.
 
+## Writes for Jira and Confluence
+
+A Jira and Confluence lease allows a read call (`GET`) at any address the connection reaches, held to its address and queries as above. A write is allowed only when its method and address fit an entry on this list. `<site>` is the cloud ID of the connection's site. Each Jira entry is there for `rest/api/2` and for `rest/api/3`; the list shows `3`.
+
+- **Create an issue**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue`. The body takes only `fields` and `update`. `fields.project`, `fields.issuetype`, `fields.assignee` and `fields.reporter` are fixed; any other field, custom fields included, may be computed.
+- **Comment on an issue**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/comment`. The body takes only `body`, `visibility` and `properties`. `visibility` is fixed. Jira makes a comment created this way public on a service desk request, so the customer sees it.
+- **Change an issue's status**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/transitions`. The body takes only `transition`, `fields` and `update`. `transition` and `fields.assignee` are fixed.
+- **Change an issue's fields**: `PUT https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>`. The body takes only `fields` and `update`. `fields.assignee`, `fields.reporter`, `fields.project` and `fields.issuetype` are fixed.
+- **Create a page**: `POST https://api.atlassian.com/ex/confluence/<site>/wiki/api/v2/pages`. The body takes only `spaceId`, `status`, `title`, `parentId` and `body`. `body.representation` must be `"storage"`. `spaceId`, `parentId` and `status` are fixed.
+- **Change a page**: `PUT https://api.atlassian.com/ex/confluence/<site>/wiki/api/v2/pages/<page>`. The body takes only `id`, `status`, `title`, `spaceId`, `parentId`, `ownerId`, `body` and `version`. `body.representation` must be `"storage"`. `id`, `spaceId`, `ownerId`, `parentId` and `status` are fixed, so a run cannot move the page, hand it to another owner or restore it from the trash. Confluence needs `version.number`, the page's current version plus one: the automation reads the page first and computes it.
+
+In every Jira entry `update` is fixed as a whole, because it sets what `fields` sets, the assignee and a comment included. A fixed key may be left out; where it stands, no computed place stands at it, below it or above it. Jira fields other than the fixed ones, custom fields that name a person included, may be computed: the page shows them as computed.
+
+The site and the page stand in the address as written in the file. The issue is either written out or holds a `*`: an issue key such as `ABC-12` or a numeric issue ID, so that none of Jira's words in that place, such as `bulk`, `picker`, `createmeta` or `archive`, can stand there. A key with a fixed project, `ABC-*`, holds the run to that project's issues. When the lease is requested, a `*` in the place of the page and an issue that breaks the rule answer `the call is not on the list of writes.`; any site but the connection's answers `upstream_denied` (see below). At every run the issue must meet the rule, or the run answers `The address does not fit the confirmed call.`
+
+A page body is `{ "representation": "storage", "value": ... }`. Another representation, or Confluence's nested form such as `{ "atlas_doc_format": { ... } }`, is refused when the lease is requested, and a run that sends one does not fit the template.
+
+No Jira or Confluence write holds a mention: a text that contains `[~` (a mention in wiki markup, such as `[~accountid:...]`), a text that contains `<ri:user` in any letter case (a person in Confluence's storage format), and any object with `"type": "mention"` at any depth (a mention in Atlassian Document Format, which can name a team as well as a person) are refused. A template with a mention is refused when the lease is requested, a run's body with one answers `The body holds a mention.`
+
+Body templates, how a run's body fits them, and that the list as it is today decides, are as described for Google above.
+
+The check against the connection holds every call, read or write, to the connection's site and products and to Jira's `rest/api/2`, `rest/api/3`, `rest/agile/1.0` and `rest/servicedeskapi` or Confluence's `wiki/rest/api` and `wiki/api/v2`; an address outside them, or with `%` in its path, answers `403` `upstream_denied`, when the lease is requested and at every run. So a fixed value that must be percent-encoded, such as one with a space, cannot stand in a Jira or Confluence address. Whether the connection's permissions cover a call is not checked; a call they do not cover passes when the lease is requested and is answered at run time by Atlassian's own error, which carries no `x-weldall-error`.
+
+The confirmation page names the connection's site and site URL under the account. It leads each Jira or Confluence write with who sees it, then shows the address, the daily limit, what a `*` stands for (any issue the person can see), one sentence on what the body sends, each template with its computed places marked, and that mentions are refused.
+
+A request with an issue and a comment looks like this:
+
+```json
+{
+  "connector": "company-jira",
+  "connection": "my-jira",
+  "automationId": "ops/new-incidents",
+  "title": "Incident issues",
+  "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+  "days": 90,
+  "calls": [
+    {
+      "method": "POST",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-4b33-8444-def123456789/rest/api/2/issue",
+      "dailyLimit": 20,
+      "bodies": [
+        {
+          "fields": {
+            "project": { "key": "OPS" },
+            "issuetype": { "name": "Task" },
+            "summary": "${ .title }"
+          }
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-4b33-8444-def123456789/rest/api/2/issue/OPS-*/comment",
+      "dailyLimit": 20,
+      "bodies": [{ "body": "${ .note }" }]
+    }
+  ]
+}
+```
+
+A run may then create `{ "fields": { "project": { "key": "OPS" }, "issuetype": { "name": "Task" }, "summary": "Disk full on build-3" } }` and comment on `OPS-41` with `{ "body": "Cleared at 10:05." }`.
+
 ## When a lease is requested
 
 Weldall first checks the queries of all read calls; a refusal there answers `400` `invalid_request` without naming the call. Then it checks each call in order, first against the person's connection as the proxy checks it at every run, then against the provider's lease rules. A refusal there keeps the code and status it has and prefixes its `error_description` with the call, counted from 1, as the request named it: `Call 2 (POST https://chat.googleapis.com/v1/spaces/*/messages): the call is not on the list of writes.` These checks can answer:
@@ -120,6 +182,7 @@ Weldall first checks the queries of all read calls; a refusal there answers `400
 - `400` `invalid_target`: the address is no valid `https` URL or one the provider does not serve.
 - `400` `invalid_method`: Microsoft 365 does not allow this method at this address for this connection.
 - `400` `invalid_scopes`, `400` `grant_mismatch`: the connection's permissions no longer match the connector; the person reconnects.
+- `403` `upstream_denied`: the address is outside the Atlassian connection's site, products or API paths.
 - `403` `lease_call_denied`: the lease rules refuse the call.
 
 For Google, the check against the connection covers the origin and whether the connection's permissions still match the connector, not whether they cover the call. A call they do not cover passes when the lease is requested and is answered at run time by Google's own `403`, which carries no `x-weldall-error`.
@@ -152,6 +215,7 @@ The lease names the connection; `x-weldall-connection` is not read. Besides the 
 | `connection_unavailable`, `conflict`                                   | 409    | Another call is refreshing or changed the connection.                                                   |
 | `connector_unavailable`                                                | 503    | Weldall could not complete the call.                                                                    |
 | `invalid_target`, `invalid_method`, `invalid_scopes`, `grant_mismatch` | 400    | The connection does not allow this address or method, or its permissions no longer match the connector. |
+| `upstream_denied`                                                      | 403    | The address is outside the Atlassian connection's site, products or API paths.                          |
 
 `rate_limit` carries `Retry-After` with the seconds left in the connection's minute. `connection_unavailable`, `conflict` and `refresh_failed` are answered before the call leaves Weldall: a read call may be repeated, and a refused write call was not sent. A 503 `connector_unavailable` can also come after the provider took the call, and so can 502 `redirect_denied` and 413 `too_large`: a read call may be repeated, and a write call must be treated as possibly sent.
 
