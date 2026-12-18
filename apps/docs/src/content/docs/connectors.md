@@ -32,7 +32,7 @@ weldall request --connection my-google -X POST \
   https://bigquery.googleapis.com/bigquery/v2/projects/my-project/queries
 ```
 
-It also offers Drive read-only access, which lists and reads files, and Sheets and Docs permissions, which read and edit spreadsheets and documents. Full Drive access is not offered. For example, read a range from an existing spreadsheet, then read an existing document:
+It also offers Drive read-only access, which lists and reads files, and Sheets and Docs permissions, which read and edit spreadsheets and documents. Drive's per-file permission `drive.file` creates files and changes, shares or deletes only files created with the same Google app. Together with read-only access, it copies an existing template into a folder the person can write to. Full Drive access is not offered. For example, read a range from an existing spreadsheet, then read an existing document:
 
 ```sh
 weldall request --connection my-google \

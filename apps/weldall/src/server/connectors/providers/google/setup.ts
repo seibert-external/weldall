@@ -84,6 +84,14 @@ export const scopeCatalog: ScopeDescriptor[] = [
     required: false,
   },
   {
+    id: `${google}drive.file`,
+    label: "Create and copy Drive files",
+    description:
+      "Create Drive files, and change, share or delete only the files created with this app, not the rest of your Drive.",
+    group: "Drive",
+    required: false,
+  },
+  {
     id: `${google}drive.readonly`,
     label: "View your Drive files",
     description:
