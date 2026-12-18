@@ -104,6 +104,7 @@ export async function executeConnectionRequest({
             call: actor.lease.calls[leaseCallIndex!]!,
             method: request.method,
             body,
+            upstreamUrl,
           });
         }
         const headers = filterProxyHeaders({ input: request.headers });

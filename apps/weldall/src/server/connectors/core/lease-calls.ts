@@ -16,7 +16,60 @@ export type StoredLeaseCall = {
   recipients?: string[];
   /** A GET fits one of these; `{}` is a call without a query. */
   queries?: LeaseQuery[];
+  /** A write's body fits one of these templates, as the owner confirmed them. */
+  bodies?: Record<string, unknown>[];
+  /** Paths at which a free place may hold a list. */
+  lists?: string[];
+  /** `RegExp.source` without flags that each `*` segment of the address meets as a whole. */
+  ids?: string;
+  /** The body holds no mention. */
+  mentions?: true;
 };
+
+/** A free place: a template string that is a single expression, as the automation format writes it. */
+export const SLOT = /^\s*\$\{(.+)\}\s*$/;
+
+const isValue = (value: unknown) => ["string", "number", "boolean"].includes(typeof value);
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function fits(template: unknown, value: unknown, path: string, lists: readonly string[]): boolean {
+  if (typeof template === "string" && SLOT.test(template))
+    return (
+      isValue(value) ||
+      // Two levels at most: the rows and cells of a table.
+      (lists.includes(path) &&
+        Array.isArray(value) &&
+        value.every((item) => isValue(item) || (Array.isArray(item) && item.every(isValue))))
+    );
+  if (Array.isArray(template))
+    return (
+      Array.isArray(value) &&
+      value.length === template.length &&
+      template.every((item, index) => fits(item, value[index], `${path}[]`, lists))
+    );
+  if (isObject(template)) {
+    if (!isObject(value)) return false;
+    // Own keys only: `in` would see the prototype, and JSON.parse makes `__proto__` an own key.
+    const keys = Object.keys(template);
+    const have = Object.keys(value);
+    return (
+      have.length === keys.length &&
+      have.every((key) => Object.hasOwn(template, key)) &&
+      keys.every((key) => fits(template[key], value[key], path ? `${path}.${key}` : key, lists))
+    );
+  }
+  return template === value;
+}
+
+/** True when the body fits one of the templates; `lists` are paths at which a free place may hold a list. */
+export function fitsLeaseBody(
+  templates: unknown[],
+  body: unknown,
+  lists: readonly string[] = [],
+): boolean {
+  return templates.some((template) => fits(template, body, "", lists));
+}
 
 /**
  * The rule for text that a person confirms: control characters, line and paragraph separators, and

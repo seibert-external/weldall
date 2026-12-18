@@ -144,7 +144,10 @@ export interface ConnectorProvider {
       call: StoredLeaseCall;
       method: string;
       body: Uint8Array | undefined;
+      upstreamUrl: URL;
     }): Uint8Array | undefined;
+    /** What the confirmation page shows beside a call. */
+    describeCall?(call: StoredLeaseCall): { about?: string; any?: string; link?: string };
   };
   /** Adds provider authorization after core header filtering. */
   buildUpstreamRequest(input: {

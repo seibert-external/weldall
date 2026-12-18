@@ -147,7 +147,8 @@ export async function requestLease({
       automationId: input.automationId,
       title: input.title,
       fileHash: input.fileHash,
-      calls,
+      // The templates come from the parsed JSON request.
+      calls: calls as Prisma.InputJsonValue,
       status: "PENDING",
       createdAt,
       confirmBy: new Date(createdAt.getTime() + 15 * 60_000),
