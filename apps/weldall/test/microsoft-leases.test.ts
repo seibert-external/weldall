@@ -80,16 +80,21 @@ describe("Microsoft 365 lease list", () => {
     expect(forwarded(send(prepare("POST", events, [event]), planned))).toEqual(planned);
   });
 
-  it("describes each write with its sentence and a read with nothing", () => {
+  it("describes each write with its sentence and what * stands for in a read", () => {
     const described = (method: string, url: string, bodies?: unknown[]) =>
       rules().describeCall(prepare(method, url, bodies));
+    const behind =
+      "An address can stand for a group or a room; this page cannot show who is behind it.";
     expect(described("POST", sendMail, [mail]).about).toBe(
-      "The recipients below get the mail from you; a copy lies in your sent items.",
+      `The mail is sent from you to the recipients below; a copy lies in your sent items. ${behind}`,
     );
     expect(described("POST", events, [event]).about).toBe(
-      "The event stands in your calendar. The guests below are invited by mail at once.",
+      `The event is created in your calendar; people with access to your calendar may see it. Guests named below are invited by mail at once. ${behind}`,
     );
-    expect(described("GET", `${graph}/me/messages/*`)).toEqual({});
+    // A * in a Graph address can select a function as well as an ID.
+    expect(described("GET", `${graph}/me/drive/root/*`)).toEqual({
+      any: "one part of the address the automation computes: an ID, or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user",
+    });
   });
 
   it("lets every GET through, as written, without a query in its address", () => {

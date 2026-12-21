@@ -20,7 +20,7 @@ import {
 import { parseMicrosoftGrant, validateMicrosoftGrant } from "./credentials";
 import { resolveMicrosoftUpstreamUrl } from "./urls";
 import { leaseRules } from "../../core/lease-policy";
-import { microsoftLeaseWrites } from "./leases";
+import { microsoftLeaseWrites, microsoftReadAny } from "./leases";
 
 const attemptSchema = z
   .object({ verifier: z.string().min(32), nonce: z.string().min(32) })
@@ -242,7 +242,7 @@ export const microsoftProvider = {
       scopes: requested,
     });
   },
-  leases: leaseRules(microsoftLeaseWrites),
+  leases: leaseRules(microsoftLeaseWrites, microsoftReadAny),
   /** Only the adapter adds provider authorization; method overrides are removed. */
   buildUpstreamRequest({ credentials, request, signal }) {
     const headers = new Headers(request.headers);

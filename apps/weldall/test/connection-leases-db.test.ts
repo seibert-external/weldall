@@ -585,6 +585,7 @@ describe("requesting a connection lease", () => {
 
   it.each([
     ["lease_call_denied", 403, [{ method: "POST", url: `${graph}/me/messages`, dailyLimit: 1 }]],
+    ["invalid_method", 400, [{ method: "DELETE", url: `${graph}/me/events/x`, dailyLimit: 1 }]],
     [
       "invalid_target",
       400,
@@ -723,8 +724,7 @@ describe("confirming a connection lease", () => {
                 { message: { toRecipients: [{ emailAddress: { address: "Team@Example.com" } }] } },
               ],
               description: {
-                about:
-                  "The recipients below get the mail from you; a copy lies in your sent items.",
+                about: expect.stringMatching(/^The mail is sent from you to the recipients below/),
               },
             },
           ],

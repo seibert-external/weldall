@@ -78,6 +78,14 @@ function checkEvent({ attendees, location, body, subject, start, end }: Record<s
   return undefined;
 }
 
+// The page shows an address, not the members of a group or the room it may stand for.
+const behind =
+  "An address can stand for a group or a room; this page cannot show who is behind it.";
+
+/** In a Graph read a `*` can also select a function, such as search under a drive item. */
+export const microsoftReadAny =
+  "one part of the address the automation computes: an ID, or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user";
+
 /** The Microsoft 365 writes a person can confirm for an automation. */
 export const microsoftLeaseWrites: readonly LeaseWrite[] = [
   {
@@ -86,7 +94,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     keys: ["message", "saveToSentItems"],
     fixed: ["message.toRecipients", "message.ccRecipients", "message.bccRecipients"],
     check: checkMail,
-    about: "The recipients below get the mail from you; a copy lies in your sent items.",
+    about: `The mail is sent from you to the recipients below; a copy lies in your sent items. ${behind}`,
   },
   {
     method: "POST",
@@ -109,6 +117,6 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     // Graph invites every guest by mail and cannot be told not to, so guests stand in the file.
     fixed: ["attendees"],
     check: checkEvent,
-    about: "The event stands in your calendar. The guests below are invited by mail at once.",
+    about: `The event is created in your calendar; people with access to your calendar may see it. Guests named below are invited by mail at once. ${behind}`,
   },
 ];

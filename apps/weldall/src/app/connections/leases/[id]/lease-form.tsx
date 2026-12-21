@@ -8,7 +8,7 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Fragment, type ReactNode } from "react";
 import type { getLease } from "@/server/connectors/core/leases";
-import { HIDDEN_TEXT, SLOT } from "@/server/connectors/core/lease-calls";
+import { SLOT } from "@/server/connectors/core/lease-calls";
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const outcomes: Record<string, (expiresAt: string) => string> = {
@@ -20,7 +20,11 @@ const outcomes: Record<string, (expiresAt: string) => string> = {
 
 type Lease = Omit<Awaited<ReturnType<typeof getLease>>, "expiresAt"> & { expiresAt: string };
 
-const hidden = new RegExp(HIDDEN_TEXT.source, "gu");
+/**
+ * Wider than HIDDEN_TEXT, which lets joiners, the soft hyphen and variation selectors through for
+ * names and emoji: on the page each of them could hide a difference, as in a link.
+ */
+const hidden = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 /** A fixed value as JSON, with characters that would hide or reorder text written as escapes. */
 const fixedText = (value: unknown) =>
   JSON.stringify(value).replace(hidden, (text) =>

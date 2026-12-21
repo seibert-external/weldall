@@ -26,6 +26,17 @@ vi.mock("../src/app/_components/use-operation-toast", () => ({
 }));
 
 // Stored and described as the server does it.
+const microsoftCall = (method: string, url: string, bodies?: unknown[]) => {
+  const stored = microsoftProvider.leases!.prepareCall({
+    method,
+    url,
+    dailyLimit: 6,
+    ...(bodies ? { bodies } : {}),
+  });
+  return { ...stored, description: microsoftProvider.leases!.describeCall(stored) };
+};
+const microsoftStar =
+  "* stands for one part of the address the automation computes: an ID, or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user.";
 const microsoftMail = (() => {
   const stored = microsoftProvider.leases!.prepareCall({
     method: "POST",
@@ -96,17 +107,14 @@ describe("connection lease confirmation page", () => {
   it("says what a read call, a mail and * allow, each only when the lease has one", async () => {
     const read =
       "A read call is held to its address and the options listed under it. The automation can read exactly what these calls return";
-    const star =
-      "* stands for one part of the address, such as an ID: any one the automation computes.";
     const html = await render();
     expect(html).toContain(read);
     expect(html).toContain(microsoftMail.description.about!);
-    expect(html).not.toContain(star);
+    expect(html).not.toContain("* stands for");
     const only = (calls: object[]) => show({ ...lease, calls });
-    only([{ ...lease.calls[0]!, url: `${lease.calls[0]!.url}/*` }]);
-    const starred = await render();
-    expect(starred).toContain(star);
-    expect(starred).not.toContain("delta");
+    only([{ ...microsoftCall("GET", `${lease.calls[0]!.url}/*`), queries: [{}] }]);
+    const starred = (await render()).replaceAll("&#x27;", "'");
+    expect(starred).toContain(microsoftStar);
     expect(starred).not.toContain(microsoftMail.description.about!);
     only([microsoftMail]);
     expect(await render()).not.toContain(read);
@@ -195,8 +203,6 @@ describe("connection lease confirmation page", () => {
     ])
       expect(html).toContain(text);
     expect(html).not.toContain("Sends exactly this content.");
-    expect(html).not.toContain("Mail only to");
-    expect(html).not.toContain("Subject and text of a mail");
     expect(html).not.toContain("of your connections");
     expect(html).not.toContain("connections,");
     expect(html).not.toContain("<h2");
@@ -277,6 +283,26 @@ describe("connection lease confirmation page", () => {
       ])
         expect(text).toContain(shown);
       expect(text).not.toContain("${");
+    });
+
+    it("escapes in fixed text the characters it accepts but that render as nothing", async () => {
+      show({
+        ...google,
+        calls: [
+          {
+            ...chat,
+            bodies: [{ text: "https://example.com/pay\u200droll" }, { text: "a\u00adb" }],
+          },
+          { ...call("GET", sheetUrl.replace(":batchUpdate", "")), queries: [{ q: "x\ufe0fy" }] },
+        ],
+      });
+      const text = await read();
+      for (const shown of [
+        '"text": "https://example.com/pay\\u200droll"',
+        '"text": "a\\u00adb"',
+        '"q" = "x\\ufe0fy"',
+      ])
+        expect(text).toContain(shown);
     });
 
     it("leads each write with what it does, then address, limit, link and what * stands for", async () => {
@@ -411,12 +437,12 @@ describe("connection lease confirmation page", () => {
       expect(text).toContain(short);
     });
 
-    it("gives each section of a group its own note on *, Microsoft's in the same words", async () => {
+    it("gives each section of a group its own note on *", async () => {
       const microsoft = {
         connector: "Microsoft 365 Automation",
         account: "anna@example.com",
         details: [],
-        calls: [{ ...lease.calls[0]!, url: `${lease.calls[0]!.url}/*` }],
+        calls: [{ ...microsoftCall("GET", `${lease.calls[0]!.url}/*`), queries: [{}] }],
       };
       const events = {
         ...space,
@@ -428,8 +454,8 @@ describe("connection lease confirmation page", () => {
         "* stands for one part of the address, such as an ID: any one the automation computes.";
       const heading = text.indexOf("Microsoft 365 Automation");
       expect(text.indexOf(general)).toBeLessThan(heading);
-      expect(text.lastIndexOf(general)).toBeGreaterThan(heading);
-      expect(text.split(general)).toHaveLength(3);
+      expect(text.split(general)).toHaveLength(2);
+      expect(text.indexOf(microsoftStar)).toBeGreaterThan(heading);
     });
 
     it("shows a Microsoft event with its sentence and the guests in the template", async () => {
@@ -448,7 +474,7 @@ describe("connection lease confirmation page", () => {
       show({ ...lease, calls: [{ ...stored, description: leases.describeCall(stored) }] });
       const text = await read();
       inOrder(text, [
-        "The event stands in your calendar. The guests below are invited by mail at once.",
+        "The event is created in your calendar; people with access to your calendar may see it.",
         "POST https://graph.microsoft.com/v1.0/me/events",
         `Sends this content. ${computed}`,
         '"subject": <computed>',
