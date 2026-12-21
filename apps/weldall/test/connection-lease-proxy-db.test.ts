@@ -25,7 +25,17 @@ import {
 import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
 import { googleProvider } from "../src/server/connectors/providers/google";
 import { getLease, requestLease } from "../src/server/connectors/core/leases";
+import type { AuthorizedConnectorActor } from "../src/server/connectors/contracts";
 import * as route from "../src/app/connectors/[key]/route";
+import * as namesRoute from "../src/app/api/connectors/leases/[id]/names/route";
+
+const mocks = vi.hoisted(() => ({
+  browserActor: undefined as AuthorizedConnectorActor | undefined,
+}));
+vi.mock("../src/server/connectors/http", async (original) => ({
+  ...(await original<typeof import("../src/server/connectors/http")>()),
+  authenticateConnectorBrowserActor: async () => mocks.browserActor,
+}));
 
 vi.mock("../src/server/connectors/providers/microsoft/oauth", async (original) => ({
   ...(await original<typeof import("../src/server/connectors/providers/microsoft/oauth")>()),
@@ -969,14 +979,124 @@ describe("Google writes", () => {
     const { id } = await googleLease();
     const [lease] = (await getLease({ actor: { id: owner.id, requestId: prefix }, id })).parts;
     expect(lease!.details).toEqual([]);
-    expect(lease!.calls.map(({ description }) => description)).toEqual([
-      {},
+    expect(lease!.calls.map(({ description }) => description)).toMatchObject([
+      { action: "Read cells in Google Sheets" },
       {
+        action: "Post messages under your name in Google Chat",
         about:
-          "Everyone in this Chat space sees the message, posted under your name. A message that mentions someone is refused.",
+          "Everyone in this Chat space sees the message. A message that mentions someone is refused.",
         link: "https://chat.google.com/room/AAAA",
       },
     ]);
+  });
+
+  describe("names for the confirmation page", () => {
+    const pendingLease = async (overrides: object = {}) => {
+      const { id } = await googleLease();
+      await db.connectionLease.update({
+        where: { id },
+        data: {
+          status: "PENDING",
+          expiresAt: null,
+          confirmBy: new Date(Date.now() + 60_000),
+          ...overrides,
+        },
+      });
+      return id;
+    };
+    const names = async (id: string, as = owner.id) => {
+      mocks.browserActor = { type: "user", id: as, requestId: prefix, scopeKeys: [] };
+      const response = await namesRoute.GET(
+        new Request(`${WELDALL_ISSUER}/api/connectors/leases/${id}/names`),
+        { params: Promise.resolve({ id }) },
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    const title = `${sheet.split("/values")[0]}?fields=properties.title`;
+    const space = chat.replace("/messages", "");
+
+    it("come from the provider through the owner's connection, audited as the owner's call", async () => {
+      fetcher.mockImplementation(async (url) =>
+        Response.json(
+          String(url) === title
+            ? { properties: { title: "Testtabelle" } }
+            : { displayName: "Automation test" },
+        ),
+      );
+      const id = await pendingLease();
+      expect(await names(id)).toEqual({
+        status: 200,
+        body: { names: { [sheet]: "Testtabelle", [chat]: "Automation test" } },
+      });
+      expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([title, space]);
+      expect(
+        await db.auditEvent.count({
+          where: {
+            eventType: "connector.request",
+            actorId: owner.id,
+            subjectId: googleConnectionId,
+          },
+        }),
+      ).toBe(2);
+      // The lease's own daily limit is for the automation alone.
+      expect(await usages(id)).toEqual([]);
+    });
+
+    it("are left out where the provider refuses, fails or answers no plain name", async () => {
+      const id = await pendingLease();
+      for (const answer of [
+        () => new Response("{}", { status: 403 }),
+        () => new Response("no JSON"),
+        () => Response.json({ displayName: "" }),
+        () => Response.json({ displayName: "a\u202eb" }),
+        () => Response.json({ displayName: "x".repeat(201) }),
+        () => Response.json({ displayName: 7 }),
+        () => Response.json(null),
+        () => {
+          throw new Error("network");
+        },
+      ]) {
+        fetcher.mockImplementation(async (url) =>
+          String(url) === title
+            ? Response.json({ properties: { title: "Testtabelle" } })
+            : answer(),
+        );
+        expect(await names(id)).toEqual({
+          status: 200,
+          body: { names: { [sheet]: "Testtabelle" } },
+        });
+      }
+    });
+
+    it("end after five seconds without the slow one", async () => {
+      const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const controller = new AbortController();
+        if (ms === 5000) setTimeout(() => controller.abort(new Error("timeout")), 200);
+        return controller.signal;
+      });
+      try {
+        fetcher.mockImplementation(
+          (_url, init) =>
+            new Promise((_, reject) =>
+              init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)),
+            ),
+        );
+        expect(await names(await pendingLease())).toEqual({ status: 200, body: { names: {} } });
+        expect(fetcher).toHaveBeenCalledTimes(1);
+      } finally {
+        timeout.mockRestore();
+      }
+    });
+
+    it("are looked up for the owner of a pending request only", async () => {
+      const id = await pendingLease();
+      expect((await names(id, `${prefix}-someone-else`)).status).toBe(404);
+      const { id: active } = await googleLease();
+      expect((await names(active)).status).toBe(404);
+      const late = await pendingLease({ confirmBy: new Date(Date.now() - 1) });
+      expect((await names(late)).status).toBe(404);
+      expect(fetcher).not.toHaveBeenCalled();
+    });
   });
 
   it("denies a row of a group at the route of the group's other connector", async () => {
@@ -1126,7 +1246,7 @@ describe("Atlassian writes", () => {
       { label: "Site URL", value: "https://example.atlassian.net" },
     ]);
     expect(lease!.calls[0]!.description).toMatchObject({
-      any: "any issue you can see whose key fits the address",
+      any: "any issue you can see whose key fits",
     });
     await activate(id);
     const posted = await call({

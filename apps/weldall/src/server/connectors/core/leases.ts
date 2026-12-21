@@ -7,6 +7,7 @@ import { writeConnectorAuditLog, type ConnectorAuditDetails } from "../audit";
 import { runConnectorTransaction } from "../configuration";
 import { ConnectorError, type AuthorizedConnectorActor, type ConnectorActor } from "../contracts";
 import { getConnectorProvider } from "../registry";
+import { executeConnectionRequest } from "./execution";
 import { checkLeaseQueries, HIDDEN_TEXT, type StoredLeaseCall } from "./lease-calls";
 import { parseCanonicalHttps } from "./transport";
 
@@ -280,6 +281,74 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
     confirmed: lease.expiresAt !== null,
     expiresAt: lease.expiresAt ?? leaseExpiry(lease),
   };
+}
+
+/**
+ * What the provider calls the spaces, files, pages and channels of a pending request right now, by
+ * call address. Each lookup is an ordinary call by the owner through their own connection; without
+ * the permission, an answer in time or a plain name, the address gets no name.
+ */
+export async function getLeaseNames({
+  actor,
+  id,
+  request,
+}: {
+  actor: AuthorizedConnectorActor;
+  id: string;
+  request: Request;
+}) {
+  const rows = await findGroup(db, id);
+  const [lease] = rows;
+  if (!lease || lease.ownerId !== actor.id || leaseStatus(lease) !== "pending") throw notFound();
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5000)]);
+  const names: Record<string, string> = {};
+  await Promise.all(
+    rows.map(async ({ connection, connectionId, calls }) => {
+      const { leases } = getConnectorProvider(connection.connector.providerType);
+      const lookups = new Map<string, { path: readonly string[]; urls: string[] }>();
+      for (const call of calls as StoredLeaseCall[]) {
+        const lookup = leases?.lookupName(call);
+        if (!lookup) continue;
+        const known = lookups.get(lookup.url);
+        if (known) known.urls.push(call.url);
+        else lookups.set(lookup.url, { path: lookup.path, urls: [call.url] });
+      }
+      // One after the other, so that only the first can meet a token refresh. At most ten: they
+      // count toward the connection's requests per minute.
+      for (const [url, { path, urls }] of [...lookups].slice(0, 10)) {
+        const name = await lookUpName({
+          actor,
+          connectorKey: connection.connector.key,
+          path,
+          request: new Request(request.url, {
+            headers: { "x-weldall-connection": connectionId, "x-weldall-upstream-url": url },
+            signal,
+          }),
+        });
+        if (name) for (const address of urls) names[address] = name;
+      }
+    }),
+  );
+  return { names };
+}
+
+async function lookUpName({
+  path,
+  ...call
+}: Parameters<typeof executeConnectionRequest>[0] & { path: readonly string[] }) {
+  try {
+    call.request.signal.throwIfAborted();
+    const response = await executeConnectionRequest(call);
+    if (!response.ok) return undefined;
+    const name = path.reduce<unknown>(
+      (value, key) => (value as Record<string, unknown> | undefined)?.[key],
+      await response.json(),
+    );
+    return visibleText.safeParse(name).data;
+  } catch {
+    // executeConnectionRequest has audited the refusal; the page shows the link without a name.
+    return undefined;
+  }
 }
 
 /** Only the owner decides, for the whole group. Confirming replaces the owner's active leases for the same automation. */
