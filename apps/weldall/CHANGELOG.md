@@ -1,5 +1,17 @@
 # @weldall/weldall
 
+## 0.29.0
+
+### Minor Changes
+
+- 1641e24: Atlassian connectors can share one OAuth app across deployments through a callback relay, like Google connectors: `redirectUri` sends consent and code exchange through the relay with this deployment's host at the start of the OAuth state, optional `allowedEmailDomains` rejects accounts from other email domains, and `allowedCloudIds` is now optional, so without it any site the user grants is accepted. Changing `redirectUri` or `allowedEmailDomains` clears the stored client secret, and connector IaC configuration and the manifest JSON schema accept them.
+- 9d8005a: Microsoft 365 connectors can allow `ChannelMessage.Send` and `ChatMessage.Send`. A connection lease can then allow a text message to a fixed Teams channel or a fixed chat, as plain text or as html of escaped text joined by `<br>`; the confirmation page links the channel or the chat in Teams.
+
+### Patch Changes
+
+- 23ca217: Atlassian connectors report their connections' account IDs to Atlassian every 7 days and delete the connections of closed accounts.
+- 92eaacf: /start no longer sends admins to add Atlassian (Rovo MCP) when no Atlassian connector exists; it shows "Needs your own app" like the other systems.
+
 ## 0.28.0
 
 ### Minor Changes
