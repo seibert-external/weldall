@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
+import { matchLeaseCall, type StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
 import { ConnectorError } from "../src/server/connectors/errors";
 import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
 
@@ -7,6 +7,12 @@ const rules = () => microsoftProvider.leases!;
 const graph = "https://graph.microsoft.com/v1.0";
 const sendMail = `${graph}/me/sendMail`;
 const events = `${graph}/me/events`;
+// The ids as the automation format writes them: encoded once.
+const team = "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b";
+const channelId = encodeURIComponent("19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2");
+const chatId = encodeURIComponent("19:2da4c29f6d7041eca70b638b43d45437@thread.v2");
+const channel = `${graph}/teams/${team}/channels/${channelId}/messages`;
+const chat = `${graph}/chats/${chatId}/messages`;
 
 const prepare = (method: string, url: string, bodies?: unknown[]) =>
   rules().prepareCall({ method, url, dailyLimit: 10, ...(bodies ? { bodies } : {}) });
@@ -350,6 +356,120 @@ describe("Microsoft 365 lease list", () => {
     ])("refuses a run that adds %s", (_label, change) => {
       const call = prepare("POST", events, [event]);
       expect(refusal(() => send(call, { ...planned, ...change }))).toBe(misfit);
+    });
+  });
+  describe("Teams message", () => {
+    const post = { body: { contentType: "text", content: "${ .text }" } };
+    const posted = {
+      body: { contentType: "text", content: '3 offene Tickets\n<at id="0">x</at>' },
+    };
+    const bodyRule = "lease_call_denied 403: body holds exactly contentType and content.";
+    const textRule = 'lease_call_denied 403: body.contentType is "text", written in the file.';
+
+    it("passes a plain text message to a channel and to a chat", () => {
+      for (const url of [channel, chat])
+        expect(forwarded(send(prepare("POST", url, [post]), posted))).toEqual(posted);
+    });
+
+    it("holds the content type to text, as Graph spells it and written in the file", () => {
+      for (const contentType of ["html", "Text", "TEXT", "${ .type }"]) {
+        const template = { body: { ...post.body, contentType } };
+        expect(refusal(() => prepare("POST", channel, [template]))).toBe(textRule);
+        expect(refusal(() => prepare("POST", chat, [template]))).toBe(textRule);
+      }
+      const call = prepare("POST", chat, [post]);
+      expect(refusal(() => send(call, { body: { ...posted.body, contentType: "html" } }))).toBe(
+        misfit,
+      );
+    });
+
+    it("needs a body with exactly a content type and a content", () => {
+      for (const template of [
+        {},
+        { body: "${ .body }" },
+        { body: { contentType: "text" } },
+        { body: { ...post.body, extra: "x" } },
+      ])
+        expect(refusal(() => prepare("POST", chat, [template]))).toBe(bodyRule);
+    });
+
+    it("holds the content to a text in a template and in a run", () => {
+      expect(
+        refusal(() => prepare("POST", chat, [{ body: { contentType: "text", content: 5 } }])),
+      ).toBe("lease_call_denied 403: body.content is a text.");
+      const call = prepare("POST", chat, [post]);
+      for (const content of [42, true])
+        expect(refusal(() => send(call, { body: { ...posted.body, content } }))).toBe(
+          "lease_call_denied 403: body.content is a text.",
+        );
+    });
+
+    it.each(["mentions", "attachments", "hostedContents", "importance", "subject", "replyToId"])(
+      "takes no %s beside the body",
+      (key) => {
+        for (const url of [channel, chat])
+          expect(refusal(() => prepare("POST", url, [{ ...post, [key]: "x" }]))).toBe(
+            `lease_call_denied 403: the body does not take ${key}.`,
+          );
+      },
+    );
+
+    it.each([
+      ["a * for the team", `${graph}/teams/*/channels/${channelId}/messages`],
+      ["a * for the channel", `${graph}/teams/${team}/channels/*/messages`],
+      ["a * for the chat", `${graph}/chats/*/messages`],
+      ["a computed part of the chat", `${graph}/chats/19%3A*%40thread.v2/messages`],
+      ["a reply", `${channel}/AAMkAD/replies`],
+      ["a reply under a *", `${channel}/*/replies`],
+      ["a message to oneself", `${graph}/me/chats/${chatId}/messages`],
+    ])("refuses %s", (_label, url) => {
+      expect(refusal(() => prepare("POST", url, [post]))).toBe(notListed);
+    });
+
+    it("computes nothing in the address: an expression there is refused or stays literal text", () => {
+      expect(
+        refusal(() => prepare("POST", `${graph}/chats/` + "${ .chat }" + "/messages", [post])),
+      ).toBe("invalid_target 400: Invalid provider URL.");
+      const literal = prepare("POST", `${graph}/chats/` + "${.chat}" + "/messages", [post]);
+      expect(literal.url).toBe(`${graph}/chats/$%7B.chat%7D/messages`);
+      expect(matchLeaseCall([literal], "POST", new URL(chat))).toBe(-1);
+    });
+
+    it("holds a run to the confirmed team, channel and chat", () => {
+      const calls = [prepare("POST", channel, [post]), prepare("POST", chat, [post])];
+      const match = (url: string) => matchLeaseCall(calls, "POST", new URL(url));
+      expect(match(channel)).toBe(0);
+      expect(match(chat)).toBe(1);
+      for (const url of [
+        channel.replace(team, "00000000-16c8-47cf-b4a5-4b9b187c508b"),
+        channel.replace(channelId, encodeURIComponent("19:other@thread.tacv2")),
+        chat.replace(chatId, encodeURIComponent("19:other@thread.v2")),
+        `${channel}/AAMkAD/replies`,
+      ])
+        expect(match(url)).toBe(-1);
+    });
+
+    it("says who gets the message and links a chat, not a channel", () => {
+      expect(rules().describeCall(prepare("POST", channel, [post]))).toEqual({
+        about:
+          "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organisation.",
+      });
+      expect(rules().describeCall(prepare("POST", chat, [post]))).toEqual({
+        about:
+          "Everyone in this chat gets the message from you; a chat with one person is a direct message to them. A chat can include people outside your organisation.",
+        link: "https://teams.microsoft.com/l/chat/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/conversations",
+      });
+    });
+
+    it("links a chat id written out or with other characters in the link's own encoding", () => {
+      const link = (id: string) =>
+        rules().describeCall(prepare("POST", `${graph}/chats/${id}/messages`, [post])).link;
+      expect(link("19:2da4c29f@thread.v2")).toBe(
+        "https://teams.microsoft.com/l/chat/19:2da4c29f@thread.v2/conversations",
+      );
+      expect(link("19%3Aa%3Fb%23c%26d@thread.v2")).toBe(
+        "https://teams.microsoft.com/l/chat/19:a%3Fb%23c%26d@thread.v2/conversations",
+      );
     });
   });
 });

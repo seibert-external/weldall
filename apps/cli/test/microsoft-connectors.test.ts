@@ -9,6 +9,8 @@ import { scopeCatalog } from "../../weldall/src/server/connectors/providers/micr
 const tenantId = "11111111-2222-3333-4444-555555555555";
 const clientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const offeredScopes = scopeCatalog.filter((scope) => !scope.required).map((scope) => scope.id);
+// One connector allows at most 20 of them; the catalog may offer more.
+const twenty = offeredScopes.slice(0, 20);
 
 describe("Microsoft connector IaC scope parity", () => {
   it("keeps the JSON schema scope set aligned with the server catalog", async () => {
@@ -26,7 +28,8 @@ describe("Microsoft connector IaC scope parity", () => {
   });
 
   it.each<{ scopes: string[]; valid: boolean; override?: Record<string, unknown> }>([
-    { scopes: offeredScopes, valid: true },
+    { scopes: twenty, valid: true },
+    { scopes: offeredScopes, valid: false },
     ...offeredScopes.map((scope) => ({ scopes: [scope], valid: true })),
     ...[
       ...scopeCatalog.filter((scope) => scope.required).map((scope) => scope.id),
@@ -38,7 +41,7 @@ describe("Microsoft connector IaC scope parity", () => {
       { clientId: "not-a-guid" },
       { clientSecret: "private" },
       { defaultScopes: [] },
-    ].map((override) => ({ scopes: offeredScopes, valid: false, override })),
+    ].map((override) => ({ scopes: twenty, valid: false, override })),
   ])(
     "validates imported scopes $scopes $override (valid=$valid)",
     async ({ scopes, valid, override }) => {

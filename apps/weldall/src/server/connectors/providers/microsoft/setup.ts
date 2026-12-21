@@ -133,10 +133,26 @@ export const scopeCatalog: ScopeDescriptor[] = [
     required: false,
   },
   {
+    id: "ChatMessage.Send",
+    label: "Send chat messages",
+    description:
+      "Send messages as you in your 1:1, group and meeting chats. Everyone in the chat gets them right away.",
+    group: "Teams",
+    required: false,
+  },
+  {
     id: "ChannelMessage.Read.All",
     label: "Read channel messages",
     description:
       "Read messages and replies in the channels you can access. Requires admin consent.",
+    group: "Teams",
+    required: false,
+  },
+  {
+    id: "ChannelMessage.Send",
+    label: "Post channel messages",
+    description:
+      "Post messages and replies as you in the channels of your teams. Everyone in the channel sees them right away.",
     group: "Teams",
     required: false,
   },
@@ -180,6 +196,8 @@ export const writeScopes = [
   "Mail.ReadWrite",
   "Mail.Send",
   "Calendars.ReadWrite",
+  "ChatMessage.Send",
+  "ChannelMessage.Send",
   "Tasks.ReadWrite",
 ];
 export const requiredScopes = scopeCatalog.filter((s) => s.required).map((s) => s.id);

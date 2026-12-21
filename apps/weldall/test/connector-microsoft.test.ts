@@ -136,6 +136,8 @@ describe("Microsoft configuration", () => {
   it("offers the Microsoft write permissions", () => {
     const allowedScopes = [
       "Calendars.ReadWrite",
+      "ChannelMessage.Send",
+      "ChatMessage.Send",
       "Files.ReadWrite",
       "Files.ReadWrite.All",
       "Mail.ReadWrite",
@@ -540,6 +542,54 @@ describe("Microsoft request boundary", () => {
       expect(
         provider.describeConnection({ selection, grant }).usage.instructions.join(" "),
       ).toContain("read-only");
+    });
+  });
+  describe("Teams posting connector", () => {
+    const teamsConfig = { ...config, allowedScopes: ["ChannelMessage.Send", "ChatMessage.Send"] };
+    const teamsScopes = canonicalizeScopes([...requiredScopes, ...teamsConfig.allowedScopes]);
+    const context = {
+      config: teamsConfig,
+      selection: { scopes: teamsScopes },
+      grant: provider.parseGrant({ scopes: teamsScopes }),
+    };
+    const channel =
+      "https://graph.microsoft.com/v1.0/teams/fbe2bf47-16c8-47cf-b4a5-4b9b187c508b/channels/19%3A4a95f7d8db4c4e7fae857bcebe0623e6%40thread.tacv2/messages";
+    const chat =
+      "https://graph.microsoft.com/v1.0/chats/19%3A2da4c29f6d7041eca70b638b43d45437%40thread.v2/messages";
+    it.each([channel, chat])("allows POST %s", (raw) => {
+      expect(
+        provider.resolveUpstreamUrl({
+          ...context,
+          requestedUrl: parseCanonicalHttps(raw),
+          method: "POST",
+        }).href,
+      ).toBe(raw);
+    });
+    it("still rejects deleting a message", () => {
+      expect(() =>
+        provider.resolveUpstreamUrl({
+          ...context,
+          requestedUrl: parseCanonicalHttps(`${chat}/1`),
+          method: "DELETE",
+        }),
+      ).toThrow("Deleting is not supported");
+    });
+    it("tells the agent how to post to Teams, and only with the permission", () => {
+      const text = provider.describeConnection(context).usage.instructions.join(" ");
+      expect(text).toContain("POST /teams/{team-id}/channels/{channel-id}/messages");
+      expect(text).toContain("POST /chats/{chat-id}/messages");
+      const chatOnly = canonicalizeScopes([...requiredScopes, "ChatMessage.Send"]);
+      const chatText = provider
+        .describeConnection({
+          selection: { scopes: chatOnly },
+          grant: provider.parseGrant({ scopes: chatOnly }),
+        })
+        .usage.instructions.join(" ");
+      expect(chatText).toContain("POST /chats/{chat-id}/messages");
+      expect(chatText).not.toContain("Post to a channel");
+      expect(
+        provider.describeConnection({ selection, grant }).usage.instructions.join(" "),
+      ).not.toContain("POST /chats");
     });
   });
   describe("send and calendar connector", () => {

@@ -78,6 +78,26 @@ function checkEvent({ attendees, location, body, subject, start, end }: Record<s
   return undefined;
 }
 
+/**
+ * Plain text only: Teams shows it as it is and reads nothing in it as a mention, an image or an
+ * attachment, so no list of forbidden HTML pieces is needed.
+ */
+function checkTeamsMessage({ body }: Record<string, unknown>) {
+  if (!holdsOnly(body, ["contentType", "content"]) || Object.keys(body).length !== 2)
+    return "body holds exactly contentType and content.";
+  if (body.contentType !== "text") return 'body.contentType is "text", written in the file.';
+  if (typeof body.content !== "string") return "body.content is a text.";
+  return undefined;
+}
+
+/** The chat's Teams link: its id decoded from the address once, encoded as a link segment. */
+const chatLink = (url: string) => {
+  const id = decodeURIComponent(new URL(url).pathname.split("/")[3]!);
+  // Microsoft documents the link with : and @ as they are.
+  const segment = encodeURIComponent(id).replaceAll("%3A", ":").replaceAll("%40", "@");
+  return `https://teams.microsoft.com/l/chat/${segment}/conversations`;
+};
+
 // The page shows an address, not the members of a group or the room it may stand for.
 const behind =
   "An address can stand for a group or a room; this page cannot show who is behind it.";
@@ -118,5 +138,23 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     fixed: ["attendees"],
     check: checkEvent,
     about: `The event is created in your calendar; people with access to your calendar may see it. Guests named below are invited by mail at once. ${behind}`,
+  },
+  {
+    method: "POST",
+    url: `${graph}/teams/{fixed}/channels/{fixed}/messages`,
+    // No mentions, attachments, hosted images, importance, subject or reply.
+    keys: ["body"],
+    check: checkTeamsMessage,
+    about:
+      "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organisation.",
+  },
+  {
+    method: "POST",
+    url: `${graph}/chats/{fixed}/messages`,
+    keys: ["body"],
+    check: checkTeamsMessage,
+    about:
+      "Everyone in this chat gets the message from you; a chat with one person is a direct message to them. A chat can include people outside your organisation.",
+    link: chatLink,
   },
 ];

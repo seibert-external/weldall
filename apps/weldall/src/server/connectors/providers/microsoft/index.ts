@@ -91,6 +91,16 @@ export const microsoftProvider = {
                       "Cancel an event you organize with POST /me/events/{id}/cancel; answer invitations with POST /me/events/{id}/accept, /tentativelyAccept or /decline.",
                     ]
                   : []),
+                ...(grantedScopes.includes("ChannelMessage.Send")
+                  ? [
+                      "Post to a channel with POST /teams/{team-id}/channels/{channel-id}/messages, reply with POST .../messages/{message-id}/replies; everyone in the channel sees it right away.",
+                    ]
+                  : []),
+                ...(grantedScopes.includes("ChatMessage.Send")
+                  ? [
+                      "Send to a chat with POST /chats/{chat-id}/messages; everyone in the chat gets it right away.",
+                    ]
+                  : []),
                 ...(grantedScopes.includes("Tasks.ReadWrite")
                   ? [
                       "Create Planner tasks with POST /planner/tasks (planId, title, optional bucketId and assignments); Planner can notify assignees.",
