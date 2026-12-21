@@ -753,6 +753,54 @@ describe("IaC database transaction contracts", () => {
     expect(await versions()).toEqual(first);
   });
 
+  it("keeps the relay fields of a relayed Google connector while other fields stay editable", async () => {
+    const iacActor = await applyRunner(`${prefix}-relay`);
+    const key = `${prefix}-relay`;
+    const relayed = {
+      key,
+      name: "Google",
+      type: "google",
+      enabled: false,
+      envelopeProvider: "LOCAL_ENV",
+      requiredScopes: [],
+      provider: {
+        clientId: "test.apps.googleusercontent.com",
+        allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+        defaultScopes: [],
+        redirectUri: "https://relay.example.com/oauth/google/callback",
+        allowedEmailDomains: ["acme.com"],
+      },
+    };
+    const workspaceId = randomUUID();
+    const apply = (connector: object) =>
+      applyManifest(
+        parseDesiredState({
+          apiVersion: "weldall.dev/v1",
+          workspace: { id: workspaceId, name: key, issuer: "https://weldall.example.com" },
+          connectors: { google: connector },
+        }),
+        iacActor,
+      );
+    await apply(relayed);
+    await apply(relayed);
+    await apply({ ...relayed, name: "Google Workspace" });
+    const { redirectUri: _redirectUri, ...withoutRedirect } = relayed.provider;
+    const { allowedEmailDomains: _domains, ...withoutDomains } = relayed.provider;
+    for (const provider of [
+      { ...relayed.provider, allowedEmailDomains: ["acme.com", "example.com"] },
+      { ...relayed.provider, redirectUri: "https://other.example.com/callback" },
+      withoutRedirect,
+      withoutDomains,
+    ])
+      await expect(apply({ ...relayed, provider })).rejects.toMatchObject({
+        code: "relay_managed",
+      });
+    expect(await db.connector.findUniqueOrThrow({ where: { key } })).toMatchObject({
+      name: "Google Workspace",
+      providerConfig: relayed.provider,
+    });
+  });
+
   it("writes connector lease columns and deletes leases with their connection or connector", async () => {
     const iacActor = await applyRunner(`${prefix}-leases-request`);
     const key = `${prefix}-leases`;
