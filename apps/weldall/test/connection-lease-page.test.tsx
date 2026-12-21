@@ -498,7 +498,7 @@ describe("connection lease confirmation page", () => {
         "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization.",
         `POST ${channel.url}`,
         '"contentType": "text"',
-        "Everyone in this chat gets the message from you; a chat with one person is a direct message to them. A chat can include people outside your organization.",
+        "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization.",
         `POST ${chat.url}`,
         "https://teams.microsoft.com/l/chat/19:def@thread.v2/conversations",
       ]);

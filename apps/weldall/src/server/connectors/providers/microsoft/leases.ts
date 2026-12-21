@@ -79,8 +79,8 @@ function checkEvent({ attendees, location, body, subject, start, end }: Record<s
 }
 
 /**
- * Plain text only: Teams shows it as it is and reads nothing in it as a mention, an image or an
- * attachment, so no list of forbidden HTML pieces is needed.
+ * A mention needs `mentions`, an attachment `attachments` or `hostedContents`; the body takes
+ * none of them. `text` keeps markup in the content from showing as formatting, a link or an image.
  */
 function checkTeamsMessage({ body }: Record<string, unknown>) {
   if (!holdsOnly(body, ["contentType", "content"]) || Object.keys(body).length !== 2)
@@ -153,7 +153,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     keys: ["body"],
     check: checkTeamsMessage,
     about:
-      "Everyone in this chat gets the message from you; a chat with one person is a direct message to them. A chat can include people outside your organization.",
+      "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization.",
     link: chatLink,
   },
 ];

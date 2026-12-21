@@ -449,7 +449,7 @@ describe("Microsoft 365 lease list", () => {
       });
       expect(rules().describeCall(prepare("POST", chat, [post]))).toEqual({
         about:
-          "Everyone in this chat gets the message from you; a chat with one person is a direct message to them. A chat can include people outside your organization.",
+          "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization.",
         link: "https://teams.microsoft.com/l/chat/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/conversations",
       });
     });
