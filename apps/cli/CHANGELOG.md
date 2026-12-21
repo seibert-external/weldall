@@ -1,5 +1,11 @@
 # @weldall/cli
 
+## 0.36.0
+
+### Minor Changes
+
+- da02c4f: A client policy can set `replySuggestions`. With `true` a client that offers it shows up to three suggested replies after each answer, at one extra model call per round. Where groups disagree, `true` wins. The admin UI, the IaC manifest and its JSON schema accept the field. A server or CLI released before it refuses a policy that sets it: release the server and the CLI before applying such a policy.
+
 ## 0.35.3
 
 ### Patch Changes
