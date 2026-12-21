@@ -1053,7 +1053,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
           updatedBy: "test",
         },
         // Columns from later migrations do not exist yet in this schema.
-        omit: { leaseMaxDays: true },
+        omit: { leaseMaxDays: true, personalDataReportedAt: true },
       });
       const group = await upgrade.groupProvider.create({
         data: {
@@ -1102,6 +1102,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       expect(await upgrade.connector.findUniqueOrThrow({ where: { id: connector.id } })).toEqual({
         ...connector,
         leaseMaxDays: null,
+        personalDataReportedAt: null,
       });
       expect(await upgrade.groupProvider.findUniqueOrThrow({ where: { id: group.id } })).toEqual({
         ...group,
