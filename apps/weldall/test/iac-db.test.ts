@@ -782,7 +782,6 @@ describe("IaC database transaction contracts", () => {
         iacActor,
       );
     await apply(relayed);
-    await apply(relayed);
     await apply({ ...relayed, name: "Google Workspace" });
     const { redirectUri: _redirectUri, ...withoutRedirect } = relayed.provider;
     const { allowedEmailDomains: _domains, ...withoutDomains } = relayed.provider;
