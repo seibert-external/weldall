@@ -1344,7 +1344,8 @@ const leasesCommand = define({
     else
       for (const lease of leases)
         printLine(
-          [lease.id, lease.title, lease.status, lease.expiresAt ?? "not confirmed"]
+          // The connector tells apart the leases of one request, which are revoked together.
+          [lease.id, lease.connector, lease.title, lease.status, lease.expiresAt ?? "not confirmed"]
             .map((value) => terminalText(String(value)))
             .join("  ·  "),
         );
@@ -1353,7 +1354,7 @@ const leasesCommand = define({
 
 const leaseRevokeCommand = define({
   name: "lease-revoke",
-  description: "Revoke one of your connection leases",
+  description: "Revoke one of your connection leases, with the leases requested together with it",
   args: { lease: { type: "positional", required: true, description: "Lease ID" } },
   examples: "weldall connections lease-revoke <lease-id>",
   run: async ({ values }) => {
@@ -1362,7 +1363,9 @@ const leaseRevokeCommand = define({
       path: `connection-leases/${encodeURIComponent(values.lease)}/revoke`,
       method: "POST",
     });
-    success(`Revoked lease ${terminalText(values.lease)}.`);
+    success(
+      `Revoked lease ${terminalText(values.lease)} and the leases requested together with it.`,
+    );
   },
 });
 

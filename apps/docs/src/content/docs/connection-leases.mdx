@@ -29,7 +29,7 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page shows the automation id in quotes, names the account, the connector and the connection the lease uses, and says that confirming again replaces earlier leases of the automation. Administrators see active leases under **Connection leases** and can revoke them.
+The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls; an automation that uses several connections names them all in one request (see [Several connections in one lease](#several-connections-in-one-lease)). Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page shows the automation id in quotes and names the account, the connector and the connection the lease uses. Administrators see active leases under **Connection leases** and can revoke them.
 
 A lease is `pending`, `active`, `expired` or `revoked`. A declined request is `revoked`.
 
@@ -42,7 +42,7 @@ A read call (`GET`) names its queries in `queries`:
 - 1 to 20 different entries of at most 20 names each. Each maps an option name to the exact text a run sends, or to `null` for a value chosen at every run; `{}` stands for no query.
 - A name is 1 to 100 printable ASCII characters without a space, and not `__proto__`. A fixed value has at most 1000 characters.
 - Values, titles and automation ids hold no control characters, line or paragraph separators, format characters (which include the direction-changing ones) or other characters that render as nothing by default, such as U+034F; the soft hyphen, the joiners U+200C and U+200D and variation selectors are allowed.
-- A request names at most 50 calls, each with a daily limit of at most 10,000. A refused `queries` answers `invalid_request` with the rule in `error_description`.
+- A request names at most 50 calls per connection, each with a daily limit of at most 10,000. A refused `queries` answers `invalid_request` with the rule in `error_description`.
 - A request fits an entry when every name it sends is in the entry, every fixed name is present with exactly its text, and no name repeats. An option whose value is `null` can carry any value or be left out. Names are compared exactly after percent-decoding, so `expand` or `$Expand` do not fit `$expand`, and `+` stays a plus. The proxy sends the checked names and values, each percent-encoded, not the caller's spelling of the query.
 - The automation can read exactly what these calls return; with no `null` option, nothing next to it. A `null` `$expand` or `$select` reaches related resources and every property, a `null` `$filter` the whole collection.
 
@@ -167,6 +167,49 @@ A request with a comment on any issue whose key begins with `OPS-` looks like th
 
 A run may then comment on `OPS-41` with `{ "body": "Cleared at 10:05." }`.
 
+## Several connections in one lease
+
+An automation that uses more than one connection, such as one that reads new Jira issues and posts them to a Google Chat space, requests one lease for all of them. Instead of `connector`, `connection` and `calls`, the request names `connections`: 1 to 10 entries, each with its `connector`, its `connection` where the person has several at that connector, and its `calls`. Weldall checks the entries in order, each as a request of its own would be checked, with the same codes, and counts calls from 1 within each entry; with several entries a refusal begins with the entry's connector, as in `Connection google: Call 1 (POST ...): ...`; one refusal refuses the whole request, and nothing is stored. A request that names a connector twice answers `400` `invalid_request` with `A request names each connector once.`, one with more than 10 entries `400` `invalid_request`. So a file can use one connection per connector, not two sites of the same connector. The form with `connector`, `connection` and `calls` at the top stays valid: it is a request with one entry.
+
+Weldall stores one lease per connection, and the leases of one request form a group. The answer's `id` is the group's, and the `confirmUrl` names it. `days` is cut to the smallest `maxDays` of the connectors involved. The confirmation page shows every connection with its account and calls and asks once: confirming allows all of them together, declining allows none. Revoking any lease of the group, by its own id or by the group's, revokes the whole group, also when an administrator revokes it. Confirming a group replaces the person's earlier leases for the same automation at every connector, also at one the group no longer uses.
+
+`weldall connections leases` lists one line per lease with its id, connector, title, status and expiry; with `--json` each lease also carries its `groupId`. `weldall connections lease-revoke` says that it revoked the lease and the leases requested together with it; the connections stay. The service's lease query lists one lease per connection, and a lease works only at its own connector's route. When a connection is deleted its lease goes with it, and the other leases of the group stay; the group's id still finds them.
+
+```json
+{
+  "automationId": "ops/new-issues-to-chat",
+  "title": "New issues to the team space",
+  "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+  "days": 90,
+  "connections": [
+    {
+      "connector": "company-jira",
+      "connection": "my-jira",
+      "calls": [
+        {
+          "method": "GET",
+          "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-4b33-8444-def123456789/rest/api/3/search/jql",
+          "dailyLimit": 300,
+          "queries": [{ "jql": "project = OPS AND created >= -15m", "fields": "summary" }]
+        }
+      ]
+    },
+    {
+      "connector": "google",
+      "connection": "my-google",
+      "calls": [
+        {
+          "method": "POST",
+          "url": "https://chat.googleapis.com/v1/spaces/AAAAexample/messages",
+          "dailyLimit": 300,
+          "bodies": [{ "text": "${ .summary }" }]
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## When a lease is requested
 
 Weldall first checks the queries of all read calls; a refusal there answers `400` `invalid_request` without naming the call. Then it checks each call in order, first against the person's connection as the proxy checks it at every run, then against the provider's lease rules. A refusal there keeps the code and status it has and prefixes its `error_description` with the call, counted from 1, as the request named it: `Call 2 (POST https://chat.googleapis.com/v1/spaces/*/messages): the call is not on the list of writes.` These checks can answer:
@@ -225,6 +268,6 @@ The query needs a machine token with `weldall:automations` and answers only the 
 Leases appear under **Audit logs**:
 
 - `connector.request` for each leased call: the actor is the machine, the correlation ID is the `x-correlation-id`, and the metadata holds `ownerId`, `authorizationSource: "lease"`, `leaseId` and `automationId`. Every refusal names its code in `leaseError`; one with a `lease_` code is `denied`, also at status 409 and 429. A lease id the connector's route cannot find leaves a `denied` event of the machine as well.
-- `connector.lifecycle` on the subject `connection_lease`, with `ownerId`, `automationId` and `connectionId`: `lease.grant` when the person confirms, with the confirmed `fileHash`, the `machineClientId` and `expiresAt`; `lease.decline` when the person declines a request; `lease.revoke` when the owner or an administrator revokes, or a new confirmation replaces the lease, then with the new lease in `replacedBy`.
+- `connector.lifecycle` on the subject `connection_lease`, with `ownerId`, `automationId` and `connectionId`: `lease.grant` when the person confirms, with the confirmed `fileHash`, the `machineClientId` and `expiresAt`; `lease.decline` when the person declines a request; `lease.revoke` when the owner or an administrator revokes, or a new confirmation replaces the lease, then with the id of the new lease, or of its group, in `replacedBy`. A group writes one event per lease.
 
 The audit log holds no response contents, request bodies, tokens or mail contents.
