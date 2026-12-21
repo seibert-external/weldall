@@ -29,7 +29,7 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, die Anzahl der Tage und die Aufrufe. Weldall prüft jeden Aufruf gegen die Verbindung der Person und die Regeln des Providers für Freigaben (siehe [Wenn eine Freigabe angefragt wird](#wenn-eine-freigabe-angefragt-wird)) und antwortet mit einem Link. Die Person öffnet ihn innerhalb von 15 Minuten und bestätigt oder lehnt die Aufrufe so ab, wie Weldall sie gespeichert hat. Eine bestätigte Freigabe läuft die angefragten Tage, höchstens `maxDays`, gerechnet ab der Anfrage, und ersetzt eine ältere Freigabe der Person für dieselbe Automation. Die Seite nennt Konto, Connector und die Verbindung, die die Freigabe nutzt, und sagt, dass Bestätigen ältere Freigaben dieser Automation ersetzt. Administratoren sehen aktive Freigaben unter **Connection leases** und können sie widerrufen.
+Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, die Anzahl der Tage und die Aufrufe. Weldall prüft jeden Aufruf gegen die Verbindung der Person und die Regeln des Providers für Freigaben (siehe [Wenn eine Freigabe angefragt wird](#wenn-eine-freigabe-angefragt-wird)) und antwortet mit einem Link. Die Person öffnet ihn innerhalb von 15 Minuten und bestätigt oder lehnt die Aufrufe so ab, wie Weldall sie gespeichert hat. Eine bestätigte Freigabe läuft die angefragten Tage, höchstens `maxDays`, gerechnet ab der Anfrage, und ersetzt eine ältere Freigabe der Person für dieselbe Automation. Die Seite nennt Konto, Connector und die Verbindung, die die Freigabe nutzt, und sagt, dass erneutes Bestätigen die Freigaben ersetzt, die die Person früher für diese Automation bestätigt hat. Administratoren sehen aktive Freigaben unter **Connection leases** und können sie widerrufen.
 
 Eine Freigabe ist `pending`, `active`, `expired` oder `revoked`. Eine abgelehnte Anfrage ist `revoked`.
 
@@ -48,7 +48,7 @@ Ein lesender Aufruf (`GET`) nennt seine Queries in `queries`:
 
 Ein schreibender Aufruf hat keine Query und keine `queries`. Bei Microsoft 365 ist der eine schreibende Aufruf das Senden einer Mail, wie unten beschrieben. Bei Google muss ein schreibender Aufruf auf der [Liste der schreibenden Aufrufe](#schreibende-aufrufe-für-google) stehen, und sein Body muss zu einer Vorlage passen, die die Person bestätigt hat.
 
-Die Bestätigungsseite listet die Optionen unter jedem lesenden Aufruf, eine je Zeile, mit Name und festem Wert in Anführungszeichen; eine Option mit `null` lautet „any value, chosen at every run“. Eine Mail geht nur an die Empfänger, die die Person bestätigt hat, je eine einfache Adresse, und behält ihre Kopie in den gesendeten Elementen; Betreff und Text sendet die Automation, wie sie will. Der Proxy sendet eine Mail als `application/json` in UTF-8.
+Die Bestätigungsseite listet die Optionen unter jedem lesenden Aufruf, jede als markierter Punkt mit Name und festem Wert in Anführungszeichen; eine Option mit `null` lautet „any value, chosen at every run“. Mehrere Einträge in `queries` erscheinen als Alternativen, mit „Either“ und „or“. Eine Mail geht nur an die Empfänger, die die Person bestätigt hat, je eine einfache Adresse, und behält ihre Kopie in den gesendeten Elementen; Betreff und Text sendet die Automation, wie sie will. Der Proxy sendet eine Mail als `application/json` in UTF-8.
 
 ## Schreibende Aufrufe für Google
 
