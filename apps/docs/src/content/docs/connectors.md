@@ -80,9 +80,11 @@ To remove it, run `weldall connections disconnect my-google`. Weldall attempts t
 
 Create a **resource-level OAuth 2.0 (3LO) integration** in the [Atlassian developer console](https://developer.atlassian.com/console/myapps/). Enable sharing, add the Jira or Confluence permissions you need, and enable the User Identity API (`read:me`). Register `https://weldall.example.com/api/connectors/atlassian/callback` with your Weldall origin. Weldall requests `read:me` and `offline_access` automatically.
 
+Several deployments can share one Atlassian app through a relay on another host, as with Google. Declare the connector through [infrastructure as code](../infrastructure-as-code/) with `redirectUri` set to the relay's address and register only that address as the app's callback URL. Weldall then sends `redirectUri` to Atlassian and starts the OAuth `state` with its own host followed by `~`; the relay forwards `code` and `state` to `/api/connectors/atlassian/callback` on that host. Optional `allowedEmailDomains` limits connections to Atlassian accounts whose email domain is exactly one of these. Atlassian offers no token revocation, so Weldall discards the tokens of any other account and the owner removes the app in their Atlassian account settings. Editing the connector in the administration UI keeps both fields. Changing `redirectUri` or `allowedEmailDomains` clears the stored client secret, like a client ID change.
+
 ### 2. Allow company sites
 
-Under **Admin → Connectors → Atlassian Cloud**, enter the client ID and secret, select products and permissions, and enable the connector. Add the allowed site cloud IDs; you can find each site's `cloudId` at `https://your-site.atlassian.net/_edge/tenant_info`.
+Under **Admin → Connectors → Atlassian Cloud**, enter the client ID and secret, select products and permissions, and enable the connector. Add the allowed site cloud IDs; you can find each site's `cloudId` at `https://your-site.atlassian.net/_edge/tenant_info`. Without any, Weldall accepts every site a user grants, for example on an app shared by trial deployments, where `allowedEmailDomains` is the boundary.
 
 ### 3. Connect your account
 

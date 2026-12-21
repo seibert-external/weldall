@@ -65,6 +65,24 @@ describe("Atlassian connector IaC", () => {
       ).toThrow();
     },
   );
+  it("accepts relay fields and rejects invalid ones", () => {
+    const relay = {
+      ...provider,
+      redirectUri: "https://relay.example.com/oauth/atlassian/callback",
+      allowedEmailDomains: ["example.com"],
+    };
+    expect(() => validateAtlassianConfiguration(relay)).not.toThrow();
+    const { allowedCloudIds: _, ...anySite } = relay;
+    expect(() => validateAtlassianConfiguration(anySite)).not.toThrow();
+    for (const invalid of [
+      { redirectUri: "http://relay.example.com/oauth/atlassian/callback" },
+      { allowedEmailDomains: [] },
+      { allowedEmailDomains: ["Example.com"] },
+    ])
+      expect(() => validateAtlassianConfiguration({ ...relay, ...invalid })).toThrow(
+        "Invalid Atlassian provider configuration",
+      );
+  });
   it("rejects syntactically valid scopes absent from the reviewed provider catalog", () => {
     expect(() =>
       validateAtlassianConfiguration({

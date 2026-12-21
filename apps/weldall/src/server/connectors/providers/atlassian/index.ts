@@ -17,6 +17,7 @@ import { credentialsSchema, exchangeToken, getAtlassianJson, getResources } from
 import { parseGrant, resolveUpstream, validateResources } from "./grant";
 import { atlassianLeaseWrites } from "./leases";
 import { describeAtlassianUsage } from "./usage";
+import { relayIdentity, relayStatePrefix } from "../relay";
 
 function parseSite(value: string) {
   const site = siteHostSchema.safeParse(value);
@@ -29,7 +30,7 @@ export const atlassianProvider = {
   sites: true,
   parseConfiguration: (value) => atlassianConfigSchema.parse(value),
   parseSecrets: (value) => atlassianSecretsSchema.parse(value),
-  getConfigurationIdentity: (value) => atlassianConfigSchema.parse(value).clientId,
+  getConfigurationIdentity: (value) => relayIdentity(atlassianConfigSchema.parse(value)),
   describeSetup({ config, previousSelection }) {
     const policy = atlassianConfigSchema.parse(config);
     return {
@@ -98,13 +99,13 @@ export const atlassianProvider = {
     const policy = atlassianConfigSchema.parse(config);
     atlassianSecretsSchema.parse(secrets);
     const selected = validateSelection(policy, selection);
-    const state = randomBytes(32).toString("base64url");
+    const state = `${relayStatePrefix(callbackUrl, policy.redirectUri)}${randomBytes(32).toString("base64url")}`;
     const url = new URL("https://auth.atlassian.com/authorize");
     url.search = new URLSearchParams({
       audience: "api.atlassian.com",
       client_id: policy.clientId,
       scope: selected.scopes.join(" "),
-      redirect_uri: callbackUrl,
+      redirect_uri: policy.redirectUri ?? callbackUrl,
       state,
       response_type: "code",
       prompt: "consent",
@@ -126,7 +127,7 @@ export const atlassianProvider = {
       {
         grant_type: "authorization_code",
         code: z.string().min(1).parse(callback.get("code")),
-        redirect_uri: callbackUrl,
+        redirect_uri: policy.redirectUri ?? callbackUrl,
         client_id: policy.clientId,
         client_secret: atlassianSecretsSchema.parse(secrets).clientSecret,
       },
@@ -134,8 +135,22 @@ export const atlassianProvider = {
     );
     try {
       const identity = z
-        .object({ account_id: z.string().min(1).max(500), name: z.string().min(1).max(500) })
+        .object({
+          account_id: z.string().min(1).max(500),
+          name: z.string().min(1).max(500),
+          email: z.string().max(320).nullish(),
+        })
         .parse(await getAtlassianJson("/me", credentials.accessToken));
+      // Atlassian has no token revocation endpoint: the rejected tokens go to the usual cleanup,
+      // which discards them and asks the owner to remove the app in their Atlassian account.
+      if (
+        policy.allowedEmailDomains &&
+        !policy.allowedEmailDomains.includes(identity.email?.toLowerCase().split("@")[1] ?? "")
+      )
+        throw new ConnectorError(
+          "identity_unverified",
+          "This Atlassian account's email domain is not allowed for this connector.",
+        );
       const grant = validateResources({
         config: policy,
         selection,

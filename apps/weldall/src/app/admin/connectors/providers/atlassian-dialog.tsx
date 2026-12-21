@@ -59,7 +59,7 @@ export function AtlassianConnectorDialog({
       },
     },
   );
-  const [sites, setSites] = useState(value.provider.allowedCloudIds.join("\n"));
+  const [sites, setSites] = useState(value.provider.allowedCloudIds?.join("\n") ?? "");
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string>();
   const save = useMutation(trpc.admin.managed.saveConnector.mutationOptions());
@@ -95,9 +95,10 @@ export function AtlassianConnectorDialog({
               onSubmit={async (event) => {
                 event.preventDefault();
                 setError(undefined);
+                const cloudIds = sites.split(/[\s,]+/).filter(Boolean);
                 const parsed = atlassianConfigSchema.safeParse({
                   ...value.provider,
-                  allowedCloudIds: sites.split(/[\s,]+/).filter(Boolean),
+                  allowedCloudIds: cloudIds.length ? cloudIds : undefined,
                 });
                 if (!parsed.success) {
                   setError(parsed.error.issues.map((issue) => issue.message).join(" "));
@@ -161,8 +162,7 @@ export function AtlassianConnectorDialog({
                 />
                 <TextArea
                   label="Allowed site cloud IDs"
-                  description="Enter one cloud ID per line. Find it at https://your-site.atlassian.net/_edge/tenant_info."
-                  isRequired
+                  description="Enter one cloud ID per line. Find it at https://your-site.atlassian.net/_edge/tenant_info. Leave empty to accept any site."
                   rows={4}
                   value={sites}
                   onChange={setSites}

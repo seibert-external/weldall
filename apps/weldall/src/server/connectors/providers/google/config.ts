@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { domainSchema } from "../../../auth/oidc-config";
+import { relayConfigFields } from "../relay";
 import { scopeSetSchema, validateConnectorScopeConfig } from "./setup";
 
 export const googleConfigSchema = z
@@ -7,12 +7,7 @@ export const googleConfigSchema = z
     clientId: z.string().trim().min(1).max(500),
     allowedScopes: scopeSetSchema,
     defaultScopes: scopeSetSchema,
-    /** A relay on another host that forwards Google's callback to this deployment. */
-    redirectUri: z
-      .url({ protocol: /^https$/ })
-      .max(2000)
-      .optional(),
-    allowedEmailDomains: z.array(domainSchema).min(1).max(50).optional(),
+    ...relayConfigFields,
   })
   .strict();
 export type GoogleConfig = z.infer<typeof googleConfigSchema>;

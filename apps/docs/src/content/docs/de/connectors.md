@@ -80,9 +80,11 @@ Mit `weldall connections disconnect my-google` entfernst du sie wieder. Weldall 
 
 Erstelle eine **ressourcenbezogene OAuth-2.0-Integration (3LO)** in der [Atlassian Developer Console](https://developer.atlassian.com/console/myapps/). Aktiviere die Freigabe, die benötigten Jira- oder Confluence-Berechtigungen und die User Identity API (`read:me`). Hinterlege `https://weldall.example.com/api/connectors/atlassian/callback` mit deiner Weldall-Domain als Callback. Weldall fordert `read:me` und `offline_access` automatisch an.
 
+Wie bei Google können sich mehrere Deployments eine Atlassian-App über eine Weiterleitung auf einem anderen Host teilen. Beschreibe den Connector dafür per [Infrastructure as Code](../infrastructure-as-code/) mit `redirectUri` auf die Adresse der Weiterleitung und hinterlege nur diese Adresse als Callback-URL der App. Weldall schickt dann `redirectUri` an Atlassian und beginnt den OAuth-`state` mit dem eigenen Host und `~`; die Weiterleitung gibt `code` und `state` an `/api/connectors/atlassian/callback` auf diesem Host weiter. Mit dem optionalen `allowedEmailDomains` können sich nur Atlassian-Konten verbinden, deren E-Mail-Domain genau einer dieser Domains entspricht. Atlassian bietet keinen Token-Widerruf, daher verwirft Weldall die Tokens aller anderen Konten, und die Person entfernt die App in ihren Atlassian-Kontoeinstellungen. Beim Bearbeiten in der Admin-Oberfläche bleiben beide Felder erhalten. Eine Änderung von `redirectUri` oder `allowedEmailDomains` löscht das gespeicherte Client-Secret, wie eine Änderung der Client-ID.
+
 ### 2. Unternehmens-Sites freigeben
 
-Trage unter **Admin → Connectors → Atlassian Cloud** Client-ID und Client-Secret ein, wähle Produkte und Berechtigungen und aktiviere den Connector. Ergänze die erlaubten Site-Cloud-IDs. Die jeweilige `cloudId` findest du unter `https://your-site.atlassian.net/_edge/tenant_info`.
+Trage unter **Admin → Connectors → Atlassian Cloud** Client-ID und Client-Secret ein, wähle Produkte und Berechtigungen und aktiviere den Connector. Ergänze die erlaubten Site-Cloud-IDs. Die jeweilige `cloudId` findest du unter `https://your-site.atlassian.net/_edge/tenant_info`. Ohne Einträge akzeptiert Weldall jede Site, die eine Person freigibt, etwa bei einer von Testinstanzen geteilten App; die Grenze ist dann `allowedEmailDomains`.
 
 ### 3. Konto verbinden
 
