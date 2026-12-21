@@ -15,6 +15,7 @@ describe("client policy draft", () => {
       approvalMode: "smart_approve" as const,
       shell: false,
       sandbox: true,
+      replySuggestions: true,
       homeSkills: ["basics.search", "expenses.review"],
       extensions: { developer: false },
       models: {

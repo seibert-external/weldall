@@ -57,6 +57,7 @@ const cases: Record<string, [unknown, boolean, boolean]> = {
   "non-boolean extension": [{ version: 1, extensions: { developer: "yes" } }, false, false],
   "non-boolean shell": [{ version: 1, shell: "no" }, false, false],
   "non-boolean sandbox": [{ version: 1, sandbox: "yes" }, false, false],
+  "non-boolean replySuggestions": [{ version: 1, replySuggestions: "yes" }, false, false],
   "no allowed models": [{ version: 1, models: { provider: "openai", allowed: [] } }, false, false],
   "201 allowed models": [
     {
