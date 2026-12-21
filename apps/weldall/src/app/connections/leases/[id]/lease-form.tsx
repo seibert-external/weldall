@@ -137,7 +137,7 @@ const queryRows = (query: NonNullable<Call["queries"]>[number], labels: Labels):
 
 function Rows({ rows }: { rows: Row[] }) {
   return (
-    <MetadataList label={{ position: "start", width: "min(10rem, 32%)" }}>
+    <MetadataList label={{ position: "start", width: "clamp(5.5rem, 32%, 10rem)" }}>
       {rows.map(({ label, value }, index) => (
         <MetadataListItem key={index} label={label} className="wrap-anywhere">
           <span className="whitespace-pre-wrap wrap-anywhere">{value}</span>
