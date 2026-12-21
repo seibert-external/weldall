@@ -45,6 +45,19 @@ describe("client policy", () => {
     });
   });
 
+  it("turns reply suggestions on if any group does, else keeps the default's", () => {
+    expect(
+      mergeClientPolicies({ version: 1 }, [
+        { version: 1, replySuggestions: false },
+        { version: 1, replySuggestions: true },
+      ]).replySuggestions,
+    ).toBe(true);
+    expect(
+      mergeClientPolicies({ version: 1, replySuggestions: true }, [{ version: 1 }])
+        .replySuggestions,
+    ).toBe(true);
+  });
+
   it("merges extensions per key, keeping default keys no group sets", () => {
     const merged = mergeClientPolicies(
       { version: 1, extensions: { computercontroller: false, developer: false } },
