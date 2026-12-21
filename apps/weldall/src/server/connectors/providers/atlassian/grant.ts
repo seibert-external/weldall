@@ -10,6 +10,7 @@ import {
   requiredScopes,
   scopeCatalog,
   validateSelection,
+  siteAllowed,
 } from "./config";
 import { credentialsSchema, type Resource } from "./oauth";
 
@@ -46,7 +47,7 @@ function chooseSite({
   connectedCloudIds: string[];
 }) {
   const ids = [...new Set(resources.map(({ id }) => id))];
-  const allowed = ids.filter((id) => policy.allowedCloudIds.includes(id));
+  const allowed = ids.filter((id) => siteAllowed(policy, id));
   const candidates =
     site === undefined
       ? allowed.filter((id) => !connectedCloudIds.includes(id))
@@ -65,7 +66,7 @@ function chooseSite({
       );
     throw allowed.length ? siteAlreadyConnected() : siteNotAllowed();
   }
-  if (!policy.allowedCloudIds.includes(cloudId)) throw siteNotAllowed();
+  if (!siteAllowed(policy, cloudId)) throw siteNotAllowed();
   if (connectedCloudIds.includes(cloudId)) throw siteAlreadyConnected();
   return cloudId;
 }
@@ -103,7 +104,7 @@ export function validateResources({
     expectedCloudId ?? chooseSite({ policy, resources, site: selected.site, connectedCloudIds });
   if (
     expectedCloudId !== undefined &&
-    (!policy.allowedCloudIds.includes(cloudId) || !resources.some(({ id }) => id === cloudId))
+    (!siteAllowed(policy, cloudId) || !resources.some(({ id }) => id === cloudId))
   )
     throw new ConnectorError(
       "grant_mismatch",
@@ -176,7 +177,7 @@ export function resolveUpstream({
     requestedUrl.hash ||
     !match ||
     match[2] !== approved.cloudId ||
-    !policy.allowedCloudIds.includes(approved.cloudId) ||
+    !siteAllowed(policy, approved.cloudId) ||
     !equalScopes(approved.scopes, selected.scopes) ||
     !approved.products.includes(match[1] as "jira" | "confluence") ||
     !policy.products.includes(match[1] as "jira" | "confluence") ||

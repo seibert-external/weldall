@@ -55,20 +55,23 @@ let resources: unknown[];
 let tokenStatus: number;
 let tokenText: string | undefined;
 let resourceStatus: number;
+let me: Record<string, unknown>;
+const callbackUrl = "https://weldall.example.com/api/connectors/atlassian/callback";
 const complete = (
   existing: Pick<
     Parameters<ConnectorProvider["completeAuthorization"]>[0],
     "connections" | "previousGrant"
   > = { connections: [] },
   chosen: object = selection,
+  providerConfig: object = config,
 ) =>
   provider.completeAuthorization({
-    config,
+    config: providerConfig,
     secrets,
     selection: chosen,
     callback: new URLSearchParams({ code: "private-code" }),
     attempt: {},
-    callbackUrl: "https://weldall.example.com/api/connectors/atlassian/callback",
+    callbackUrl,
     ...existing,
   });
 const grant = () => validateResources({ config, selection, credentials, resources: [resource] });
@@ -77,6 +80,7 @@ beforeEach(() => {
   tokenStatus = 200;
   tokenText = undefined;
   resourceStatus = 200;
+  me = { account_id: "account", name: "Owner", email: "owner@acme.com" };
   token = {
     access_token: credentials.accessToken,
     refresh_token: credentials.refreshToken,
@@ -91,7 +95,7 @@ beforeEach(() => {
         if (tokenText !== undefined) return new Response(tokenText, { status: tokenStatus });
         return Response.json(token, { status: tokenStatus });
       case "https://api.atlassian.com/me":
-        return Response.json({ account_id: "account", name: "Owner" });
+        return Response.json(me);
       case "https://api.atlassian.com/oauth/token/accessible-resources":
         return Response.json(resources, { status: resourceStatus });
       default:
@@ -602,6 +606,59 @@ describe("Atlassian authorization and rotation", () => {
       remediationUrl: "https://id.atlassian.com/manage-profile/apps",
     });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("Atlassian behind a callback relay", () => {
+  const redirectUri = "https://relay.example.com/oauth/atlassian/callback";
+  const relayed = { ...config, redirectUri, allowedEmailDomains: ["acme.com"] };
+
+  it("sends the relay as redirect and prefixes the state with this host", async () => {
+    const own = await provider.beginAuthorization({ config, secrets, selection, callbackUrl });
+    expect(new URL(own.url).searchParams.get("redirect_uri")).toBe(callbackUrl);
+    expect(own.state).not.toContain("~");
+    const relay = await provider.beginAuthorization({
+      config: relayed,
+      secrets,
+      selection,
+      callbackUrl,
+    });
+    const params = new URL(relay.url).searchParams;
+    expect(params.get("redirect_uri")).toBe(redirectUri);
+    expect(relay.state).toMatch(/^weldall\.example\.com~[\w-]{43}$/);
+    expect(params.get("state")).toBe(relay.state);
+  });
+
+  it("exchanges the code with the relay redirect and accepts an allowed domain", async () => {
+    const result = await complete({ connections: [] }, selection, relayed);
+    expect(result.accountName).toBe("Owner");
+    const [, init] = fetcher.mock.calls.find(([target]) => String(target).endsWith("/token"))!;
+    expect(JSON.parse(String(init!.body)).redirect_uri).toBe(redirectUri);
+  });
+
+  it("accepts any granted site without a site allowlist", async () => {
+    const { allowedCloudIds: _, ...open } = relayed;
+    const unlisted = "99999999-aaaa-4bbb-8ccc-dddddddddddd";
+    resources = [{ ...resource, id: unlisted }];
+    const result = await complete({ connections: [] }, selection, open);
+    expect(result.grant).toMatchObject({ cloudId: unlisted });
+    await expect(complete({ connections: [] }, selection, relayed)).rejects.toMatchObject({
+      code: "site_not_allowed",
+    });
+  });
+
+  it("rejects an account outside the allowed domains and keeps its tokens for cleanup", async () => {
+    for (const email of ["owner@eu.acme.com", undefined]) {
+      me = { account_id: "account", name: "Owner", ...(email && { email }) };
+      const error: unknown = await complete({ connections: [] }, selection, relayed).catch(
+        (error: unknown) => error,
+      );
+      expect(error).toBeInstanceOf(RejectedProviderCredentials);
+      expect(error).toMatchObject({
+        code: "identity_unverified",
+        credentials: { refreshToken: "private-refresh" },
+      });
+    }
   });
 });
 

@@ -22,6 +22,7 @@ import {
 } from "./oauth";
 import { parseGoogleGrant, validateGoogleGrant } from "./credentials";
 import { resolveGoogleUpstreamUrl } from "./urls";
+import { relayIdentity, relayStatePrefix } from "../relay";
 import { googleLeaseWrites } from "./leases";
 
 const attemptSchema = z
@@ -35,11 +36,7 @@ export const googleProvider = {
   type: "google",
   parseConfiguration: parseGoogleConfiguration,
   parseSecrets: (value) => googleSecretsSchema.parse(value),
-  /** A secret is bound to the client, where its codes go and who may connect. */
-  getConfigurationIdentity(value) {
-    const { clientId, redirectUri, allowedEmailDomains } = parseGoogleConfiguration(value);
-    return JSON.stringify([clientId, redirectUri ?? "", [...new Set(allowedEmailDomains)].sort()]);
-  },
+  getConfigurationIdentity: (value) => relayIdentity(parseGoogleConfiguration(value)),
   /** Offers provider-owned scope descriptions, never executable authorization claims. */
   describeSetup({ config, previousSelection }) {
     const parsed = parseGoogleConfiguration(config);
@@ -97,8 +94,7 @@ export const googleProvider = {
       config: parsed,
       selected: selectionSchema.parse(selection).scopes,
     });
-    // The relay routes Google's callback back to this deployment by the host in the state.
-    const state = `${parsed.redirectUri ? `${new URL(callbackUrl).host}~` : ""}${generateRandomToken()}`,
+    const state = `${relayStatePrefix(callbackUrl, parsed.redirectUri)}${generateRandomToken()}`,
       verifier = generateRandomToken(),
       nonce = generateRandomToken();
     return {

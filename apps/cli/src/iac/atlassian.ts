@@ -1,5 +1,6 @@
 import { CliError } from "../errors.js";
 import { isRecord } from "../http.js";
+import { invalidRelayFields, relayFields } from "./relay.js";
 import {
   CONFLUENCE_GRANULAR_SCOPE_IDS,
   JIRA_GRANULAR_SCOPE_IDS,
@@ -40,12 +41,14 @@ export function validateAtlassianConfiguration(value: unknown) {
           "allowedCloudIds",
           "allowedScopes",
           "defaultScopes",
+          ...relayFields,
         ].includes(key),
     ) ||
     typeof value.clientId !== "string" ||
     !value.clientId.trim() ||
     value.clientId.length > 500 ||
-    value.grantType !== "resource"
+    value.grantType !== "resource" ||
+    invalidRelayFields(value)
   )
     throw new CliError("Invalid Atlassian provider configuration (resource-level grants required)");
   const products = value.products;
@@ -60,14 +63,15 @@ export function validateAtlassianConfiguration(value: unknown) {
     !products.length ||
     products.length > 2 ||
     products.some((product) => product !== "jira" && product !== "confluence") ||
-    !Array.isArray(sites) ||
-    !sites.length ||
-    sites.length > 100 ||
-    sites.some(
-      (id) =>
-        typeof id !== "string" ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id),
-    ) ||
+    (sites !== undefined &&
+      (!Array.isArray(sites) ||
+        !sites.length ||
+        sites.length > 100 ||
+        sites.some(
+          (id) =>
+            typeof id !== "string" ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id),
+        ))) ||
     !Array.isArray(allowed) ||
     !allowed.length ||
     allowed.length > 50 ||
@@ -85,6 +89,6 @@ export function canonicalAtlassianConfiguration(value: Record<string, unknown>) 
   return {
     ...value,
     products: sorted(value.products),
-    allowedCloudIds: sorted(value.allowedCloudIds),
+    ...(value.allowedCloudIds !== undefined && { allowedCloudIds: sorted(value.allowedCloudIds) }),
   };
 }

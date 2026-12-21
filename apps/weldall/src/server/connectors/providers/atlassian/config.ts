@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ConnectorError } from "../../errors";
+import { relayConfigFields } from "../relay";
 import { CONFLUENCE_GRANULAR_SCOPE_IDS } from "./granular-scopes";
 import { JIRA_CLASSIC_SCOPES, JIRA_GRANULAR_SCOPES } from "./jira-scopes";
 
@@ -56,13 +57,16 @@ export const atlassianConfigSchema = z
       .min(1)
       .max(2)
       .transform((values) => [...new Set(values)].sort()),
+    /** Omitted, any site the user grants is accepted, for example on an app shared by trial deployments. */
     allowedCloudIds: z
       .array(cloudIdSchema)
       .min(1)
       .max(100)
-      .transform((values) => [...new Set(values)].sort()),
+      .transform((values) => [...new Set(values)].sort())
+      .optional(),
     allowedScopes: productScopeSet,
     defaultScopes: productScopeSet,
+    ...relayConfigFields,
   })
   .strict()
   .superRefine((config, ctx) => {
@@ -84,6 +88,8 @@ export const atlassianConfigSchema = z
       });
   });
 export type AtlassianConfig = z.infer<typeof atlassianConfigSchema>;
+export const siteAllowed = (policy: AtlassianConfig, cloudId: string) =>
+  !policy.allowedCloudIds || policy.allowedCloudIds.includes(cloudId);
 export const atlassianSecretsSchema = z
   .object({ clientSecret: z.string().trim().min(1).max(10_000) })
   .strict();
