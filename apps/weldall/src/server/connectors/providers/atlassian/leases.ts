@@ -1,5 +1,4 @@
-import { SLOT } from "../../core/lease-calls";
-import type { LeaseWrite } from "../../core/lease-policy";
+import { hasFreePlace, type LeaseWrite } from "../../core/lease-policy";
 
 const jira = "https://api.atlassian.com/ex/jira/{fixed}/rest/api";
 const pages = "https://api.atlassian.com/ex/confluence/{fixed}/wiki/api/v2/pages";
@@ -30,26 +29,31 @@ function storagePage(body: Record<string, unknown>) {
     return 'the body must set body.representation to "storage".';
   if (Object.keys(page).some((key) => key !== "representation" && key !== "value"))
     return "body holds only representation and value.";
+  // A map could carry a serialised document past the mention rule.
+  if (typeof page.value !== "string") return "body.value must be a text.";
   return noMention(body);
 }
 
 // Jira Cloud names a user by accountId or id, also in a custom field that holds people (request
 // participants, approvers), so a computed one lets a run choose whom the issue addresses.
-function computedPerson(value: unknown, path: string): string | undefined {
+function computedIdentity(value: unknown, path: string): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   for (const [key, item] of Object.entries(value)) {
     const at = Array.isArray(value) ? `${path}[]` : `${path}.${key}`;
-    if ((key === "accountId" || key === "id") && typeof item === "string" && SLOT.test(item))
+    if ((key === "accountId" || key === "id") && hasFreePlace(item))
       return `${at} must be fixed in the file, not a placeholder.`;
-    const found = computedPerson(item, at);
+    const found = computedIdentity(item, at);
     if (found) return found;
   }
   return undefined;
 }
 const issueCheck = (body: Record<string, unknown>) =>
-  computedPerson(body.fields, "fields") ?? noMention(body);
+  computedIdentity(body.fields, "fields") ?? noMention(body);
 
 const watchers = "Watchers of the issue are notified.";
+// Weldall cannot know a site's custom fields, so the page says what a computed one can do.
+const widens =
+  "A computed custom field can widen who sees the issue, for example the organizations a service desk request is shared with.";
 const refused = "A text that mentions someone is refused.";
 const anyIssue = "any issue you can see whose key fits the address";
 
@@ -69,7 +73,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
       "update",
     ],
     check: issueCheck,
-    about: `Everyone who can see the project sees the issue, created under your name. Jira tells its watchers and the people the project's notification settings name. ${refused}`,
+    about: `Everyone who can see the project sees the issue, created under your name. Jira tells its watchers and the people the project's notification settings name. ${widens} ${refused}`,
   },
   {
     method: "POST",
@@ -78,7 +82,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     keys: ["body", "visibility", "properties"],
     fixed: ["visibility"],
     check: noMention,
-    about: `${watchers} On a service desk request the customer sees the comment. ${refused}`,
+    about: `${watchers} On a service desk request the customer sees the comment unless it is marked internal. ${refused}`,
     any: anyIssue,
   },
   {
@@ -88,7 +92,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     keys: ["transition", "fields", "update"],
     fixed: ["transition", "fields.assignee", "fields.reporter", "fields.security", "update"],
     check: issueCheck,
-    about: `The issue moves on in its workflow as shown below, under your name. ${watchers} ${refused}`,
+    about: `The issue moves on in its workflow as shown below, under your name. ${watchers} ${widens} ${refused}`,
     any: anyIssue,
   },
   {
@@ -105,7 +109,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
       "update",
     ],
     check: issueCheck,
-    about: `The fields shown below change, under your name. ${watchers} ${refused}`,
+    about: `The fields shown below change, under your name. ${watchers} ${widens} ${refused}`,
     any: anyIssue,
   },
 ];

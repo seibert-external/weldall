@@ -229,6 +229,28 @@ describe("Atlassian lease list", () => {
     );
   });
 
+  it("holds a page's value to a text, in the template and in the run", () => {
+    const valueText = "lease_call_denied 403: body.value must be a text.";
+    expect(
+      refusal(() => prepare("POST", pages, [{ ...page, body: { representation: "storage" } }])),
+    ).toBe(valueText);
+    expect(
+      refusal(() =>
+        prepare("POST", pages, [
+          { ...page, body: { representation: "storage", value: { doc: "${ .d }" } } },
+        ]),
+      ),
+    ).toBe(valueText);
+    const call = prepare("POST", pages, [page]);
+    expect(call.bodies).toEqual([page]);
+    for (const value of [true, 7])
+      expect(
+        refusal(() =>
+          authorize(call, "POST", pages, { ...page, title: "t", body: { ...page.body, value } }),
+        ),
+      ).toBe(valueText);
+  });
+
   const issueWrites = [
     [
       "create",
@@ -262,11 +284,39 @@ describe("Atlassian lease list", () => {
     ).toBe(
       `lease_call_denied 403: fields.customfield_10043.${member} must be fixed in the file, not a placeholder.`,
     );
+    expect(
+      refusal(() =>
+        prepare(method, url, [body({ customfield_10044: { [member]: ["${ .who }"] } })]),
+      ),
+    ).toBe(
+      `lease_call_denied 403: fields.customfield_10044.${member} must be fixed in the file, not a placeholder.`,
+    );
+    expect(
+      refusal(() =>
+        prepare(method, url, [body({ customfield_10044: { [member]: { value: "${ .who }" } } })]),
+      ),
+    ).toBe(
+      `lease_call_denied 403: fields.customfield_10044.${member} must be fixed in the file, not a placeholder.`,
+    );
     const fixed = body({ customfield_10042: [{ [member]: "5b10" }] });
     expect(prepare(method, url, [fixed]).bodies).toEqual([fixed]);
     const named = body({ priority: { name: "${ .priority }" } });
     expect(prepare(method, url, [named]).bodies).toEqual([named]);
   });
+
+  it.each([2, 3] as const)(
+    "says a computed custom field can widen who sees an issue, v%i",
+    (version) => {
+      const widen =
+        "A computed custom field can widen who sees the issue, for example the organizations a service desk request is shared with.";
+      for (const [method, url, template] of [
+        ["POST", jira(version, "issue"), issue],
+        ["PUT", jira(version, "issue/*"), edit],
+        ["POST", jira(version, "issue/*/transitions"), transition],
+      ] as const)
+        expect(rules().describeCall!(prepare(method, url, [template])).about).toContain(widen);
+    },
+  );
 
   it("holds a new page's space, parent and status fixed", () => {
     for (const key of ["spaceId", "parentId", "status"])
