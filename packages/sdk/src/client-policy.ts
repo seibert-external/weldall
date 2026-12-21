@@ -24,6 +24,8 @@ const policyFields = {
     .optional(),
   shell: z.boolean().optional(),
   sandbox: z.boolean().optional(),
+  /** Whether the client offers suggested replies after each answer, at one extra model call each round. */
+  replySuggestions: z.boolean().optional(),
   models: z
     .object({
       provider: z.string().min(1).max(100),

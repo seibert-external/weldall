@@ -29,7 +29,7 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request, and replaces the person's earlier lease for the same automation. The page names the account, the connector and the connection the lease uses, and says that confirming again replaces the leases a person confirmed earlier for this automation. Administrators see active leases under **Connection leases** and can revoke them.
+The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page names the account, the connector and the connection the lease uses, and that confirming again replaces earlier leases of the automation. Administrators see active leases under **Connection leases** and can revoke them.
 
 A lease is `pending`, `active`, `expired` or `revoked`. A declined request is `revoked`.
 

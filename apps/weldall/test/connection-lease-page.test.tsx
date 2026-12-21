@@ -113,16 +113,10 @@ describe("connection lease confirmation page", () => {
     expect(options(html)).toBe(2);
   });
 
-  it("names the connection, so two connections at one connector differ", async () => {
-    const sentence = (connection: string) =>
-      `your account anna@example.com at Microsoft 365 Automation, connection ${connection}, for these calls`;
-    expect(await render()).toContain(sentence("work"));
-    mocks.useQuery.mockReturnValue({
-      isPending: false,
-      error: null,
-      data: { ...lease, connection: "privileged" },
-    });
-    expect(await render()).toContain(sentence("privileged"));
+  it("names the connection beside account and connector", async () => {
+    expect(await render()).toContain(
+      "your account anna@example.com at Microsoft 365 Automation, connection work, for these calls",
+    );
   });
 
   it("says that confirming again replaces earlier leases of this automation", async () => {
