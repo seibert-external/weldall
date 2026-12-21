@@ -138,7 +138,7 @@ export const atlassianProvider = {
         .object({
           account_id: z.string().min(1).max(500),
           name: z.string().min(1).max(500),
-          email: z.string().max(320).optional(),
+          email: z.string().max(320).nullish(),
         })
         .parse(await getAtlassianJson("/me", credentials.accessToken));
       // Atlassian has no token revocation endpoint: the rejected tokens go to the usual cleanup,

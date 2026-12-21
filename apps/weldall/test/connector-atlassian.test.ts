@@ -654,9 +654,14 @@ describe("Atlassian behind a callback relay", () => {
       expect(provider.getConfigurationIdentity(same)).toBe(identity);
   });
 
+  it("accepts an account without an email when no domain limit is set", async () => {
+    me = { account_id: "account", name: "Owner", email: null };
+    expect((await complete()).accountName).toBe("Owner");
+  });
+
   it("rejects an account outside the allowed domains and keeps its tokens for cleanup", async () => {
-    for (const email of ["owner@eu.acme.com", undefined]) {
-      me = { account_id: "account", name: "Owner", ...(email && { email }) };
+    for (const email of ["owner@eu.acme.com", undefined, null]) {
+      me = { account_id: "account", name: "Owner", email };
       const error: unknown = await complete({ connections: [] }, selection, relayed).catch(
         (error: unknown) => error,
       );
