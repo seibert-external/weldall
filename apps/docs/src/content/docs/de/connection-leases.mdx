@@ -174,15 +174,15 @@ Eine Microsoft-365-Freigabe erlaubt lesende Aufrufe (`GET`) an jeder Adresse, di
 - **Mail senden**: `POST https://graph.microsoft.com/v1.0/me/sendMail`. Der Body nimmt nur `message` und `saveToSentItems`. `message` enthält nur `subject`, `body`, `toRecipients`, `ccRecipients`, `bccRecipients` und `importance`, ein Lauf setzt also keinen Absender, keine Antwortadresse, keinen Anhang und keinen Header; `message.body` enthält nur `contentType` und `content`. Die drei Empfängerlisten sind fest, und eine Mail nennt mindestens einen Empfänger. `saveToSentItems` darf nur `true` sein oder fehlen, damit die Mail ihre Kopie in den gesendeten Elementen behält.
 - **Termin im eigenen Kalender anlegen**: `POST https://graph.microsoft.com/v1.0/me/events`. Der Body nimmt nur `subject`, `body`, `start`, `end`, `location`, `attendees`, `isAllDay`, `showAs`, `sensitivity`, `isReminderOn` und `reminderMinutesBeforeStart`; also keine Online-Besprechung, keine Serie und keinen anderen Organisator. `attendees` darf fehlen; ist es da, ist es fest. `location` enthält nur `displayName`, das berechnet sein darf; `body` enthält nur `contentType` und `content`.
 
-Jeder Empfänger und jeder Gast ist genau `{ "emailAddress": { "address": "..." } }` mit einer einfachen ASCII-Mailadresse und keinem Namen daneben, weil ein Name auf der Bestätigungsseite wie eine weitere Adresse aussehen kann. Ein Gast darf zusätzlich `type` haben, `required` oder `optional`; ein Gast vom Typ `resource` bucht einen Raum und wird abgelehnt. Microsoft lädt jeden Gast per Mail ein, sobald der Termin angelegt ist; das lässt sich nicht abschalten.
+Jeder Empfänger und jeder Gast ist genau `{ "emailAddress": { "address": "..." } }` mit einer einfachen ASCII-Mailadresse und keinem Namen daneben, weil ein Name auf der Bestätigungsseite wie eine weitere Adresse aussehen kann. Ein Gast darf zusätzlich `type` haben, `required` oder `optional`; der Typ `resource` wird abgelehnt. Ein Raum, der über seine Adresse eingeladen wird, steht auf der Seite wie jeder Gast. Microsoft lädt jeden Gast per Mail ein, sobald der Termin angelegt ist; das lässt sich nicht abschalten.
 
-Sonst steht nichts auf der Liste: kein Postfach und kein Kalender einer anderen Person (`/users/...`), kein anderer Kalender der Person, kein Ändern und kein Löschen eines Termins. Beim Anfragen lehnt Weldall mit `the call is not on the list of writes.` einen schreibenden Aufruf ab, dessen Methode und Adresse zu keinem Eintrag passen, und eine Vorlage, die eine Regel verletzt, mit dieser Regel, etwa `a mail names at least one recipient.` oder `message.toRecipients must be fixed in the file, not a placeholder.`
+Sonst steht nichts auf der Liste: kein Postfach und kein Kalender einer anderen Person (`/users/...`), kein anderer Kalender der Person, kein Ändern und kein Löschen eines Termins. Beim Anfragen lehnt Weldall mit `the call is not on the list of writes.` einen schreibenden Aufruf ab, dessen Methode und Adresse zu keinem Eintrag passen, und eine Vorlage, die eine Regel verletzt, mit dieser Regel.
 
-Der Body eines Laufs passt genau zu einer Vorlage, eine Mail geht also an die Empfänger einer Vorlage, in deren Listen, Reihenfolge und Schreibweise. Ein Lauf, der einen Absender, eine Antwortadresse, einen Anhang, einen Empfänger, einen Gast oder eine Online-Besprechung hinzufügt, bekommt `The body does not fit the confirmed template.` Eine Mail, deren Empfänger von Lauf zu Lauf wechseln, nennt jede Zusammenstellung als eigene Vorlage. Body-Vorlagen, wann der Body eines Laufs zu ihnen passt und dass die Liste entscheidet, wie sie heute ist, gelten wie oben für Google beschrieben.
+Der Body eines Laufs passt genau zu einer Vorlage, eine Mail geht also an die Empfänger einer Vorlage, in deren Listen, Reihenfolge und Schreibweise. Ein Lauf, der nicht passt, bekommt `The body does not fit the confirmed template.` Eine Mail, deren Empfänger von Lauf zu Lauf wechseln, nennt jede Zusammenstellung als eigene Vorlage. Body-Vorlagen, wann der Body eines Laufs zu ihnen passt und dass die Liste entscheidet, wie sie heute ist, gelten wie oben für Google beschrieben.
 
 Die Bestätigungsseite beginnt jeden schreibenden Microsoft-365-Aufruf damit, wer ihn bekommt. Dann zeigt sie Adresse, Tageslimit, einen Satz dazu, was der Body sendet, und jede Vorlage mit markierten berechneten Stellen, Empfänger und Gäste so, wie die Datei sie schreibt. Hat ein lesender Microsoft-365-Aufruf ein `*`, ergänzt die Seite, dass `*` für einen Teil der Adresse steht, etwa eine ID, den die Automation berechnet.
 
-Eine Anfrage, die eine SharePoint-Liste liest und eine Mail sendet, sieht so aus:
+Eine Anfrage mit einer Mail sieht so aus:
 
 ```json
 {
@@ -193,12 +193,6 @@ Eine Anfrage, die eine SharePoint-Liste liest und eine Mail sendet, sieht so aus
   "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
   "days": 90,
   "calls": [
-    {
-      "method": "GET",
-      "url": "https://graph.microsoft.com/v1.0/sites/root/lists/Invoices/items",
-      "dailyLimit": 6,
-      "queries": [{ "$expand": "fields", "$filter": "fields/Status eq 'open'" }]
-    },
     {
       "method": "POST",
       "url": "https://graph.microsoft.com/v1.0/me/sendMail",

@@ -174,15 +174,15 @@ A Microsoft 365 lease allows a read call (`GET`) at any address the connection r
 - **Send a mail**: `POST https://graph.microsoft.com/v1.0/me/sendMail`. The body takes only `message` and `saveToSentItems`. `message` holds only `subject`, `body`, `toRecipients`, `ccRecipients`, `bccRecipients` and `importance`, so a run sets no sender, reply-to address, attachment or header; `message.body` holds only `contentType` and `content`. The three recipient lists are fixed, and a mail names at least one recipient. `saveToSentItems` may only be `true` or left out, so the mail keeps its copy in Sent Items.
 - **Create an event in the person's own calendar**: `POST https://graph.microsoft.com/v1.0/me/events`. The body takes only `subject`, `body`, `start`, `end`, `location`, `attendees`, `isAllDay`, `showAs`, `sensitivity`, `isReminderOn` and `reminderMinutesBeforeStart`; so no online meeting, series or other organizer. `attendees` may be left out; when present it is fixed. `location` holds only `displayName`, which may be computed; `body` holds only `contentType` and `content`.
 
-Each recipient and each guest is exactly `{ "emailAddress": { "address": "..." } }` with one plain ASCII mail address and no name beside it, since a name can read like another address on the confirmation page. A guest may also have `type`, `required` or `optional`; a guest of type `resource` books a room and is refused. Microsoft invites every guest by mail as soon as the event is created; that cannot be switched off.
+Each recipient and each guest is exactly `{ "emailAddress": { "address": "..." } }` with one plain ASCII mail address and no name beside it, since a name can read like another address on the confirmation page. A guest may also have `type`, `required` or `optional`; the type `resource` is refused. A room invited by its address shows on the page like every guest. Microsoft invites every guest by mail as soon as the event is created; that cannot be switched off.
 
-Nothing else is on the list: not another person's mailbox or calendar (`/users/...`), not another calendar of the person, not changing or deleting an event. When the lease is requested, Weldall refuses with `the call is not on the list of writes.` a write whose method and address fit no entry, and a template that breaks a rule with that rule, such as `a mail names at least one recipient.` or `message.toRecipients must be fixed in the file, not a placeholder.`
+Nothing else is on the list: not another person's mailbox or calendar (`/users/...`), not another calendar of the person, not changing or deleting an event. When the lease is requested, Weldall refuses with `the call is not on the list of writes.` a write whose method and address fit no entry, and a template that breaks a rule with that rule.
 
-A run's body fits a template exactly, so a mail goes to the recipients of one template, in its lists, order and spelling. A run that adds a sender, a reply-to address, an attachment, a recipient, a guest or an online meeting answers `The body does not fit the confirmed template.` A mail whose recipients change from run to run names each set as a template of its own. Body templates, how a run's body fits them, and that the list as it is today decides, are as described for Google above.
+A run's body fits a template exactly, so a mail goes to the recipients of one template, in its lists, order and spelling. A run that does not fit answers `The body does not fit the confirmed template.` A mail whose recipients change from run to run names each set as a template of its own. Body templates, how a run's body fits them, and that the list as it is today decides, are as described for Google above.
 
 The confirmation page leads each Microsoft 365 write with who gets it. Then it shows the address, the daily limit, one sentence on what the body sends and each template with its computed places marked, recipients and guests as the file writes them. When a Microsoft 365 read has a `*`, the page adds that `*` stands for one part of the address, such as an ID, that the automation computes.
 
-A request with a read of a SharePoint list and a mail looks like this:
+A request with a mail looks like this:
 
 ```json
 {
@@ -193,12 +193,6 @@ A request with a read of a SharePoint list and a mail looks like this:
   "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
   "days": 90,
   "calls": [
-    {
-      "method": "GET",
-      "url": "https://graph.microsoft.com/v1.0/sites/root/lists/Invoices/items",
-      "dailyLimit": 6,
-      "queries": [{ "$expand": "fields", "$filter": "fields/Status eq 'open'" }]
-    },
     {
       "method": "POST",
       "url": "https://graph.microsoft.com/v1.0/me/sendMail",

@@ -21,8 +21,8 @@ export type StoredLeaseCall = {
 
 /**
  * One plain ASCII mail address: a page shows the string and the provider parses it, and only such
- * an address reads the same to both. toLowerCase maps some non-ASCII characters onto ASCII, such
- * as the Kelvin sign onto k.
+ * an address reads the same to both. A look-alike from another script reads as an address it is
+ * not.
  */
 export const isPlainAddress = (address: unknown): address is string =>
   typeof address === "string" &&

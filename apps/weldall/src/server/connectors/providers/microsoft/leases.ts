@@ -7,36 +7,40 @@ const recipientLists = ["toRecipients", "ccRecipients", "bccRecipients"];
 // address or a file the page would not name.
 const messageKeys = ["subject", "body", "importance", ...recipientLists];
 
-const isMap = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const holdsOnly = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
-  isMap(value) && Object.keys(value).every((key) => keys.includes(key));
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.keys(value).every((key) => keys.includes(key));
+const isText = (value: unknown) =>
+  value === undefined || holdsOnly(value, ["contentType", "content"]);
 
 /**
  * The page shows each recipient or guest as text: only one plain address reads as the person
  * Microsoft writes to, and no name beside it can read like another address.
  */
-const isAddressed = (entry: unknown, beside: readonly string[] = []) =>
-  holdsOnly(entry, ["emailAddress", ...beside]) &&
-  holdsOnly(entry.emailAddress, ["address"]) &&
-  isPlainAddress(entry.emailAddress.address);
+const addressed = (
+  list: unknown,
+  beside: readonly string[] = [],
+): list is Record<string, unknown>[] =>
+  Array.isArray(list) &&
+  list.every(
+    (entry) =>
+      holdsOnly(entry, ["emailAddress", ...beside]) &&
+      holdsOnly(entry.emailAddress, ["address"]) &&
+      isPlainAddress(entry.emailAddress.address),
+  );
 
-function checkMail(body: Record<string, unknown>) {
-  // A mail sent in the person's name keeps its copy in their Sent Items.
-  if (Object.hasOwn(body, "saveToSentItems") && body.saveToSentItems !== true)
+function checkMail({ message, saveToSentItems }: Record<string, unknown>) {
+  if (saveToSentItems !== undefined && saveToSentItems !== true)
     return "saveToSentItems may only be true.";
-  const { message } = body;
-  if (!isMap(message)) return "message is a map.";
-  const extra = Object.keys(message).find((key) => !messageKeys.includes(key));
-  if (extra !== undefined) return `message does not take ${JSON.stringify(extra)}.`;
-  if (message.body !== undefined && !holdsOnly(message.body, ["contentType", "content"]))
-    return "message.body takes only contentType and content.";
+  if (!holdsOnly(message, messageKeys)) return `message holds only ${messageKeys.join(", ")}.`;
+  if (!isText(message.body)) return "message.body takes only contentType and content.";
   let count = 0;
   for (const key of recipientLists) {
     const list = message[key];
     if (list === undefined) continue;
-    if (!Array.isArray(list)) return `${key} is a list.`;
-    if (!list.every((entry) => isAddressed(entry)))
+    if (!addressed(list))
       return `each ${key}[] is an emailAddress with one plain ASCII address and nothing else.`;
     count += list.length;
   }
@@ -44,23 +48,21 @@ function checkMail(body: Record<string, unknown>) {
 }
 
 function checkEvent({ attendees, location, body }: Record<string, unknown>) {
-  if (attendees !== undefined) {
-    if (!Array.isArray(attendees)) return "attendees is a list.";
-    // A guest of type resource books a room.
-    if (
-      !attendees.every(
-        (guest) =>
-          isAddressed(guest, ["type"]) &&
-          (!Object.hasOwn(guest, "type") || ["required", "optional"].includes(guest.type)),
+  // A guest of type resource books a room.
+  if (
+    attendees !== undefined &&
+    !(
+      addressed(attendees, ["type"]) &&
+      attendees.every(
+        ({ type }) => type === undefined || type === "required" || type === "optional",
       )
     )
-      return "each attendees[] is an emailAddress with one plain ASCII address and at most type, required or optional.";
-  }
+  )
+    return "each attendees[] is an emailAddress with one plain ASCII address and at most type, required or optional.";
   // A place's mail address invites a room; its name alone names nobody, so it may be computed.
   if (location !== undefined && !holdsOnly(location, ["displayName"]))
     return "location takes only displayName.";
-  if (body !== undefined && !holdsOnly(body, ["contentType", "content"]))
-    return "body takes only contentType and content.";
+  if (!isText(body)) return "body takes only contentType and content.";
   return undefined;
 }
 
