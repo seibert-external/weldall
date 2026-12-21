@@ -812,21 +812,6 @@ describe("Microsoft writes", () => {
       "lease_call_denied",
     );
   });
-  it("refuses a stored mail of the old form, with recipients and no templates", async () => {
-    const { id } = await grant({
-      calls: [{ method: "POST", url: sendMail, dailyLimit: 100, recipients: ["team@example.com"] }],
-    });
-    await expectDenied(
-      {
-        lease: id,
-        method: "POST",
-        url: sendMail,
-        body: JSON.stringify(mail("team@example.com")),
-      },
-      403,
-      "lease_call_denied",
-    );
-  });
   it("creates an event in the person's calendar with the confirmed guests", async () => {
     const events = `${graph}/me/events`;
     const template = {

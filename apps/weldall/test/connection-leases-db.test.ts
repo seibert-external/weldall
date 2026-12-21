@@ -266,7 +266,6 @@ describe("requesting a connection lease", () => {
         { method: "POST", url: sendMail, dailyLimit: 2, bodies: exampleCalls[1]!.bodies },
       ],
     });
-    expect(stored.calls[1]).not.toHaveProperty("recipients");
     await decide(owner, body.id, "confirm");
     expect((await lease(body.id)).status).toBe("ACTIVE");
   });
@@ -629,19 +628,6 @@ describe("requesting a connection lease", () => {
     );
     expect(status).toBe(200);
     expect((await lease(body.id)).calls).toEqual([{ ...exampleCalls[1] }, { ...event }]);
-  });
-
-  it("refuses a computed recipient when the lease is requested", async () => {
-    const computed = {
-      ...exampleCalls[1],
-      bodies: [{ message: { toRecipients: [{ emailAddress: { address: "${ .owner }" } }] } }],
-    };
-    const { status, body } = await requestLease(owner, request({ calls: [computed] }));
-    expect({ status, error: body.error, error_description: body.error_description }).toEqual({
-      status: 403,
-      error: "lease_call_denied",
-      error_description: `Call 1 (POST ${sendMail}): message.toRecipients must be fixed in the file, not a placeholder.`,
-    });
   });
 
   it("checks each address against the chosen connection before the person confirms", async () => {

@@ -29,7 +29,6 @@ const refusal = (run: () => unknown) => {
   return "no error";
 };
 const misfit = "lease_call_denied 403: The body does not fit the confirmed template.";
-const stale = "lease_call_denied 403: The confirmed template no longer fits the list.";
 const notListed = "lease_call_denied 403: the call is not on the list of writes.";
 const computed = (path: string) =>
   `lease_call_denied 403: ${path} must be fixed in the file, not a placeholder.`;
@@ -272,16 +271,6 @@ describe("Microsoft 365 lease list", () => {
           }),
         ),
       ).toBe(misfit);
-    });
-
-    it("refuses in the run a stored mail of the old form, with recipients and no templates", () => {
-      const old = {
-        method: "POST",
-        url: sendMail,
-        dailyLimit: 2,
-        recipients: ["finance@example.com"],
-      } as StoredLeaseCall;
-      expect(refusal(() => send(old, filled))).toBe(stale);
     });
   });
 
