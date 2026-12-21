@@ -2,4 +2,4 @@
 "@weldall/weldall": patch
 ---
 
-A Google connector that uses a callback relay can no longer change or remove its redirect URI or allowed email domains through the administration UI, admin API or IaC.
+Changing a Google connector's redirect URI or allowed email domains now counts as changing its OAuth client, so the stored client secret is cleared and existing connections must be removed first.

@@ -30,6 +30,7 @@ import {
 import {
   deleteConnectorConfiguration,
   runConnectorTransaction,
+  saveConnectorSecrets,
 } from "../src/server/connectors/configuration";
 import { deleteConnectionState } from "../src/server/connectors/core/deletion";
 import { WELDALL_ISSUER, WELDALL_RESOURCE } from "../src/server/oauth/constants";
@@ -753,7 +754,7 @@ describe("IaC database transaction contracts", () => {
     expect(await versions()).toEqual(first);
   });
 
-  it("keeps the relay fields of a relayed Google connector while other fields stay editable", async () => {
+  it("binds a Google client secret to its redirect URI and allowed email domains", async () => {
     const iacActor = await applyRunner(`${prefix}-relay`);
     const key = `${prefix}-relay`;
     const relayed = {
@@ -768,36 +769,74 @@ describe("IaC database transaction contracts", () => {
         allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
         defaultScopes: [],
         redirectUri: "https://relay.example.com/oauth/google/callback",
-        allowedEmailDomains: ["acme.com"],
+        allowedEmailDomains: ["acme.com", "acme.org"],
       },
     };
     const workspaceId = randomUUID();
-    const apply = (connector: object) =>
-      applyManifest(
-        parseDesiredState({
-          apiVersion: "weldall.dev/v1",
-          workspace: { id: workspaceId, name: key, issuer: "https://weldall.example.com" },
-          connectors: { google: connector },
-        }),
-        iacActor,
-      );
-    await apply(relayed);
-    await apply({ ...relayed, name: "Google Workspace" });
-    const { redirectUri: _redirectUri, ...withoutRedirect } = relayed.provider;
-    const { allowedEmailDomains: _domains, ...withoutDomains } = relayed.provider;
-    for (const provider of [
-      { ...relayed.provider, allowedEmailDomains: ["acme.com", "example.com"] },
-      { ...relayed.provider, redirectUri: "https://other.example.com/callback" },
-      withoutRedirect,
-      withoutDomains,
-    ])
-      await expect(apply({ ...relayed, provider })).rejects.toMatchObject({
-        code: "relay_managed",
+    const desired = (connector: object) =>
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace: { id: workspaceId, name: key, issuer: "https://weldall.example.com" },
+        connectors: { google: connector },
       });
-    expect(await db.connector.findUniqueOrThrow({ where: { key } })).toMatchObject({
-      name: "Google Workspace",
-      providerConfig: relayed.provider,
+    const apply = (connector: object) => applyManifest(desired(connector), iacActor);
+    const stored = () => db.connector.findUniqueOrThrow({ where: { key } });
+    const changes = [
+      { ...relayed.provider, allowedEmailDomains: ["acme.com"] },
+      { ...relayed.provider, redirectUri: "https://other.example.com/callback" },
+    ];
+    await apply(relayed);
+    const created = await stored();
+    await saveConnectorSecrets({
+      id: created.id,
+      secrets: { clientSecret: "test-secret" },
+      expectedVersion: created.version,
+      actor: { id: "admin", requestId: randomUUID() },
     });
+    const enabled = { ...relayed, enabled: true };
+
+    // Other fields and the order of the domains leave the secret in place.
+    await apply({
+      ...enabled,
+      name: "Google Workspace",
+      provider: { ...relayed.provider, defaultScopes: relayed.provider.allowedScopes },
+    });
+    await apply({
+      ...enabled,
+      provider: { ...relayed.provider, allowedEmailDomains: ["acme.org", "acme.com"] },
+    });
+    expect((await stored()).encryptedProviderSecrets).not.toBeNull();
+
+    for (const provider of changes)
+      await expect(apply({ ...enabled, provider })).rejects.toMatchObject({
+        code: "missing_secret",
+      });
+    const owner = await db.user.create({
+      data: {
+        id: `${prefix}-relay-owner`,
+        name: "Relay owner",
+        email: `${runId}-relay-owner@example.com`,
+        emailVerified: true,
+      },
+    });
+    const connection = await db.connection.create({
+      data: {
+        ownerId: owner.id,
+        connectorId: created.id,
+        name: "relay",
+        accountId: "relay",
+        accountName: "relay@acme.com",
+        providerSelection: {},
+        providerGrant: {},
+      },
+    });
+    for (const provider of changes)
+      expect((await planIac(desired({ ...relayed, provider }))).blockers).toEqual([
+        expect.objectContaining({ code: "CLIENT_IN_USE" }),
+      ]);
+    await db.connection.delete({ where: { id: connection.id } });
+    await apply({ ...relayed, provider: changes[0] });
+    expect((await stored()).encryptedProviderSecrets).toBeNull();
   });
 
   it("writes connector lease columns and deletes leases with their connection or connector", async () => {

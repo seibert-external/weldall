@@ -9,7 +9,6 @@ import {
   type ConnectorConfig,
 } from "./contracts";
 import { connectorProviders, getConnectorProvider } from "./registry";
-import { assertGoogleRelayUnchanged } from "./providers/google/config";
 import { connectorCapabilities } from "./provider";
 import { encrypt } from "./encryption";
 import { writeConnectorAuditLog } from "./audit";
@@ -145,8 +144,6 @@ export async function saveConnectorConfiguration({
     );
   if (current && current.providerType !== config.type)
     throw new ConnectorError("immutable_provider", "Connector provider type cannot change.", 409);
-  if (current && config.type === "google")
-    assertGoogleRelayUnchanged(current.providerConfig, config.provider);
   if (current && !config.enabled && (await hasMcpDependents(tx, current)))
     throw new ConnectorError(
       "in_use",
