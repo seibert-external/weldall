@@ -116,6 +116,7 @@ Lege im [Microsoft Entra Admin Center](https://entra.microsoft.com) eine App-Reg
 - zum Lesen von Besprechungstranskripten und Planner nach Bedarf: `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` oder `Tasks.Read`
 - zum Schreiben nach Bedarf: `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite`
 - zum Senden von Mails, Ändern von Terminen und Bearbeiten von Aufgaben nach Bedarf: `Mail.Send`, `Calendars.ReadWrite` oder `Tasks.ReadWrite`
+- zum Schreiben in Teams nach Bedarf: `ChannelMessage.Send` oder `ChatMessage.Send`
 
 Unterstützt wird nur die globale Microsoft-Cloud.
 
@@ -145,12 +146,12 @@ Dieses Beispiel braucht die Berechtigung `Mail.Read`. Erlaubt sind nur URLs von 
 
 ### Schreiben
 
-Ein Connector mit `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite` kann Dateien bis 10 MB hochladen und ersetzen, Excel-Bereiche ändern und Mail-Entwürfe anlegen. Zum Senden braucht er `Mail.Send`: Dann sendet der Agent Mails, Antworten und Weiterleitungen, mit `Mail.ReadWrite` auch Entwürfe. Mit `Calendars.ReadWrite` legt er Termine an, ändert und sagt sie ab und beantwortet Einladungen. Microsoft schickt Einladungen und Änderungen sofort an die Teilnehmenden, abschalten lässt sich das nicht. Mit `Tasks.ReadWrite` legt er Planner-Pläne, -Buckets und -Aufgaben an und ändert sie (auch Checklisten und Links, die eine Änderung auch entfernen kann), ebenso To-Do-Listen und -Aufgaben, auch geteilte. Planner kann die zugewiesenen Personen benachrichtigen. Weiterleiten von Einladungen braucht `Mail.Send` oder `Calendars.ReadWrite`, Kalender freigeben lässt Weldall den Agenten nicht. Jeder andere Microsoft-Connector ist nur lesend: Weldall lässt nur `GET`, `HEAD` und `POST /v1.0/search/query` durch. `DELETE`, `permanentDelete` und das Verschieben von Mails oder Mail-Ordnern lehnt Weldall für jeden Microsoft-Connector ab.
+Ein Connector mit `Files.ReadWrite`, `Files.ReadWrite.All`, `Sites.Selected` oder `Mail.ReadWrite` kann Dateien bis 10 MB hochladen und ersetzen, Excel-Bereiche ändern und Mail-Entwürfe anlegen. Zum Senden braucht er `Mail.Send`: Dann sendet der Agent Mails, Antworten und Weiterleitungen, mit `Mail.ReadWrite` auch Entwürfe. Mit `Calendars.ReadWrite` legt er Termine an, ändert und sagt sie ab und beantwortet Einladungen. Microsoft schickt Einladungen und Änderungen sofort an die Teilnehmenden, abschalten lässt sich das nicht. Mit `Tasks.ReadWrite` legt er Planner-Pläne, -Buckets und -Aufgaben an und ändert sie (auch Checklisten und Links, die eine Änderung auch entfernen kann), ebenso To-Do-Listen und -Aufgaben, auch geteilte. Planner kann die zugewiesenen Personen benachrichtigen. Mit `ChannelMessage.Send` schreibt er Nachrichten und Antworten in die Kanäle der Person, mit `ChatMessage.Send` Nachrichten in ihre Chats; alle dort bekommen sie sofort. Weiterleiten von Einladungen braucht `Mail.Send` oder `Calendars.ReadWrite`, Kalender freigeben lässt Weldall den Agenten nicht. Jeder andere Microsoft-Connector ist nur lesend: Weldall lässt nur `GET`, `HEAD` und `POST /v1.0/search/query` durch. `DELETE`, `permanentDelete` und das Verschieben von Mails oder Mail-Ordnern lehnt Weldall für jeden Microsoft-Connector ab.
 
 `Sites.Selected` erreicht nur die SharePoint-Sites, die ein Administrator für die App freigegeben hat, mit der je Site erteilten Rolle (`read` oder `write`). Gib jede Site mit `POST https://graph.microsoft.com/v1.0/sites/{site-id}/permissions` über eine App mit `Sites.FullControl.All` frei und nenne dabei die Application (client) ID dieses Connectors. Schreiben geht dann nur, wo der eigene Zugriff der Person und die Site-Rolle es beide erlauben. `Sites.Selected` lässt sich nicht mit `Files.Read.All`, `Files.ReadWrite.All` oder `Sites.Read.All` kombinieren, die jede Site erreichen.
 
 :::caution[Jede Änderung bestätigen]
-Mails und Dateien können Anweisungen an den Agenten enthalten. Mit `Mail.Send`, `Calendars.ReadWrite` oder `Tasks.ReadWrite` erreicht eine Änderung andere Menschen, sobald sie bestätigt ist. Setze für jede Gruppe, deren Mitglieder die Scopes eines Schreib-Connectors bekommen, in der [Client-Policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, damit der Client jede Änderung zur Bestätigung zeigt. Unter den Gruppen einer Person gewinnt der freizügigste Modus, prüfe also auch ihre anderen Gruppen: Eine Gruppe mit `smart_approve` oder `auto` hebt es auf.
+Mails und Dateien können Anweisungen an den Agenten enthalten. Mit `Mail.Send`, `Calendars.ReadWrite`, `Tasks.ReadWrite`, `ChannelMessage.Send` oder `ChatMessage.Send` erreicht eine Änderung andere Menschen, sobald sie bestätigt ist. Setze für jede Gruppe, deren Mitglieder die Scopes eines Schreib-Connectors bekommen, in der [Client-Policy](../infrastructure-as-code/#client-policy) `approvalMode: approve`, damit der Client jede Änderung zur Bestätigung zeigt. Unter den Gruppen einer Person gewinnt der freizügigste Modus, prüfe also auch ihre anderen Gruppen: Eine Gruppe mit `smart_approve` oder `auto` hebt es auf.
 :::
 
 Eine Automation kann die Microsoft-365-Verbindung einer Person für die Aufrufe nutzen, die die Person bestätigt hat: lesende Aufrufe und schreibende aus einer festen Liste. Siehe [Verbindungsfreigaben](../connection-leases/#schreibende-aufrufe-für-microsoft-365).
@@ -161,7 +162,9 @@ Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `
 
 ### Teams
 
-Ein Connector mit den Teams-Berechtigungen liest die Teams, Kanäle, Chats und Kanalnachrichten der Person und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. `ChannelMessage.Read.All` braucht immer Admin-Consent; ohne ihn bittet die Anmeldung um Freigabe durch einen Administrator.
+Ein Connector mit den lesenden Teams-Berechtigungen liest die Teams, Kanäle, Chats und Kanalnachrichten der Person und durchsucht Teams-Nachrichten. Nur mit den lesenden Berechtigungen kann er Nachrichten nicht senden, ändern oder löschen. `ChannelMessage.Read.All` braucht immer Admin-Consent; ohne ihn bittet die Anmeldung um Freigabe durch einen Administrator.
+
+Ein Connector mit `ChannelMessage.Send` oder `ChatMessage.Send` lässt auch den eigenen Agenten der Person über ihre Verbindung in Teams schreiben, ohne Freigabe. Gib diese Berechtigungen einem Connector für Automationen, damit sich nur verbindet, wer Automationen in Teams schreiben lässt.
 
 Microsoft drosselt das Lesen von Teams-Nachrichten je App-Registrierung und je Chat oder Kanal, siehe [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
 

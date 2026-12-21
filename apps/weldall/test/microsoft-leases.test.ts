@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
+import { matchLeaseCall, type StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
 import { ConnectorError } from "../src/server/connectors/errors";
 import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
 
@@ -7,6 +7,12 @@ const rules = () => microsoftProvider.leases!;
 const graph = "https://graph.microsoft.com/v1.0";
 const sendMail = `${graph}/me/sendMail`;
 const events = `${graph}/me/events`;
+// The ids as the automation format writes them: encoded once.
+const team = "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b";
+const channelId = encodeURIComponent("19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2");
+const chatId = encodeURIComponent("19:2da4c29f6d7041eca70b638b43d45437@thread.v2");
+const channel = `${graph}/teams/${team}/channels/${channelId}/messages`;
+const chat = `${graph}/chats/${chatId}/messages`;
 
 const prepare = (method: string, url: string, bodies?: unknown[]) =>
   rules().prepareCall({ method, url, dailyLimit: 10, ...(bodies ? { bodies } : {}) });
@@ -350,6 +356,198 @@ describe("Microsoft 365 lease list", () => {
     ])("refuses a run that adds %s", (_label, change) => {
       const call = prepare("POST", events, [event]);
       expect(refusal(() => send(call, { ...planned, ...change }))).toBe(misfit);
+    });
+  });
+  describe("Teams message", () => {
+    const post = { body: { contentType: "text", content: "${ .text }" } };
+    const posted = {
+      body: { contentType: "text", content: '3 offene Tickets\n<at id="0">x</at>' },
+    };
+    const bodyRule = "lease_call_denied 403: body holds exactly contentType and content.";
+    const typeRule =
+      'lease_call_denied 403: body.contentType is "text" or "html", written in the file.';
+    const htmlRule =
+      "lease_call_denied 403: with html, body.content holds no < other than in <br> and no & other than in &lt; &gt; &amp; &quot; &apos; &#39;; escape computed text, as jq's @html does.";
+    const lines = { body: { contentType: "html", content: "${ .text }" } };
+    const listed = { body: { contentType: "html", content: "R-1 &lt;offen&gt;<br>R-2 &amp; R-3" } };
+
+    it("passes a plain text message to a channel and to a chat", () => {
+      for (const url of [channel, chat])
+        expect(forwarded(send(prepare("POST", url, [post]), posted))).toEqual(posted);
+    });
+
+    it("passes an html message with line breaks to a channel and to a chat", () => {
+      for (const url of [channel, chat])
+        expect(forwarded(send(prepare("POST", url, [lines]), listed))).toEqual(listed);
+    });
+
+    it("holds the content type to text or html, as Graph spells them and written in the file", () => {
+      for (const contentType of ["HTML", "${ .type }"])
+        expect(
+          refusal(() => prepare("POST", chat, [{ body: { ...post.body, contentType } }])),
+        ).toBe(typeRule);
+      const call = prepare("POST", chat, [post]);
+      expect(refusal(() => send(call, { body: { ...posted.body, contentType: "html" } }))).toBe(
+        misfit,
+      );
+    });
+
+    it("takes an expression that joins escaped lines with <br>", () => {
+      const joined = {
+        body: { contentType: "html", content: '${ [.items[] | @html] | join("<br>") }' },
+      };
+      expect(prepare("POST", chat, [joined]).bodies).toEqual([joined]);
+    });
+
+    it.each([
+      '<a href="https://example.com">x</a>',
+      '<at id="0">x</at>',
+      "a<br/>b",
+      "a<BR>b",
+      "a < b",
+      "${<a href=x>y</a>}",
+    ])("refuses %s in an html message at run", (content) => {
+      const call = prepare("POST", chat, [lines]);
+      expect(refusal(() => send(call, { body: { contentType: "html", content } }))).toBe(htmlRule);
+    });
+
+    it("passes the references jq's @html writes, both spellings of the apostrophe", () => {
+      const call = prepare("POST", chat, [lines]);
+      const sent = {
+        body: {
+          contentType: "html",
+          content: "a &lt;b&gt; &amp; &quot;c&quot; &apos;d&apos; &#39;e&#39;<br>f",
+        },
+      };
+      expect(forwarded(send(call, sent))).toEqual(sent);
+    });
+
+    it.each([
+      "&#78;&#79;&#84; approved",
+      "&#x4E;",
+      "&#x27;",
+      "&APOS;",
+      "AT&T",
+      "&nbsp;",
+      "&rlm;",
+      "&LT;",
+      "a &amp b",
+      "a & b",
+    ])("refuses %s in an html message at run", (content) => {
+      const call = prepare("POST", chat, [lines]);
+      expect(refusal(() => send(call, { body: { contentType: "html", content } }))).toBe(htmlRule);
+    });
+
+    it("refuses a < or & in an html template's expression", () => {
+      for (const content of ['${ if .n < 3 then "few" else "many" end }', '${ .a + "&" + .b }'])
+        expect(
+          refusal(() => prepare("POST", chat, [{ body: { contentType: "html", content } }])),
+        ).toBe(htmlRule);
+    });
+
+    it("keeps a < in a text message", () => {
+      const call = prepare("POST", chat, [post]);
+      const sent = { body: { contentType: "text", content: "a < b <b>x</b>" } };
+      expect(forwarded(send(call, sent))).toEqual(sent);
+    });
+
+    it("needs a body with exactly a content type and a content", () => {
+      for (const template of [
+        {},
+        { body: "${ .body }" },
+        { body: { contentType: "text" } },
+        { body: { ...post.body, extra: "x" } },
+      ])
+        expect(refusal(() => prepare("POST", chat, [template]))).toBe(bodyRule);
+    });
+
+    it("holds the content to a text in a template and in a run", () => {
+      expect(
+        refusal(() => prepare("POST", chat, [{ body: { contentType: "text", content: 5 } }])),
+      ).toBe("lease_call_denied 403: body.content is a text.");
+      const call = prepare("POST", chat, [post]);
+      for (const content of [42, true])
+        expect(refusal(() => send(call, { body: { ...posted.body, content } }))).toBe(
+          "lease_call_denied 403: body.content is a text.",
+        );
+    });
+
+    it.each(["mentions", "attachments", "hostedContents", "importance", "subject", "replyToId"])(
+      "takes no %s beside the body",
+      (key) => {
+        expect(refusal(() => prepare("POST", channel, [{ ...post, [key]: "x" }]))).toBe(
+          `lease_call_denied 403: the body does not take ${key}.`,
+        );
+      },
+    );
+
+    it.each([
+      ["a * for the team", `${graph}/teams/*/channels/${channelId}/messages`],
+      ["a * for the channel", `${graph}/teams/${team}/channels/*/messages`],
+      ["a * for the chat", `${graph}/chats/*/messages`],
+      ["a reply", `${channel}/AAMkAD/replies`],
+      ["a message to oneself", `${graph}/me/chats/${chatId}/messages`],
+    ])("refuses %s", (_label, url) => {
+      expect(refusal(() => prepare("POST", url, [post]))).toBe(notListed);
+    });
+
+    it("refuses an expression in the address", () => {
+      expect(
+        refusal(() => prepare("POST", `${graph}/chats/` + "${ .chat }" + "/messages", [post])),
+      ).toBe("invalid_target 400: Invalid provider URL.");
+    });
+
+    it("holds a run to the confirmed team, channel and chat", () => {
+      const calls = [prepare("POST", channel, [post]), prepare("POST", chat, [post])];
+      const match = (url: string) => matchLeaseCall(calls, "POST", new URL(url));
+      expect(match(channel)).toBe(0);
+      expect(match(chat)).toBe(1);
+      for (const url of [
+        channel.replace(team, "00000000-16c8-47cf-b4a5-4b9b187c508b"),
+        channel.replace(channelId, encodeURIComponent("19:other@thread.tacv2")),
+        chat.replace(chatId, encodeURIComponent("19:other@thread.v2")),
+        `${channel}/AAMkAD/replies`,
+      ])
+        expect(match(url)).toBe(-1);
+    });
+
+    it("says who gets the message and links the channel and the chat", () => {
+      expect(rules().describeCall(prepare("POST", channel, [post]))).toEqual({
+        about:
+          "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
+        link: `https://teams.microsoft.com/l/channel/19%3A4a95f7d8db4c4e7fae857bcebe0623e6%40thread.tacv2/channel?groupId=${team}`,
+      });
+      expect(rules().describeCall(prepare("POST", chat, [post]))).toEqual({
+        about:
+          "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
+        link: "https://teams.microsoft.com/l/chat/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/conversations",
+      });
+    });
+
+    it("links a chat id written out or with other characters in the link's own encoding", () => {
+      const link = (id: string) =>
+        rules().describeCall(prepare("POST", `${graph}/chats/${id}/messages`, [post])).link;
+      expect(link("19:2da4c29f@thread.v2")).toBe(
+        "https://teams.microsoft.com/l/chat/19:2da4c29f@thread.v2/conversations",
+      );
+      expect(link("19%3Aa%3Fb%23c%26d@thread.v2")).toBe(
+        "https://teams.microsoft.com/l/chat/19:a%3Fb%23c%26d@thread.v2/conversations",
+      );
+    });
+
+    it("links a channel with its ids encoded, so no character in them moves the link", () => {
+      const link = (teamId: string, id: string) =>
+        rules().describeCall(
+          prepare("POST", `${graph}/teams/${teamId}/channels/${id}/messages`, [post]),
+        ).link;
+      expect(link("t%3Fx%23y%26groupId%3Dz", "19:a%3Fb%23c%26d@thread.tacv2")).toBe(
+        "https://teams.microsoft.com/l/channel/19%3Aa%3Fb%23c%26d%40thread.tacv2/channel?groupId=t%3Fx%23y%26groupId%3Dz",
+      );
+      // A slash cannot stand in an id: encoded it is refused, written out it is another address.
+      expect(refusal(() => link(team, "19%2Fa@thread.tacv2"))).toBe(
+        "invalid_target 400: Invalid provider URL.",
+      );
+      expect(refusal(() => link(team, "19/a@thread.tacv2"))).toBe(notListed);
     });
   });
 });

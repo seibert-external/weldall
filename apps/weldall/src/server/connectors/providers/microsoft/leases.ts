@@ -78,6 +78,45 @@ function checkEvent({ attendees, location, body, subject, start, end }: Record<s
   return undefined;
 }
 
+/**
+ * A mention needs `mentions`, an attachment `attachments` or `hostedContents`; the body takes
+ * none of them. `text` keeps markup in the content from showing as formatting, a link or an image,
+ * and `html` with no tag but `<br>` adds only line breaks.
+ */
+function checkTeamsMessage({ body }: Record<string, unknown>) {
+  if (!holdsOnly(body, ["contentType", "content"]) || Object.keys(body).length !== 2)
+    return "body holds exactly contentType and content.";
+  if (body.contentType !== "text" && body.contentType !== "html")
+    return 'body.contentType is "text" or "html", written in the file.';
+  if (typeof body.content !== "string") return "body.content is a text.";
+  // Also in an expression: the check cannot tell a template from a run, and a computed place
+  // takes any text at run time, so skipping expression-shaped text would pass `${<a href=...>}`.
+  // A numbered reference could spell a fixed text the page does not show as readable, so `&`
+  // starts only a reference jq's @html writes; jq writes the apostrophe as &apos; since 1.8 and
+  // as &#39; before, so both are taken.
+  if (
+    body.contentType === "html" &&
+    (body.content.replaceAll("<br>", "").includes("<") ||
+      /&(?!(lt|gt|amp|quot|apos|#39);)/.test(body.content))
+  )
+    return "with html, body.content holds no < other than in <br> and no & other than in &lt; &gt; &amp; &quot; &apos; &#39;; escape computed text, as jq's @html does.";
+  return undefined;
+}
+
+/** The id at a place of the address, decoded once; each link encodes it again for its place. */
+const idAt = (url: string, index: number) =>
+  decodeURIComponent(new URL(url).pathname.split("/")[index]!);
+
+const chatLink = (url: string) => {
+  // Microsoft documents the link with : and @ as they are.
+  const segment = encodeURIComponent(idAt(url, 3)).replaceAll("%3A", ":").replaceAll("%40", "@");
+  return `https://teams.microsoft.com/l/chat/${segment}/conversations`;
+};
+
+// The word channel stands where Teams expects the channel's name, which Teams ignores.
+const channelLink = (url: string) =>
+  `https://teams.microsoft.com/l/channel/${encodeURIComponent(idAt(url, 5))}/channel?groupId=${encodeURIComponent(idAt(url, 3))}`;
+
 // The page shows an address, not the members of a group or the room it may stand for.
 const behind =
   "An address can stand for a group or a room; this page cannot show who is behind it.";
@@ -118,5 +157,23 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     fixed: ["attendees"],
     check: checkEvent,
     about: `The event is created in your calendar; people with access to your calendar may see it. Guests named below are invited by mail at once. ${behind}`,
+  },
+  {
+    method: "POST",
+    url: `${graph}/teams/{fixed}/channels/{fixed}/messages`,
+    keys: ["body"],
+    check: checkTeamsMessage,
+    about:
+      "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
+    link: channelLink,
+  },
+  {
+    method: "POST",
+    url: `${graph}/chats/{fixed}/messages`,
+    keys: ["body"],
+    check: checkTeamsMessage,
+    about:
+      "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
+    link: chatLink,
   },
 ];

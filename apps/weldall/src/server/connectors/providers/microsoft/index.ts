@@ -91,6 +91,16 @@ export const microsoftProvider = {
                       "Cancel an event you organize with POST /me/events/{id}/cancel; answer invitations with POST /me/events/{id}/accept, /tentativelyAccept or /decline.",
                     ]
                   : []),
+                ...(grantedScopes.includes("ChannelMessage.Send")
+                  ? [
+                      "Post to a channel with POST /teams/{team-id}/channels/{channel-id}/messages, reply with POST .../messages/{message-id}/replies; everyone in the channel sees it right away.",
+                    ]
+                  : []),
+                ...(grantedScopes.includes("ChatMessage.Send")
+                  ? [
+                      "Send to a chat with POST /chats/{chat-id}/messages; everyone in the chat gets it right away.",
+                    ]
+                  : []),
                 ...(grantedScopes.includes("Tasks.ReadWrite")
                   ? [
                       "Create Planner tasks with POST /planner/tasks (planId, title, optional bucketId and assignments); Planner can notify assignees.",
@@ -99,7 +109,10 @@ export const microsoftProvider = {
                   : []),
               ]
             : ["This connection is read-only: only GET, HEAD and POST /v1.0/search/query."]),
-          ...(scopeCatalog.some(({ id, group }) => group === "Teams" && grantedScopes.includes(id))
+          ...(scopeCatalog.some(
+            ({ id, group }) =>
+              group === "Teams" && !writeScopes.includes(id) && grantedScopes.includes(id),
+          )
             ? [
                 "Teams: GET /me/joinedTeams, /teams/{team-id}/channels, /me/chats, /chats/{chat-id}/messages, /teams/{team-id}/channels/{channel-id}/messages?$expand=replies.",
                 "Teams messages: $top at most 50; write spaces in $filter and $orderby as %20; filter chat messages by lastModifiedDateTime gt {time}.",
