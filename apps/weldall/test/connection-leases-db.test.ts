@@ -614,6 +614,7 @@ describe("confirming a connection lease", () => {
       id: body.id,
       title: "Offene Rechnungen täglich melden",
       account: "work@example.com",
+      connection: "work",
       status: "pending",
       expiresAt: expect.any(String),
       calls: [

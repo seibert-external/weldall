@@ -213,6 +213,20 @@ describe("Google lease list", () => {
     );
   });
 
+  it("needs a body for a write that takes one", () => {
+    expect(refusal(() => prepare("POST", chat))).toBe(
+      "lease_call_denied 403: the call needs a body.",
+    );
+    expect(prepare("DELETE", `${events}/*`).bodies).toBeUndefined();
+    expect(prepare("POST", trash("*")).bodies).toBeUndefined();
+  });
+
+  it("refuses in the run a stored write without a body template", () => {
+    expect(
+      refusal(() => authorize({ method: "POST", url: chat, dailyLimit: 10 }, "POST", chat)),
+    ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
+  });
+
   it("refuses a body template for the trash", () => {
     expect(refusal(() => prepare("POST", trash("*"), [{}]))).toBe(
       "lease_call_denied 403: the call takes no body.",

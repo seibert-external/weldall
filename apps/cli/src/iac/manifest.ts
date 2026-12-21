@@ -241,11 +241,32 @@ function validateGoogleConfiguration(value: unknown) {
   if (
     !isRecord(value) ||
     Object.keys(value).some(
-      (key) => !["clientId", "allowedScopes", "defaultScopes"].includes(key),
+      (key) =>
+        ![
+          "clientId",
+          "allowedScopes",
+          "defaultScopes",
+          "redirectUri",
+          "allowedEmailDomains",
+        ].includes(key),
     ) ||
     typeof value.clientId !== "string" ||
     !value.clientId.trim() ||
-    value.clientId.length > 500
+    value.clientId.length > 500 ||
+    (value.redirectUri !== undefined &&
+      (typeof value.redirectUri !== "string" ||
+        value.redirectUri.length > 2000 ||
+        URL.parse(value.redirectUri)?.protocol !== "https:")) ||
+    (value.allowedEmailDomains !== undefined &&
+      (!Array.isArray(value.allowedEmailDomains) ||
+        !value.allowedEmailDomains.length ||
+        value.allowedEmailDomains.length > 50 ||
+        value.allowedEmailDomains.some(
+          (domain) =>
+            typeof domain !== "string" ||
+            domain.length > 253 ||
+            !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain),
+        )))
   )
     throw new CliError("Invalid Google provider configuration");
   const known = new Set(
