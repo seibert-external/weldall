@@ -79,13 +79,13 @@ describe("connection lease commands", () => {
     );
   });
 
-  it("lease-revoke revokes a lease with every connection requested together with it", async () => {
+  it("lease-revoke revokes a lease with the leases requested together with it", async () => {
     const { url, init, text } = await run(["lease-revoke", "lease-id"], { revoked: true });
     expect(url).toBe(`${api}/connection-leases/lease-id/revoke`);
     expect(init.method).toBe("POST");
     // The message box wraps long lines.
     expect(text.replace(/[│\s]+/g, " ")).toContain(
-      "Revoked lease lease-id and every connection requested together with it.",
+      "Revoked lease lease-id and the leases requested together with it.",
     );
   });
 

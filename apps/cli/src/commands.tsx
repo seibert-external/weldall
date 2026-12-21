@@ -1354,8 +1354,7 @@ const leasesCommand = define({
 
 const leaseRevokeCommand = define({
   name: "lease-revoke",
-  description:
-    "Revoke one of your connection leases, with every connection requested together with it",
+  description: "Revoke one of your connection leases, with the leases requested together with it",
   args: { lease: { type: "positional", required: true, description: "Lease ID" } },
   examples: "weldall connections lease-revoke <lease-id>",
   run: async ({ values }) => {
@@ -1365,7 +1364,7 @@ const leaseRevokeCommand = define({
       method: "POST",
     });
     success(
-      `Revoked lease ${terminalText(values.lease)} and every connection requested together with it.`,
+      `Revoked lease ${terminalText(values.lease)} and the leases requested together with it.`,
     );
   },
 });
