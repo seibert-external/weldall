@@ -98,9 +98,10 @@ function fitsWrite(write: LeaseWrite, method: string, url: string) {
 
 /**
  * Lease rules from a provider's list of writes: every GET at its confirmed address, and a write
- * only when it is on the list and its body fits a template the owner confirmed.
+ * only when it is on the list and its body fits a template the owner confirmed. `readAny` says
+ * what `*` stands for in a read, where the provider's addresses give it more than an ID.
  */
-export function leaseRules(writes: readonly LeaseWrite[]): LeaseRules {
+export function leaseRules(writes: readonly LeaseWrite[], readAny?: string): LeaseRules {
   const find = (method: string, url: string) =>
     writes.find((write) => fitsWrite(write, method, url));
 
@@ -161,7 +162,8 @@ export function leaseRules(writes: readonly LeaseWrite[]): LeaseRules {
     },
 
     describeCall(call) {
-      const write = call.method === "GET" ? undefined : find(call.method, call.url);
+      if (call.method === "GET") return readAny ? { any: readAny } : {};
+      const write = find(call.method, call.url);
       if (!write) return {};
       return {
         about: write.about,

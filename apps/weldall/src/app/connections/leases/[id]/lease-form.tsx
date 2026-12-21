@@ -8,7 +8,7 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Fragment, type ReactNode } from "react";
 import type { getLease } from "@/server/connectors/core/leases";
-import { HIDDEN_TEXT, SLOT } from "@/server/connectors/core/lease-calls";
+import { SLOT } from "@/server/connectors/core/lease-calls";
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const outcomes: Record<string, (expiresAt: string) => string> = {
@@ -20,7 +20,11 @@ const outcomes: Record<string, (expiresAt: string) => string> = {
 
 type Lease = Omit<Awaited<ReturnType<typeof getLease>>, "expiresAt"> & { expiresAt: string };
 
-const hidden = new RegExp(HIDDEN_TEXT.source, "gu");
+/**
+ * Wider than HIDDEN_TEXT, which lets joiners, the soft hyphen and variation selectors through for
+ * names and emoji: on the page each of them could hide a difference, as in a link.
+ */
+const hidden = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 /** A fixed value as JSON, with characters that would hide or reorder text written as escapes. */
 const fixedText = (value: unknown) =>
   JSON.stringify(value).replace(hidden, (text) =>
@@ -56,7 +60,7 @@ function bodySentence(bodies: unknown[], lists: readonly string[]) {
   const list = found.includes("list");
   return (
     `Sends ${what}. Each place marked ${list ? "<computed> or <computed list>" : "<computed>"} is ` +
-    "filled in at every run, with any text, number or yes/no. Everything else is sent exactly as shown." +
+    "filled in at every run, with any text, number or yes/no, where the field allows it. Everything else is sent exactly as shown." +
     (list ? " A computed list holds any number of rows of such values." : "")
   );
 }
@@ -140,11 +144,6 @@ function CallList({ calls }: { calls: Call[] }) {
               )}
             </Fragment>
           ))}
-          {call.recipients && (
-            <Text color="secondary" className="break-all">
-              Mail only to {call.recipients.join(", ")}
-            </Text>
-          )}
           {call.description?.link && (
             <Text color="secondary" className="break-all">
               <Link href={call.description.link} isExternalLink>
@@ -181,19 +180,10 @@ function CallNotes({ calls }: { calls: Call[] }) {
   );
   return (
     <>
-      {/* A provider with describeCall gives a read an empty description, and the page its sentence on *. */}
-      {calls.some(
-        (call) => call.url.includes("*") && call.description && !call.description.any,
-      ) && (
+      {/* A read has an empty description, so this sentence stands for its *. */}
+      {calls.some((call) => call.url.includes("*") && !call.description?.any) && (
         <Text as="p" color="secondary">
           * stands for one part of the address, such as an ID: any one the automation computes.
-        </Text>
-      )}
-      {calls.some((call) => call.url.includes("*") && !call.description) && (
-        <Text as="p" color="secondary">
-          * stands for one part of the address, such as an ID. It never stands for delta or for a
-          part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads
-          as a function can stand there.
         </Text>
       )}
       {calls.some((call) => call.method === "GET") && (
@@ -201,11 +191,6 @@ function CallNotes({ calls }: { calls: Call[] }) {
           A read call is held to its address and the options listed under it. The automation can
           read exactly what these calls return{free ? "." : " and nothing next to it."}
           {free && " An option listed with any value can carry any value or be left out."}
-        </Text>
-      )}
-      {calls.some((call) => call.recipients) && (
-        <Text as="p" color="secondary">
-          Subject and text of a mail are whatever the automation sends.
         </Text>
       )}
     </>
