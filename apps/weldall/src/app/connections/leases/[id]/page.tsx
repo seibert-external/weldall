@@ -1,7 +1,7 @@
 import { VStack } from "@astryxdesign/core/Stack";
 import { LeaseForm } from "./lease-form";
 export const metadata = {
-  title: "Confirm a connection lease",
+  title: "Allow an automation",
   referrer: "no-referrer" as const,
   robots: { index: false, follow: false },
 };
