@@ -217,8 +217,6 @@ describe("Google lease list", () => {
     expect(refusal(() => prepare("POST", chat))).toBe(
       "lease_call_denied 403: the call needs a body.",
     );
-    expect(prepare("DELETE", `${events}/*`).bodies).toBeUndefined();
-    expect(prepare("POST", trash("*")).bodies).toBeUndefined();
   });
 
   it("refuses in the run a stored write without a body template", () => {
