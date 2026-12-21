@@ -22,7 +22,7 @@ import {
   canonicalizeScopes,
   requiredScopes,
 } from "../src/server/connectors/providers/microsoft/setup";
-import { prepareMicrosoftLeaseCall } from "../src/server/connectors/providers/microsoft/leases";
+import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
 import { googleProvider } from "../src/server/connectors/providers/google";
 import { getLease, requestLease } from "../src/server/connectors/core/leases";
 import * as route from "../src/app/connectors/[key]/route";
@@ -150,7 +150,7 @@ async function grant(overrides: Partial<Prisma.ConnectionLeaseUncheckedCreateInp
       fileHash: hash,
       calls: [
         { method: "GET", url: items, dailyLimit: 100, queries: [{}] },
-        prepareMicrosoftLeaseCall({
+        microsoftProvider.leases!.prepareCall({
           method: "POST",
           url: sendMail,
           dailyLimit: 100,
@@ -742,7 +742,7 @@ describe("limits", () => {
   });
 });
 
-describe("sendMail", () => {
+describe("Microsoft writes", () => {
   it("denies a foreign recipient after counting the call", async () => {
     const { id } = await grant();
     await expectDenied(
@@ -753,14 +753,14 @@ describe("sendMail", () => {
         body: JSON.stringify(mail("someone@evil.example")),
       },
       403,
-      "lease_recipient_denied",
+      "lease_call_denied",
     );
     expect((await usages(id)).map(({ callIndex, count }) => [callIndex, count])).toEqual([[1, 1]]);
   });
-  it("forwards the rewritten mail as plain JSON whatever content headers the caller set", async () => {
+  it("forwards the checked mail as plain JSON whatever content headers the caller set", async () => {
     const { id } = await grant();
     fetcher.mockResolvedValueOnce(new Response(null, { status: 202 }));
-    const body = `{ "message": { "toRecipients": [ { "emailAddress": { "address": "Team@example.com" } } ], "subject": "Offene Rechnungen" } }`;
+    const body = `{ "message": { "toRecipients": [ { "emailAddress": { "address": "team@example.com" } } ], "subject": "Offene Rechnungen" } }`;
     const { status } = await call({
       lease: id,
       method: "POST",
@@ -779,12 +779,7 @@ describe("sendMail", () => {
       encoding: null,
     });
     expect(Buffer.from(init.body as Uint8Array).toString("utf8")).toBe(
-      JSON.stringify({
-        message: {
-          subject: "Offene Rechnungen",
-          toRecipients: [{ emailAddress: { address: "Team@example.com" } }],
-        },
-      }),
+      JSON.stringify(JSON.parse(body)),
     );
   });
   it("forwards only accept and the JSON content type besides the owner's token", async () => {
@@ -803,6 +798,80 @@ describe("sendMail", () => {
       ["authorization", "Bearer owner-access-token"],
       ["content-type", "application/json"],
     ]);
+  });
+  it("holds the recipient to the template as written, not in other case", async () => {
+    const { id } = await grant();
+    await expectDenied(
+      {
+        lease: id,
+        method: "POST",
+        url: sendMail,
+        body: JSON.stringify(mail("Team@example.com")),
+      },
+      403,
+      "lease_call_denied",
+    );
+  });
+  it("refuses a stored mail of the old form, with recipients and no templates", async () => {
+    const { id } = await grant({
+      calls: [{ method: "POST", url: sendMail, dailyLimit: 100, recipients: ["team@example.com"] }],
+    });
+    await expectDenied(
+      {
+        lease: id,
+        method: "POST",
+        url: sendMail,
+        body: JSON.stringify(mail("team@example.com")),
+      },
+      403,
+      "lease_call_denied",
+    );
+  });
+  it("creates an event in the person's calendar with the confirmed guests", async () => {
+    const events = `${graph}/me/events`;
+    const template = {
+      subject: "${ .title }",
+      start: { dateTime: "${ .start }", timeZone: "UTC" },
+      end: { dateTime: "${ .end }", timeZone: "UTC" },
+      attendees: [{ emailAddress: { address: "team@example.com" }, type: "required" }],
+    };
+    const { id } = await grant({
+      calls: [
+        microsoftProvider.leases!.prepareCall({
+          method: "POST",
+          url: events,
+          dailyLimit: 100,
+          bodies: [template],
+        }),
+      ],
+    });
+    const event = {
+      ...template,
+      subject: "Review",
+      start: { dateTime: "2026-12-18T10:00:00", timeZone: "UTC" },
+      end: { dateTime: "2026-12-18T11:00:00", timeZone: "UTC" },
+    };
+    await expectDenied(
+      {
+        lease: id,
+        method: "POST",
+        url: events,
+        body: JSON.stringify({ ...event, isOnlineMeeting: true }),
+      },
+      403,
+      "lease_call_denied",
+    );
+    fetcher.mockResolvedValueOnce(new Response("{}", { status: 201 }));
+    const { status } = await call({
+      lease: id,
+      method: "POST",
+      url: events,
+      body: JSON.stringify(event),
+    });
+    expect(status).toBe(201);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url)).toBe(events);
+    expect(JSON.parse(Buffer.from(init!.body as Uint8Array).toString("utf8"))).toEqual(event);
   });
 });
 

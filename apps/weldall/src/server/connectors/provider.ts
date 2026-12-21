@@ -147,7 +147,7 @@ export interface ConnectorProvider {
       upstreamUrl: URL;
     }): Uint8Array | undefined;
     /** What the confirmation page shows beside a call, with the list places. */
-    describeCall?(call: StoredLeaseCall): {
+    describeCall(call: StoredLeaseCall): {
       about?: string;
       any?: string | undefined;
       link?: string | undefined;

@@ -268,10 +268,9 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
             selection: connection.providerSelection,
             grant: connection.providerGrant,
           }).details ?? [],
-        // A provider without describeCall leaves description out, and the page reads it in Microsoft's terms.
         calls: (calls as StoredLeaseCall[]).map((call) => ({
           ...call,
-          description: provider.leases?.describeCall?.(call),
+          description: provider.leases?.describeCall(call),
         })),
       };
     }),

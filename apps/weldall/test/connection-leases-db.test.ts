@@ -263,14 +263,10 @@ describe("requesting a connection lease", () => {
           dailyLimit: 6,
           queries: [exampleQuery],
         },
-        {
-          method: "POST",
-          url: sendMail,
-          dailyLimit: 2,
-          recipients: ["rechnungen-team@example.com"],
-        },
+        { method: "POST", url: sendMail, dailyLimit: 2, bodies: exampleCalls[1]!.bodies },
       ],
     });
+    expect(stored.calls[1]).not.toHaveProperty("recipients");
     await decide(owner, body.id, "confirm");
     expect((await lease(body.id)).status).toBe("ACTIVE");
   });
@@ -600,6 +596,53 @@ describe("requesting a connection lease", () => {
     expect(body.error_description).toMatch(/^Call 1 \(/);
   });
 
+  it.each([
+    "https://graph.microsoft.com/beta/me",
+    `${graph}/subscriptions`,
+    `${graph}/$batch`,
+    `${graph}/me/messages/a%2Fb`,
+    "http://graph.microsoft.com/v1.0/me",
+  ])("holds a read to Graph v1.0 without subscriptions and batches: %s", async (url) => {
+    const calls = [{ method: "GET", url, dailyLimit: 1, queries: [{}] }];
+    const { body, ...rest } = await requestLease(owner, request({ calls }));
+    expect({ ...rest, error: body.error }).toEqual({ status: 400, error: "invalid_target" });
+  });
+
+  it("passes a mail and an event in the person's calendar", async () => {
+    const event = {
+      method: "POST",
+      url: `${graph}/me/events`,
+      dailyLimit: 2,
+      bodies: [
+        {
+          subject: "${ .title }",
+          start: { dateTime: "${ .start }", timeZone: "UTC" },
+          end: { dateTime: "${ .end }", timeZone: "UTC" },
+          attendees: [{ emailAddress: { address: "team@example.com" } }],
+        },
+      ],
+    };
+    const { status, body } = await requestLease(
+      owner,
+      request({ calls: [exampleCalls[1], event] }),
+    );
+    expect(status).toBe(200);
+    expect((await lease(body.id)).calls).toEqual([{ ...exampleCalls[1] }, { ...event }]);
+  });
+
+  it("refuses a computed recipient when the lease is requested", async () => {
+    const computed = {
+      ...exampleCalls[1],
+      bodies: [{ message: { toRecipients: [{ emailAddress: { address: "${ .owner }" } }] } }],
+    };
+    const { status, body } = await requestLease(owner, request({ calls: [computed] }));
+    expect({ status, error: body.error, error_description: body.error_description }).toEqual({
+      status: 403,
+      error: "lease_call_denied",
+      error_description: `Call 1 (POST ${sendMail}): message.toRecipients must be fixed in the file, not a placeholder.`,
+    });
+  });
+
   it("checks each address against the chosen connection before the person confirms", async () => {
     const readOnly = await db.connector.create({
       data: {
@@ -672,7 +715,18 @@ describe("confirming a connection lease", () => {
           connection: "work",
           calls: [
             { method: "GET", url: `${graph}/me/messages`, dailyLimit: 6, queries: [{}] },
-            { method: "POST", url: sendMail, dailyLimit: 2, recipients: ["team@example.com"] },
+            {
+              method: "POST",
+              url: sendMail,
+              dailyLimit: 2,
+              bodies: [
+                { message: { toRecipients: [{ emailAddress: { address: "Team@Example.com" } }] } },
+              ],
+              description: {
+                about:
+                  "The recipients below get the mail from you; a copy lies in your sent items.",
+              },
+            },
           ],
           details: [],
         },

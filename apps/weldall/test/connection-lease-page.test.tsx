@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "../src/app/connections/leases/[id]/page";
 import AdminPage from "../src/app/admin/connection-leases/page";
 import { googleProvider } from "../src/server/connectors/providers/google";
+import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
 
 const mocks = vi.hoisted(() => ({
   useQuery: vi.fn(),
@@ -24,6 +25,24 @@ vi.mock("../src/app/_components/use-operation-toast", () => ({
   useOperationToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
 
+// Stored and described as the server does it.
+const microsoftMail = (() => {
+  const stored = microsoftProvider.leases!.prepareCall({
+    method: "POST",
+    url: "https://graph.microsoft.com/v1.0/me/sendMail",
+    dailyLimit: 2,
+    bodies: [
+      {
+        message: {
+          subject: "${ .subject }",
+          body: { contentType: "Text", content: "${ .text }" },
+          toRecipients: [{ emailAddress: { address: "rechnungen-team@example.com" } }],
+        },
+      },
+    ],
+  });
+  return { ...stored, description: microsoftProvider.leases!.describeCall(stored) };
+})();
 const lease = {
   id: "lease-id",
   title: "Offene Rechnungen täglich melden",
@@ -41,13 +60,9 @@ const lease = {
       url: "https://graph.microsoft.com/v1.0/sites/root/lists/Rechnungen/items",
       dailyLimit: 6,
       queries: [{}, { $top: "50", $skiptoken: null }],
+      description: {},
     },
-    {
-      method: "POST",
-      url: "https://graph.microsoft.com/v1.0/me/sendMail",
-      dailyLimit: 2,
-      recipients: ["rechnungen-team@example.com"],
-    },
+    microsoftMail,
   ],
 };
 type Part = {
@@ -81,18 +96,19 @@ describe("connection lease confirmation page", () => {
   it("says what a read call, a mail and * allow, each only when the lease has one", async () => {
     const read =
       "A read call is held to its address and the options listed under it. The automation can read exactly what these calls return";
-    const mail = "Subject and text of a mail are whatever the automation sends.";
     const star =
-      "* stands for one part of the address, such as an ID. It never stands for delta or for a part that begins with delta(, $, graph. or microsoft.graph.; other names Microsoft reads as a function can stand there.";
+      "* stands for one part of the address, such as an ID: any one the automation computes.";
     const html = await render();
     expect(html).toContain(read);
-    expect(html).toContain(mail);
+    expect(html).toContain(microsoftMail.description.about!);
     expect(html).not.toContain(star);
-    const only = (calls: typeof lease.calls) => show({ ...lease, calls });
+    const only = (calls: object[]) => show({ ...lease, calls });
     only([{ ...lease.calls[0]!, url: `${lease.calls[0]!.url}/*` }]);
-    expect(await render()).toContain(star);
-    expect(await render()).not.toContain(mail);
-    only([lease.calls[1]!]);
+    const starred = await render();
+    expect(starred).toContain(star);
+    expect(starred).not.toContain("delta");
+    expect(starred).not.toContain(microsoftMail.description.about!);
+    only([microsoftMail]);
     expect(await render()).not.toContain(read);
   });
   it("lists the options of each read call and says that a free one can carry any value", async () => {
@@ -157,7 +173,7 @@ describe("connection lease confirmation page", () => {
     expect(one).not.toContain(">or<");
   });
 
-  it("shows title, ID, account, every call with its daily limit, recipients and expiry", async () => {
+  it("shows title, ID, account, every call with its daily limit, the mail and expiry", async () => {
     const html = await render();
     expect(html).toContain('class="login-panel setup-panel"');
     for (const text of [
@@ -170,7 +186,8 @@ describe("connection lease confirmation page", () => {
       "Up to 6 calls per day",
       "POST https://graph.microsoft.com/v1.0/me/sendMail",
       "Up to 2 calls per day",
-      "Mail only to rechnungen-team@example.com",
+      microsoftMail.description.about!,
+      "&quot;address&quot;: &quot;rechnungen-team@example.com&quot;",
       "Confirm a connection lease",
       new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(lease.expiresAt)),
       "Decline",
@@ -178,6 +195,8 @@ describe("connection lease confirmation page", () => {
     ])
       expect(html).toContain(text);
     expect(html).not.toContain("Sends exactly this content.");
+    expect(html).not.toContain("Mail only to");
+    expect(html).not.toContain("Subject and text of a mail");
     expect(html).not.toContain("of your connections");
     expect(html).not.toContain("connections,");
     expect(html).not.toContain("<h2");
@@ -392,7 +411,7 @@ describe("connection lease confirmation page", () => {
       expect(text).toContain(short);
     });
 
-    it("keeps Microsoft's note on * in the Microsoft section of a group", async () => {
+    it("gives each section of a group its own note on *, Microsoft's in the same words", async () => {
       const microsoft = {
         connector: "Microsoft 365 Automation",
         account: "anna@example.com",
@@ -407,12 +426,35 @@ describe("connection lease confirmation page", () => {
       const text = await read();
       const general =
         "* stands for one part of the address, such as an ID: any one the automation computes.";
-      const ofMicrosoft = "It never stands for delta";
       const heading = text.indexOf("Microsoft 365 Automation");
       expect(text.indexOf(general)).toBeLessThan(heading);
-      expect(text.indexOf(general)).toBe(text.lastIndexOf(general));
-      expect(text.indexOf(ofMicrosoft)).toBeGreaterThan(heading);
-      expect(text.indexOf(ofMicrosoft)).toBe(text.lastIndexOf(ofMicrosoft));
+      expect(text.lastIndexOf(general)).toBeGreaterThan(heading);
+      expect(text.split(general)).toHaveLength(3);
+    });
+
+    it("shows a Microsoft event with its sentence and the guests in the template", async () => {
+      const leases = microsoftProvider.leases!;
+      const stored = leases.prepareCall({
+        method: "POST",
+        url: "https://graph.microsoft.com/v1.0/me/events",
+        dailyLimit: 2,
+        bodies: [
+          {
+            subject: "${ .title }",
+            attendees: [{ emailAddress: { address: "team@example.com" }, type: "required" }],
+          },
+        ],
+      });
+      show({ ...lease, calls: [{ ...stored, description: leases.describeCall(stored) }] });
+      const text = await read();
+      inOrder(text, [
+        "The event stands in your calendar. The guests below are invited by mail at once.",
+        "POST https://graph.microsoft.com/v1.0/me/events",
+        `Sends this content. ${computed}`,
+        '"subject": <computed>',
+        '"address": "team@example.com"',
+        '"type": "required"',
+      ]);
     });
 
     it("names the connection's details under the account", async () => {

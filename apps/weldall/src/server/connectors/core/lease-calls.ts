@@ -13,7 +13,6 @@ export type StoredLeaseCall = {
   method: string;
   url: string;
   dailyLimit: number;
-  recipients?: string[];
   /** A GET fits one of these; `{}` is a call without a query. */
   queries?: LeaseQuery[];
   /** A write's body fits one of these templates, as the owner confirmed them. */
