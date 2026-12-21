@@ -50,7 +50,7 @@ function valuesAt(value: unknown, path: string): unknown[] {
   );
 }
 
-const hasFreePlace = (value: unknown): boolean =>
+export const hasFreePlace = (value: unknown): boolean =>
   typeof value === "string"
     ? SLOT.test(value)
     : typeof value === "object" && value !== null && Object.values(value).some(hasFreePlace);

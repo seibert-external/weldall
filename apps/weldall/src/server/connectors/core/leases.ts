@@ -262,7 +262,7 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
         connector: connection.connector.name,
         account: connection.accountName,
         connection: connection.name,
-        // Which site or tenant, for providers whose connection names one.
+        // The connection's site, for providers that name one.
         details:
           provider.describeConnection({
             selection: connection.providerSelection,
