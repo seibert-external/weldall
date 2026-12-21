@@ -58,6 +58,7 @@ const fixedText = (value: unknown, indent?: number) =>
 type Call = Lease["parts"][number]["calls"][number];
 type Labels = Readonly<Record<string, string>> | undefined;
 type Row = { label: string; value: ReactNode };
+type Description = NonNullable<Call["description"]>;
 
 /**
  * The label of a known field or option. Any other shows its own name, quoted behind `noun`, so that
@@ -89,28 +90,26 @@ const Varies = ({ children }: { children: ReactNode }) => (
 /**
  * Every value of a body with its path, spelled as `lists` and `labels` spell it. Values of a list
  * with several entries carry the entry's number; a key with other characters than a name's is
- * quoted, so that it cannot spell the path of another field.
+ * quoted, so that it cannot spell the path of another field. Only the exact values the entry lists as
+ * formatting are left out.
  */
-function bodyRows(
-  value: unknown,
-  { lists, labels }: { lists?: readonly string[] | undefined; labels?: Labels },
-  path = "",
-  number = "",
-): Row[] {
+function bodyRows(value: unknown, description: Description, path = "", number = ""): Row[] {
+  const { lists, labels, formatting } = description;
   if (typeof value === "object" && value !== null && Object.keys(value).length)
     return Array.isArray(value)
       ? value.flatMap((item, index) =>
           bodyRows(
             item,
-            { lists, labels },
+            description,
             `${path}[]`,
             value.length > 1 ? `${number && `${number}.`}${index + 1}` : number,
           ),
         )
       : ordered(Object.entries(value), labels, path && `${path}.`).flatMap(([key, item]) => {
           const name = /^[\w-]+$/.test(key) ? key : fixedText(key);
-          return bodyRows(item, { lists, labels }, path ? `${path}.${name}` : name, number);
+          return bodyRows(item, description, path ? `${path}.${name}` : name, number);
         });
+  if (formatting && Object.hasOwn(formatting, path) && formatting[path]!.includes(value)) return [];
   const label = labelOf(labels, path, "Field");
   return [
     {
@@ -119,8 +118,8 @@ function bodyRows(
         typeof value === "string" && SLOT.test(value) ? (
           <Varies>
             {lists?.includes(path)
-              ? "any number of rows with any values, written at each run"
-              : "any value, written at each run"}
+              ? "any number of rows, written by the automation at each run"
+              : "written by the automation at each run"}
           </Varies>
         ) : (
           fixedText(value)
@@ -148,15 +147,15 @@ function Rows({ rows }: { rows: Row[] }) {
   );
 }
 
-/** Sets of rows of which each run uses one. */
-const Alternatives = ({ sets }: { sets: Row[][] }) =>
+/** Sets of rows of which each run uses one; an empty set says so only beside another. */
+const Alternatives = ({ sets, empty }: { sets: Row[][]; empty: string }) =>
   sets.map((rows, index) => (
     <Fragment key={index}>
       {sets.length > 1 && <Text weight="semibold">{index ? "or" : "Either"}</Text>}
       {rows.length ? (
         <Rows rows={rows} />
       ) : (
-        <Text color="secondary">No filter or other option</Text>
+        sets.length > 1 && <Text color="secondary">{empty}</Text>
       )}
     </Fragment>
   ));
@@ -164,19 +163,25 @@ const Alternatives = ({ sets }: { sets: Row[][] }) =>
 /** One call: what it does, where, with which values, who sees it and how often. */
 function CallItem({ call, name }: { call: Call; name: string | undefined }) {
   const { action, about, any, link, labels, places } = call.description ?? {};
+  // A * that stands alone reads as its meaning; one that shows as part of a text needs a line.
+  const partial = !action || places?.some(({ value }) => value !== "*" && value.includes("*"));
+  const formatted = call.bodies?.some((body) => {
+    const shown = bodyRows(body, call.description ?? {}).length;
+    return shown < bodyRows(body, { ...call.description, formatting: undefined }).length;
+  });
   const where = (places ?? []).map(({ label, value, target }) => ({
     label,
     value: value.includes("*") ? (
-      <Varies>{value}</Varies>
+      <Varies>{value === "*" ? `${any}, chosen at each run` : value}</Varies>
     ) : !target ? (
       fixedText(value)
     ) : link ? (
       <Link href={link} isExternalLink>
         {/* The name is the provider's answer; it may read like anything, so it stays quoted. */}
-        {name ? JSON.stringify(name) : `Open this ${label.toLowerCase()}`}
+        {name ? fixedText(name) : `Open this ${label.toLowerCase()}`}
       </Link>
     ) : name ? (
-      `${JSON.stringify(name)}, ID ${fixedText(value)}`
+      `${fixedText(name)}, ID ${fixedText(value)}`
     ) : (
       `ID ${fixedText(value)}`
     ),
@@ -205,20 +210,26 @@ function CallItem({ call, name }: { call: Call; name: string | undefined }) {
           </>
         )}
         {where.length > 0 && <Rows rows={where} />}
-        {call.url.includes("*") && (
+        {partial && call.url.includes("*") && (
           <Text color="secondary">
             * stands for{" "}
-            {any ?? "one part of the address, such as an ID: any one the automation computes"},
-            chosen at each run.
+            {action
+              ? `${any} that fits`
+              : (any ?? "one part of the address, such as an ID: any one the automation computes")}
+            , chosen at each run.
           </Text>
         )}
         <Alternatives
+          empty={call.queries ? "No filter or other option" : "No text or other content"}
           sets={
             call.queries?.map((query) => queryRows(query, labels)) ??
             call.bodies?.map((body) => bodyRows(body, call.description ?? {})) ??
             []
           }
         />
+        {formatted && (
+          <Text color="secondary">Formatting details are under Technical details.</Text>
+        )}
         {unknownOption && (
           <Text color="secondary">
             Weldall does not know an option whose name is in quotes. The service may ignore it and

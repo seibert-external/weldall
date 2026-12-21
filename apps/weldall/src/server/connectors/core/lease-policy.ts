@@ -16,7 +16,12 @@ type LeaseText = {
   name?: (url: string) => LeaseNameLookup;
   /** Labels of known body paths, spelled as `lists` spells them, or of a read's known options. */
   labels?: Readonly<Record<string, string>>;
-  /** What `*` means. */
+  /**
+   * Body paths with the values there that change nothing for the person. The page leaves out such a
+   * row and says so; any other value at the path shows.
+   */
+  formatting?: Readonly<Record<string, readonly unknown[]>>;
+  /** What a `*` as a whole place means. */
   any?: string;
 };
 export type LeaseNameLookup = { url: string; path: readonly string[] };
@@ -221,6 +226,7 @@ export function leaseRules(
         link: entry.link?.(call.url),
         lists: entry.lists,
         labels: entry.labels,
+        formatting: entry.formatting,
         places: placesOf(entry, call.url),
       };
     },

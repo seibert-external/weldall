@@ -126,8 +126,8 @@ describe("page to allow an automation", () => {
       '"Stand aus der Testtabelle in den Chat"',
       "Account\nanna@example.com\nConnection\nmy-google\n",
       "It will be able to:",
-      'Read cells in Google Sheets\nSpreadsheet\n"Testtabelle"\nCells\n"Daten!A2:B4"\nNo filter or other option\nUp to 100 a day',
-      'Post messages under your name in Google Chat\nSpace\n"Automation test"\nText\nany value, written at each run\nEveryone in this Chat space sees the message.',
+      'Read cells in Google Sheets\nSpreadsheet\n"Testtabelle"\nCells\n"Daten!A2:B4"\nUp to 100 a day',
+      'Post messages under your name in Google Chat\nSpace\n"Automation test"\nText\nwritten by the automation at each run\nEveryone in this Chat space sees the message.',
       "Up to 100 a day",
       "It can use this connection for nothing else.",
       `Works until ${until}. You can stop it any time.`,
@@ -179,8 +179,8 @@ describe("page to allow an automation", () => {
     const text = await open();
     for (const row of [
       'Subject\n"Offene Rechnungen"',
-      'Text: format\n"Text"',
-      "Text\nany value, written at each run",
+      "Formatting details are under Technical details.",
+      "Text\nwritten by the automation at each run",
       'To 1\n"team@example.com"',
       'To 2\n"lead@example.com"',
       'Cc\n"copy@example.com"',
@@ -204,13 +204,7 @@ describe("page to allow an automation", () => {
         },
       ]),
     );
-    inOrder(await open(), [
-      "\nTo\n",
-      "\nCc\n",
-      "\nSubject\n",
-      '\nText\n"Fertig"',
-      "\nText: format\n",
-    ]);
+    inOrder(await open(), ["\nTo\n", "\nCc\n", "\nSubject\n", '\nText\n"Fertig"']);
   });
 
   it("shows a field without a label by its path, whatever its value", async () => {
@@ -231,13 +225,77 @@ describe("page to allow an automation", () => {
     const text = await open();
     for (const row of [
       'Project\n"OPS"',
-      "Title\nany value, written at each run",
+      "Title\nwritten by the automation at each run",
       'Field "fields.customfield_10042[].value" 1\n"a"',
       'Field "fields.customfield_10042[].nested.deep" 1\nnull',
       'Field "fields.customfield_10042[].value" 2\n7',
-      'Field "fields.customfield_10043"\nany value, written at each run',
+      'Field "fields.customfield_10043"\nwritten by the automation at each run',
       'Field "fields.customfield_10044"\n[]',
       'Field "fields.customfield_10045"\n{}',
+    ])
+      expect(text).toContain(`\n${row}\n`);
+  });
+
+  const document = (block: string, text: object = {}) => ({
+    type: "doc",
+    version: 1,
+    content: [{ type: block, content: [{ type: "text", text: "${ .t }", ...text }] }],
+  });
+
+  it("leaves out formatting that changes nothing, and says so", async () => {
+    const note = "Formatting details are under Technical details.";
+    for (const [call, hidden] of [
+      [atlassian("POST", `${jira}/issue/OPS-1/comment`, [{ body: document("paragraph") }]), "doc"],
+      [
+        google("POST", `${sheetUrl}/values:batchUpdate`, [
+          { valueInputOption: "RAW", data: [{ range: "A1", values: "${ .rows }" }] },
+        ]),
+        "RAW",
+      ],
+      [
+        atlassian("POST", pageUrl.replace("/98765", ""), [
+          { title: "Stand", body: { representation: "storage", value: "${ .t }" } },
+        ]),
+        "storage",
+      ],
+      [
+        microsoft("POST", `${graph}/chats/19%3Aa%40thread.v2/messages`, [
+          { body: { contentType: "text", content: "${ .t }" } },
+        ]),
+        "text",
+      ],
+    ] as const) {
+      showCalls(call);
+      const { open, details } = await split();
+      expect(open).toContain(note);
+      expect(open).not.toContain(`"${hidden}"`);
+      expect(details).toContain(`"${hidden}"`);
+    }
+    showCalls(chat);
+    expect(await open()).not.toContain(note);
+  });
+
+  it("shows any other value at a formatting path, and a formatting value at any other path", async () => {
+    showCalls(
+      atlassian("POST", `${jira}/issue/OPS-1/comment`, [
+        { body: { ...document("heading", { marks: [{ type: "text" }] }), version: "1" } },
+      ]),
+      microsoft("POST", `${graph}/chats/19%3Aa%40thread.v2/messages`, [
+        { body: { contentType: "html", content: "${ .t }" } },
+      ]),
+      atlassian("POST", `${jira}/issue`, [
+        { fields: { summary: "doc", customfield_10042: { type: "doc", version: 1 } } },
+      ]),
+    );
+    const text = await open();
+    for (const row of [
+      'Text: block\n"heading"',
+      'Text: format version\n"1"',
+      'Field "body.content[].content[].marks[].type"\n"text"',
+      'Text: format\n"html"',
+      'Title\n"doc"',
+      'Field "fields.customfield_10042.type"\n"doc"',
+      'Field "fields.customfield_10042.version"\n1',
     ])
       expect(text).toContain(`\n${row}\n`);
   });
@@ -286,7 +344,10 @@ describe("page to allow an automation", () => {
 
   it("shows several templates as alternatives, computed places apart from fixed text", async () => {
     showCalls(
-      google("POST", chatUrl, [{ text: "any value, written at each run" }, { text: "${ .s }" }]),
+      google("POST", chatUrl, [
+        { text: "written by the automation at each run" },
+        { text: "${ .s }" },
+      ]),
       google("POST", `${sheetUrl}/values:batchUpdate`, [
         {
           valueInputOption: "RAW",
@@ -298,9 +359,9 @@ describe("page to allow an automation", () => {
       ]),
     );
     inOrder(await open(), [
-      '\nEither\nText\n"any value, written at each run"\nor\nText\nany value, written at each run\n',
-      'Cells 1\n"Daten!A1"\nValues 1\nany number of rows with any values, written at each run\n',
-      'Cells 2\n"Daten!C1"\nValue 2.1\n"a"\nValue 2.2\nany value, written at each run\nEntered as\n"RAW"\n',
+      '\nEither\nText\n"written by the automation at each run"\nor\nText\nwritten by the automation at each run\n',
+      'Cells 1\n"Daten!A1"\nValues 1\nany number of rows, written by the automation at each run\n',
+      'Cells 2\n"Daten!C1"\nValue 2.1\n"a"\nValue 2.2\nwritten by the automation at each run\nFormatting details',
     ]);
   });
 
@@ -346,15 +407,28 @@ describe("page to allow an automation", () => {
   it("says what * stands for", async () => {
     showCalls(google("DELETE", `${calendarUrl}/*`));
     inOrder(await open(), [
-      'Delete events in Google Calendar\nCalendar\n"team"\nEvent\n*\n',
-      "any event in this calendar",
-      "chosen at each run.",
+      'Delete events in Google Calendar\nCalendar\n"team"\nEvent\nany event in this calendar, chosen at each run\n',
       "it is cancelled for all its guests",
     ]);
     showCalls(atlassian("POST", `${jira}/issue/OPS-*/comment`, [{ body: "${ .t }" }]));
-    inOrder(await open(), ["Issue\nOPS-*\n", "any issue you can see whose key fits"]);
-    showCalls(google("GET", `${sheetUrl}/values/*`));
+    inOrder(await open(), [
+      "Issue\nOPS-*\n",
+      "* stands for",
+      "any issue you can see that fits",
+      "chosen at each run.",
+    ]);
+    showCalls(google("GET", "https://bigquery.googleapis.com/bigquery/v2/projects/*/datasets"));
     expect(await open()).toContain("one part of the address, such as an ID");
+    for (const [call, meaning] of [
+      [google("GET", `${sheetUrl}/values/*`), "Cells\nany range in this spreadsheet"],
+      [microsoft("GET", `${graph}/me/messages/*`), "Mail\nany mail in your mailbox"],
+      [atlassian("GET", `${jira}/issue/*`), "Issue\nany issue you can see, or Jira's suggestions"],
+    ] as const) {
+      showCalls(call);
+      const text = await open();
+      expect(text).toContain(meaning);
+      expect(text).not.toContain("*");
+    }
     showCalls(microsoft("GET", `${graph}/me/drive/root/*`));
     expect(await open()).toContain("a function such as search(q='x'), but never delta");
     showCalls(chat);
@@ -368,6 +442,8 @@ describe("page to allow an automation", () => {
     const text = await open();
     expect(text).toContain(`Space\n${JSON.stringify(name)}\n`);
     expect(text).toContain("Spreadsheet\nOpen this spreadsheet\n");
+    show({}, { [chatUrl]: "pay\u200droll" });
+    expect(await open()).toContain('Space\n"pay\\u200droll"\n');
   });
 
   it("shows the ID of a page, which has no link, beside its name", async () => {

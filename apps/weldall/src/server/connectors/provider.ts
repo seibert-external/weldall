@@ -156,6 +156,7 @@ export interface ConnectorProvider {
       link?: string | undefined;
       lists?: readonly string[] | undefined;
       labels?: Readonly<Record<string, string>> | undefined;
+      formatting?: Readonly<Record<string, readonly unknown[]>> | undefined;
       /** The parts of the address that say where; `target` marks the one `link` opens. */
       places?: { label: string; value: string; target: boolean }[];
     };

@@ -91,7 +91,7 @@ describe("Microsoft 365 lease list", () => {
     const behind =
       "An address can stand for a group or a room; this page cannot show who is behind it.";
     expect(described("POST", sendMail, [mail]).about).toBe(
-      `The mail is sent from you to the recipients shown here; a copy lies in your sent items. ${behind}`,
+      `The mail is sent from you to the recipients shown here; a copy is kept in your sent items. ${behind}`,
     );
     expect(described("POST", events, [event]).about).toBe(
       `The event is created in your calendar; people with access to your calendar may see it. Guests named here are invited by mail at once. ${behind}`,

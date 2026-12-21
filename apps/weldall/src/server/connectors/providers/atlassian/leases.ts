@@ -55,7 +55,7 @@ const watchers = "Watchers of the issue are notified.";
 const widens =
   "A computed custom field can widen who sees the issue, for example the organizations a service desk request is shared with.";
 const refused = "A text that mentions someone is refused.";
-const anyIssue = "any issue you can see whose key fits";
+const anyIssue = "any issue you can see";
 
 /** Text in Jira's document format, down to one paragraph; deeper parts show their raw path. */
 const documentLabels = (path: string, label: string) => ({
@@ -66,6 +66,14 @@ const documentLabels = (path: string, label: string) => ({
   [`${path}.content[].type`]: `${label}: block`,
   [`${path}.content[].content[].type`]: `${label}: part`,
 });
+/** A document of paragraphs of plain text. */
+const documentFormatting = (path: string) => ({
+  [`${path}.type`]: ["doc"],
+  [`${path}.version`]: [1],
+  [`${path}.content[].type`]: ["paragraph"],
+  [`${path}.content[].content[].type`]: ["text"],
+});
+const issueFormatting = documentFormatting("fields.description");
 const issueLabels = {
   "fields.project.key": "Project",
   "fields.project.id": "Project ID",
@@ -125,6 +133,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     action: "Create issues under your name in Jira",
     places: [site],
     labels: issueLabels,
+    formatting: issueFormatting,
     about: `Everyone who can see the project sees the issue. Jira tells its watchers and the people the project's notification settings name. ${widens} ${refused}`,
   },
   {
@@ -142,6 +151,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
       "visibility.value": "Visible to",
       "visibility.identifier": "Visible to (ID)",
     },
+    formatting: documentFormatting("body"),
     about: `${watchers} On a service desk request the customer sees the comment unless it is marked internal. ${refused}`,
     any: anyIssue,
   },
@@ -155,6 +165,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     action: "Move issues on in their workflow under your name in Jira",
     places: [site, "Issue"],
     labels: issueLabels,
+    formatting: issueFormatting,
     about: `The issue takes the workflow step shown here. ${watchers} ${widens} ${refused}`,
     any: anyIssue,
   },
@@ -175,6 +186,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     action: "Change issues under your name in Jira",
     places: [site, "Issue"],
     labels: issueLabels,
+    formatting: issueFormatting,
     about: `The fields shown here change. ${watchers} ${widens} ${refused}`,
     any: anyIssue,
   },
@@ -193,6 +205,7 @@ export const atlassianLeaseWrites: readonly LeaseWrite[] = [
     action: "Create pages under your name in Confluence",
     places: [site],
     labels: pageLabels,
+    formatting: { "body.representation": ["storage"] },
     about: `Everyone who can see the space sees the page. ${refused}`,
   },
   {
@@ -206,6 +219,7 @@ export const atlassianLeaseWrites: readonly LeaseWrite[] = [
     places: [site, "Page"],
     ...page,
     labels: pageLabels,
+    formatting: { "body.representation": ["storage"] },
     about: `Everyone who can see the page sees the new version. People who watch the page may be told about it. ${refused}`,
   },
 ];
@@ -232,6 +246,8 @@ export const atlassianLeaseReads: readonly LeaseRead[] = [
       ids: issueId,
       action: "Read issues in Jira",
       places: [site, "Issue"],
+      // GET .../issue/picker and .../issue/createmeta answer beside the issues.
+      any: "any issue you can see, or Jira's suggestions and forms for issues",
       labels: issueOptions,
     },
   ]),

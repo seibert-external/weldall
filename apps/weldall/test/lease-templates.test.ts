@@ -217,6 +217,8 @@ describe("the descriptions of every provider", () => {
           /\/ex\/(jira|confluence)\/$|\/teams\/$/,
         );
     });
+    // The page shows these words where a whole place is computed.
+    if (entry.url.includes("{id}")) expect(entry.any).toMatch(/^any /);
     if (entry.target) expect(places).toContain(entry.target);
     expect(Boolean(entry.link ?? entry.name)).toBe(Boolean(entry.target));
   });

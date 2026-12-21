@@ -91,6 +91,7 @@ export const googleLeaseWrites: readonly LeaseWrite[] = [
       "data[].values[][]": "Value",
       valueInputOption: "Entered as",
     },
+    formatting: { valueInputOption: ["RAW"] },
   },
   {
     method: "POST",
@@ -168,6 +169,7 @@ export const googleLeaseReads: readonly LeaseRead[] = [
     url: "https://sheets.googleapis.com/v4/spreadsheets/{fixed}/values/{id}",
     action: "Read cells in Google Sheets",
     places: ["Spreadsheet", "Cells"],
+    any: "any range in this spreadsheet",
     ...spreadsheet,
     labels: {
       majorDimension: "Listed by",

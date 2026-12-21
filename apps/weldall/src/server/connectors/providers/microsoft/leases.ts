@@ -155,7 +155,9 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
       "message.importance": "Importance",
       saveToSentItems: "Copy in your sent items",
     },
-    about: `The mail is sent from you to the recipients shown here; a copy lies in your sent items. ${behind}`,
+    // Graph takes either spelling.
+    formatting: { "message.body.contentType": ["text", "Text"] },
+    about: `The mail is sent from you to the recipients shown here; a copy is kept in your sent items. ${behind}`,
   },
   {
     method: "POST",
@@ -196,6 +198,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
       isReminderOn: "Reminder",
       reminderMinutesBeforeStart: "Reminder, minutes before",
     },
+    formatting: { "body.contentType": ["text", "Text"] },
     about: `The event is created in your calendar; people with access to your calendar may see it. Guests named here are invited by mail at once. ${behind}`,
   },
   {
@@ -207,6 +210,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     places: [team, "Channel"],
     ...channel,
     labels: messageLabels,
+    formatting: { "body.contentType": ["text"] },
     about:
       "Everyone in the channel sees the message, also who joins later. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
   },
@@ -219,6 +223,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     places: ["Chat"],
     target: "Chat",
     labels: messageLabels,
+    formatting: { "body.contentType": ["text"] },
     about:
       "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
     link: chatLink,
@@ -252,6 +257,7 @@ export const microsoftLeaseReads: readonly LeaseRead[] = [
     ids: itemId,
     action: "Read mails in Outlook, their text included",
     places: ["Mail"],
+    any: "any mail in your mailbox",
     labels: { $select: "Fields", $expand: "Also reads" },
   },
   {
@@ -275,6 +281,7 @@ export const microsoftLeaseReads: readonly LeaseRead[] = [
     ids: itemId,
     action: "Read events in your Outlook calendar",
     places: ["Event"],
+    any: "any event in your calendars",
     labels: { $select: "Fields", $expand: "Also reads" },
   },
   {
