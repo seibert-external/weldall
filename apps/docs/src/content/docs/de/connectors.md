@@ -162,7 +162,7 @@ Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `
 
 ### Teams
 
-Ein Connector mit den lesenden Teams-Berechtigungen liest die Teams, Kanäle, Chats und Kanalnachrichten der Person und durchsucht Teams-Nachrichten. Senden, ändern oder löschen kann er nicht. `ChannelMessage.Read.All` braucht immer Admin-Consent; ohne ihn bittet die Anmeldung um Freigabe durch einen Administrator.
+Ein Connector mit den lesenden Teams-Berechtigungen liest die Teams, Kanäle, Chats und Kanalnachrichten der Person und durchsucht Teams-Nachrichten. Nur mit den lesenden Berechtigungen kann er Nachrichten nicht senden, ändern oder löschen. `ChannelMessage.Read.All` braucht immer Admin-Consent; ohne ihn bittet die Anmeldung um Freigabe durch einen Administrator.
 
 Ein Connector mit `ChannelMessage.Send` oder `ChatMessage.Send` lässt auch den eigenen Agenten der Person über ihre Verbindung in Teams schreiben, ohne Freigabe. Gib diese Berechtigungen einem Connector für Automationen, damit sich nur verbindet, wer Automationen in Teams schreiben lässt.
 

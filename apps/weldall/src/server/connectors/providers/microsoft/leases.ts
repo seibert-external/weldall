@@ -145,7 +145,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     keys: ["body"],
     check: checkTeamsMessage,
     about:
-      "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization.",
+      "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too.",
   },
   {
     method: "POST",
@@ -153,7 +153,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     keys: ["body"],
     check: checkTeamsMessage,
     about:
-      "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization.",
+      "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too.",
     link: chatLink,
   },
 ];
