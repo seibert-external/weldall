@@ -29,13 +29,20 @@ export async function POST(request: Request, context: Context) {
     const actor = await authenticateConnectorBrowserActor({ request });
     const body = await parseJsonRequestBody({
       request,
-      schema: z.object({ decision: z.enum(["confirm", "decline"]) }).strict(),
+      schema: z
+        .object({
+          decision: z.enum(["confirm", "decline"]),
+          // The rows the page showed; a page that knows no groups sends none.
+          leases: z.array(z.string().max(200)).max(10).optional(),
+        })
+        .strict(),
     });
     return createJsonResponse(
       await decideLease({
         actor,
         id: (await context.params).id,
         confirm: body.decision === "confirm",
+        shown: body.leases,
       }),
     );
   } catch (error) {

@@ -229,7 +229,8 @@ export function LeaseForm({ id }: { id: string }) {
       const response = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json", "x-weldall-csrf": "1" },
-        body: JSON.stringify({ decision }),
+        // The rows this page shows: the server confirms exactly these or nothing.
+        body: JSON.stringify({ decision, leases: query.data?.parts.map((part) => part.id) }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error_description);

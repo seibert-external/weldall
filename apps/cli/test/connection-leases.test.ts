@@ -74,14 +74,20 @@ describe("connection lease commands", () => {
     expect(init.method).toBe("GET");
     expect(JSON.parse(text)).toEqual([lease]);
     const human = await run(["leases"], { leases: [lease] });
-    for (const value of [lease.id, lease.title, lease.status]) expect(human.text).toContain(value);
+    // The connector beside the id tells the rows of one group apart.
+    expect(human.text).toContain(
+      "lease-id  ·  microsoft-365-automation  ·  Offene Rechnungen täglich melden  ·  active",
+    );
   });
 
-  it("lease-revoke revokes one lease", async () => {
+  it("lease-revoke revokes a lease with every connection confirmed together with it", async () => {
     const { url, init, text } = await run(["lease-revoke", "lease-id"], { revoked: true });
     expect(url).toBe(`${api}/connection-leases/lease-id/revoke`);
     expect(init.method).toBe("POST");
-    expect(text).toContain("Revoked lease lease-id.");
+    // The message box wraps long lines.
+    expect(text.replace(/[│\s]+/g, " ")).toContain(
+      "Revoked lease lease-id and every connection confirmed together with it.",
+    );
   });
 
   it("names the code of a refusal in its message", async () => {
