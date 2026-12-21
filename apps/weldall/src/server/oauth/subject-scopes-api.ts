@@ -1,7 +1,11 @@
 import { SUBJECT_SCOPES_CHECK_SCOPE_KEY } from "@weldall/db";
 import { WeldallAuthError } from "@weldall/sdk";
 import { z } from "zod";
-import { checkSubjectScopesForMachine, SubjectScopeCheckError } from "../policy/resources";
+import {
+  checkSubjectScopesForMachine,
+  normalizePolicyEmail,
+  SubjectScopeCheckError,
+} from "../policy/resources";
 import { scopeKeySchema } from "../policy/scope-key";
 import { loggedOauthErrorResponse } from "./error-response";
 import { authenticateWeldallMachineApiRequest } from "./machine-api";
@@ -13,13 +17,29 @@ const bodySchema = z
       .string()
       .min(1)
       .max(191)
-      .refine((value) => !/[\u0000-\u001f\u007f]/.test(value)),
+      .refine((value) => !/[\u0000-\u001f\u007f]/.test(value))
+      .optional(),
+    email: z
+      .string()
+      .max(191)
+      .refine((value) => {
+        try {
+          normalizePolicyEmail(value);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+      .optional(),
     scopes: z.array(scopeKeySchema).min(1).max(100),
   })
   .strict()
   .refine(({ scopes }) => new Set(scopes).size === scopes.length, {
     message: "scopes must be unique",
     path: ["scopes"],
+  })
+  .refine(({ subject, email }) => (subject === undefined) !== (email === undefined), {
+    message: "exactly one of subject or email is required",
   });
 
 async function requestBody(request: Request): Promise<z.infer<typeof bodySchema>> {
@@ -43,7 +63,10 @@ async function requestBody(request: Request): Promise<z.infer<typeof bodySchema>
   }
   const parsed = bodySchema.safeParse(value);
   if (!parsed.success) {
-    throw new WeldallAuthError("invalid_request", "subject and unique valid scopes are required");
+    throw new WeldallAuthError(
+      "invalid_request",
+      "exactly one of subject or email and unique valid scopes are required",
+    );
   }
   return parsed.data;
 }
@@ -59,8 +82,8 @@ export async function subjectScopesCheck(request: Request): Promise<Response> {
       clientId: actor.clientId,
       keyId: actor.keyId,
       keyThumbprint: actor.keyThumbprint,
-      subject: body.subject,
       scopes: body.scopes,
+      ...(body.email === undefined ? { subject: body.subject! } : { email: body.email }),
     });
     return Response.json(
       { ...result, evaluatedAt: new Date().toISOString() },

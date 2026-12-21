@@ -147,7 +147,7 @@ service_account_impersonation_url:
 
 Ein Backend, das eine langlebige lokale Berechtigung erneut prüfen muss, kann für die Weldall API den Machine-only-Scope `weldall:subject-scopes-check` anfordern. Dafür werden dem Machine Client dieser System-Scope und die eigene Ressource des Backends zugewiesen. Weldall erlaubt nur Abfragen für Scopes, die mindestens einer freigegebenen Ressource des Machine Clients zugeordnet sind.
 
-Als Benutzerkennung wird ausschließlich der opake `sub` aus einem zuvor verifizierten Weldall-Benutzertoken verwendet, niemals eine E-Mail-Adresse:
+Die Person wird mit genau einem von zwei Feldern angegeben. Bevorzugt wird `subject`, der opake `sub` aus einem zuvor verifizierten Weldall-Benutzertoken, sobald das Backend einen hat:
 
 ```ts
 import { createDpopProof, requestMachineToken } from "@weldall/sdk";
@@ -178,6 +178,14 @@ const response = await fetch(endpoint, {
   body: JSON.stringify({ subject, scopes: ["randomapp:mint-key"] }),
 });
 ```
+
+Hat das Backend kein Weldall-Benutzertoken und erkennt Personen stattdessen an einer verifizierten E-Mail-Adresse desselben Identity Providers, den auch Weldall nutzt (zum Beispiel bei einer Browser-Anmeldung am Unternehmens-IdP), wird `email` statt `subject` gesendet:
+
+```ts
+body: JSON.stringify({ email: "alice@example.com", scopes: ["randomapp:mint-key"] }),
+```
+
+Die E-Mail-Adresse muss die Weldall-Adresse der Person sein. Weldall gleicht sie nach demselben Trimmen und Kleinschreiben ab wie bei Scope-Zuweisungen. Eine Adresse, die zu keinem Weldall-Benutzer gehört oder die Weldall nicht verifiziert hat, liefert `404 not_found`, genau wie ein unbekannter `subject`, sodass die Antwort nicht verrät, welche Adressen ein Konto haben. Werden beide Felder oder keines gesendet, folgt `400 invalid_request`.
 
 Eine erfolgreiche Antwort enthält sortierte Arrays `granted` und `missing` sowie `evaluatedAt`. Die Antwort ist mit `no-store` markiert; der Aufrufer kann selbst kurzzeitig cachen. Wenn ein relevanter Gruppen-Provider nicht ausgewertet werden kann, liefert Weldall `503 temporarily_unavailable`, statt einen Scope fälschlich als sicher fehlend zu melden.
 

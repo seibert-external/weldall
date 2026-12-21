@@ -232,13 +232,17 @@ export class SubjectScopeCheckError extends Error {
   }
 }
 
-export async function checkSubjectScopesForMachine(input: {
-  clientId: string;
-  keyId: string;
-  keyThumbprint: string;
-  subject: string;
-  scopes: string[];
-}): Promise<{ granted: ScopeKey[]; missing: ScopeKey[] }> {
+export async function checkSubjectScopesForMachine(
+  input: {
+    clientId: string;
+    keyId: string;
+    keyThumbprint: string;
+    scopes: string[];
+  } & ({ subject: string; email?: never } | { email: string; subject?: never }),
+): Promise<{
+  granted: ScopeKey[];
+  missing: ScopeKey[];
+}> {
   const requestedScopes = sortedUnique(input.scopes.map((scope) => scopeKeySchema.parse(scope)));
   const machine = await db.machineClient.findUnique({
     where: { clientId: input.clientId },
@@ -271,11 +275,18 @@ export async function checkSubjectScopesForMachine(input: {
     throw new SubjectScopeCheckError("FORBIDDEN");
   }
 
-  const user = await db.user.findUnique({
-    where: { id: input.subject },
-    select: { email: true, emailVerified: true },
-  });
+  const user =
+    input.email === undefined
+      ? await db.user.findUnique({
+          where: { id: input.subject },
+          select: { id: true, email: true, emailVerified: true },
+        })
+      : await db.user.findUnique({
+          where: { email: normalizePolicyEmail(input.email) },
+          select: { id: true, email: true, emailVerified: true },
+        });
   if (!user?.emailVerified) throw new SubjectScopeCheckError("NOT_FOUND");
+  const subjectId = user.id;
 
   const normalizedEmail = normalizePolicyEmail(user.email);
   const resolution = await resolveProviderMemberships(normalizedEmail);
@@ -284,7 +295,7 @@ export async function checkSubjectScopesForMachine(input: {
     const currentUsers = await tx.$queryRaw<Array<{ email: string; emailVerified: boolean }>>`
       SELECT "email", "emailVerified"
       FROM "User"
-      WHERE "id" = ${input.subject}
+      WHERE "id" = ${subjectId}
       FOR SHARE
     `;
     const currentUser = currentUsers[0];
@@ -749,7 +760,7 @@ async function loadEffectiveScopes(
   );
 }
 
-function normalizePolicyEmail(email: string): string {
+export function normalizePolicyEmail(email: string): string {
   const parsed = emailSchema.safeParse(email);
   if (!parsed.success) throw new TypeError("Enter a valid email address.");
   return parsed.data;

@@ -19,6 +19,8 @@ const actorId = `subject-scope-test-${runId}`;
 const clientId = `subject-scope-client-${runId}`;
 const subject = `subject-scope-user-${runId}`;
 const email = `subject-scope-${runId}@example.com`;
+const unverifiedSubject = `subject-scope-unverified-${runId}`;
+const unverifiedEmail = `subject-scope-unverified-${runId}@example.com`;
 const grantedScopeKey = `scopecheck:granted-${runId}`;
 const missingScopeKey = `scopecheck:missing-${runId}`;
 const uncertainScopeKey = `scopecheck:uncertain-${runId}`;
@@ -103,6 +105,14 @@ beforeAll(async () => {
   await db.user.create({
     data: { id: subject, name: "Scope Check User", email, emailVerified: true },
   });
+  await db.user.create({
+    data: {
+      id: unverifiedSubject,
+      name: "Unverified Scope Check User",
+      email: unverifiedEmail,
+      emailVerified: false,
+    },
+  });
   const assignment = await db.emailScopeAssignment.create({
     data: {
       normalizedEmail: email,
@@ -155,7 +165,7 @@ afterAll(async () => {
   await db.downstreamResource.deleteMany({
     where: { resourceIdentifier: { in: [resourceIdentifier, foreignResourceIdentifier] } },
   });
-  await db.user.deleteMany({ where: { id: subject } });
+  await db.user.deleteMany({ where: { id: { in: [subject, unverifiedSubject] } } });
   await db.scope.deleteMany({
     where: {
       key: { in: [grantedScopeKey, missingScopeKey, uncertainScopeKey, foreignScopeKey] },
@@ -456,5 +466,95 @@ describe("machine subject scope checks", () => {
 
     await db.user.update({ where: { id: subject }, data: { email } });
     vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
+  });
+
+  describe("by verified email", () => {
+    it("reports granted and missing scopes for a verified user's email", async () => {
+      const response = await check(await machineToken(), {
+        email,
+        scopes: [missingScopeKey, grantedScopeKey],
+      });
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        granted: [grantedScopeKey],
+        missing: [missingScopeKey],
+        evaluatedAt: expect.any(String),
+      });
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    });
+
+    it("normalizes case and surrounding whitespace like the policy layer", async () => {
+      const response = await check(await machineToken(), {
+        email: `  ${email.toUpperCase()} `,
+        scopes: [missingScopeKey, grantedScopeKey],
+      });
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        granted: [grantedScopeKey],
+        missing: [missingScopeKey],
+      });
+    });
+
+    it("answers an unknown email exactly like an unknown subject", async () => {
+      const token = await machineToken();
+      const unknownSubject = await check(token, {
+        subject: `unknown-${runId}`,
+        scopes: [grantedScopeKey],
+      });
+      const unknownEmail = await check(token, {
+        email: `unknown-${runId}@example.com`,
+        scopes: [grantedScopeKey],
+      });
+      expect(unknownEmail.status).toBe(404);
+      expect(unknownSubject.status).toBe(404);
+      expect(await unknownEmail.json()).toEqual(await unknownSubject.json());
+    });
+
+    it("answers an unverified email like an unknown subject", async () => {
+      const token = await machineToken();
+      const unknownSubject = await check(token, {
+        subject: `unknown-${runId}`,
+        scopes: [grantedScopeKey],
+      });
+      const unverified = await check(token, {
+        email: unverifiedEmail,
+        scopes: [grantedScopeKey],
+      });
+      expect(unverified.status).toBe(404);
+      expect(await unverified.json()).toEqual(await unknownSubject.json());
+    });
+
+    it("requires exactly one of subject or email", async () => {
+      const token = await machineToken();
+      for (const body of [
+        { subject, email, scopes: [grantedScopeKey] },
+        { scopes: [grantedScopeKey] },
+      ]) {
+        const response = await check(token, body);
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({
+          error: "invalid_request",
+          error_description: "exactly one of subject or email and unique valid scopes are required",
+        });
+      }
+    });
+
+    it("rejects malformed emails", async () => {
+      const response = await check(await machineToken(), {
+        email: "not-an-email",
+        scopes: [grantedScopeKey],
+      });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({ error: "invalid_request" });
+    });
+
+    it("does not disclose scopes outside the machine's allowed resources", async () => {
+      const response = await check(await machineToken(), {
+        email,
+        scopes: [foreignScopeKey],
+      });
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toMatchObject({ error: "insufficient_scope" });
+    });
   });
 });

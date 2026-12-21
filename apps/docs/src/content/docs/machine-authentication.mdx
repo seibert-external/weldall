@@ -147,7 +147,7 @@ service_account_impersonation_url:
 
 A backend that must re-evaluate a persistent local credential can request the machine-only `weldall:subject-scopes-check` scope for the Weldall API. Assign that system scope and the backend's own resource to its machine client. Weldall only permits checks for scopes supported by one of the machine's allowed resources.
 
-Use the opaque `sub` captured from a previously verified Weldall user token, never an email address:
+Identify the person with exactly one of two fields. Prefer `subject`, the opaque `sub` captured from a previously verified Weldall user token, whenever the backend has one:
 
 ```ts
 import { createDpopProof, requestMachineToken } from "@weldall/sdk";
@@ -178,6 +178,14 @@ const response = await fetch(endpoint, {
   body: JSON.stringify({ subject, scopes: ["randomapp:mint-key"] }),
 });
 ```
+
+If the backend has no Weldall user token and instead identifies people by a verified email from the same identity provider Weldall uses (for example a browser login at the company IdP), send `email` in place of `subject`:
+
+```ts
+body: JSON.stringify({ email: "alice@example.com", scopes: ["randomapp:mint-key"] }),
+```
+
+The email must be the person's Weldall email. Weldall matches it after the same trimming and lowercasing it applies to scope assignments. An email that belongs to no Weldall user, or whose address Weldall has not verified, answers `404 not_found` exactly like an unknown `subject`, so the response does not reveal which emails have accounts. Sending both fields or neither returns `400 invalid_request`.
 
 A successful response contains sorted `granted` and `missing` arrays plus `evaluatedAt`. Responses are marked `no-store`; a caller may apply its own short cache. Weldall returns `503 temporarily_unavailable` rather than reporting an authoritative missing scope when a relevant group provider cannot be evaluated.
 
