@@ -21,6 +21,8 @@ const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 50;
 const MAX_RESOLVED_IDS = 50;
 const MAX_CHECKED_GROUPS = 100;
+// 100 groups with 191-character IDs need about 24 KB.
+const MAX_CHECK_BODY_BYTES = 32 * 1024;
 const LIST_PARAMETERS = new Set(["q", "limit", "providerKey", "ids"]);
 const controlCharacters = /[\u0000-\u001f\u007f]/;
 const noStore = { "cache-control": "no-store", pragma: "no-cache" };
@@ -62,7 +64,9 @@ export async function listGroupsApi(request: Request): Promise<Response> {
 export async function checkGroupsApi(request: Request): Promise<Response> {
   try {
     await authenticateWeldallMachineApiRequest(request, GROUPS_CHECK_SCOPE_KEY);
-    const parsed = checkBodySchema.safeParse(await readMachineJsonBody(request));
+    const parsed = checkBodySchema.safeParse(
+      await readMachineJsonBody(request, MAX_CHECK_BODY_BYTES),
+    );
     if (!parsed.success) {
       throw invalidRequest(
         `${PERSON_IDENTITY_REQUIREMENT} and 1 to ${MAX_CHECKED_GROUPS} unique groups are required`,

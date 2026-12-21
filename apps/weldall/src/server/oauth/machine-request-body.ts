@@ -3,21 +3,24 @@ import { z } from "zod";
 import { policyEmailSchema } from "../policy/email";
 import type { PersonIdentity } from "../policy/person-identity";
 
-const MAX_BODY_BYTES = 16_000;
+const DEFAULT_MAX_BODY_BYTES = 16_000;
 const controlCharacters = /[\u0000-\u001f\u007f]/;
 
 /** Reads a small JSON request body of a machine API; the caller validates its shape. */
-export async function readMachineJsonBody(request: Request): Promise<unknown> {
+export async function readMachineJsonBody(
+  request: Request,
+  maxBytes = DEFAULT_MAX_BODY_BYTES,
+): Promise<unknown> {
   const mediaType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") {
     throw new WeldallAuthError("invalid_request", "JSON content type required");
   }
   const declaredLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     throw new WeldallAuthError("invalid_request", "request body is too large");
   }
   const raw = await request.text();
-  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
+  if (new TextEncoder().encode(raw).byteLength > maxBytes) {
     throw new WeldallAuthError("invalid_request", "request body is too large");
   }
   try {

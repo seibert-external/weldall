@@ -25,14 +25,34 @@ export type StoredGroupProvider = Prisma.GroupProviderGetPayload<{
 export type ProviderMembership = { ok: true; groupIds: string[] | null } | { ok: false };
 
 /**
+ * The provider reports the account as inactive: disabled, or for Entra ID a guest or invited
+ * account. Its message is the same log category as an identity mismatch.
+ */
+export class InactiveDirectoryAccountError extends Error {
+  constructor(category: "invalid_summary_identity" | "invalid_detail_identity") {
+    super(category);
+    this.name = "InactiveDirectoryAccountError";
+  }
+}
+
+/**
  * The person's group IDs at one provider (null when the provider does not know the email), or
  * `ok: false` after a logged failure. Callers decide what an unavailable provider means.
+ *
+ * With `inactiveAccountHasNoGroups`, an inactive account counts as a member of no group, and that
+ * answer is kept for the membership cache time. Scope evaluation leaves it off: there an inactive
+ * account stays an unavailable provider.
  */
 export async function providerMembershipFor(
   provider: StoredGroupProvider,
   normalizedEmail: string,
+  options: { inactiveAccountHasNoGroups?: boolean } = {},
 ): Promise<ProviderMembership> {
+  const key = membershipCacheKey(provider, normalizedEmail);
   const started = performance.now();
+  if (options.inactiveAccountHasNoGroups && (inactiveAccounts.get(key) ?? 0) > started) {
+    return { ok: true, groupIds: null };
+  }
   try {
     return { ok: true, groupIds: await providerGroupsFor(provider, normalizedEmail) };
   } catch (error) {
@@ -43,6 +63,10 @@ export async function providerMembershipFor(
       started,
       error,
     );
+    if (options.inactiveAccountHasNoGroups && error instanceof InactiveDirectoryAccountError) {
+      rememberInactiveAccount(key);
+      return { ok: true, groupIds: null };
+    }
     return { ok: false };
   }
 }
@@ -75,12 +99,26 @@ const membershipCache = new Map<
   string,
   { expiresAt: number; groupIds: Promise<string[] | null> }
 >();
+// Inactive accounts as group checks see them, kept apart so scope evaluation still asks again.
+const inactiveAccounts = new Map<string, number>();
+
+function membershipCacheKey(provider: StoredGroupProvider, normalizedEmail: string): string {
+  return `${provider.id}:${provider.version}:${normalizedEmail}`;
+}
+
+function rememberInactiveAccount(key: string): void {
+  const now = performance.now();
+  for (const [entryKey, expiresAt] of inactiveAccounts) {
+    if (expiresAt <= now) inactiveAccounts.delete(entryKey);
+  }
+  inactiveAccounts.set(key, now + MEMBERSHIP_CACHE_MS);
+}
 
 function providerGroupsFor(
   provider: StoredGroupProvider,
   normalizedEmail: string,
 ): Promise<string[] | null> {
-  const key = `${provider.id}:${provider.version}:${normalizedEmail}`;
+  const key = membershipCacheKey(provider, normalizedEmail);
   const now = performance.now();
   const cached = membershipCache.get(key);
   if (cached && cached.expiresAt > now) return cached.groupIds;
@@ -107,17 +145,15 @@ async function lookUpProviderGroups(
   const summary = await adapter.findUserByEmail(normalizedEmail);
   let groupIds: string[] | null = null;
   if (summary) {
-    if (!summary.active || normalizePolicyEmail(summary.email) !== normalizedEmail) {
+    if (normalizePolicyEmail(summary.email) !== normalizedEmail) {
       throw new Error("invalid_summary_identity");
     }
+    if (!summary.active) throw new InactiveDirectoryAccountError("invalid_summary_identity");
     const detail = await adapter.getUser(summary.id);
-    if (
-      !detail.active ||
-      detail.id !== summary.id ||
-      normalizePolicyEmail(detail.email) !== normalizedEmail
-    ) {
+    if (detail.id !== summary.id || normalizePolicyEmail(detail.email) !== normalizedEmail) {
       throw new Error("invalid_detail_identity");
     }
+    if (!detail.active) throw new InactiveDirectoryAccountError("invalid_detail_identity");
     // The provider's user record is the only avatar source and is already in hand here.
     // The cache write is best-effort and uses its own connection, so it cannot fail the check.
     await cacheProviderAvatar(normalizedEmail, detail.avatarUrl ?? summary.avatarUrl);

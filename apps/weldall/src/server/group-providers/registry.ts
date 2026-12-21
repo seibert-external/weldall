@@ -1,5 +1,5 @@
 import { decryptProviderToken } from "./credentials";
-import { EntraIdAdapter } from "./entra-id";
+import { canonicalEntraGroupId, EntraIdAdapter } from "./entra-id";
 import { ManagementApiV1Adapter } from "./management-api-v1";
 import type {
   GroupProviderAdapter,
@@ -58,4 +58,12 @@ export function adapterForStoredProvider(
   provider: Parameters<typeof adapterConfigFor>[0] & Parameters<typeof decryptProviderToken>[0],
 ): GroupProviderAdapter {
   return createGroupProviderAdapter(adapterConfigFor(provider, decryptProviderToken(provider)));
+}
+
+/**
+ * The group ID in the form the adapter reports memberships in, for exact comparison: Entra ID
+ * object IDs in lowercase. Other adapters' IDs are opaque and stay exact.
+ */
+export function canonicalGroupId(adapterType: string, groupId: string): string {
+  return adapterType === "entra-id" ? canonicalEntraGroupId(groupId) : groupId;
 }

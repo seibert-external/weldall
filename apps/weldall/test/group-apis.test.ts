@@ -13,6 +13,7 @@ import {
   providerJson,
   type TestMachine,
 } from "./machine-api-client.js";
+import { expireCachedMemberships } from "./membership-cache.js";
 
 vi.mock("../src/server/auth/auth.js", () => ({
   auth: { handler: vi.fn(async () => new Response(null, { status: 500 })) },
@@ -28,6 +29,23 @@ const checkEndpoint = `${WELDALL_ISSUER}/api/authorization/v1/check-groups`;
 const ana = `ana-${runId}@example.com`;
 const subject = `group-api-user-${runId}`;
 const unverifiedSubject = `group-api-unverified-${runId}`;
+const entra = `ge-${runId}`;
+const entraTenant = "00000000-0000-4000-8000-0000000000e1";
+const entraClient = "00000000-0000-4000-8000-0000000000e2";
+const entraSales = "6b1e2c3d-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
+const entraHr = "0c4b9e2a-7d31-4f6e-a8b5-2e9d0c7f1a36";
+const entraUsers: Record<string, { id: string; userType: string; groups: string[] }> = {
+  [`guest-${runId}@example.com`]: {
+    id: "00000000-0000-4000-8000-00000000a001",
+    userType: "Guest",
+    groups: [entraSales],
+  },
+  [ana]: { id: "00000000-0000-4000-8000-00000000a002", userType: "Member", groups: [entraSales] },
+};
+// Accounts of the alpha directory whose lookup the provider answers in unusual ways.
+const inactive = `inactive-${runId}@example.com`;
+const twin = `twin-${runId}@example.com`;
+const renamed = `renamed-${runId}@example.com`;
 
 interface FakeDirectory {
   groups: { ou: string; cn: string; description?: string }[];
@@ -51,6 +69,7 @@ const directories: Record<string, FakeDirectory> = {
   },
 };
 const failing = new Set<string>();
+const providerCalls: string[] = [];
 let machine: TestMachine;
 let providerIds: string[] = [];
 
@@ -80,6 +99,19 @@ beforeAll(async () => {
     );
     providerIds.push(provider.id);
   }
+  const entraProvider = await createGroupProvider(
+    {
+      key: entra,
+      name: "Entra provider",
+      adapterType: "entra-id",
+      tenantId: entraTenant,
+      clientId: entraClient,
+      token: `secret-${runId}`,
+      enabled: true,
+    },
+    { id: actorId, requestId: `create-provider-${entra}` },
+  );
+  providerIds.push(entraProvider.id);
   await db.user.createMany({
     data: [
       { id: subject, name: "Ana", email: ana, emailVerified: true },
@@ -93,11 +125,30 @@ beforeAll(async () => {
   });
   vi.stubGlobal("fetch", async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    providerCalls.push(url.toString());
+    if (url.origin === "https://login.microsoftonline.com") {
+      return providerJson({ access_token: "graph-token", expires_in: 3599 });
+    }
+    if (url.origin === "https://graph.microsoft.com") return fakeGraph(url);
     const directory = directories[url.origin];
     if (!directory || failing.has(url.origin)) return new Response(null, { status: 503 });
     if (url.pathname === "/api/management/groups/") return providerJson(directory.groups);
     if (url.pathname === "/api/management/users/") {
       const mail = url.searchParams.get("mail") ?? "";
+      if (mail === inactive) {
+        return providerJson([{ username: "inactive", email: mail, is_active: false }]);
+      }
+      if (mail === twin) {
+        return providerJson([
+          { username: "twin-a", email: mail, is_active: true },
+          { username: "twin-b", email: mail, is_active: true },
+        ]);
+      }
+      if (mail === renamed) {
+        return providerJson([
+          { username: "renamed", email: `other-${runId}@example.com`, is_active: true },
+        ]);
+      }
       return providerJson(
         directory.members[mail]
           ? [{ username: mail.split("@")[0], email: mail, is_active: true }]
@@ -123,6 +174,34 @@ beforeAll(async () => {
 beforeEach(() => {
   failing.clear();
 });
+
+/** Microsoft Graph for the Entra provider: user lookup by mail, user detail, transitive groups. */
+function fakeGraph(url: URL): Response {
+  const users = Object.entries(entraUsers);
+  if (url.pathname === "/v1.0/users") {
+    const mail = /^mail eq '(.*)'$/.exec(url.searchParams.get("$filter") ?? "")?.[1];
+    return providerJson({
+      value: users
+        .filter(([email]) => email === mail)
+        .map(([email, user]) => ({
+          id: user.id,
+          mail: email,
+          accountEnabled: true,
+          userType: user.userType,
+        })),
+    });
+  }
+  const [, id, transitive] =
+    /^\/v1\.0\/users\/([^/]+)(\/transitiveMemberOf\/microsoft\.graph\.group)?$/.exec(
+      url.pathname,
+    ) ?? [];
+  const found = users.find(([, user]) => user.id === id);
+  if (!found) return providerJson({ error: "not found" }, 404);
+  const [email, user] = found;
+  return transitive
+    ? providerJson({ value: user.groups.map((group) => ({ id: group })) })
+    : providerJson({ id: user.id, mail: email, accountEnabled: true, userType: user.userType });
+}
 
 afterAll(async () => {
   vi.unstubAllGlobals();
@@ -410,6 +489,83 @@ describe("check-groups", () => {
       await checkGroups({ email: ana, groups: [{ provider: alpha, id: "finance" }] }),
       description,
     );
+  });
+
+  it("counts an inactive directory account as member of no group and keeps that for 30 s", async () => {
+    const groups = [
+      { providerKey: alpha, groupId: "finance" },
+      { providerKey: alpha, groupId: "sales" },
+    ];
+    const first = await checkGroups({ email: inactive, groups });
+    expect(first.status).toBe(200);
+    await expect(first.json()).resolves.toMatchObject({ member: [], notMember: groups });
+
+    providerCalls.length = 0;
+    const second = await checkGroups({ email: inactive, groups });
+    expect(second.status).toBe(200);
+    await expect(second.json()).resolves.toMatchObject({ member: [], notMember: groups });
+    expect(providerCalls.filter((url) => url.startsWith(`https://${alpha}.example`))).toEqual([]);
+
+    expireCachedMemberships();
+    providerCalls.length = 0;
+    expect((await checkGroups({ email: inactive, groups })).status).toBe(200);
+    expect(providerCalls.some((url) => url.startsWith(`https://${alpha}.example`))).toBe(true);
+  });
+
+  it("counts an Entra ID guest as member of no group", async () => {
+    const response = await checkGroups({
+      email: `guest-${runId}@example.com`,
+      groups: [{ providerKey: entra, groupId: entraSales }],
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      member: [],
+      notMember: [{ providerKey: entra, groupId: entraSales }],
+    });
+  });
+
+  it("still fails closed for ambiguous or mismatching directory accounts", async () => {
+    for (const email of [twin, renamed]) {
+      const response = await checkGroups({
+        email,
+        groups: [{ providerKey: alpha, groupId: "finance" }],
+      });
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("30");
+    }
+  });
+
+  it("compares Entra ID group IDs in their canonical lowercase form", async () => {
+    const response = await checkGroups({
+      email: ana,
+      groups: [
+        { providerKey: entra, groupId: entraSales.toUpperCase() },
+        { providerKey: entra, groupId: entraHr.toUpperCase() },
+        { providerKey: alpha, groupId: "FINANCE" },
+      ],
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      member: [{ providerKey: entra, groupId: entraSales }],
+      notMember: [
+        { providerKey: alpha, groupId: "FINANCE" },
+        { providerKey: entra, groupId: entraHr },
+      ].sort((left, right) => (left.providerKey < right.providerKey ? -1 : 1)),
+    });
+  });
+
+  it("accepts 100 groups with group IDs of the maximum length", async () => {
+    const response = await checkGroups({
+      email: ana,
+      groups: Array.from({ length: 100 }, (_, index) => ({
+        providerKey: alpha,
+        groupId: `${String(index).padStart(3, "0")}${"g".repeat(188)}`,
+      })),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { member: unknown[]; notMember: unknown[] };
+    expect(body.member).toEqual([]);
+    expect(body.notMember).toHaveLength(100);
   });
 
   it("requires weldall:groups-check", async () => {

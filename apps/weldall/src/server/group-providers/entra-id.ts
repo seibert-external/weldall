@@ -236,6 +236,11 @@ function cacheKey(config: EntraIdConfig): string {
   return `${config.tenantId}\0${config.clientId}\0${secret}`;
 }
 
+/** An Entra group ID as Graph reports it (lowercase); a value that is no object ID stays as is. */
+export function canonicalEntraGroupId(groupId: string): string {
+  return entraObjectIdSchema.safeParse(groupId).data ?? groupId;
+}
+
 function mapGroup(group: z.infer<typeof graphGroupSchema>): GroupProviderGroup {
   return {
     id: group.id,

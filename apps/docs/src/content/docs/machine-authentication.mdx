@@ -195,7 +195,7 @@ A successful response contains sorted `granted` and `missing` arrays plus `evalu
 
 ## Check group membership and list groups
 
-A resource that shares content with directory groups, such as an Entra ID group "Sales", needs no scope per group. Two machine-only APIs let a trusted backend offer groups in a share dialog and decide access later. As with `check-scopes`, they are for situations without a verified access token. Groups are named by `providerKey`, the key of the group provider as in IaC `groupAssignments.provider`, and `groupId`, the provider's group ID. Store both and pass `groupId` exactly as `list-groups` returns it: Weldall compares group IDs exactly.
+A resource that shares content with directory groups, such as an Entra ID group "Sales", needs no scope per group. Two machine-only APIs let a trusted backend offer groups in a share dialog and decide access later. As with `check-scopes`, they are for situations without a verified access token. Groups are named by `providerKey`, the key of the group provider as in IaC `groupAssignments.provider`, and `groupId`, the provider's group ID. Store both and pass `groupId` as `list-groups` returns it: Weldall compares group IDs exactly, except Entra ID object IDs, which it compares and returns in lowercase.
 
 Assign the system scopes to the backend's machine client and request them like `weldall:subject-scopes-check` above:
 
@@ -264,7 +264,7 @@ Content-Type: application/json
 }
 ```
 
-Every requested group appears in exactly one array, sorted by provider key and group ID. Weldall uses the same directory lookup as scope evaluation, including nested Entra ID groups and its 30-second cache, so a removal takes effect within that time. An email the provider does not know is a member of none of its groups. If a requested provider cannot be evaluated, Weldall never answers "not a member": it returns `503 temporarily_unavailable` with `retry-after: 30`. An unknown or disabled provider returns `400 invalid_request` "unknown group provider", and an unknown or unverified `subject` returns `404 not_found`. Responses are marked `no-store`.
+Every requested group appears in exactly one array, sorted by provider key and group ID. Weldall uses the same directory lookup as scope evaluation, including nested Entra ID groups and its 30-second cache, so a removal takes effect within that time. An email the provider does not know is a member of none of its groups, and so is an account the provider reports as inactive: a disabled account or, for Entra ID, a guest or invited account. Weldall keeps that answer for 30 seconds as well. `check-scopes` is unchanged and still answers `503` for such accounts when a relevant group provider is involved. If a requested provider cannot be evaluated, Weldall never answers "not a member": it returns `503 temporarily_unavailable` with `retry-after: 30`. An unknown or disabled provider returns `400 invalid_request` "unknown group provider", and an unknown or unverified `subject` returns `404 not_found`. Responses are marked `no-store`.
 
 ### Privacy
 

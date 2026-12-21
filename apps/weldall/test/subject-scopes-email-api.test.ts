@@ -26,6 +26,7 @@ const providerKey = `emailcheck-${runId}`;
 const providerOrigin = `https://${providerKey}.example`;
 const directEmail = `direct-${runId}@example.com`;
 const memberEmail = `member-${runId}@example.com`;
+const inactiveEmail = `inactive-${runId}@example.com`;
 const members: Record<string, string[]> = { [memberEmail]: ["scope-group"] };
 let providerAvailable = true;
 let machine: TestMachine;
@@ -107,6 +108,9 @@ beforeAll(async () => {
     }
     if (url.pathname === "/api/management/users/") {
       const mail = url.searchParams.get("mail") ?? "";
+      if (mail === inactiveEmail) {
+        return providerJson([{ username: "inactive", email: mail, is_active: false }]);
+      }
       return providerJson(
         members[mail] ? [{ username: mail.split("@")[0], email: mail, is_active: true }] : [],
       );
@@ -190,6 +194,21 @@ describe("machine scope checks by email", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("30");
     await expect(response.json()).resolves.toMatchObject({ error: "temporarily_unavailable" });
+  });
+
+  it("keeps an inactive directory account an unavailable provider, even after a group check", async () => {
+    const { checkDirectoryGroupMemberships } =
+      await import("../src/server/group-providers/directory-groups.js");
+    await expect(
+      checkDirectoryGroupMemberships(inactiveEmail, [{ providerKey, groupId: "scope-group" }]),
+    ).resolves.toMatchObject({ member: [] });
+
+    const response = await check({ email: inactiveEmail, scopes: [groupKey] });
+    expect(response.status).toBe(503);
+    const { effectiveScopeAccessFor } = await import("../src/server/policy/resources.js");
+    await expect(effectiveScopeAccessFor(inactiveEmail)).resolves.toMatchObject({
+      unavailableGroupProviders: [expect.objectContaining({ key: providerKey })],
+    });
   });
 
   it("authorizes the machine before evaluating an email", async () => {

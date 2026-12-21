@@ -5,7 +5,7 @@ import {
   storedProviderSelect,
   type StoredGroupProvider,
 } from "./memberships";
-import { adapterForStoredProvider } from "./registry";
+import { adapterForStoredProvider, canonicalGroupId } from "./registry";
 import type { GroupProviderGroup } from "./types";
 
 /** A directory group, named by the provider's key (as in IaC) and the provider's group ID. */
@@ -87,9 +87,10 @@ export async function findDirectoryGroups(
 
 /**
  * Splits the groups into those the person with this email is a member of and the rest, from the
- * same cached directory lookup that scope evaluation uses. An email the provider does not know is
- * a member of none of its groups. Any provider that cannot be asked fails the whole check, so an
- * outage is never reported as "not a member".
+ * same cached directory lookup that scope evaluation uses. An email the provider does not know,
+ * or an account the provider reports as inactive, is a member of none of its groups. Any provider
+ * that cannot be asked fails the whole check, so an outage is never reported as "not a member".
+ * Group IDs are compared, and returned, in the provider's canonical form.
  */
 export async function checkDirectoryGroupMemberships(
   normalizedEmail: string,
@@ -98,13 +99,19 @@ export async function checkDirectoryGroupMemberships(
   const providers = await enabledProviders(groups.map(({ providerKey }) => providerKey));
   const memberships = new Map<string, ReadonlySet<string>>();
   for (const provider of providers) {
-    const membership = await providerMembershipFor(provider, normalizedEmail);
+    const membership = await providerMembershipFor(provider, normalizedEmail, {
+      inactiveAccountHasNoGroups: true,
+    });
     if (!membership.ok) throw new DirectoryGroupError("UNAVAILABLE");
     memberships.set(provider.key, new Set(membership.groupIds));
   }
-  const sorted = groups
-    .map(({ providerKey, groupId }) => ({ providerKey, groupId }))
-    .sort(compareGroupRefs);
+  const adapterTypes = new Map(providers.map(({ key, adapterType }) => [key, adapterType]));
+  const canonical = new Map<string, DirectoryGroupRef>();
+  for (const { providerKey, groupId } of groups) {
+    const id = canonicalGroupId(adapterTypes.get(providerKey) ?? "", groupId);
+    canonical.set(`${providerKey}\u0000${id}`, { providerKey, groupId: id });
+  }
+  const sorted = [...canonical.values()].sort(compareGroupRefs);
   const isMember = ({ providerKey, groupId }: DirectoryGroupRef) =>
     memberships.get(providerKey)?.has(groupId) === true;
   return {
