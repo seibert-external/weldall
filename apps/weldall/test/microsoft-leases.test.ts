@@ -366,8 +366,8 @@ describe("Microsoft 365 lease list", () => {
     const bodyRule = "lease_call_denied 403: body holds exactly contentType and content.";
     const typeRule =
       'lease_call_denied 403: body.contentType is "text" or "html", written in the file.';
-    const brRule =
-      "lease_call_denied 403: with html, body.content holds no < other than in <br>; escape computed text, as jq's @html does.";
+    const htmlRule =
+      "lease_call_denied 403: with html, body.content holds no < other than in <br> and no & other than in &lt; &gt; &amp; &quot; &#39;; escape computed text, as jq's @html does.";
     const lines = { body: { contentType: "html", content: "${ .text }" } };
     const listed = { body: { contentType: "html", content: "R-1 &lt;offen&gt;<br>R-2 &amp; R-3" } };
 
@@ -408,14 +408,36 @@ describe("Microsoft 365 lease list", () => {
       "${<a href=x>y</a>}",
     ])("refuses %s in an html message at run", (content) => {
       const call = prepare("POST", chat, [lines]);
-      expect(refusal(() => send(call, { body: { contentType: "html", content } }))).toBe(brRule);
+      expect(refusal(() => send(call, { body: { contentType: "html", content } }))).toBe(htmlRule);
     });
 
-    it("refuses a < comparison in an html template's expression", () => {
-      const content = '${ if .n < 3 then "few" else "many" end }';
-      expect(
-        refusal(() => prepare("POST", chat, [{ body: { contentType: "html", content } }])),
-      ).toBe(brRule);
+    it("passes the five references jq's @html writes", () => {
+      const call = prepare("POST", chat, [lines]);
+      const sent = {
+        body: { contentType: "html", content: "a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;<br>e" },
+      };
+      expect(forwarded(send(call, sent))).toEqual(sent);
+    });
+
+    it.each([
+      "&#78;&#79;&#84; approved",
+      "&#x4E;",
+      "AT&T",
+      "&nbsp;",
+      "&rlm;",
+      "&LT;",
+      "a &amp b",
+      "a & b",
+    ])("refuses %s in an html message at run", (content) => {
+      const call = prepare("POST", chat, [lines]);
+      expect(refusal(() => send(call, { body: { contentType: "html", content } }))).toBe(htmlRule);
+    });
+
+    it("refuses a < or & in an html template's expression", () => {
+      for (const content of ['${ if .n < 3 then "few" else "many" end }', '${ .a + "&" + .b }'])
+        expect(
+          refusal(() => prepare("POST", chat, [{ body: { contentType: "html", content } }])),
+        ).toBe(htmlRule);
     });
 
     it("keeps a < in a text message", () => {
@@ -487,12 +509,12 @@ describe("Microsoft 365 lease list", () => {
     it("says who gets the message and links the channel and the chat", () => {
       expect(rules().describeCall(prepare("POST", channel, [post]))).toEqual({
         about:
-          "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. Teams shows the content as text, with line breaks at most: no formatting, link, image or mention.",
+          "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
         link: `https://teams.microsoft.com/l/channel/19%3A4a95f7d8db4c4e7fae857bcebe0623e6%40thread.tacv2/channel?groupId=${team}`,
       });
       expect(rules().describeCall(prepare("POST", chat, [post]))).toEqual({
         about:
-          "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. Teams shows the content as text, with line breaks at most: no formatting, link, image or mention.",
+          "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
         link: "https://teams.microsoft.com/l/chat/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/conversations",
       });
     });
