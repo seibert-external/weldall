@@ -125,8 +125,25 @@ describe("connection lease confirmation page", () => {
     expect(await render()).toContain(sentence("privileged"));
   });
 
-  it("says that confirming replaces earlier leases of this automation", async () => {
-    expect(await render()).toContain("Confirming replaces earlier leases of this automation.");
+  it("says that confirming again replaces earlier leases of this automation", async () => {
+    expect(await render()).toContain(
+      "If you confirmed this automation before, confirming again replaces those leases.",
+    );
+  });
+
+  it("marks several sets of options on one read as alternatives, one set as it is", async () => {
+    const html = await render();
+    expect(html).toContain(">Either<");
+    expect(html).toContain(">or<");
+    expect(html).toMatch(/<ul[^>]*list-disc/);
+    mocks.useQuery.mockReturnValue({
+      isPending: false,
+      error: null,
+      data: { ...lease, calls: [{ ...lease.calls[0]!, queries: [{ $top: "50" }] }] },
+    });
+    const one = await render();
+    expect(one).not.toContain(">Either<");
+    expect(one).not.toContain(">or<");
   });
 
   it("shows title, ID, account, every call with its daily limit, recipients and expiry", async () => {

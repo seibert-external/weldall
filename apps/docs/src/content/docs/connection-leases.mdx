@@ -29,7 +29,7 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request, and replaces the person's earlier lease for the same automation. The page names the account, the connector and the connection the lease uses, and says that confirming replaces earlier leases of this automation. Administrators see active leases under **Connection leases** and can revoke them.
+The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request, and replaces the person's earlier lease for the same automation. The page names the account, the connector and the connection the lease uses, and says that confirming again replaces the leases a person confirmed earlier for this automation. Administrators see active leases under **Connection leases** and can revoke them.
 
 A lease is `pending`, `active`, `expired` or `revoked`. A declined request is `revoked`.
 
@@ -48,7 +48,7 @@ A read call (`GET`) names its queries in `queries`:
 
 A write call takes no query and no `queries`. For Microsoft 365 the one write is sending mail, described below. For Google and for Jira and Confluence a write must be on the provider's list of writes ([Google](#writes-for-google), [Jira and Confluence](#writes-for-jira-and-confluence)), and its body must fit a template the person confirmed.
 
-The confirmation page lists the options under each read call, one per line, with the name and a fixed value quoted; an option with `null` reads "any value, chosen at every run". A mail can go only to the recipients the person confirmed, each one plain address, and keeps its copy in Sent Items; subject and text are whatever the automation sends. The proxy sends a mail as `application/json` in UTF-8.
+The confirmation page lists the options under each read call, each a marked item with the name and a fixed value quoted; an option with `null` reads "any value, chosen at every run". Several entries in `queries` show as alternatives, with "Either" and "or". A mail can go only to the recipients the person confirmed, each one plain address, and keeps its copy in Sent Items; subject and text are whatever the automation sends. The proxy sends a mail as `application/json` in UTF-8.
 
 ## Writes for Google
 
