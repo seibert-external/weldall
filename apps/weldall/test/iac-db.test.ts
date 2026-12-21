@@ -834,65 +834,6 @@ describe("IaC database transaction contracts", () => {
     expect((await stored()).encryptedProviderSecrets).toBeNull();
   });
 
-  it("binds an Atlassian client secret to its redirect URI and allowed email domains", async () => {
-    const iacActor = await applyRunner(`${prefix}-atlassian-relay`);
-    const key = `${prefix}-atlassian-relay`;
-    const provider = {
-      clientId: "atlassian-client",
-      grantType: "resource",
-      products: ["jira"],
-      allowedCloudIds: ["8594f221-9797-5f78-afa4-485e198d7cd0"],
-      allowedScopes: ["read:jira-work"],
-      defaultScopes: [],
-      redirectUri: "https://relay.example.com/oauth/atlassian/callback",
-      allowedEmailDomains: ["acme.com", "acme.org"],
-    };
-    const workspaceId = randomUUID();
-    const apply = (changes: object) =>
-      applyManifest(
-        parseDesiredState({
-          apiVersion: "weldall.dev/v1",
-          workspace: { id: workspaceId, name: key, issuer: "https://weldall.example.com" },
-          connectors: {
-            jira: {
-              key,
-              name: "Jira",
-              type: "atlassian",
-              enabled: false,
-              envelopeProvider: "LOCAL_ENV",
-              requiredScopes: [],
-              provider: { ...provider, ...changes },
-            },
-          },
-        }),
-        iacActor,
-      );
-    const stored = () => db.connector.findUniqueOrThrow({ where: { key } });
-    const saveSecret = async () => {
-      const current = await stored();
-      await saveConnectorSecrets({
-        id: current.id,
-        secrets: { clientSecret: "test-secret" },
-        expectedVersion: current.version,
-        actor: { id: "admin", requestId: randomUUID() },
-      });
-    };
-    await apply({});
-    await saveSecret();
-    // Reordering the domains and changing the sites leave the secret in place.
-    await apply({ allowedEmailDomains: ["acme.org", "acme.com"], allowedCloudIds: undefined });
-    expect((await stored()).encryptedProviderSecrets).not.toBeNull();
-    for (const changes of [
-      { allowedEmailDomains: ["acme.com"] },
-      { redirectUri: "https://other.example.com/callback" },
-    ]) {
-      await apply(changes);
-      expect((await stored()).encryptedProviderSecrets).toBeNull();
-      await apply({});
-      await saveSecret();
-    }
-  });
-
   it("writes connector lease columns and deletes leases with their connection or connector", async () => {
     const iacActor = await applyRunner(`${prefix}-leases-request`);
     const key = `${prefix}-leases`;

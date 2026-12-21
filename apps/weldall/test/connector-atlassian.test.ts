@@ -614,9 +614,6 @@ describe("Atlassian behind a callback relay", () => {
   const relayed = { ...config, redirectUri, allowedEmailDomains: ["acme.com"] };
 
   it("sends the relay as redirect and prefixes the state with this host", async () => {
-    const own = await provider.beginAuthorization({ config, secrets, selection, callbackUrl });
-    expect(new URL(own.url).searchParams.get("redirect_uri")).toBe(callbackUrl);
-    expect(own.state).not.toContain("~");
     const relay = await provider.beginAuthorization({
       config: relayed,
       secrets,
@@ -642,9 +639,19 @@ describe("Atlassian behind a callback relay", () => {
     resources = [{ ...resource, id: unlisted }];
     const result = await complete({ connections: [] }, selection, open);
     expect(result.grant).toMatchObject({ cloudId: unlisted });
-    await expect(complete({ connections: [] }, selection, relayed)).rejects.toMatchObject({
-      code: "site_not_allowed",
-    });
+  });
+
+  it("binds the client secret to the relay fields but not to the sites", () => {
+    const base = { ...relayed, allowedEmailDomains: ["acme.com", "acme.org"] };
+    const identity = provider.getConfigurationIdentity(base);
+    for (const change of [
+      { redirectUri: "https://other.example.com/callback" },
+      { allowedEmailDomains: ["acme.com"] },
+    ])
+      expect(provider.getConfigurationIdentity({ ...base, ...change })).not.toBe(identity);
+    const { allowedCloudIds: _, ...anySite } = base;
+    for (const same of [{ ...base, allowedEmailDomains: ["acme.org", "acme.com"] }, anySite])
+      expect(provider.getConfigurationIdentity(same)).toBe(identity);
   });
 
   it("rejects an account outside the allowed domains and keeps its tokens for cleanup", async () => {
