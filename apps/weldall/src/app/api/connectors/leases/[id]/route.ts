@@ -32,7 +32,6 @@ export async function POST(request: Request, context: Context) {
       schema: z
         .object({
           decision: z.enum(["confirm", "decline"]),
-          // The rows the page showed; a page that knows no groups sends none.
           leases: z.array(z.string().max(200)).max(10).optional(),
         })
         .strict(),

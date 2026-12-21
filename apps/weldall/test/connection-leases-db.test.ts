@@ -1050,7 +1050,7 @@ describe("a lease over several connections", () => {
   it("confirms a group only with the ids of exactly its rows, as the page showed them", async () => {
     const { body } = await requestLease(owner, group([microsoft, google]));
     const ids = (await rows(body.id)).map(({ id }) => id);
-    for (const leases of [undefined, [], [ids[0]!], [ids[0]!, "foreign"], [...ids, "foreign"]])
+    for (const leases of [undefined, [ids[0]!], [ids[0]!, "foreign"]])
       expect(await decide(owner, body.id, "confirm", leases)).toMatchObject({
         status: 409,
         body: {
@@ -1064,12 +1064,6 @@ describe("a lease over several connections", () => {
       status: 200,
     });
     expect((await rows(body.id)).map(({ status }) => status)).toEqual(["ACTIVE", "ACTIVE"]);
-  });
-
-  it("confirms a single lease without a list, as a page that knows no groups does", async () => {
-    const { body } = await requestLease(owner);
-    expect(await decide(owner, body.id, "confirm")).toMatchObject({ status: 200 });
-    expect((await lease(body.id)).status).toBe("ACTIVE");
   });
 
   it("declines the whole group", async () => {

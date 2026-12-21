@@ -283,7 +283,10 @@ export async function decideLease({
   actor: ConnectorActor;
   id: string;
   confirm: boolean;
-  /** The ids of the rows the page showed; without them only a group of one is confirmed. */
+  /**
+   * The ids of the rows the page showed, so that a page of a server that knows no groups cannot
+   * confirm rows it did not show; without them only a group of one is confirmed.
+   */
   shown?: string[] | undefined;
 }) {
   // Serializable: all rows of the group change, with their audit events, or none.
@@ -302,14 +305,8 @@ export async function decideLease({
         "This request has expired. Request the lease again.",
         410,
       );
-    // A page rendered before the group grew, or by a server that knows no groups, shows fewer
-    // rows than a confirmation would allow: the person confirms only the rows they saw.
-    if (
-      confirm &&
-      (shown
-        ? shown.length !== rows.length || rows.some((row) => !shown.includes(row.id))
-        : rows.length !== 1)
-    )
+    const seen = shown ?? [lease.id];
+    if (confirm && (seen.length !== rows.length || rows.some((row) => !seen.includes(row.id))))
       throw new ConnectorError(
         "lease_changed",
         "This lease is not the one the page showed. Reload the page and decide again.",

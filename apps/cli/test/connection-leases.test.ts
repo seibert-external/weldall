@@ -74,7 +74,6 @@ describe("connection lease commands", () => {
     expect(init.method).toBe("GET");
     expect(JSON.parse(text)).toEqual([lease]);
     const human = await run(["leases"], { leases: [lease] });
-    // The connector beside the id tells the rows of one group apart.
     expect(human.text).toContain(
       "lease-id  ·  microsoft-365-automation  ·  Offene Rechnungen täglich melden  ·  active",
     );
