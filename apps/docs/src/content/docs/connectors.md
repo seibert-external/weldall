@@ -106,6 +106,8 @@ An automation can use a person's Jira and Confluence connection for the calls th
 `weldall connections disconnect my-jira` removes the connection from Weldall. To revoke Atlassian access, remove the app in your [Atlassian account settings](https://id.atlassian.com/manage-profile/apps). This can affect other connections using that app.
 :::
 
+Weldall reports the Atlassian account IDs of its connections to Atlassian every 7 days, as Atlassian requires of apps that store account data, and deletes the connections of accounts Atlassian reports as closed.
+
 ## Set up Microsoft 365
 
 ### 1. Register the app

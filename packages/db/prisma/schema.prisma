@@ -562,6 +562,8 @@ model Connector {
   encryptedProviderSecrets String?
   /// Set while connection leases are on: the longest lease in days.
   leaseMaxDays             Int?
+  /// Atlassian only: when the accounts of its connections were last reported to Atlassian.
+  personalDataReportedAt   DateTime?
   version                  Int                       @default(1)
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt

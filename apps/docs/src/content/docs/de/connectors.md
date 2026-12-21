@@ -106,6 +106,8 @@ Eine Automation kann die Jira-und-Confluence-Verbindung einer Person für die Au
 `weldall connections disconnect my-jira` entfernt die Verbindung aus Weldall. Um den Atlassian-Zugriff zu widerrufen, entferne die App in deinen [Atlassian-Kontoeinstellungen](https://id.atlassian.com/manage-profile/apps). Das kann weitere Verbindungen derselben App betreffen.
 :::
 
+Weldall meldet die Atlassian-Konto-IDs seiner Verbindungen alle 7 Tage an Atlassian, wie Atlassian es von Apps verlangt, die Kontodaten speichern, und löscht die Verbindungen von Konten, die Atlassian als geschlossen meldet.
+
 ## Microsoft 365 einrichten
 
 ### 1. App registrieren

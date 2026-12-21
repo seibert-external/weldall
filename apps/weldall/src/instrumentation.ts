@@ -6,6 +6,9 @@ export async function register(): Promise<void> {
   logger.info({ event: "application.initialized" }, "Weldall server initialized");
   const { startOpenBaoTokenRenewal } = await import("./server/connectors/openbao-token");
   startOpenBaoTokenRenewal();
+  const { startAtlassianPersonalDataReporting } =
+    await import("./server/connectors/providers/atlassian/personal-data");
+  startAtlassianPersonalDataReporting();
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
