@@ -12,8 +12,14 @@ const holdsOnly = (value: unknown, keys: readonly string[]): value is Record<str
   value !== null &&
   !Array.isArray(value) &&
   Object.keys(value).every((key) => keys.includes(key));
-const isText = (value: unknown) =>
-  value === undefined || holdsOnly(value, ["contentType", "content"]);
+// The rule Graph's own types set, so that no member of these holds more than a text.
+const texts = (value: unknown, keys: readonly string[]): value is Record<string, string> =>
+  holdsOnly(value, keys) && Object.values(value).every((text) => typeof text === "string");
+const optionalText = (value: unknown) => value === undefined || typeof value === "string";
+const textBody = (value: unknown) =>
+  value === undefined ||
+  (texts(value, ["contentType", "content"]) && Object.keys(value).length === 2);
+const time = (value: unknown) => value === undefined || texts(value, ["dateTime", "timeZone"]);
 
 /**
  * The page shows each recipient or guest as text: only one plain address reads as the person
@@ -34,8 +40,11 @@ const addressed = (
 function checkMail({ message, saveToSentItems }: Record<string, unknown>) {
   if (saveToSentItems !== undefined && saveToSentItems !== true)
     return "saveToSentItems may only be true.";
+  if (message === undefined) return "a mail needs a message.";
   if (!holdsOnly(message, messageKeys)) return `message holds only ${messageKeys.join(", ")}.`;
-  if (!isText(message.body)) return "message.body takes only contentType and content.";
+  if (!optionalText(message.subject)) return "message.subject is a text.";
+  if (!optionalText(message.importance)) return "message.importance is a text.";
+  if (!textBody(message.body)) return "message.body holds contentType and content, each a text.";
   let count = 0;
   for (const key of recipientLists) {
     const list = message[key];
@@ -47,7 +56,7 @@ function checkMail({ message, saveToSentItems }: Record<string, unknown>) {
   return count ? undefined : "a mail names at least one recipient.";
 }
 
-function checkEvent({ attendees, location, body }: Record<string, unknown>) {
+function checkEvent({ attendees, location, body, subject, start, end }: Record<string, unknown>) {
   // A guest of type resource books a room.
   if (
     attendees !== undefined &&
@@ -60,9 +69,12 @@ function checkEvent({ attendees, location, body }: Record<string, unknown>) {
   )
     return "each attendees[] is an emailAddress with one plain ASCII address and at most type, required or optional.";
   // A place's mail address invites a room; its name alone names nobody, so it may be computed.
-  if (location !== undefined && !holdsOnly(location, ["displayName"]))
-    return "location takes only displayName.";
-  if (!isText(body)) return "body takes only contentType and content.";
+  if (location !== undefined && !(texts(location, ["displayName"]) && "displayName" in location))
+    return "location holds only displayName, a text.";
+  if (!optionalText(subject)) return "subject is a text.";
+  if (!textBody(body)) return "body holds contentType and content, each a text.";
+  if (!time(start)) return "start holds only dateTime and timeZone, each a text.";
+  if (!time(end)) return "end holds only dateTime and timeZone, each a text.";
   return undefined;
 }
 

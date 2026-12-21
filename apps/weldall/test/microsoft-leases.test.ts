@@ -181,15 +181,37 @@ describe("Microsoft 365 lease list", () => {
         "lease_call_denied 403: message holds only subject, body, importance, toRecipients, ccRecipients, bccRecipients.";
       for (const key of ["from", "replyTo", "attachments"])
         expect(refusal(() => prepare("POST", sendMail, [withMessage({ [key]: "x" })]))).toBe(only);
-      for (const body of [{ saveToSentItems: true }, { message: [] }])
-        expect(refusal(() => prepare("POST", sendMail, [body]))).toBe(only);
-      expect(
-        refusal(() =>
-          prepare("POST", sendMail, [
-            withMessage({ body: { contentType: "Text", content: "x", extra: "y" } }),
-          ]),
-        ),
-      ).toBe("lease_call_denied 403: message.body takes only contentType and content.");
+      expect(refusal(() => prepare("POST", sendMail, [{ message: [] }]))).toBe(only);
+      expect(refusal(() => prepare("POST", sendMail, [{ saveToSentItems: true }]))).toBe(
+        "lease_call_denied 403: a mail needs a message.",
+      );
+    });
+
+    it("holds subject, importance and text to texts, the text with its content type", () => {
+      const refused = (message: object) =>
+        refusal(() => prepare("POST", sendMail, [withMessage(message)]));
+      expect(refused({ subject: false })).toBe("lease_call_denied 403: message.subject is a text.");
+      expect(refused({ importance: [] })).toBe(
+        "lease_call_denied 403: message.importance is a text.",
+      );
+      for (const body of [
+        {},
+        { contentType: "Text" },
+        { contentType: "Text", content: { bccRecipients: [] } },
+        { contentType: "Text", content: "x", extra: "y" },
+      ])
+        expect(refused({ body })).toBe(
+          "lease_call_denied 403: message.body holds contentType and content, each a text.",
+        );
+      expect(refused({ subject: "Rechnungen", importance: "high" })).toBe("no error");
+    });
+
+    it("refuses a run that fills the subject with something other than a text", () => {
+      const call = prepare("POST", sendMail, [mail]);
+      for (const subject of [42, false])
+        expect(refusal(() => send(call, withMessage({ subject }, filled)))).toBe(
+          "lease_call_denied 403: message.subject is a text.",
+        );
     });
 
     it("lets subject, text, content type and importance be computed", () => {
@@ -297,24 +319,32 @@ describe("Microsoft 365 lease list", () => {
         expect(refusal(() => prepare("POST", events, [{ ...event, attendees }]))).toBe(guestRule);
     });
 
-    it("lets the place be computed but holds it to its display name", () => {
+    it("lets the place be computed but holds it to its display name, a text", () => {
       for (const location of [
         { displayName: "Raum Elbe", locationEmailAddress: "room@example.com" },
+        { displayName: { locationEmailAddress: "room@example.com" } },
         "${ .place }",
       ])
         expect(refusal(() => prepare("POST", events, [{ ...event, location }]))).toBe(
-          "lease_call_denied 403: location takes only displayName.",
+          "lease_call_denied 403: location holds only displayName, a text.",
         );
     });
 
-    it("holds the event text to contentType and content", () => {
-      expect(
-        refusal(() =>
-          prepare("POST", events, [
-            { ...event, body: { contentType: "Text", content: "x", y: 1 } },
-          ]),
-        ),
-      ).toBe("lease_call_denied 403: body takes only contentType and content.");
+    it("holds subject, text, start and end to texts", () => {
+      const refused = (change: object) =>
+        refusal(() => prepare("POST", events, [{ ...event, ...change }]));
+      expect(refused({ subject: 5 })).toBe("lease_call_denied 403: subject is a text.");
+      for (const body of [{ contentType: "Text" }, { contentType: "Text", content: "x", y: 1 }])
+        expect(refused({ body })).toBe(
+          "lease_call_denied 403: body holds contentType and content, each a text.",
+        );
+      expect(refused({ start: { dateTime: "${ .start }", timeZone: "UTC", attendees: [] } })).toBe(
+        "lease_call_denied 403: start holds only dateTime and timeZone, each a text.",
+      );
+      expect(refused({ end: { dateTime: { x: 1 } } })).toBe(
+        "lease_call_denied 403: end holds only dateTime and timeZone, each a text.",
+      );
+      expect(refused({ body: { contentType: "HTML", content: "${ .notes }" } })).toBe("no error");
     });
 
     it.each([

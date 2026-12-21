@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { matchLeaseCall, type StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
+import {
+  isPlainAddress,
+  matchLeaseCall,
+  type StoredLeaseCall,
+} from "../src/server/connectors/core/lease-calls";
 
 const graph = "https://graph.microsoft.com/v1.0";
 const sendMail = `${graph}/me/sendMail`;
@@ -111,5 +115,31 @@ describe("matchLeaseCall", () => {
   it("treats every pattern character other than * literally", () => {
     expect(match(get(`${graph}/me/messages/a.b`), "GET", `${graph}/me/messages/aXb`)).toBe(-1);
     expect(match(get(`${graph}/me/sendMail`), "GET", `${graph}/me/sendMai%6C`)).toBe(-1);
+  });
+});
+
+describe("isPlainAddress", () => {
+  it("takes one dot-atom address at an ordinary domain", () => {
+    for (const address of ["first.last+tag@example.co.uk", "a!#$%&'*/=?^_`{|}~-@x-y.example"])
+      expect(isPlainAddress(address)).toBe(true);
+  });
+
+  it("refuses comments, quotes, colons, backslashes and other forms", () => {
+    for (const address of [
+      "team@example.com(CEO)",
+      "alice(comment)@example.com",
+      "a:b@example.com",
+      "alice@example.com:123",
+      '"alice smith"@example.com',
+      "alice\\x@example.com",
+      ".alice@example.com",
+      "alice..b@example.com",
+      "alice@localhost",
+      "alice@[192.0.2.1]",
+      "a@example.com, b@example.com",
+      // The Kelvin sign in place of K.
+      "\u212Aasse@example.com",
+    ])
+      expect(isPlainAddress(address)).toBe(false);
   });
 });
