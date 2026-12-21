@@ -5,7 +5,7 @@ description: Let the automations service use a person's connection for the calls
 
 An automation runs on a schedule while nobody is at the keyboard. A connection lease lets the automations service use one person's connection for one automation file: only the calls the person confirmed, up to a daily limit each, until the lease expires. The provider token stays on the server; the service calls the Weldall proxy. The automations service runs automation files on a schedule outside Weldall and signs in as the one machine client that holds `weldall:automations`.
 
-Leases are available for Microsoft 365 connectors.
+Leases are available for Microsoft 365 and Google connectors. A request for a connector of another type answers `leases_disabled`.
 
 ## Turn leases on
 
@@ -19,7 +19,7 @@ connectors:
       maxDays: 90
 ```
 
-Without the block leases are off. The block takes effect only on a connector whose provider has lease rules, today Microsoft 365. `maxDays` is the longest lease the connector allows, from 1 to 365 days. It applies when a lease is requested; lowering it later leaves existing leases as they are. Exactly one enabled machine client must hold the scope `weldall:automations`; otherwise a request answers `leases_disabled`.
+Without the block leases are off. The block takes effect only on a connector whose provider has lease rules, today Microsoft 365 and Google. `maxDays` is the longest lease the connector allows, from 1 to 365 days. It applies when a lease is requested; lowering it later leaves existing leases as they are. Exactly one enabled machine client must hold the scope `weldall:automations`; otherwise a request answers `leases_disabled`.
 
 ## Request, confirm, revoke
 
@@ -29,24 +29,102 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request, and replaces the person's earlier lease for the same automation. Administrators see active leases under **Connection leases** and can revoke them.
+The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page shows the automation id in quotes, names the account, the connector and the connection the lease uses, and says that confirming again replaces earlier leases of the automation. Administrators see active leases under **Connection leases** and can revoke them.
 
 A lease is `pending`, `active`, `expired` or `revoked`. A declined request is `revoked`.
 
-Each call is a method, a URL and a daily limit per UTC day. A request matches a call when the origin is the same and the path matches segment by segment; `*` stands for one or more characters other than `/` within a segment. For Microsoft 365, `*` stands for one part of the address, such as an ID: a part that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.` (case does not count there) does not match that call, and the proxy goes on to the next call. Other names Microsoft reads as a function can stand in a `*` position. A name that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.`, such as a list called `Delta`, must stand in the address itself. Case counts. The URL of a call holds no query.
+Each call is a method, a URL and a daily limit per UTC day. A request matches a call when the origin is the same and the path matches segment by segment; `*` stands for one or more characters other than `/` within a segment. For Microsoft 365, `*` stands for one part of the address, such as an ID: a part that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.` (case does not count there) does not match that call, and the proxy goes on to the next call. Other names Microsoft reads as a function can stand in a `*` position. A name that is `delta` or begins with `delta(`, `$`, `graph.` or `microsoft.graph.`, such as a list called `Delta`, must stand in the address itself. Case counts. In a Google address these parts never match a `*` either, and a write may have `*` only where its entry in the [list of writes](#writes-for-google) allows it. The URL of a call holds no query.
+
+Of the calls that fit a request, the first one in the lease decides: its daily limit counts and its body templates are compared; no later call is tried. So list a written-out address before a pattern with `*` that covers it, and put alternative bodies for one address into that call's `bodies`. Two calls with the same method and address are refused when the lease is requested, whatever their queries or bodies.
 
 A read call (`GET`) names its queries in `queries`:
 
 - 1 to 20 different entries of at most 20 names each. Each maps an option name to the exact text a run sends, or to `null` for a value chosen at every run; `{}` stands for no query.
 - A name is 1 to 100 printable ASCII characters without a space, and not `__proto__`. A fixed value has at most 1000 characters.
-- Values, titles and automation ids hold no control characters, line or paragraph separators, or invisible or direction-changing characters; the soft hyphen and the joiners U+200C and U+200D are allowed.
+- Values, titles and automation ids hold no control characters, line or paragraph separators, format characters (which include the direction-changing ones) or other characters that render as nothing by default, such as U+034F; the soft hyphen, the joiners U+200C and U+200D and variation selectors are allowed.
 - A request names at most 50 calls, each with a daily limit of at most 10,000. A refused `queries` answers `invalid_request` with the rule in `error_description`.
 - A request fits an entry when every name it sends is in the entry, every fixed name is present with exactly its text, and no name repeats. An option whose value is `null` can carry any value or be left out. Names are compared exactly after percent-decoding, so `expand` or `$Expand` do not fit `$expand`, and `+` stays a plus. The proxy sends the checked names and values, each percent-encoded, not the caller's spelling of the query.
 - The automation can read exactly what these calls return; with no `null` option, nothing next to it. A `null` `$expand` or `$select` reaches related resources and every property, a `null` `$filter` the whole collection.
 
-A write call takes no query and no `queries`.
+A write call takes no query and no `queries`. For Microsoft 365 the one write is sending mail, described below. For Google a write must be on the [list of writes](#writes-for-google), and its body must fit a template the person confirmed.
 
-The confirmation page lists the options under each read call. A mail can go only to the recipients the person confirmed, each one plain address, and keeps its copy in Sent Items; subject and text are whatever the automation sends. The proxy sends a mail as `application/json` in UTF-8.
+The confirmation page lists the options under each read call, each a marked item with the name and a fixed value quoted; an option with `null` reads "any value, chosen at every run". Several entries in `queries` show as alternatives, with "Either" and "or". A mail can go only to the recipients the person confirmed, each one plain address, and keeps its copy in Sent Items; subject and text are whatever the automation sends. The proxy sends a mail as `application/json` in UTF-8.
+
+## Writes for Google
+
+A Google lease allows a read call (`GET`) at any address the connection reaches, held to its address and queries as above. A write is allowed only when its method and address fit an entry on this list:
+
+- **Send a Chat message**: `POST https://chat.googleapis.com/v1/spaces/<space>/messages`. The body takes only `text`. Mentions are refused (see below).
+- **Write values into a spreadsheet**: `POST https://sheets.googleapis.com/v4/spreadsheets/<spreadsheet>/values:batchUpdate`. The body takes only `valueInputOption` and `data`. `valueInputOption` must be `"RAW"`, so that a value is stored as written and never becomes a formula. Each `data[].range` is fixed. `data[].values` may be a computed list.
+- **Create a calendar event**: `POST https://www.googleapis.com/calendar/v3/calendars/<calendar>/events`. The body takes only `summary`, `description`, `location`, `start`, `end`, `attendees`, `reminders`, `transparency`, `visibility`, `colorId` and `recurrence`; so no absence event, which would decline other people's meetings. `attendees` may be left out; when present it is fixed, a list of guests, each with one plain ASCII mail address in `email` and at most `optional` besides.
+- **Delete a calendar event**: `DELETE https://www.googleapis.com/calendar/v3/calendars/<calendar>/events/<event>`. No body. The event id may be computed: 1 to 1024 ASCII letters, digits, `_` or `-`.
+- **Move a mail to the trash**: `POST https://gmail.googleapis.com/gmail/v1/users/me/messages/<message>/trash`. No body. The message id may be computed: 1 to 64 ASCII letters or digits.
+
+The space, spreadsheet and calendar stand in the address as written in the file. The event or message id is either written out or holds a `*`. When the lease is requested, Weldall refuses with `the call is not on the list of writes.` a write whose method and address fit no entry, a `*` in the place of the space, spreadsheet or calendar, and a written-out id that breaks its rule. A `*` stands for a value computed at every run. At every run the whole part of the address, including any fixed text around the `*`, must meet the rule, or the run answers `The address does not fit the confirmed call.` A part that no `*` stands for (see above), such as `delta`, answers `The connection lease does not allow this call.`
+
+A write names its body templates in `bodies`. A template is a JSON object. A text in it is a computed place when, apart from spaces around it, it begins with `${` and ends with `}`, such as `"${ .summary }"`: the automation fills it in at every run. Every other text is fixed and must arrive exactly as written, also a text with `${` in its middle: `"Hi ${ .name }"` is not a template with a part filled in, and a run that sends anything else there is refused. Build such a text in one expression. Weldall checks the parsed body and forwards it re-serialised, so a number is forwarded as JSON numbers are read here: an integer beyond 2^53 loses precision, and such a value belongs in a text. When the lease is requested, each template must keep the entry's rules: only the keys the entry allows, the required values, no computed place where a value must be fixed. A write whose entry takes a body needs at least one template, or the request is refused with `the call needs a body.`; a write whose entry takes none, deleting an event or moving a mail to the trash, takes no `bodies`.
+
+A run's body fits a template when:
+
+- it has exactly the template's keys, at every level;
+- every fixed value is equal to the template's, in type and value, and a list has as many items as the template's, each fitting in turn;
+- every computed place holds a text, a number or `true` or `false`, never `null`, an object or a list. Only where the entry allows a list, such as `data[].values`, may a computed place hold a list of rows, each a value or a list of values;
+- every number is finite: a number too large to store, such as `1e400`, is refused.
+
+The body must be UTF-8 JSON. The proxy sends the checked value as compact JSON, not the bytes the service sent. Weldall holds a run's body to the confirmed templates and does not read the file, which the lease names only by its hash. A body that fits no template, or any body on a write that takes none, answers `403` `lease_call_denied` with `The body does not fit the confirmed template.`; a stored write that takes a body but has no template answers `The confirmed template no longer fits the list.`
+
+A Chat message holds no mention: a text that contains `<users/` (a person, or with `<users/all>` the whole space) or Google's tag form `<chat-user`, in any letter case, is refused. A template with a mention is refused when the lease is requested, a run's body with one answers `The body holds a mention.`
+
+At every run the list as it is today decides, also for leases already confirmed: each confirmed template must still keep its entry's rules, such as `RAW` or plain guest addresses, and a run's body the entry's own rule; a release that loosens an entry widens confirmed leases too. A write taken off the list answers `The lease allows a write that is no longer on the list.`, a template that no longer keeps its entry's rules `The confirmed template no longer fits the list.` Each of these refusals is `403` `lease_call_denied`.
+
+The confirmation page leads each Google write with who sees it, for a Chat message also that a message which mentions someone is refused. Then it shows the address, the daily limit, a link to the space or spreadsheet, what a `*` stands for, one sentence on what the body sends and each template with its computed places marked. When a Google read has a `*`, the page adds that `*` stands for one part of the address, such as an ID, that the automation computes.
+
+A request with a spreadsheet write and a Chat message looks like this. It is the `lease.json` that `lease-request` sends unchanged; Weldall answers with the lease's `id` and the `confirmUrl` the person opens.
+
+```json
+{
+  "connector": "google",
+  "connection": "my-google",
+  "automationId": "hr/offboarding",
+  "title": "Offboarding list and team message",
+  "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+  "days": 90,
+  "calls": [
+    {
+      "method": "POST",
+      "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfExampleSheet/values:batchUpdate",
+      "dailyLimit": 20,
+      "bodies": [
+        {
+          "valueInputOption": "RAW",
+          "data": [{ "range": "Offboarding!F2:F200", "values": "${ .flags }" }]
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "url": "https://chat.googleapis.com/v1/spaces/AAAAexample/messages",
+      "dailyLimit": 20,
+      "bodies": [{ "text": "${ .summary }" }]
+    }
+  ]
+}
+```
+
+A run may then write `"values": [[true], [false]]` into the range and post `{ "text": "Two people leave this month." }`.
+
+## When a lease is requested
+
+Weldall first checks the queries of all read calls; a refusal there answers `400` `invalid_request` without naming the call. Then it checks each call in order, first against the person's connection as the proxy checks it at every run, then against the provider's lease rules. A refusal there keeps the code and status it has and prefixes its `error_description` with the call, counted from 1, as the request named it: `Call 2 (POST https://chat.googleapis.com/v1/spaces/*/messages): the call is not on the list of writes.` These checks can answer:
+
+- `400` `invalid_target`: the address is no valid `https` URL or one the provider does not serve.
+- `400` `invalid_method`: Microsoft 365 does not allow this method at this address for this connection.
+- `400` `invalid_scopes`, `400` `grant_mismatch`: the connection's permissions no longer match the connector; the person reconnects.
+- `403` `lease_call_denied`: the lease rules refuse the call.
+
+For Google, the check against the connection covers the origin and whether the connection's permissions still match the connector, not whether they cover the call. A call they do not cover passes when the lease is requested and is answered at run time by Google's own `403`, which carries no `x-weldall-error`.
+
+For Microsoft 365 the lease rules stay as described above. Since each call is checked against the connection first, a call the connection could never make answers with the code the proxy would give at run time instead of `lease_call_denied`: a `DELETE`, `permanentDelete`, moving mail, sharing a calendar, forwarding without `Mail.Send` or `Calendars.ReadWrite`, and any write on a read-only connector answer `invalid_method`; an address outside Graph v1.0, a subscription or a batch answers `invalid_target`.
 
 ## Calls through the proxy
 
@@ -60,21 +138,22 @@ x-weldall-upstream-url: <URL with query>
 x-correlation-id: <runId>
 ```
 
-The lease names the connection; `x-weldall-connection` is not read. Every answer the proxy gives itself carries `x-weldall-error` with the code. An answer from the provider never carries it, even if the provider sends it.
+The lease names the connection; `x-weldall-connection` is not read. Besides the provider's authorization, a leased call carries only the request's `accept` header and, when it has a body, `content-type: application/json`; no other header of the request reaches the provider. For Microsoft Graph this means a leased call carries no `ConsistencyLevel` or `Prefer`: a read that needs `ConsistencyLevel: eventual`, such as `$count` or `$search` on directory objects, or a `Prefer` option such as `outlook.body-content-type`, fails or answers differently under a lease. Every answer the proxy gives itself carries `x-weldall-error` with the code. An answer from the provider never carries it, even if the provider sends it.
 
-| `x-weldall-error`                             | Status | Meaning                                               |
-| --------------------------------------------- | ------ | ----------------------------------------------------- |
-| `lease_revoked`, `lease_expired`              | 403    | The lease no longer applies.                          |
-| `lease_hash_mismatch`                         | 409    | The file differs from the one the person confirmed.   |
-| `leases_disabled`, `connection_denied`        | 403    | Leases are off or the connection is not available.    |
-| `reconnect_required`                          | 409    | The person must reconnect the connection.             |
-| `lease_call_denied`, `lease_recipient_denied` | 403    | The lease does not allow this call or recipient.      |
-| `lease_limit_reached`, `rate_limit`           | 429    | A daily or per-minute limit is reached.               |
-| `refresh_failed`                              | 502    | Weldall could not refresh the person's token.         |
-| `connection_unavailable`, `conflict`          | 409    | Another call is refreshing or changed the connection. |
-| `connector_unavailable`                       | 503    | Weldall could not complete the call.                  |
+| `x-weldall-error`                                                      | Status | Meaning                                                                                                 |
+| ---------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| `lease_revoked`, `lease_expired`                                       | 403    | The lease no longer applies.                                                                            |
+| `lease_hash_mismatch`                                                  | 409    | The file differs from the one the person confirmed.                                                     |
+| `leases_disabled`, `connection_denied`                                 | 403    | Leases are off or the connection is not available.                                                      |
+| `reconnect_required`                                                   | 409    | The person must reconnect the connection.                                                               |
+| `lease_call_denied`, `lease_recipient_denied`                          | 403    | The lease does not allow this call or recipient.                                                        |
+| `lease_limit_reached`, `rate_limit`                                    | 429    | A daily or per-minute limit is reached.                                                                 |
+| `refresh_failed`                                                       | 502    | Weldall could not refresh the person's token.                                                           |
+| `connection_unavailable`, `conflict`                                   | 409    | Another call is refreshing or changed the connection.                                                   |
+| `connector_unavailable`                                                | 503    | Weldall could not complete the call.                                                                    |
+| `invalid_target`, `invalid_method`, `invalid_scopes`, `grant_mismatch` | 400    | The connection does not allow this address or method, or its permissions no longer match the connector. |
 
-`rate_limit` carries `Retry-After` with the seconds left in the connection's minute. `connection_unavailable`, `conflict` and `refresh_failed` are answered before the call leaves Weldall: a read call may be repeated, and a refused write call was not sent. A 503 `connector_unavailable` can also come after Microsoft took the call, and so can 502 `redirect_denied` and 413 `too_large`: a read call may be repeated, and a write call must be treated as possibly sent.
+`rate_limit` carries `Retry-After` with the seconds left in the connection's minute. `connection_unavailable`, `conflict` and `refresh_failed` are answered before the call leaves Weldall: a read call may be repeated, and a refused write call was not sent. A 503 `connector_unavailable` can also come after the provider took the call, and so can 502 `redirect_denied` and 413 `too_large`: a read call may be repeated, and a write call must be treated as possibly sent.
 
 ## The service's lease query
 

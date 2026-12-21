@@ -6,6 +6,10 @@ import { ADMIN_SCOPE_KEY } from "../src/server/admin/service";
 import { WELDALL_ISSUER } from "../src/server/oauth/constants";
 import type { TrpcContext } from "../src/server/trpc/context";
 import { appRouter } from "../src/server/trpc/router";
+import {
+  canonicalizeScopes,
+  requiredScopes,
+} from "../src/server/connectors/providers/microsoft/setup";
 
 const mocks = vi.hoisted(() => ({ actor: undefined as AuthorizedConnectorActor | undefined }));
 vi.mock("../src/server/connectors/http", async (original) => ({
@@ -32,6 +36,8 @@ const owner = person("owner");
 const other = person("other");
 const admin = person("admin");
 const connectorKey = `${prefix}-microsoft`;
+const allowedScopes = ["Mail.Send", "Sites.Read.All"];
+const scopes = canonicalizeScopes([...requiredScopes, ...allowedScopes]);
 // The call list of an example automation file.
 const exampleQuery = { $expand: "fields", $filter: "fields/Status eq 'offen'", $top: "50" };
 const exampleCalls = [
@@ -116,16 +122,16 @@ async function addMachine(name: string) {
     },
   });
 }
-async function addConnection(name: string, as = owner) {
+async function addConnection(name: string, as = owner, connector = connectorId, granted = scopes) {
   return db.connection.create({
     data: {
       ownerId: as.id,
-      connectorId,
+      connectorId: connector,
       name,
       accountId: `${name}-account`,
       accountName: `${name}@example.com`,
-      providerSelection: {},
-      providerGrant: {},
+      providerSelection: { scopes: granted },
+      providerGrant: { scopes: granted },
     },
   });
 }
@@ -160,7 +166,7 @@ beforeAll(async () => {
         providerConfig: {
           tenantId: "11111111-2222-3333-4444-555555555555",
           clientId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-          allowedScopes: ["Mail.Send", "Sites.Read.All"],
+          allowedScopes,
         },
         envelopeProvider: "LOCAL_ENV",
         leaseMaxDays: 90,
@@ -288,7 +294,8 @@ describe("requesting a connection lease", () => {
   });
 
   it("allows the joiners and the soft hyphen in titles and query values", async () => {
-    const title = "Wochenbericht \u{1F469}\u200D\u{1F4BB} f\u00FCr Zusammen\u00ADarbeit";
+    const title =
+      "Wochenbericht \u{1F469}\u200D\u{1F4BB} f\u00FCr Zusammen\u00ADarbeit \u2764\uFE0F";
     const queries = [
       { $search: "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", $select: "a\u00ADb" },
     ];
@@ -426,6 +433,10 @@ describe("requesting a connection lease", () => {
       { title: "Bericht\u{E0062}\u{E0061}\u{E0064}" },
       { title: "Bericht\u180E" },
       { automationId: "finance/offene\u200B-rechnungen" },
+      // Characters that render as nothing without being format characters.
+      { automationId: "finance/offene\u034F-rechnungen" },
+      { title: "Bericht\u3164" },
+      { calls: [{ ...exampleCalls[0], queries: [{ $select: "a\u034Fb" }] }] },
     ])
       expect(await requestLease(owner, request(overrides))).toMatchObject({
         status: 400,
@@ -481,16 +492,12 @@ describe("requesting a connection lease", () => {
   });
 
   it("is off for a provider without lease rules: 403 leases_disabled", async () => {
-    const google = await db.connector.create({
+    const mcp = await db.connector.create({
       data: {
-        key: `${prefix}-google`,
-        name: "Google",
-        providerType: "google",
-        providerConfig: {
-          clientId: "test.apps.googleusercontent.com",
-          allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
-          defaultScopes: [],
-        },
+        key: `${prefix}-mcp`,
+        name: "Notes",
+        providerType: "mcp",
+        providerConfig: { url: "https://notes.example.com/mcp", scopes: [] },
         envelopeProvider: "LOCAL_ENV",
         leaseMaxDays: 90,
         createdBy: prefix,
@@ -500,15 +507,15 @@ describe("requesting a connection lease", () => {
     await db.connection.create({
       data: {
         ownerId: owner.id,
-        connectorId: google.id,
-        name: "google",
-        accountId: "google",
-        accountName: "google@example.com",
+        connectorId: mcp.id,
+        name: "notes",
+        accountId: "notes",
+        accountName: "notes@example.com",
         providerSelection: {},
         providerGrant: {},
       },
     });
-    expect(await requestLease(owner, request({ connector: google.key }))).toMatchObject({
+    expect(await requestLease(owner, request({ connector: mcp.key }))).toMatchObject({
       status: 403,
       body: { error: "leases_disabled" },
     });
@@ -542,10 +549,40 @@ describe("requesting a connection lease", () => {
       [{ method: "GET", url: "https://example.com/v1.0/me", dailyLimit: 1, queries: [{}] }],
     ],
   ])("pins %s from the provider rules to %i", async (code, status, calls) => {
-    expect(await requestLease(owner, request({ calls }))).toMatchObject({
-      status,
-      body: { error: code },
+    const { body, ...rest } = await requestLease(owner, request({ calls }));
+    expect({ ...rest, error: body.error }).toEqual({ status, error: code });
+    expect(body.error_description).toMatch(/^Call 1 \(/);
+  });
+
+  it("checks each address against the chosen connection before the person confirms", async () => {
+    const readOnly = await db.connector.create({
+      data: {
+        key: `${prefix}-read-only`,
+        name: "Microsoft 365 Read-only",
+        providerType: "microsoft",
+        providerConfig: {
+          tenantId: "11111111-2222-3333-4444-555555555555",
+          clientId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+          allowedScopes: ["Sites.Read.All"],
+        },
+        envelopeProvider: "LOCAL_ENV",
+        leaseMaxDays: 90,
+        createdBy: prefix,
+        updatedBy: prefix,
+      },
     });
+    await addConnection(
+      "read-only",
+      owner,
+      readOnly.id,
+      canonicalizeScopes([...requiredScopes, "Sites.Read.All"]),
+    );
+    const { status, body } = await requestLease(
+      owner,
+      request({ connector: readOnly.key, calls: [exampleCalls[1]] }),
+    );
+    expect({ status, error: body.error }).toEqual({ status: 400, error: "invalid_method" });
+    expect(body.error_description).toMatch(/^Call 1 \(POST /);
   });
 });
 
@@ -582,6 +619,7 @@ describe("confirming a connection lease", () => {
       id: body.id,
       title: "Offene Rechnungen täglich melden",
       account: "work@example.com",
+      connection: "work",
       status: "pending",
       expiresAt: expect.any(String),
       calls: [

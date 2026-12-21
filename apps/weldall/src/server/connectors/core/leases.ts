@@ -8,6 +8,7 @@ import { runConnectorTransaction } from "../configuration";
 import { ConnectorError, type AuthorizedConnectorActor, type ConnectorActor } from "../contracts";
 import { getConnectorProvider } from "../registry";
 import { checkLeaseQueries, HIDDEN_TEXT, type StoredLeaseCall } from "./lease-calls";
+import { parseCanonicalHttps } from "./transport";
 
 const day = 86_400_000;
 // The person reads title and automation id as what they confirm: no hidden or reordering text.
@@ -49,7 +50,7 @@ const leaseInclude = {
       name: true,
       accountName: true,
       owner: { select: { email: true } },
-      connector: { select: { key: true, name: true } },
+      connector: { select: { key: true, name: true, providerType: true } },
     },
   },
 } satisfies Prisma.ConnectionLeaseInclude;
@@ -93,7 +94,8 @@ export async function requestLease({
   });
   if (!connector) throw new ConnectorError("not_found", "Connector not found.", 404);
   assertConnectorAccess({ connector, actor });
-  const { leases } = getConnectorProvider(connector.providerType);
+  const provider = getConnectorProvider(connector.providerType);
+  const { leases } = provider;
   const machines = await db.machineAllowedScope.findMany({
     where: { scope: { key: AUTOMATIONS_SCOPE_KEY }, client: { enabled: true } },
     select: { client: { select: { id: true } } },
@@ -118,7 +120,7 @@ export async function requestLease({
       accessMode: "OWNER_ONLY",
       ...(input.connection ? { OR: [{ id: input.connection }, { name: input.connection }] } : {}),
     },
-    select: { id: true },
+    select: { id: true, providerSelection: true, providerGrant: true },
     take: 2,
   });
   if (connections.length === 0)
@@ -130,9 +132,27 @@ export async function requestLease({
       409,
     );
   const queries = input.calls.map(({ method, queries }) => checkLeaseQueries(method, queries));
+  const [connection] = connections;
   const calls = input.calls.map((call, index) => {
-    const prepared = leases.prepareCall(call);
-    return queries[index] ? { ...prepared, queries: queries[index] } : prepared;
+    // An address the connection cannot reach fails here, with the provider's code, not in a run.
+    try {
+      provider.resolveUpstreamUrl({
+        requestedUrl: parseCanonicalHttps(call.url),
+        method: call.method,
+        config: connector.providerConfig,
+        selection: connection!.providerSelection,
+        grant: provider.parseGrant(connection!.providerGrant),
+      });
+      const prepared = leases.prepareCall(call);
+      return queries[index] ? { ...prepared, queries: queries[index] } : prepared;
+    } catch (error) {
+      if (!(error instanceof ConnectorError)) throw error;
+      throw new ConnectorError(
+        error.code,
+        `Call ${index + 1} (${call.method} ${call.url}): ${error.message}`,
+        error.status,
+      );
+    }
   });
   // Two equal calls after normalization are refused: only the first would be enforced.
   if (new Set(calls.map(({ method, url }) => `${method} ${url}`)).size !== calls.length)
@@ -141,13 +161,14 @@ export async function requestLease({
   const lease = await db.connectionLease.create({
     data: {
       id: randomUUID(),
-      connectionId: connections[0]!.id,
+      connectionId: connection!.id,
       ownerId: actor.id,
       machineClientId: machines[0]!.client.id,
       automationId: input.automationId,
       title: input.title,
       fileHash: input.fileHash,
-      calls,
+      // The templates come from the parsed JSON request.
+      calls: calls as Prisma.InputJsonValue,
       status: "PENDING",
       createdAt,
       confirmBy: new Date(createdAt.getTime() + 15 * 60_000),
@@ -161,13 +182,20 @@ export async function requestLease({
 export async function getLease({ actor, id }: { actor: ConnectorActor; id: string }) {
   const lease = await db.connectionLease.findUnique({ where: { id }, include: leaseInclude });
   if (!lease || lease.ownerId !== actor.id) throw notFound();
+  const { connection } = lease;
+  const provider = getConnectorProvider(connection.connector.providerType);
   return {
     id: lease.id,
     title: lease.title,
     automationId: lease.automationId,
-    connector: lease.connection.connector.name,
-    account: lease.connection.accountName,
-    calls: lease.calls as StoredLeaseCall[],
+    connector: connection.connector.name,
+    account: connection.accountName,
+    connection: connection.name,
+    // A provider without describeCall leaves description out, and the page reads it in Microsoft's terms.
+    calls: (lease.calls as StoredLeaseCall[]).map((call) => ({
+      ...call,
+      description: provider.leases?.describeCall?.(call),
+    })),
     status: leaseStatus(lease),
     // Only confirming sets expiresAt, so the page can tell a declined request from a revoked lease.
     confirmed: lease.expiresAt !== null,

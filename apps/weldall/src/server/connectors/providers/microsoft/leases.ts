@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { StoredLeaseCall } from "../../core/lease-calls";
+import { isPlainAddress, type StoredLeaseCall } from "../../core/lease-calls";
 import { parseCanonicalHttps } from "../../core/transport";
 import { ConnectorError } from "../../errors";
 import type { ConnectorProvider } from "../../provider";
@@ -40,9 +40,6 @@ const listAddresses = ({ message }: z.infer<typeof sendMailSchema>) =>
     .flatMap((list) => list ?? [])
     .map(({ emailAddress }) => emailAddress.address);
 
-// toLowerCase maps some non-ASCII characters onto ASCII, such as the Kelvin sign onto k.
-const isAscii = (address: string) => /^[\x00-\x7f]*$/.test(address);
-
 type LeaseRules = NonNullable<ConnectorProvider["leases"]>;
 
 /** Allows every GET the provider rules allow and, as the only write, sendMail to literal recipients. */
@@ -65,13 +62,7 @@ export const prepareMicrosoftLeaseCall: LeaseRules["prepareCall"] = ({
   const allowed = new Set(
     (bodies ?? []).flatMap((body) =>
       listAddresses(parseSendMail(body)).map((address) => {
-        if (!isAscii(address)) throw denied();
-        // The page shows the string, Exchange parses it: only one plain address reads the same.
-        if (
-          address.length > 254 ||
-          !/^[^\s<>,;@\x00-\x1f\x7f]+@[^\s<>,;@\x00-\x1f\x7f]+$/.test(address)
-        )
-          throw denied();
+        if (!isPlainAddress(address)) throw denied();
         return address.toLowerCase();
       }),
     ),
@@ -101,7 +92,7 @@ export const authorizeMicrosoftLeaseRequest: LeaseRules["authorizeRequest"] = ({
   const mail = parseSendMail(value);
   if (
     listAddresses(mail).some(
-      (address) => !isAscii(address) || !call.recipients?.includes(address.toLowerCase()),
+      (address) => !isPlainAddress(address) || !call.recipients?.includes(address.toLowerCase()),
     )
   )
     throw new ConnectorError(
