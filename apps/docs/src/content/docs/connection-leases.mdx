@@ -54,8 +54,9 @@ The page leads each call with a sentence such as "Read cells in Google Sheets" o
 
 Below the sentence stand the place, every option of a read or every value of a write, who sees a write and the daily limit:
 
-- A fixed value stands in quotes, with invisible characters written as escapes. A computed place reads "any value, written at each run", an option with `null` "any value or none, chosen at each run".
+- A fixed value stands in quotes, with invisible characters written as escapes. A computed place reads "written by the automation at each run", a computed list "any number of rows, written by the automation at each run", an option with `null` "any value or none, chosen at each run".
 - A known field or option has a label such as "To" or "Filter". Any other shows its own name in quotes, such as `Field "fields.customfield_10042"` or `Option "x"`. The page warns that the service may ignore an option Weldall does not know, and return more.
+- Formatting that changes nothing for the person is left out, and the page says so: plain text as a mail's or message's `contentType`, `storage` for a Confluence page, `RAW` for a spreadsheet, and the frame of a Jira text of plain paragraphs. Any other value in these places, such as `html`, shows.
 - Several entries in `queries` or `bodies` show as alternatives, with "Either" and "or".
 - The names of a spreadsheet, a Chat space, a Confluence page and a Teams channel are looked up through the person's connection when the page opens. These lookups count toward the connection's request limit and stand in the audit log as the person's own calls. Without the permission for it, the page shows a link such as "Open this space", for a Confluence page its ID. The lookup needs `chat.spaces.readonly` for a space, `read:page:confluence` for a page and `Channel.ReadBasic.All` for a channel; a spreadsheet needs no permission beyond the one to read or write it.
 
@@ -88,7 +89,7 @@ A Chat message holds no mention: a text that contains `<users/` (a person, or wi
 
 At every run the list as it is today decides, also for leases already confirmed: each confirmed template must still keep its entry's rules, such as `RAW` or plain guest addresses, and a run's body the entry's own rule; a release that loosens an entry widens confirmed leases too. A write taken off the list answers `The lease allows a write that is no longer on the list.`, a template that no longer keeps its entry's rules `The confirmed template no longer fits the list.` Each of these refusals is `403` `lease_call_denied`.
 
-The confirmation page says for each Google write who sees it, for a Chat message also that a message which mentions someone is refused. It links the space or spreadsheet and says what a `*` stands for: in a read of an event, a mail or a file any one of them, in other reads one part of the address, such as an ID, that the automation computes.
+The confirmation page says for each Google write who sees it, for a Chat message also that a message which mentions someone is refused. It links the space or spreadsheet and says in words what a `*` stands for, such as "any event in this calendar, chosen at each run". Where a `*` is only a part, such as `OPS-*`, or Weldall has no sentence for the address, the `*` stays and a line below explains it.
 
 A request with a spreadsheet write and a Chat message looks like this. It is the `lease.json` that `lease-request` sends unchanged; Weldall answers with the lease's `id` and the `confirmUrl` the person opens.
 
