@@ -143,11 +143,13 @@ service_account_impersonation_url:
   `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${process.env.SERVICE_ACCOUNT_EMAIL!}:generateAccessToken`,
 ```
 
-## Check a user's current scopes
+## Check which scopes Weldall would grant a person
 
-A backend that must re-evaluate a persistent local credential can request the machine-only `weldall:subject-scopes-check` scope for the Weldall API. Assign that system scope and the backend's own resource to its machine client. Weldall only permits checks for scopes supported by one of the machine's allowed resources.
+A person does not hold scopes. Weldall entitles a person to obtain an ID-JAG, from which a resource mints an access token whose payload carries the scopes. Whenever a backend has such a verified access token, it should rely on the scopes in that token. `check-scopes` is for situations without a token, for example to re-evaluate a persistent local credential or a browser session at the company identity provider: it answers which of the requested scopes Weldall would currently grant the person in a token.
 
-Use the opaque `sub` captured from a previously verified Weldall user token, never an email address:
+The backend requests the machine-only `weldall:subject-scopes-check` scope for the Weldall API. Assign that system scope and the backend's own resource to its machine client. Weldall only permits checks for scopes supported by one of the machine's allowed resources.
+
+Identify the person with exactly one of two fields. Prefer `subject`, the opaque `sub` captured from a previously verified Weldall user token, whenever the backend has one:
 
 ```ts
 import { createDpopProof, requestMachineToken } from "@weldall/sdk";
@@ -179,7 +181,94 @@ const response = await fetch(endpoint, {
 });
 ```
 
-A successful response contains sorted `granted` and `missing` arrays plus `evaluatedAt`. Responses are marked `no-store`; a caller may apply its own short cache. Weldall returns `503 temporarily_unavailable` rather than reporting an authoritative missing scope when a relevant group provider cannot be evaluated.
+A `subject` that names no Weldall user, or a user whose email Weldall has not verified, answers `404 not_found`.
+
+A backend without a Weldall user token sends `email` instead: an address it verified itself, for example through a login at the same company identity provider Weldall uses.
+
+```ts
+body: JSON.stringify({ email: "alice@example.com", scopes: ["randomapp:mint-key"] }),
+```
+
+Weldall trims and lowercases the email as it does for scope assignments. An email needs no Weldall user: Weldall evaluates the email assignments and the directory group memberships of whoever uses that address now. An address unknown everywhere is entitled to none of the scopes and answers `200` with every scope in `missing`. Sending both fields or neither returns `400 invalid_request`.
+
+A successful response contains sorted `granted` and `missing` arrays plus `evaluatedAt`. Responses are marked `no-store`; a caller may apply its own short cache. Weldall returns `503 temporarily_unavailable` with `retry-after: 30` rather than reporting an authoritative missing scope when a relevant group provider cannot be evaluated.
+
+## Check group membership and list groups
+
+A resource that shares content with directory groups, such as an Entra ID group "Sales", needs no scope per group. Two machine-only APIs let a trusted backend offer groups in a share dialog and decide access later. As with `check-scopes`, they are for situations without a verified access token. Groups are named by `providerKey`, the key of the group provider as in IaC `groupAssignments.provider`, and `groupId`, the provider's group ID. Store both and pass `groupId` as `list-groups` returns it: Weldall compares group IDs exactly, except Entra ID object IDs, which it compares and returns in lowercase.
+
+Assign the system scopes to the backend's machine client and request them like `weldall:subject-scopes-check` above:
+
+| Endpoint                                                             | Scope                  |
+| -------------------------------------------------------------------- | ---------------------- |
+| `GET https://weldall.example.com/api/directory/v1/list-groups`       | `weldall:groups-list`  |
+| `POST https://weldall.example.com/api/authorization/v1/check-groups` | `weldall:groups-check` |
+
+Both endpoints also appear in the authorization server metadata as `weldall_group_list` and `weldall_group_check`.
+
+### List and search groups
+
+`list-groups` takes exactly one of these query forms:
+
+- Without `q`, it lists the first groups of every enabled group provider. With `q=<text>` (2 to 100 characters), it searches group names instead. Both accept `limit=<1..50>` (default 20) per provider and `providerKey=<key>` to ask one provider only.
+- `ids=<providerKey>:<groupId>`, repeated 1 to 50 times, resolves the names of stored group references. Groups the provider no longer knows are left out.
+
+```http
+GET /api/directory/v1/list-groups?q=sal&limit=5 HTTP/1.1
+Host: weldall.example.com
+Authorization: DPoP <machine token>
+DPoP: <proof>
+```
+
+```json
+{
+  "groups": [
+    {
+      "providerKey": "entra",
+      "groupId": "2f6c1c1e-8a4b-4d0e-9f3a-5b7d2e9c4a10",
+      "name": "Sales",
+      "description": "Sales team"
+    }
+  ],
+  "unavailableProviders": [{ "providerKey": "ldap" }]
+}
+```
+
+Results are ordered by provider key, then in the provider's order. A provider that fails appears in `unavailableProviders` while the others still answer; when every queried provider fails, Weldall returns `503 temporarily_unavailable` with `retry-after: 30`. An unknown or disabled `providerKey` returns `400 invalid_request` "unknown group provider".
+
+### Check group membership
+
+`check-groups` answers whether one person is a member of the given groups. Name the person with exactly one of `subject` or `email`, with the same rules as `check-scopes`: a `subject` resolves to the user's verified Weldall email, and an `email` is one the backend verified itself and needs no Weldall user. Send 1 to 100 unique groups:
+
+```http
+POST /api/authorization/v1/check-groups HTTP/1.1
+Host: weldall.example.com
+Authorization: DPoP <machine token>
+DPoP: <proof>
+Content-Type: application/json
+
+{
+  "email": "alice@example.com",
+  "groups": [
+    { "providerKey": "entra", "groupId": "2f6c1c1e-8a4b-4d0e-9f3a-5b7d2e9c4a10" },
+    { "providerKey": "entra", "groupId": "7d0b5a7e-3c1f-4b8a-a2e6-0c9d4f1b3e55" }
+  ]
+}
+```
+
+```json
+{
+  "member": [{ "providerKey": "entra", "groupId": "2f6c1c1e-8a4b-4d0e-9f3a-5b7d2e9c4a10" }],
+  "notMember": [{ "providerKey": "entra", "groupId": "7d0b5a7e-3c1f-4b8a-a2e6-0c9d4f1b3e55" }],
+  "evaluatedAt": "2026-12-21T10:15:00.000Z"
+}
+```
+
+Every requested group appears in exactly one array, sorted by provider key and group ID. Weldall uses the same directory lookup as scope evaluation, including nested Entra ID groups and its 30-second cache, so a removal takes effect within that time. An email the provider does not know is a member of none of its groups, and so is an account the provider reports as inactive: a disabled account or, for Entra ID, a guest or invited account. Weldall keeps that answer for 30 seconds as well. `check-scopes` is unchanged and still answers `503` for such accounts when a relevant group provider is involved. If a requested provider cannot be evaluated, Weldall never answers "not a member": it returns `503 temporarily_unavailable` with `retry-after: 30`. An unknown or disabled provider returns `400 invalid_request` "unknown group provider", and an unknown or unverified `subject` returns `404 not_found`. Responses are marked `no-store`.
+
+### Privacy
+
+A machine client with `weldall:groups-list` can search all group names of the connected directories. A machine client with `weldall:groups-check` or `weldall:subject-scopes-check` can learn the group memberships or scope entitlements of any email address, not only of people who use the backend. Grant these scopes only to trusted backends.
 
 ## Protect the receiving service
 

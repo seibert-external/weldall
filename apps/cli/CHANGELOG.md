@@ -1,5 +1,11 @@
 # @weldall/cli
 
+## 0.36.1
+
+### Patch Changes
+
+- 00951b5: `connections leases` shows the connector beside each lease, and `connections lease-revoke` says that it revokes the leases requested together with the lease, too.
+
 ## 0.36.0
 
 ### Minor Changes

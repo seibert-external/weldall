@@ -1,4 +1,9 @@
-import { IAC_SCOPE_KEY, SUBJECT_SCOPES_CHECK_SCOPE_KEY } from "@weldall/db";
+import {
+  GROUPS_CHECK_SCOPE_KEY,
+  GROUPS_LIST_SCOPE_KEY,
+  IAC_SCOPE_KEY,
+  SUBJECT_SCOPES_CHECK_SCOPE_KEY,
+} from "@weldall/db";
 import { WORKLOAD_FEDERATION_GRANT, WORKLOAD_FEDERATION_FEATURE } from "@weldall/sdk";
 import { WELDALL_ISSUER } from "./constants";
 
@@ -44,10 +49,20 @@ export function extendOAuthMetadata(
     scopes_supported: append(metadata.scopes_supported, [
       IAC_SCOPE_KEY,
       SUBJECT_SCOPES_CHECK_SCOPE_KEY,
+      GROUPS_LIST_SCOPE_KEY,
+      GROUPS_CHECK_SCOPE_KEY,
     ]),
     weldall_subject_scope_check: {
       endpoint: `${WELDALL_ISSUER}/api/authorization/v1/check-scopes`,
       scope: SUBJECT_SCOPES_CHECK_SCOPE_KEY,
+    },
+    weldall_group_list: {
+      endpoint: `${WELDALL_ISSUER}/api/directory/v1/list-groups`,
+      scope: GROUPS_LIST_SCOPE_KEY,
+    },
+    weldall_group_check: {
+      endpoint: `${WELDALL_ISSUER}/api/authorization/v1/check-groups`,
+      scope: GROUPS_CHECK_SCOPE_KEY,
     },
     weldall_iac: {
       endpoint: `${WELDALL_ISSUER}/api/iac/v1`,

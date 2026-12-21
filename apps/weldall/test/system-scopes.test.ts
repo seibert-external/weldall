@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   db,
   ensureSystemScopes,
+  GROUPS_CHECK_SCOPE_KEY,
+  GROUPS_LIST_SCOPE_KEY,
   isMachineOnlySystemScope,
   LOGIN_SCOPE_KEY,
   Prisma,
@@ -11,6 +13,7 @@ import {
 } from "@weldall/db";
 import { seedProduction } from "../../../packages/db/prisma/seed.js";
 import { prepareProductionDatabase } from "../src/server/deployment.js";
+import { parseDesiredState } from "../src/server/iac/contracts.js";
 
 const rollback = new Error("rollback system scope test");
 
@@ -23,6 +26,38 @@ describe("built-in system scope provisioning", () => {
       description: "View org-wide Weldall usage statistics.",
     });
     expect(isMachineOnlySystemScope(STATISTICS_SCOPE_KEY)).toBe(false);
+  });
+
+  it("defines the group check and list scopes as machine-only system scopes", () => {
+    expect(SYSTEM_SCOPE_DEFINITIONS).toContainEqual({
+      id: "scope-weldall-groups-list",
+      key: GROUPS_LIST_SCOPE_KEY,
+      description: "Search group names and IDs of the connected group providers.",
+    });
+    expect(SYSTEM_SCOPE_DEFINITIONS).toContainEqual({
+      id: "scope-weldall-groups-check",
+      key: GROUPS_CHECK_SCOPE_KEY,
+      description: "Check whether a person is a member of given directory groups.",
+    });
+    for (const scope of [GROUPS_LIST_SCOPE_KEY, GROUPS_CHECK_SCOPE_KEY]) {
+      expect(isMachineOnlySystemScope(scope)).toBe(true);
+      for (const assignments of [
+        { emailAssignments: { alice: { email: "alice@example.com", scopes: [scope] } } },
+        { groupAssignments: { staff: { provider: "entra", groupId: "staff", scopes: [scope] } } },
+      ]) {
+        expect(() =>
+          parseDesiredState({
+            apiVersion: "weldall.dev/v1",
+            workspace: {
+              id: "00000000-0000-4000-8000-000000000001",
+              name: "x",
+              issuer: "https://weldall.example.com",
+            },
+            ...assignments,
+          }),
+        ).toThrow(/machine-only/);
+      }
+    }
   });
 
   it("creates missing system scopes and reruns without granting login", async () => {

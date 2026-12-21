@@ -7,12 +7,16 @@ export const IAC_SCOPE_KEY = "weldall:iac";
 export const SUBJECT_SCOPES_CHECK_SCOPE_KEY = "weldall:subject-scopes-check";
 export const STATISTICS_SCOPE_KEY = "weldall:statistics";
 export const AUTOMATIONS_SCOPE_KEY = "weldall:automations";
+export const GROUPS_LIST_SCOPE_KEY = "weldall:groups-list";
+export const GROUPS_CHECK_SCOPE_KEY = "weldall:groups-check";
 
 export const MACHINE_ONLY_SYSTEM_SCOPE_KEYS = [
   IAC_SCOPE_KEY,
   MCP_SCOPE_KEY,
   SUBJECT_SCOPES_CHECK_SCOPE_KEY,
   AUTOMATIONS_SCOPE_KEY,
+  GROUPS_LIST_SCOPE_KEY,
+  GROUPS_CHECK_SCOPE_KEY,
 ] as const;
 
 export function isMachineOnlySystemScope(key: string): boolean {
@@ -54,6 +58,16 @@ export const SYSTEM_SCOPE_DEFINITIONS = [
     id: "scope-weldall-automations",
     key: AUTOMATIONS_SCOPE_KEY,
     description: "Run automations on connections that people lease to this machine.",
+  },
+  {
+    id: "scope-weldall-groups-list",
+    key: GROUPS_LIST_SCOPE_KEY,
+    description: "Search group names and IDs of the connected group providers.",
+  },
+  {
+    id: "scope-weldall-groups-check",
+    key: GROUPS_CHECK_SCOPE_KEY,
+    description: "Check whether a person is a member of given directory groups.",
   },
 ] as const;
 

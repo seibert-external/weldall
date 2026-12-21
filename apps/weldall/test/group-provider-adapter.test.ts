@@ -76,6 +76,10 @@ describe("management-api-v1 adapter", () => {
       description: "Example",
     });
     await expect(adapter.searchGroups("team example", 10)).resolves.toHaveLength(1);
+    // An empty search text lists the provider's first groups in its own order.
+    await expect(adapter.searchGroups("", 1)).resolves.toEqual([
+      { id: "team/a", name: "Team A", description: "Example" },
+    ]);
     await expect(adapter.getGroups(["other", "team/a", "missing"])).resolves.toEqual([
       { id: "other", name: "Other" },
       { id: "team/a", name: "Team A", description: "Example" },
