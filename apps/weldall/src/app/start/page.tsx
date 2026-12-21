@@ -236,11 +236,7 @@ function SystemsCard({
                     type={provider.type}
                     name={providers[providerOf(provider.type)].label}
                   />
-                  <span className="start-system-note">
-                    {provider.type === "atlassian-mcp"
-                      ? "Not set up. Add Atlassian (Rovo MCP) in Connectors."
-                      : "Needs your own app"}
-                  </span>
+                  <span className="start-system-note">Needs your own app</span>
                 </li>
               ))}
             </ul>
