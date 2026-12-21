@@ -92,13 +92,14 @@ function checkTeamsMessage({ body }: Record<string, unknown>) {
   // Also in an expression: the check cannot tell a template from a run, and a computed place
   // takes any text at run time, so skipping expression-shaped text would pass `${<a href=...>}`.
   // A numbered reference could spell a fixed text the page does not show as readable, so `&`
-  // starts only one of the five references jq's @html writes.
+  // starts only a reference jq's @html writes; jq writes the apostrophe as &apos; since 1.8 and
+  // as &#39; before, so both are taken.
   if (
     body.contentType === "html" &&
     (body.content.replaceAll("<br>", "").includes("<") ||
-      /&(?!(lt|gt|amp|quot|#39);)/.test(body.content))
+      /&(?!(lt|gt|amp|quot|apos|#39);)/.test(body.content))
   )
-    return "with html, body.content holds no < other than in <br> and no & other than in &lt; &gt; &amp; &quot; &#39;; escape computed text, as jq's @html does.";
+    return "with html, body.content holds no < other than in <br> and no & other than in &lt; &gt; &amp; &quot; &apos; &#39;; escape computed text, as jq's @html does.";
   return undefined;
 }
 

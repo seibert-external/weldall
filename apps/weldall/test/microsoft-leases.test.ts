@@ -367,7 +367,7 @@ describe("Microsoft 365 lease list", () => {
     const typeRule =
       'lease_call_denied 403: body.contentType is "text" or "html", written in the file.';
     const htmlRule =
-      "lease_call_denied 403: with html, body.content holds no < other than in <br> and no & other than in &lt; &gt; &amp; &quot; &#39;; escape computed text, as jq's @html does.";
+      "lease_call_denied 403: with html, body.content holds no < other than in <br> and no & other than in &lt; &gt; &amp; &quot; &apos; &#39;; escape computed text, as jq's @html does.";
     const lines = { body: { contentType: "html", content: "${ .text }" } };
     const listed = { body: { contentType: "html", content: "R-1 &lt;offen&gt;<br>R-2 &amp; R-3" } };
 
@@ -411,10 +411,13 @@ describe("Microsoft 365 lease list", () => {
       expect(refusal(() => send(call, { body: { contentType: "html", content } }))).toBe(htmlRule);
     });
 
-    it("passes the five references jq's @html writes", () => {
+    it("passes the references jq's @html writes, both spellings of the apostrophe", () => {
       const call = prepare("POST", chat, [lines]);
       const sent = {
-        body: { contentType: "html", content: "a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;<br>e" },
+        body: {
+          contentType: "html",
+          content: "a &lt;b&gt; &amp; &quot;c&quot; &apos;d&apos; &#39;e&#39;<br>f",
+        },
       };
       expect(forwarded(send(call, sent))).toEqual(sent);
     });
@@ -422,6 +425,8 @@ describe("Microsoft 365 lease list", () => {
     it.each([
       "&#78;&#79;&#84; approved",
       "&#x4E;",
+      "&#x27;",
+      "&APOS;",
       "AT&T",
       "&nbsp;",
       "&rlm;",
