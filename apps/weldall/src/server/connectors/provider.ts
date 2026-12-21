@@ -1,6 +1,7 @@
 import type { ConnectionDisplay, ConnectorSetupDisplay } from "./display";
 import type { ConnectorCapability } from "@weldall/sdk";
 import type { StoredLeaseCall } from "./core/lease-calls";
+import type { LeaseNameLookup } from "./core/lease-policy";
 
 /** Derived from implemented transport support, never persisted or administrator-configurable. */
 export function connectorCapabilities(provider: ConnectorProvider): ConnectorCapability[] {
@@ -148,11 +149,18 @@ export interface ConnectorProvider {
     }): Uint8Array | undefined;
     /** What the confirmation page shows beside a call, with the list places. */
     describeCall(call: StoredLeaseCall): {
-      about?: string;
+      /** Missing when Weldall has no sentence for the call. */
+      action?: string;
+      about?: string | undefined;
       any?: string | undefined;
       link?: string | undefined;
       lists?: readonly string[] | undefined;
+      labels?: Readonly<Record<string, string>> | undefined;
+      /** The parts of the address that say where; `target` marks the one `link` opens. */
+      places?: { label: string; value: string; target: boolean }[];
     };
+    /** Where the provider answers the name of the call's space, file, page or channel. */
+    lookupName(call: StoredLeaseCall): LeaseNameLookup | undefined;
   };
   /** Adds provider authorization after core header filtering. */
   buildUpstreamRequest(input: {

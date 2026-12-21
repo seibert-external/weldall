@@ -91,10 +91,10 @@ describe("Microsoft 365 lease list", () => {
     const behind =
       "An address can stand for a group or a room; this page cannot show who is behind it.";
     expect(described("POST", sendMail, [mail]).about).toBe(
-      `The mail is sent from you to the recipients below; a copy lies in your sent items. ${behind}`,
+      `The mail is sent from you to the recipients shown here; a copy lies in your sent items. ${behind}`,
     );
     expect(described("POST", events, [event]).about).toBe(
-      `The event is created in your calendar; people with access to your calendar may see it. Guests named below are invited by mail at once. ${behind}`,
+      `The event is created in your calendar; people with access to your calendar may see it. Guests named here are invited by mail at once. ${behind}`,
     );
     // A * in a Graph address can select a function as well as an ID.
     expect(described("GET", `${graph}/me/drive/root/*`)).toEqual({
@@ -512,12 +512,12 @@ describe("Microsoft 365 lease list", () => {
     });
 
     it("says who gets the message and links the channel and the chat", () => {
-      expect(rules().describeCall(prepare("POST", channel, [post]))).toEqual({
+      expect(rules().describeCall(prepare("POST", channel, [post]))).toMatchObject({
         about:
-          "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
+          "Everyone in the channel sees the message, also who joins later. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
         link: `https://teams.microsoft.com/l/channel/19%3A4a95f7d8db4c4e7fae857bcebe0623e6%40thread.tacv2/channel?groupId=${team}`,
       });
-      expect(rules().describeCall(prepare("POST", chat, [post]))).toEqual({
+      expect(rules().describeCall(prepare("POST", chat, [post]))).toMatchObject({
         about:
           "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
         link: "https://teams.microsoft.com/l/chat/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/conversations",

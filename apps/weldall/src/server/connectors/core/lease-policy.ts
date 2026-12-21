@@ -1,10 +1,31 @@
 import { ConnectorError } from "../errors";
 import type { ConnectorProvider } from "../provider";
-import { fitsLeaseBody, SLOT } from "./lease-calls";
+import { fitsLeaseBody, SLOT, type StoredLeaseCall } from "./lease-calls";
 import { parseCanonicalHttps } from "./transport";
 
+/** What the confirmation page says about a listed call, in Weldall's own words. */
+type LeaseText = {
+  /** What the automation can do, as a short sentence without an object that varies. */
+  action: string;
+  /** One label per `{fixed}` and `{id}` of the address, in order; "" when the page shows it elsewhere. */
+  places?: readonly string[];
+  /** The place that `link` opens and `name` names. */
+  target?: string;
+  link?: (url: string) => string | undefined;
+  /** The provider's address that answers the target's name, and the path to it in the answer. */
+  name?: (url: string) => LeaseNameLookup;
+  /** Labels of known body paths, spelled as `lists` spells them, or of a read's known options. */
+  labels?: Readonly<Record<string, string>>;
+  /** What `*` means. */
+  any?: string;
+};
+export type LeaseNameLookup = { url: string; path: readonly string[] };
+
+/** A read with a sentence of its own. The list only describes: every other GET is allowed as well. */
+export type LeaseRead = LeaseText & Pick<LeaseWrite, "url" | "ids">;
+
 /** One write a provider allows under a lease. */
-export type LeaseWrite = {
+export type LeaseWrite = LeaseText & {
   method: "POST" | "PUT" | "DELETE";
   /** The full address; `{fixed}` is a segment the file fixes, `{id}` one that may contain `*`. */
   url: string;
@@ -21,10 +42,8 @@ export type LeaseWrite = {
   lists?: readonly string[];
   /** A further rule of this entry on a template and on a run's body: why it is refused. */
   check?: (body: Record<string, unknown>) => string | undefined;
-  /** For the confirmation page: who sees the write, what `*` means, a link to the fixed target. */
+  /** For the confirmation page: who sees the write. */
   about: string;
-  any?: string;
-  link?: (url: string) => string | undefined;
 };
 
 type LeaseRules = NonNullable<ConnectorProvider["leases"]>;
@@ -79,7 +98,11 @@ function templateProblem(write: LeaseWrite, template: unknown) {
 }
 
 /** `url` is canonical and without a query, so its segments compare one by one. */
-function fitsWrite(write: LeaseWrite, method: string, url: string) {
+function fitsWrite(
+  write: Pick<LeaseWrite, "url" | "ids"> & { method: string },
+  method: string,
+  url: string,
+) {
   const pattern = write.url.split("/");
   const segments = url.split("/");
   return (
@@ -96,14 +119,40 @@ function fitsWrite(write: LeaseWrite, method: string, url: string) {
   );
 }
 
+/** The parts of the address a person reads, decoded once; one with a `*` stays as it is matched. */
+function placesOf({ url: pattern, places = [], target }: LeaseText & { url: string }, url: string) {
+  const segments = url.split("/");
+  return pattern
+    .split("/")
+    .flatMap((part, index) => (part === "{fixed}" || part === "{id}" ? [segments[index]!] : []))
+    .map((segment, index) => {
+      const text = decodeURIComponent(segment);
+      const label = places[index]!;
+      return { label, value: text.includes("*") ? segment : text, target: label === target };
+    })
+    .filter(({ label }) => label);
+}
+
 /**
  * Lease rules from a provider's list of writes: every GET at its confirmed address, and a write
- * only when it is on the list and its body fits a template the owner confirmed. `readAny` says
- * what `*` stands for in a read, where the provider's addresses give it more than an ID.
+ * only when it is on the list and its body fits a template the owner confirmed. `reads` describes
+ * common reads; `readAny` says what `*` stands for in a read, where the provider's addresses give
+ * it more than an ID.
  */
-export function leaseRules(writes: readonly LeaseWrite[], readAny?: string): LeaseRules {
+export function leaseRules(
+  writes: readonly LeaseWrite[],
+  reads: readonly LeaseRead[] = [],
+  readAny?: string,
+): LeaseRules {
   const find = (method: string, url: string) =>
     writes.find((write) => fitsWrite(write, method, url));
+  const describe = ({
+    method,
+    url,
+  }: StoredLeaseCall): (LeaseRead & Partial<LeaseWrite>) | undefined =>
+    method === "GET"
+      ? reads.find((read) => fitsWrite({ ...read, method }, method, url))
+      : find(method, url);
 
   return {
     prepareCall({ method, url: raw, dailyLimit, bodies }) {
@@ -162,15 +211,20 @@ export function leaseRules(writes: readonly LeaseWrite[], readAny?: string): Lea
     },
 
     describeCall(call) {
-      if (call.method === "GET") return readAny ? { any: readAny } : {};
-      const write = find(call.method, call.url);
-      if (!write) return {};
+      const entry = describe(call);
+      const any = entry?.any ?? (call.method === "GET" ? readAny : undefined);
+      if (!entry) return any ? { any } : {};
       return {
-        about: write.about,
-        any: write.any,
-        link: write.link?.(call.url),
-        lists: write.lists,
+        action: entry.action,
+        about: entry.about,
+        any,
+        link: entry.link?.(call.url),
+        lists: entry.lists,
+        labels: entry.labels,
+        places: placesOf(entry, call.url),
       };
     },
+
+    lookupName: (call) => describe(call)?.name?.(call.url),
   };
 }

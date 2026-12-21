@@ -1,4 +1,4 @@
-import { hasFreePlace, type LeaseWrite } from "../../core/lease-policy";
+import { hasFreePlace, type LeaseRead, type LeaseWrite } from "../../core/lease-policy";
 
 const jira = "https://api.atlassian.com/ex/jira/{fixed}/rest/api";
 const pages = "https://api.atlassian.com/ex/confluence/{fixed}/wiki/api/v2/pages";
@@ -55,7 +55,56 @@ const watchers = "Watchers of the issue are notified.";
 const widens =
   "A computed custom field can widen who sees the issue, for example the organizations a service desk request is shared with.";
 const refused = "A text that mentions someone is refused.";
-const anyIssue = "any issue you can see whose key fits the address";
+const anyIssue = "any issue you can see whose key fits";
+
+/** Text in Jira's document format, down to one paragraph; deeper parts show their raw path. */
+const documentLabels = (path: string, label: string) => ({
+  [path]: label,
+  [`${path}.type`]: `${label}: format`,
+  [`${path}.version`]: `${label}: format version`,
+  [`${path}.content[].type`]: `${label}: block`,
+  [`${path}.content[].content[].type`]: `${label}: part`,
+  [`${path}.content[].content[].text`]: label,
+});
+const issueLabels = {
+  "fields.project.key": "Project",
+  "fields.project.id": "Project ID",
+  "fields.issuetype.name": "Issue type",
+  "fields.issuetype.id": "Issue type ID",
+  "fields.summary": "Title",
+  ...documentLabels("fields.description", "Description"),
+  "fields.assignee.accountId": "Assignee's account ID",
+  "fields.assignee.id": "Assignee's account ID",
+  "fields.reporter.accountId": "Reporter's account ID",
+  "fields.reporter.id": "Reporter's account ID",
+  "fields.security.id": "Security level ID",
+  "fields.security.name": "Security level",
+  "fields.priority.name": "Priority",
+  "fields.parent.key": "Parent issue",
+  "fields.duedate": "Due date",
+  "fields.labels[]": "Label",
+  "transition.id": "Workflow step ID",
+};
+// The site stands under the account: an address at any other site is refused.
+const site = "";
+/** A page has no link: its address names the site by an ID. */
+const page = {
+  target: "Page",
+  // Needs read:page:confluence.
+  name: (url: string) => ({ url, path: ["title"] }),
+};
+const pageLabels = {
+  id: "Page ID",
+  status: "Status",
+  title: "Title",
+  spaceId: "Space ID",
+  parentId: "Parent page ID",
+  ownerId: "Owner's account ID",
+  "body.representation": "Text: format",
+  "body.value": "Text",
+  "version.number": "Version",
+  "version.message": "Version note",
+};
 
 // `update` sets what `fields` sets, the assignee and a comment included, in any spelling of a
 // person: it stays fixed as a whole.
@@ -73,7 +122,10 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
       "update",
     ],
     check: issueCheck,
-    about: `Everyone who can see the project sees the issue, created under your name. Jira tells its watchers and the people the project's notification settings name. ${widens} ${refused}`,
+    action: "Create issues under your name in Jira",
+    places: [site],
+    labels: issueLabels,
+    about: `Everyone who can see the project sees the issue. Jira tells its watchers and the people the project's notification settings name. ${widens} ${refused}`,
   },
   {
     method: "POST",
@@ -82,6 +134,14 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     keys: ["body", "visibility", "properties"],
     fixed: ["visibility"],
     check: noMention,
+    action: "Comment on issues under your name in Jira",
+    places: [site, "Issue"],
+    labels: {
+      ...documentLabels("body", "Text"),
+      "visibility.type": "Visible to (kind)",
+      "visibility.value": "Visible to",
+      "visibility.identifier": "Visible to (ID)",
+    },
     about: `${watchers} On a service desk request the customer sees the comment unless it is marked internal. ${refused}`,
     any: anyIssue,
   },
@@ -92,7 +152,10 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     keys: ["transition", "fields", "update"],
     fixed: ["transition", "fields.assignee", "fields.reporter", "fields.security", "update"],
     check: issueCheck,
-    about: `The issue moves on in its workflow as shown below, under your name. ${watchers} ${widens} ${refused}`,
+    action: "Move issues on in their workflow under your name in Jira",
+    places: [site, "Issue"],
+    labels: issueLabels,
+    about: `The issue takes the workflow step shown here. ${watchers} ${widens} ${refused}`,
     any: anyIssue,
   },
   {
@@ -109,7 +172,10 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
       "update",
     ],
     check: issueCheck,
-    about: `The fields shown below change, under your name. ${watchers} ${widens} ${refused}`,
+    action: "Change issues under your name in Jira",
+    places: [site, "Issue"],
+    labels: issueLabels,
+    about: `The fields shown here change. ${watchers} ${widens} ${refused}`,
     any: anyIssue,
   },
 ];
@@ -124,7 +190,10 @@ export const atlassianLeaseWrites: readonly LeaseWrite[] = [
     keys: ["spaceId", "status", "title", "parentId", "body"],
     fixed: ["spaceId", "parentId", "status"],
     check: storagePage,
-    about: `Everyone who can see the space sees the page, created under your name. ${refused}`,
+    action: "Create pages under your name in Confluence",
+    places: [site],
+    labels: pageLabels,
+    about: `Everyone who can see the space sees the page. ${refused}`,
   },
   {
     method: "PUT",
@@ -133,6 +202,44 @@ export const atlassianLeaseWrites: readonly LeaseWrite[] = [
     // parentId moves the page, ownerId hands it to someone else, status restores a trashed page.
     fixed: ["id", "spaceId", "ownerId", "parentId", "status"],
     check: storagePage,
-    about: `Everyone who can see the page sees the new version, saved under your name. People who watch the page may be told about it. ${refused}`,
+    action: "Change a page under your name in Confluence",
+    places: [site, "Page"],
+    ...page,
+    labels: pageLabels,
+    about: `Everyone who can see the page sees the new version. People who watch the page may be told about it. ${refused}`,
+  },
+];
+
+// Only options Atlassian documents for the address.
+const issueOptions = { fields: "Fields", expand: "Also reads", properties: "Properties" };
+
+/** The common Jira and Confluence reads the confirmation page has a sentence for. */
+export const atlassianLeaseReads: readonly LeaseRead[] = [
+  ...([2, 3] as const).flatMap((version): LeaseRead[] => [
+    {
+      url: `${jira}/${version}/search/jql`,
+      action: "Search the issues you can see in Jira",
+      places: [site],
+      labels: {
+        jql: "Search (JQL)",
+        maxResults: "Issues per page",
+        nextPageToken: "Next page",
+        ...issueOptions,
+      },
+    },
+    {
+      url: `${jira}/${version}/issue/{id}`,
+      ids: issueId,
+      action: "Read issues in Jira",
+      places: [site, "Issue"],
+      labels: issueOptions,
+    },
+  ]),
+  {
+    url: `${pages}/{fixed}`,
+    action: "Read a page in Confluence",
+    places: [site, "Page"],
+    ...page,
+    labels: { "body-format": "Text: format", version: "Version", status: "Status" },
   },
 ];

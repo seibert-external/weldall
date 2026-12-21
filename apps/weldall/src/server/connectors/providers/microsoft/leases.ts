@@ -1,5 +1,5 @@
 import { isPlainAddress } from "../../core/lease-calls";
-import type { LeaseWrite } from "../../core/lease-policy";
+import type { LeaseRead, LeaseWrite } from "../../core/lease-policy";
 
 const graph = "https://graph.microsoft.com/v1.0";
 const recipientLists = ["toRecipients", "ccRecipients", "bccRecipients"];
@@ -117,9 +117,20 @@ const chatLink = (url: string) => {
 const channelLink = (url: string) =>
   `https://teams.microsoft.com/l/channel/${encodeURIComponent(idAt(url, 5))}/channel?groupId=${encodeURIComponent(idAt(url, 3))}`;
 
+const channel = {
+  target: "Channel",
+  link: channelLink,
+  // Needs Channel.ReadBasic.All.
+  name: (url: string) => ({ url: url.replace(/\/messages$/, ""), path: ["displayName"] }),
+};
+// The link names the team; no page row repeats its ID.
+const team = "";
+
 // The page shows an address, not the members of a group or the room it may stand for.
 const behind =
   "An address can stand for a group or a room; this page cannot show who is behind it.";
+
+const messageLabels = { "body.contentType": "Text: format", "body.content": "Text" };
 
 /** In a Graph read a `*` can also select a function, such as search under a drive item. */
 export const microsoftReadAny =
@@ -133,7 +144,18 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     keys: ["message", "saveToSentItems"],
     fixed: ["message.toRecipients", "message.ccRecipients", "message.bccRecipients"],
     check: checkMail,
-    about: `The mail is sent from you to the recipients below; a copy lies in your sent items. ${behind}`,
+    action: "Send mails from you in Outlook",
+    labels: {
+      "message.subject": "Subject",
+      "message.body.contentType": "Text: format",
+      "message.body.content": "Text",
+      "message.importance": "Importance",
+      "message.toRecipients[].emailAddress.address": "To",
+      "message.ccRecipients[].emailAddress.address": "Cc",
+      "message.bccRecipients[].emailAddress.address": "Bcc, hidden from the others",
+      saveToSentItems: "Copy in your sent items",
+    },
+    about: `The mail is sent from you to the recipients shown here; a copy lies in your sent items. ${behind}`,
   },
   {
     method: "POST",
@@ -156,24 +178,137 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     // Graph invites every guest by mail and cannot be told not to, so guests stand in the file.
     fixed: ["attendees"],
     check: checkEvent,
-    about: `The event is created in your calendar; people with access to your calendar may see it. Guests named below are invited by mail at once. ${behind}`,
+    action: "Create events in your Outlook calendar",
+    labels: {
+      subject: "Title",
+      "body.contentType": "Text: format",
+      "body.content": "Text",
+      "start.dateTime": "Starts",
+      "start.timeZone": "Start time zone",
+      "end.dateTime": "Ends",
+      "end.timeZone": "End time zone",
+      "location.displayName": "Place",
+      "attendees[].emailAddress.address": "Guest",
+      "attendees[].type": "Attendance",
+      isAllDay: "All day",
+      showAs: "Shown as",
+      sensitivity: "Sensitivity",
+      isReminderOn: "Reminder",
+      reminderMinutesBeforeStart: "Reminder, minutes before",
+    },
+    about: `The event is created in your calendar; people with access to your calendar may see it. Guests named here are invited by mail at once. ${behind}`,
   },
   {
     method: "POST",
     url: `${graph}/teams/{fixed}/channels/{fixed}/messages`,
     keys: ["body"],
     check: checkTeamsMessage,
+    action: "Post messages under your name in Microsoft Teams",
+    places: [team, "Channel"],
+    ...channel,
+    labels: messageLabels,
     about:
-      "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
-    link: channelLink,
+      "Everyone in the channel sees the message, also who joins later. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
   },
   {
     method: "POST",
     url: `${graph}/chats/{fixed}/messages`,
     keys: ["body"],
     check: checkTeamsMessage,
+    action: "Send messages under your name in a Microsoft Teams chat",
+    places: ["Chat"],
+    target: "Chat",
+    labels: messageLabels,
     about:
       "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
     link: chatLink,
+  },
+];
+
+const list = { $select: "Fields", $expand: "Also reads", $orderby: "Sorted by" };
+const odata = {
+  ...list,
+  $filter: "Filter",
+  $top: "Entries per page",
+  $skip: "Entries skipped",
+  $skiptoken: "Next page",
+};
+// An Exchange ID: longer than any of Graph's words in its place, such as delta.
+const itemId = /^[A-Za-z0-9_=-]{16,}$/;
+
+/**
+ * The common Microsoft 365 reads the confirmation page has a sentence for. An option has a label
+ * only where Microsoft documents it for the address, since Graph ignores one it does not know; a
+ * page size or page token may be ignored without widening the read.
+ */
+export const microsoftLeaseReads: readonly LeaseRead[] = [
+  {
+    url: `${graph}/me/messages`,
+    action: "Read the mails in your Outlook mailbox, deleted ones included",
+    labels: { ...odata, $search: "Search" },
+  },
+  {
+    url: `${graph}/me/messages/{id}`,
+    ids: itemId,
+    action: "Read mails in Outlook, their text included",
+    places: ["Mail"],
+    labels: { $select: "Fields", $expand: "Also reads" },
+  },
+  {
+    url: `${graph}/me/events`,
+    action: "Read the events in your Outlook calendar",
+    labels: odata,
+  },
+  {
+    url: `${graph}/me/calendarView`,
+    action: "Read the events of a time span in your Outlook calendar",
+    labels: {
+      startDateTime: "From",
+      endDateTime: "Until",
+      $select: "Fields",
+      $top: "Entries per page",
+      $skip: "Entries skipped",
+    },
+  },
+  {
+    url: `${graph}/me/events/{id}`,
+    ids: itemId,
+    action: "Read events in your Outlook calendar",
+    places: ["Event"],
+    labels: { $select: "Fields", $expand: "Also reads" },
+  },
+  {
+    url: `${graph}/sites/{fixed}/lists/{fixed}/items`,
+    action: "Read the entries of a SharePoint list",
+    places: ["Site", "List"],
+    labels: {
+      $filter: "Filter",
+      $expand: "Also reads",
+      $top: "Entries per page",
+      $skiptoken: "Next page",
+    },
+  },
+  {
+    url: `${graph}/me/drive/root/children`,
+    action: "List the files and folders at the top of your OneDrive",
+    labels: { ...list, $top: "Entries per page", $skiptoken: "Next page" },
+  },
+  {
+    url: `${graph}/drives/{fixed}/items/{fixed}/children`,
+    action: "List the files in a folder in OneDrive or SharePoint",
+    places: ["Drive ID", "Folder ID"],
+    labels: { ...list, $top: "Entries per page", $skiptoken: "Next page" },
+  },
+  {
+    url: `${graph}/drives/{fixed}/items/{fixed}/content`,
+    action: "Read the content of a file in OneDrive or SharePoint",
+    places: ["Drive ID", "File ID"],
+  },
+  {
+    url: `${graph}/teams/{fixed}/channels/{fixed}/messages`,
+    action: "Read the messages in a Microsoft Teams channel",
+    places: [team, "Channel"],
+    ...channel,
+    labels: { $top: "Messages per page", $expand: "Also reads", $skiptoken: "Next page" },
   },
 ];

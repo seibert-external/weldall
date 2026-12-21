@@ -710,7 +710,9 @@ describe("confirming a connection lease", () => {
                 { message: { toRecipients: [{ emailAddress: { address: "Team@Example.com" } }] } },
               ],
               description: {
-                about: expect.stringMatching(/^The mail is sent from you to the recipients below/),
+                about: expect.stringMatching(
+                  /^The mail is sent from you to the recipients shown here/,
+                ),
               },
             },
           ],
