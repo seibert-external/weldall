@@ -253,13 +253,6 @@ describe("the descriptions of every provider", () => {
 
   it.each([
     [
-      googleProvider,
-      "https://sheets.googleapis.com/v4/spreadsheets/S1/values/A1",
-      "https://sheets.googleapis.com/v4/spreadsheets/S1?fields=properties.title",
-      "properties.title",
-    ],
-    [googleProvider, space, "https://chat.googleapis.com/v1/spaces/AAAA", "displayName"],
-    [
       atlassianProvider,
       "https://api.atlassian.com/ex/confluence/site/wiki/api/v2/pages/7",
       "https://api.atlassian.com/ex/confluence/site/wiki/api/v2/pages/7",

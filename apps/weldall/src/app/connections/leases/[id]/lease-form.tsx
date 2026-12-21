@@ -71,10 +71,7 @@ const labelOf = (labels: Labels, name: string, noun: "Field" | "Option") =>
 const ordered = <T,>(entries: [string, T][], labels: Labels, path = "") => {
   const known = Object.keys(labels ?? {});
   const place = ([name]: [string, T]) => {
-    const at = `${path}${name}`;
-    const index = known.findIndex(
-      (label) => label === at || (/^[.[]/.test(label.slice(at.length)) && label.startsWith(at)),
-    );
+    const index = known.findIndex((label) => label.startsWith(`${path}${name}`));
     return index < 0 ? known.length : index;
   };
   return entries.sort((a, b) => place(a) - place(b));
@@ -169,6 +166,9 @@ function CallItem({ call, name }: { call: Call; name: string | undefined }) {
     const shown = bodyRows(body, call.description ?? {}).length;
     return shown < bodyRows(body, { ...call.description, formatting: undefined }).length;
   });
+  // The provider's answer, quoted but without fixedText: its escapes would break common emoji, the
+  // lookup refuses the other hidden characters, and nothing is enforced by the name.
+  const quotedName = name && JSON.stringify(name);
   const where = (places ?? []).map(({ label, value, target }) => ({
     label,
     value: value.includes("*") ? (
@@ -177,11 +177,10 @@ function CallItem({ call, name }: { call: Call; name: string | undefined }) {
       fixedText(value)
     ) : link ? (
       <Link href={link} isExternalLink>
-        {/* The name is the provider's answer; it may read like anything, so it stays quoted. */}
-        {name ? fixedText(name) : `Open this ${label.toLowerCase()}`}
+        {quotedName ?? `Open this ${label.toLowerCase()}`}
       </Link>
-    ) : name ? (
-      `${fixedText(name)}, ID ${fixedText(value)}`
+    ) : quotedName ? (
+      `${quotedName}, ID ${fixedText(value)}`
     ) : (
       `ID ${fixedText(value)}`
     ),

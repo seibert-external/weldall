@@ -46,7 +46,6 @@ const spreadsheet = {
     path: ["properties", "title"],
   }),
 };
-const eventId = /^[A-Za-z0-9_-]{1,1024}$/;
 const mailId = /^[A-Za-z0-9]{1,64}$/;
 
 /** The Google writes a person can confirm for an automation. */
@@ -89,7 +88,6 @@ export const googleLeaseWrites: readonly LeaseWrite[] = [
       "data[].values": "Values",
       "data[].values[]": "Value",
       "data[].values[][]": "Value",
-      valueInputOption: "Entered as",
     },
     formatting: { valueInputOption: ["RAW"] },
   },
@@ -139,7 +137,7 @@ export const googleLeaseWrites: readonly LeaseWrite[] = [
   {
     method: "DELETE",
     url: "https://www.googleapis.com/calendar/v3/calendars/{fixed}/events/{id}",
-    ids: eventId,
+    ids: /^[A-Za-z0-9_-]{1,1024}$/,
     keys: [],
     action: "Delete events in Google Calendar",
     about:
@@ -220,14 +218,6 @@ export const googleLeaseReads: readonly LeaseRead[] = [
       maxResults: "Events per page",
       ...paging,
     },
-  },
-  {
-    url: "https://www.googleapis.com/calendar/v3/calendars/{fixed}/events/{id}",
-    ids: eventId,
-    action: "Read events in Google Calendar",
-    places: ["Calendar", "Event"],
-    any: "any event in this calendar",
-    labels: { timeZone: "Time zone", fields: "Fields" },
   },
   {
     url: "https://www.googleapis.com/drive/v3/files",

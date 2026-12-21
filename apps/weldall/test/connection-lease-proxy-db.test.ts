@@ -1088,6 +1088,27 @@ describe("Google writes", () => {
       }
     });
 
+    it("are asked once per target and for ten targets at most, in the order of the calls", async () => {
+      fetcher.mockImplementation(async () => Response.json({ properties: { title: "Liste" } }));
+      const cell = (n: number, range: string) =>
+        `https://sheets.googleapis.com/v4/spreadsheets/S${n}/values/${range}`;
+      const urls = [
+        ...Array.from({ length: 11 }, (_, n) => cell(n, "A1")),
+        // A target already asked for gets its name also after the tenth.
+        cell(0, "B1"),
+      ];
+      const id = await pendingLease({
+        calls: urls.map((url) => ({ method: "GET", url, dailyLimit: 1, queries: [{}] })),
+      });
+      expect(Object.keys((await names(id)).body.names)).toEqual([...urls.slice(0, 10), urls[11]]);
+      expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(
+        Array.from(
+          { length: 10 },
+          (_, n) => `https://sheets.googleapis.com/v4/spreadsheets/S${n}?fields=properties.title`,
+        ),
+      );
+    });
+
     it("are looked up for the owner of a pending request only", async () => {
       const id = await pendingLease();
       expect((await names(id, `${prefix}-someone-else`)).status).toBe(404);

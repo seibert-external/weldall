@@ -277,14 +277,6 @@ export const microsoftLeaseReads: readonly LeaseRead[] = [
     },
   },
   {
-    url: `${graph}/me/events/{id}`,
-    ids: itemId,
-    action: "Read events in your Outlook calendar",
-    places: ["Event"],
-    any: "any event in your calendars",
-    labels: { $select: "Fields", $expand: "Also reads" },
-  },
-  {
     url: `${graph}/sites/{fixed}/lists/{fixed}/items`,
     action: "Read the entries of a SharePoint list",
     places: ["Site", "List"],
@@ -294,11 +286,6 @@ export const microsoftLeaseReads: readonly LeaseRead[] = [
       $top: "Entries per page",
       $skiptoken: "Next page",
     },
-  },
-  {
-    url: `${graph}/me/drive/root/children`,
-    action: "List the files and folders at the top of your OneDrive",
-    labels: { ...list, $top: "Entries per page", $skiptoken: "Next page" },
   },
   {
     url: `${graph}/drives/{fixed}/items/{fixed}/children`,

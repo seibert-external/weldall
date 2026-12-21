@@ -57,14 +57,10 @@ const widens =
 const refused = "A text that mentions someone is refused.";
 const anyIssue = "any issue you can see";
 
-/** Text in Jira's document format, down to one paragraph; deeper parts show their raw path. */
+/** Text in Jira's document format; its other parts show their raw path. */
 const documentLabels = (path: string, label: string) => ({
   [path]: label,
   [`${path}.content[].content[].text`]: label,
-  [`${path}.type`]: `${label}: format`,
-  [`${path}.version`]: `${label}: format version`,
-  [`${path}.content[].type`]: `${label}: block`,
-  [`${path}.content[].content[].type`]: `${label}: part`,
 });
 /** A document of paragraphs of plain text. */
 const documentFormatting = (path: string) => ({
@@ -107,7 +103,6 @@ const pageLabels = {
   id: "Page ID",
   title: "Title",
   "body.value": "Text",
-  "body.representation": "Text: format",
   status: "Status",
   ownerId: "Owner's account ID",
   "version.number": "Version",

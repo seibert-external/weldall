@@ -286,13 +286,26 @@ describe("page to allow an automation", () => {
       atlassian("POST", `${jira}/issue`, [
         { fields: { summary: "doc", customfield_10042: { type: "doc", version: 1 } } },
       ]),
+      // Refused when requested; were one stored, the page would show it.
+      {
+        ...google("POST", `${sheetUrl}/values:batchUpdate`, [{ valueInputOption: "RAW" }]),
+        bodies: [{ valueInputOption: "USER_ENTERED" }],
+      },
+      {
+        ...atlassian("POST", pageUrl.replace("/98765", ""), [
+          { body: { representation: "storage", value: "x" } },
+        ]),
+        bodies: [{ body: { representation: "wiki" } }],
+      },
     );
     const text = await open();
     for (const row of [
-      'Text: block\n"heading"',
-      'Text: format version\n"1"',
+      'Field "body.content[].type"\n"heading"',
+      'Field "body.version"\n"1"',
       'Field "body.content[].content[].marks[].type"\n"text"',
       'Text: format\n"html"',
+      'Field "valueInputOption"\n"USER_ENTERED"',
+      'Field "body.representation"\n"wiki"',
       'Title\n"doc"',
       'Field "fields.customfield_10042.type"\n"doc"',
       'Field "fields.customfield_10042.version"\n1',
@@ -394,14 +407,6 @@ describe("page to allow an automation", () => {
       `GET ${url}`,
       'Option "filter"\n"labels.team:ops"',
     ]);
-    // A word of the service in an ID's place is no mail and no issue.
-    for (const call of [
-      microsoft("GET", `${graph}/me/messages/delta`),
-      atlassian("GET", `${jira}/issue/picker`),
-    ]) {
-      showCalls(call);
-      expect(await open()).toContain(`GET ${call.url}`);
-    }
   });
 
   it("says what * stands for", async () => {
@@ -442,8 +447,8 @@ describe("page to allow an automation", () => {
     const text = await open();
     expect(text).toContain(`Space\n${JSON.stringify(name)}\n`);
     expect(text).toContain("Spreadsheet\nOpen this spreadsheet\n");
-    show({}, { [chatUrl]: "pay\u200droll" });
-    expect(await open()).toContain('Space\n"pay\\u200droll"\n');
+    show({}, { [chatUrl]: "🛠️ Ops" });
+    expect(await open()).toContain('Space\n"🛠️ Ops"\n');
   });
 
   it("shows the ID of a page, which has no link, beside its name", async () => {

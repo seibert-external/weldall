@@ -305,27 +305,32 @@ export async function getLeaseNames({
   await Promise.all(
     rows.map(async ({ connection, connectionId, calls }) => {
       const { leases } = getConnectorProvider(connection.connector.providerType);
-      const lookups = new Map<string, { path: readonly string[]; urls: string[] }>();
+      // By lookup address. One after the other, so that only the first can meet a token refresh; at
+      // most ten, since they count toward the connection's requests per minute.
+      const found = new Map<string, string | undefined>();
       for (const call of calls as StoredLeaseCall[]) {
         const lookup = leases?.lookupName(call);
         if (!lookup) continue;
-        const known = lookups.get(lookup.url);
-        if (known) known.urls.push(call.url);
-        else lookups.set(lookup.url, { path: lookup.path, urls: [call.url] });
-      }
-      // One after the other, so that only the first can meet a token refresh. At most ten: they
-      // count toward the connection's requests per minute.
-      for (const [url, { path, urls }] of [...lookups].slice(0, 10)) {
-        const name = await lookUpName({
-          actor,
-          connectorKey: connection.connector.key,
-          path,
-          request: new Request(request.url, {
-            headers: { "x-weldall-connection": connectionId, "x-weldall-upstream-url": url },
-            signal,
-          }),
-        });
-        if (name) for (const address of urls) names[address] = name;
+        if (!found.has(lookup.url)) {
+          if (found.size === 10) continue;
+          found.set(
+            lookup.url,
+            await lookUpName({
+              actor,
+              connectorKey: connection.connector.key,
+              path: lookup.path,
+              request: new Request(request.url, {
+                headers: {
+                  "x-weldall-connection": connectionId,
+                  "x-weldall-upstream-url": lookup.url,
+                },
+                signal,
+              }),
+            }),
+          );
+        }
+        const name = found.get(lookup.url);
+        if (name) names[call.url] = name;
       }
     }),
   );
