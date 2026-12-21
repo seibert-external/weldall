@@ -30,6 +30,7 @@ import {
 import {
   deleteConnectorConfiguration,
   runConnectorTransaction,
+  saveConnectorSecrets,
 } from "../src/server/connectors/configuration";
 import { deleteConnectionState } from "../src/server/connectors/core/deletion";
 import { WELDALL_ISSUER, WELDALL_RESOURCE } from "../src/server/oauth/constants";
@@ -751,6 +752,86 @@ describe("IaC database transaction contracts", () => {
     const first = await versions();
     await applyManifest(manifest, iacActor);
     expect(await versions()).toEqual(first);
+  });
+
+  it("binds a Google client secret to its redirect URI and allowed email domains", async () => {
+    const iacActor = await applyRunner(`${prefix}-relay`);
+    const key = `${prefix}-relay`;
+    const relayed = {
+      key,
+      name: "Google",
+      type: "google",
+      enabled: false,
+      envelopeProvider: "LOCAL_ENV",
+      requiredScopes: [],
+      provider: {
+        clientId: "test.apps.googleusercontent.com",
+        allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+        defaultScopes: [],
+        redirectUri: "https://relay.example.com/oauth/google/callback",
+        allowedEmailDomains: ["acme.com", "acme.org"],
+      },
+    };
+    const workspaceId = randomUUID();
+    const desired = (connector: object) =>
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace: { id: workspaceId, name: key, issuer: "https://weldall.example.com" },
+        connectors: { google: connector },
+      });
+    const apply = (connector: object) => applyManifest(desired(connector), iacActor);
+    const stored = () => db.connector.findUniqueOrThrow({ where: { key } });
+    const changes = [
+      { ...relayed.provider, allowedEmailDomains: ["acme.com"] },
+      { ...relayed.provider, redirectUri: "https://other.example.com/callback" },
+    ];
+    await apply(relayed);
+    const created = await stored();
+    await saveConnectorSecrets({
+      id: created.id,
+      secrets: { clientSecret: "test-secret" },
+      expectedVersion: created.version,
+      actor: { id: "admin", requestId: randomUUID() },
+    });
+    const enabled = { ...relayed, enabled: true };
+
+    // Enabling and reordering the domains leave the secret in place.
+    await apply({
+      ...enabled,
+      provider: { ...relayed.provider, allowedEmailDomains: ["acme.org", "acme.com"] },
+    });
+    expect((await stored()).encryptedProviderSecrets).not.toBeNull();
+
+    for (const provider of changes)
+      await expect(apply({ ...enabled, provider })).rejects.toMatchObject({
+        code: "missing_secret",
+      });
+    const owner = await db.user.create({
+      data: {
+        id: `${prefix}-relay-owner`,
+        name: "Relay owner",
+        email: `${runId}-relay-owner@example.com`,
+        emailVerified: true,
+      },
+    });
+    const connection = await db.connection.create({
+      data: {
+        ownerId: owner.id,
+        connectorId: created.id,
+        name: "relay",
+        accountId: "relay",
+        accountName: "relay@acme.com",
+        providerSelection: {},
+        providerGrant: {},
+      },
+    });
+    for (const provider of changes)
+      expect((await planIac(desired({ ...relayed, provider }))).blockers).toEqual([
+        expect.objectContaining({ code: "CLIENT_IN_USE" }),
+      ]);
+    await db.connection.delete({ where: { id: connection.id } });
+    await apply({ ...relayed, provider: changes[0] });
+    expect((await stored()).encryptedProviderSecrets).toBeNull();
   });
 
   it("writes connector lease columns and deletes leases with their connection or connector", async () => {
