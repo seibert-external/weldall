@@ -84,12 +84,12 @@ export const googleLeaseWrites: readonly LeaseWrite[] = [
     places: ["Spreadsheet"],
     ...spreadsheet,
     labels: {
-      valueInputOption: "Entered as",
       "data[].range": "Cells",
       "data[].majorDimension": "Filled by",
       "data[].values": "Values",
       "data[].values[]": "Value",
       "data[].values[][]": "Value",
+      valueInputOption: "Entered as",
     },
   },
   {

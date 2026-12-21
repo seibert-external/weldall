@@ -124,7 +124,7 @@ describe("page to allow an automation", () => {
     inOrder(await read(), [
       "Allow this automation to use your Google account?",
       '"Stand aus der Testtabelle in den Chat"',
-      "Account\nanna@example.com\nConnector\nGoogle\nConnection\nmy-google\n",
+      "Account\nanna@example.com\nConnection\nmy-google\n",
       "It will be able to:",
       'Read cells in Google Sheets\nSpreadsheet\n"Testtabelle"\nCells\n"Daten!A2:B4"\nNo filter or other option\nUp to 100 a day',
       'Post messages under your name in Google Chat\nSpace\n"Automation test"\nText\nany value, written at each run\nEveryone in this Chat space sees the message.',
@@ -191,6 +191,28 @@ describe("page to allow an automation", () => {
       expect(text).toContain(`\n${row}`);
   });
 
+  it("puts recipients first, however the database ordered the keys", async () => {
+    showCalls(
+      microsoft("POST", `${graph}/me/sendMail`, [
+        {
+          message: {
+            body: { content: "Fertig", contentType: "Text" },
+            subject: "Stand",
+            ccRecipients: [{ emailAddress: { address: "copy@example.com" } }],
+            toRecipients: [{ emailAddress: { address: "team@example.com" } }],
+          },
+        },
+      ]),
+    );
+    inOrder(await open(), [
+      "\nTo\n",
+      "\nCc\n",
+      "\nSubject\n",
+      '\nText\n"Fertig"',
+      "\nText: format\n",
+    ]);
+  });
+
   it("shows a field without a label by its path, whatever its value", async () => {
     showCalls(
       atlassian("POST", `${jira}/issue`, [
@@ -251,8 +273,8 @@ describe("page to allow an automation", () => {
     inOrder(text, [
       "Read the mails in your Outlook mailbox, deleted ones included",
       "\nEither\nNo filter or other option\nor\n",
-      'Entries per page\n"50"\n',
       "Filter\nany value or none, chosen at each run\n",
+      'Entries per page\n"50"\n',
       'Option "x"\n"1; $select = subject"\n',
     ]);
     showCalls(microsoft("GET", url, [{ $top: "50" }]));
@@ -277,8 +299,8 @@ describe("page to allow an automation", () => {
     );
     inOrder(await open(), [
       '\nEither\nText\n"any value, written at each run"\nor\nText\nany value, written at each run\n',
-      'Entered as\n"RAW"\nCells 1\n"Daten!A1"\nValues 1\nany number of rows with any values, written at each run\n',
-      'Cells 2\n"Daten!C1"\nValue 2.1\n"a"\nValue 2.2\nany value, written at each run\n',
+      'Cells 1\n"Daten!A1"\nValues 1\nany number of rows with any values, written at each run\n',
+      'Cells 2\n"Daten!C1"\nValue 2.1\n"a"\nValue 2.2\nany value, written at each run\nEntered as\n"RAW"\n',
     ]);
   });
 
@@ -379,7 +401,7 @@ describe("page to allow an automation", () => {
       'Search (JQL)\n"project = OPS"\n',
       "Google\nAccount\nanna@example.com",
       "Post messages under your name in Google Chat",
-      "Allow covers all 2 connections together: 1 read and 1 write. Cancel allows none of them.",
+      "Allow covers all connections above together: 1 read and 1 write. Cancel allows none of them.",
       "It can use these connections for nothing else.",
       "Cancel",
     ]);

@@ -130,7 +130,7 @@ const team = "";
 const behind =
   "An address can stand for a group or a room; this page cannot show who is behind it.";
 
-const messageLabels = { "body.contentType": "Text: format", "body.content": "Text" };
+const messageLabels = { "body.content": "Text", "body.contentType": "Text: format" };
 
 /** In a Graph read a `*` can also select a function, such as search under a drive item. */
 export const microsoftReadAny =
@@ -146,13 +146,13 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     check: checkMail,
     action: "Send mails from you in Outlook",
     labels: {
-      "message.subject": "Subject",
-      "message.body.contentType": "Text: format",
-      "message.body.content": "Text",
-      "message.importance": "Importance",
       "message.toRecipients[].emailAddress.address": "To",
       "message.ccRecipients[].emailAddress.address": "Cc",
       "message.bccRecipients[].emailAddress.address": "Bcc, hidden from the others",
+      "message.subject": "Subject",
+      "message.body.content": "Text",
+      "message.body.contentType": "Text: format",
+      "message.importance": "Importance",
       saveToSentItems: "Copy in your sent items",
     },
     about: `The mail is sent from you to the recipients shown here; a copy lies in your sent items. ${behind}`,
@@ -181,8 +181,8 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     action: "Create events in your Outlook calendar",
     labels: {
       subject: "Title",
-      "body.contentType": "Text: format",
       "body.content": "Text",
+      "body.contentType": "Text: format",
       "start.dateTime": "Starts",
       "start.timeZone": "Start time zone",
       "end.dateTime": "Ends",
@@ -227,8 +227,8 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
 
 const list = { $select: "Fields", $expand: "Also reads", $orderby: "Sorted by" };
 const odata = {
-  ...list,
   $filter: "Filter",
+  ...list,
   $top: "Entries per page",
   $skip: "Entries skipped",
   $skiptoken: "Next page",
@@ -245,7 +245,7 @@ export const microsoftLeaseReads: readonly LeaseRead[] = [
   {
     url: `${graph}/me/messages`,
     action: "Read the mails in your Outlook mailbox, deleted ones included",
-    labels: { ...odata, $search: "Search" },
+    labels: { $search: "Search", ...odata },
   },
   {
     url: `${graph}/me/messages/{id}`,

@@ -66,6 +66,19 @@ type Row = { label: string; value: ReactNode };
 const labelOf = (labels: Labels, name: string, noun: "Field" | "Option") =>
   labels && Object.hasOwn(labels, name) ? labels[name]! : `${noun} ${fixedText(name)}`;
 
+/** The entries in the order of the labels, those without one last: the database keeps no order. */
+const ordered = <T,>(entries: [string, T][], labels: Labels, path = "") => {
+  const known = Object.keys(labels ?? {});
+  const place = ([name]: [string, T]) => {
+    const at = `${path}${name}`;
+    const index = known.findIndex(
+      (label) => label === at || (/^[.[]/.test(label.slice(at.length)) && label.startsWith(at)),
+    );
+    return index < 0 ? known.length : index;
+  };
+  return entries.sort((a, b) => place(a) - place(b));
+};
+
 /** A value set at each run: unquoted, so that fixed text of the same words cannot pass for it. */
 const Varies = ({ children }: { children: ReactNode }) => (
   <Text color="accent" weight="semibold">
@@ -94,7 +107,7 @@ function bodyRows(
             value.length > 1 ? `${number && `${number}.`}${index + 1}` : number,
           ),
         )
-      : Object.entries(value).flatMap(([key, item]) => {
+      : ordered(Object.entries(value), labels, path && `${path}.`).flatMap(([key, item]) => {
           const name = /^[\w-]+$/.test(key) ? key : fixedText(key);
           return bodyRows(item, { lists, labels }, path ? `${path}.${name}` : name, number);
         });
@@ -117,7 +130,7 @@ function bodyRows(
 }
 
 const queryRows = (query: NonNullable<Call["queries"]>[number], labels: Labels): Row[] =>
-  Object.entries(query).map(([name, value]) => ({
+  ordered(Object.entries(query), labels).map(([name, value]) => ({
     label: labelOf(labels, name, "Option"),
     value:
       value === null ? <Varies>any value or none, chosen at each run</Varies> : fixedText(value),
@@ -125,7 +138,7 @@ const queryRows = (query: NonNullable<Call["queries"]>[number], labels: Labels):
 
 function Rows({ rows }: { rows: Row[] }) {
   return (
-    <MetadataList label={{ position: "start", width: "minmax(0, 10rem)" }}>
+    <MetadataList label={{ position: "start", width: "min(10rem, 32%)" }}>
       {rows.map(({ label, value }, index) => (
         <MetadataListItem key={index} label={label} className="wrap-anywhere">
           <span className="whitespace-pre-wrap wrap-anywhere">{value}</span>
@@ -325,7 +338,6 @@ export function LeaseForm({ id }: { id: string }) {
             <Rows
               rows={[
                 { label: "Account", value: part.account },
-                { label: "Connector", value: part.connector },
                 { label: "Connection", value: part.connection },
                 ...part.details,
               ]}
@@ -343,7 +355,7 @@ export function LeaseForm({ id }: { id: string }) {
         {/* Weldall's own count, where the person decides. */}
         {group && (
           <Text as="p">
-            Allow covers all {lease.parts.length} connections together: {count(reads, "read")} and{" "}
+            Allow covers all connections above together: {count(reads, "read")} and{" "}
             {count(calls.length - reads, "write")}. Cancel allows none of them.
           </Text>
         )}

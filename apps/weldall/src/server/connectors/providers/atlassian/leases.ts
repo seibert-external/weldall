@@ -60,11 +60,11 @@ const anyIssue = "any issue you can see whose key fits";
 /** Text in Jira's document format, down to one paragraph; deeper parts show their raw path. */
 const documentLabels = (path: string, label: string) => ({
   [path]: label,
+  [`${path}.content[].content[].text`]: label,
   [`${path}.type`]: `${label}: format`,
   [`${path}.version`]: `${label}: format version`,
   [`${path}.content[].type`]: `${label}: block`,
   [`${path}.content[].content[].type`]: `${label}: part`,
-  [`${path}.content[].content[].text`]: label,
 });
 const issueLabels = {
   "fields.project.key": "Project",
@@ -94,14 +94,14 @@ const page = {
   name: (url: string) => ({ url, path: ["title"] }),
 };
 const pageLabels = {
-  id: "Page ID",
-  status: "Status",
-  title: "Title",
   spaceId: "Space ID",
   parentId: "Parent page ID",
-  ownerId: "Owner's account ID",
-  "body.representation": "Text: format",
+  id: "Page ID",
+  title: "Title",
   "body.value": "Text",
+  "body.representation": "Text: format",
+  status: "Status",
+  ownerId: "Owner's account ID",
   "version.number": "Version",
   "version.message": "Version note",
 };
