@@ -30,10 +30,7 @@ export const atlassianProvider = {
   sites: true,
   parseConfiguration: (value) => atlassianConfigSchema.parse(value),
   parseSecrets: (value) => atlassianSecretsSchema.parse(value),
-  getConfigurationIdentity(value) {
-    const policy = atlassianConfigSchema.parse(value);
-    return JSON.stringify([relayIdentity(policy), policy.allowedCloudIds ?? []]);
-  },
+  getConfigurationIdentity: (value) => relayIdentity(atlassianConfigSchema.parse(value)),
   describeSetup({ config, previousSelection }) {
     const policy = atlassianConfigSchema.parse(config);
     return {

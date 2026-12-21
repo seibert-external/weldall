@@ -834,7 +834,7 @@ describe("IaC database transaction contracts", () => {
     expect((await stored()).encryptedProviderSecrets).toBeNull();
   });
 
-  it("binds an Atlassian client secret to its redirect URI, email domains and sites", async () => {
+  it("binds an Atlassian client secret to its redirect URI and allowed email domains", async () => {
     const iacActor = await applyRunner(`${prefix}-atlassian-relay`);
     const key = `${prefix}-atlassian-relay`;
     const provider = {
@@ -879,12 +879,12 @@ describe("IaC database transaction contracts", () => {
     };
     await apply({});
     await saveSecret();
-    await apply({ allowedEmailDomains: ["acme.org", "acme.com"] });
+    // Reordering the domains and changing the sites leave the secret in place.
+    await apply({ allowedEmailDomains: ["acme.org", "acme.com"], allowedCloudIds: undefined });
     expect((await stored()).encryptedProviderSecrets).not.toBeNull();
     for (const changes of [
       { allowedEmailDomains: ["acme.com"] },
       { redirectUri: "https://other.example.com/callback" },
-      { allowedCloudIds: undefined },
     ]) {
       await apply(changes);
       expect((await stored()).encryptedProviderSecrets).toBeNull();
