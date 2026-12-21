@@ -1,3 +1,4 @@
+import { decryptProviderToken } from "./credentials";
 import { EntraIdAdapter } from "./entra-id";
 import { ManagementApiV1Adapter } from "./management-api-v1";
 import type {
@@ -50,4 +51,11 @@ export function adapterConfigFor(
       token,
     };
   throw new Error("unsupported_adapter");
+}
+
+/** The adapter for a stored provider row, with its credential decrypted. */
+export function adapterForStoredProvider(
+  provider: Parameters<typeof adapterConfigFor>[0] & Parameters<typeof decryptProviderToken>[0],
+): GroupProviderAdapter {
+  return createGroupProviderAdapter(adapterConfigFor(provider, decryptProviderToken(provider)));
 }

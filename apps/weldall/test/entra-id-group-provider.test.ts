@@ -172,6 +172,22 @@ describe("entra-id group provider adapter", () => {
     ]);
   });
 
+  it("lists the first groups without a search text and without an advanced query", async () => {
+    const { adapter } = fakeGraph((url, init) => {
+      expect(url.pathname).toBe("/v1.0/groups");
+      expect(url.searchParams.has("$search")).toBe(false);
+      expect(url.searchParams.get("$top")).toBe("2");
+      expect(url.searchParams.get("$select")).toBe("id,displayName,description");
+      expect(new Headers(init.headers).has("consistencylevel")).toBe(false);
+      return json({ value: [{ id: finance, displayName: "Finance" }, { id: nested }] });
+    });
+
+    await expect(adapter.searchGroups("", 2)).resolves.toEqual([
+      { id: finance, name: "Finance" },
+      { id: nested, name: nested },
+    ]);
+  });
+
   it("fails closed on token errors, redirects and foreign next links", async () => {
     const tokenFailure = new EntraIdAdapter(
       { tenantId, clientId, clientSecret: "wrong" },

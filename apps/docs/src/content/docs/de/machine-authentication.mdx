@@ -143,11 +143,13 @@ service_account_impersonation_url:
   `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${process.env.SERVICE_ACCOUNT_EMAIL!}:generateAccessToken`,
 ```
 
-## Aktuelle Benutzer-Scopes prüfen
+## Prüfen, welche Scopes Weldall einer Person gewähren würde
 
-Ein Backend, das eine langlebige lokale Berechtigung erneut prüfen muss, kann für die Weldall API den Machine-only-Scope `weldall:subject-scopes-check` anfordern. Dafür werden dem Machine Client dieser System-Scope und die eigene Ressource des Backends zugewiesen. Weldall erlaubt nur Abfragen für Scopes, die mindestens einer freigegebenen Ressource des Machine Clients zugeordnet sind.
+Eine Person besitzt keine Scopes. Weldall berechtigt eine Person, sich einen ID-JAG ausstellen zu lassen, aus dem eine Ressource ein Access Token erzeugt, dessen Payload die Scopes enthält. Sobald einem Backend ein solches verifiziertes Access Token vorliegt, sollte es sich auf die Scopes in diesem Token stützen. `check-scopes` ist für Situationen ohne Token gedacht, etwa um eine langlebige lokale Berechtigung oder eine Browser-Sitzung beim Identity Provider des Unternehmens erneut zu prüfen: Die Schnittstelle beantwortet, welche der angefragten Scopes Weldall der Person derzeit in einem Token gewähren würde.
 
-Als Benutzerkennung wird ausschließlich der opake `sub` aus einem zuvor verifizierten Weldall-Benutzertoken verwendet, niemals eine E-Mail-Adresse:
+Das Backend fordert dafür für die Weldall API den Machine-only-Scope `weldall:subject-scopes-check` an. Dem Machine Client werden dieser System-Scope und die eigene Ressource des Backends zugewiesen. Weldall erlaubt nur Abfragen für Scopes, die mindestens einer freigegebenen Ressource des Machine Clients zugeordnet sind.
+
+Die Person wird mit genau einem von zwei Feldern benannt. Bevorzugt wird `subject`, der opake `sub` aus einem zuvor verifizierten Weldall-Benutzertoken, sofern das Backend einen hat:
 
 ```ts
 import { createDpopProof, requestMachineToken } from "@weldall/sdk";
@@ -179,7 +181,94 @@ const response = await fetch(endpoint, {
 });
 ```
 
-Eine erfolgreiche Antwort enthält sortierte Arrays `granted` und `missing` sowie `evaluatedAt`. Die Antwort ist mit `no-store` markiert; der Aufrufer kann selbst kurzzeitig cachen. Wenn ein relevanter Gruppen-Provider nicht ausgewertet werden kann, liefert Weldall `503 temporarily_unavailable`, statt einen Scope fälschlich als sicher fehlend zu melden.
+Ein `subject`, das keinen Weldall-Benutzer bezeichnet oder einen Benutzer, dessen E-Mail-Adresse Weldall nicht verifiziert hat, liefert `404 not_found`.
+
+Ein Backend ohne Weldall-Benutzertoken sendet stattdessen `email`: eine Adresse, die es selbst verifiziert hat, etwa über eine Anmeldung beim selben Identity Provider des Unternehmens, den auch Weldall nutzt.
+
+```ts
+body: JSON.stringify({ email: "alice@example.com", scopes: ["randomapp:mint-key"] }),
+```
+
+Weldall entfernt Leerzeichen am Rand und schreibt die Adresse klein, genau wie bei Scope-Zuweisungen. Eine E-Mail-Adresse braucht keinen Weldall-Benutzer: Weldall wertet die E-Mail-Zuweisungen und die Gruppenmitgliedschaften im Verzeichnis für die Person aus, die diese Adresse jetzt nutzt. Eine überall unbekannte Adresse ist zu keinem der Scopes berechtigt und erhält `200` mit allen Scopes in `missing`. Wer beide Felder oder keines sendet, erhält `400 invalid_request`.
+
+Eine erfolgreiche Antwort enthält sortierte Arrays `granted` und `missing` sowie `evaluatedAt`. Die Antwort ist mit `no-store` markiert; der Aufrufer kann selbst kurzzeitig cachen. Wenn ein relevanter Gruppen-Provider nicht ausgewertet werden kann, liefert Weldall `503 temporarily_unavailable` mit `retry-after: 30`, statt einen Scope fälschlich als sicher fehlend zu melden.
+
+## Gruppenmitgliedschaft prüfen und Gruppen auflisten
+
+Eine Ressource, die Inhalte mit Verzeichnisgruppen teilt, etwa mit einer Entra-ID-Gruppe „Vertrieb“, braucht dafür keinen Scope pro Gruppe. Zwei Machine-only-Schnittstellen erlauben einem vertrauenswürdigen Backend, Gruppen in einem Teilen-Dialog anzubieten und später über den Zugriff zu entscheiden. Wie `check-scopes` sind sie für Situationen ohne verifiziertes Access Token gedacht. Gruppen werden über `providerKey`, den Schlüssel des Gruppen-Providers wie in IaC `groupAssignments.provider`, und `groupId`, die Gruppen-ID beim Provider, benannt. Speichert beide und übergebt `groupId` genau so, wie `list-groups` sie liefert: Weldall vergleicht Gruppen-IDs exakt.
+
+Die System-Scopes werden dem Machine Client des Backends zugewiesen und wie oben `weldall:subject-scopes-check` angefordert:
+
+| Endpunkt                                                             | Scope                  |
+| -------------------------------------------------------------------- | ---------------------- |
+| `GET https://weldall.example.com/api/directory/v1/list-groups`       | `weldall:groups-list`  |
+| `POST https://weldall.example.com/api/authorization/v1/check-groups` | `weldall:groups-check` |
+
+Beide Endpunkte stehen auch in den Metadaten des Authorization Servers, als `weldall_group_list` und `weldall_group_check`.
+
+### Gruppen auflisten und suchen
+
+`list-groups` akzeptiert genau eine dieser Abfrageformen:
+
+- Ohne `q` listet die Schnittstelle die ersten Gruppen jedes aktivierten Gruppen-Providers. Mit `q=<Text>` (2 bis 100 Zeichen) durchsucht sie stattdessen die Gruppennamen. Beide Formen akzeptieren `limit=<1..50>` (Standard 20) pro Provider und `providerKey=<Schlüssel>`, um nur einen Provider zu fragen.
+- `ids=<providerKey>:<groupId>`, 1- bis 50-mal wiederholt, löst die Namen gespeicherter Gruppenverweise auf. Gruppen, die der Provider nicht mehr kennt, fehlen in der Antwort.
+
+```http
+GET /api/directory/v1/list-groups?q=ver&limit=5 HTTP/1.1
+Host: weldall.example.com
+Authorization: DPoP <machine token>
+DPoP: <proof>
+```
+
+```json
+{
+  "groups": [
+    {
+      "providerKey": "entra",
+      "groupId": "2f6c1c1e-8a4b-4d0e-9f3a-5b7d2e9c4a10",
+      "name": "Vertrieb",
+      "description": "Vertriebsteam"
+    }
+  ],
+  "unavailableProviders": [{ "providerKey": "ldap" }]
+}
+```
+
+Die Ergebnisse sind nach Provider-Schlüssel sortiert, danach in der Reihenfolge des Providers. Ein ausgefallener Provider erscheint in `unavailableProviders`, die übrigen antworten trotzdem; fallen alle abgefragten Provider aus, liefert Weldall `503 temporarily_unavailable` mit `retry-after: 30`. Ein unbekannter oder deaktivierter `providerKey` liefert `400 invalid_request` „unknown group provider“.
+
+### Gruppenmitgliedschaft prüfen
+
+`check-groups` beantwortet, ob eine Person Mitglied der angegebenen Gruppen ist. Die Person wird mit genau einem von `subject` oder `email` benannt, nach denselben Regeln wie bei `check-scopes`: Ein `subject` wird zur verifizierten Weldall-E-Mail-Adresse des Benutzers aufgelöst, eine `email` hat das Backend selbst verifiziert, und sie braucht keinen Weldall-Benutzer. Gesendet werden 1 bis 100 eindeutige Gruppen:
+
+```http
+POST /api/authorization/v1/check-groups HTTP/1.1
+Host: weldall.example.com
+Authorization: DPoP <machine token>
+DPoP: <proof>
+Content-Type: application/json
+
+{
+  "email": "alice@example.com",
+  "groups": [
+    { "providerKey": "entra", "groupId": "2f6c1c1e-8a4b-4d0e-9f3a-5b7d2e9c4a10" },
+    { "providerKey": "entra", "groupId": "7d0b5a7e-3c1f-4b8a-a2e6-0c9d4f1b3e55" }
+  ]
+}
+```
+
+```json
+{
+  "member": [{ "providerKey": "entra", "groupId": "2f6c1c1e-8a4b-4d0e-9f3a-5b7d2e9c4a10" }],
+  "notMember": [{ "providerKey": "entra", "groupId": "7d0b5a7e-3c1f-4b8a-a2e6-0c9d4f1b3e55" }],
+  "evaluatedAt": "2026-12-21T10:15:00.000Z"
+}
+```
+
+Jede angefragte Gruppe steht in genau einem der beiden Arrays, sortiert nach Provider-Schlüssel und Gruppen-ID. Weldall nutzt dieselbe Verzeichnisabfrage wie bei der Scope-Auswertung, einschließlich verschachtelter Entra-ID-Gruppen und des 30-Sekunden-Caches; eine Entfernung aus einer Gruppe wirkt also spätestens nach dieser Zeit. Eine Adresse, die der Provider nicht kennt, ist Mitglied keiner seiner Gruppen. Kann ein angefragter Provider nicht ausgewertet werden, antwortet Weldall nie mit „kein Mitglied“, sondern mit `503 temporarily_unavailable` und `retry-after: 30`. Ein unbekannter oder deaktivierter Provider liefert `400 invalid_request` „unknown group provider“, ein unbekanntes oder nicht verifiziertes `subject` liefert `404 not_found`. Die Antworten sind mit `no-store` markiert.
+
+### Datenschutz
+
+Ein Machine Client mit `weldall:groups-list` kann alle Gruppennamen der angebundenen Verzeichnisse durchsuchen. Ein Machine Client mit `weldall:groups-check` oder `weldall:subject-scopes-check` kann die Gruppenmitgliedschaften oder Scope-Berechtigungen jeder beliebigen E-Mail-Adresse erfahren, nicht nur die von Personen, die das Backend nutzen. Vergebt diese Scopes nur an vertrauenswürdige Backends.
 
 ## Ziel-API absichern
 
