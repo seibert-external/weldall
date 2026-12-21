@@ -60,7 +60,7 @@ function bodySentence(bodies: unknown[], lists: readonly string[]) {
   const list = found.includes("list");
   return (
     `Sends ${what}. Each place marked ${list ? "<computed> or <computed list>" : "<computed>"} is ` +
-    "filled in at every run, with any text, number or yes/no. Everything else is sent exactly as shown." +
+    "filled in at every run, with any text, number or yes/no, where the field allows it. Everything else is sent exactly as shown." +
     (list ? " A computed list holds any number of rows of such values." : "")
   );
 }

@@ -84,7 +84,7 @@ const behind =
 
 /** In a Graph read a `*` can also select a function, such as search under a drive item. */
 export const microsoftReadAny =
-  "one part of the address the automation computes: an ID, or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user";
+  "any one part of the address the automation computes: a collection's name, an ID or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user";
 
 /** The Microsoft 365 writes a person can confirm for an automation. */
 export const microsoftLeaseWrites: readonly LeaseWrite[] = [

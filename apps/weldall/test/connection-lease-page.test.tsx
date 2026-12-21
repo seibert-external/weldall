@@ -36,7 +36,7 @@ const microsoftCall = (method: string, url: string, bodies?: unknown[]) => {
   return { ...stored, description: microsoftProvider.leases!.describeCall(stored) };
 };
 const microsoftStar =
-  "* stands for one part of the address the automation computes: an ID, or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user.";
+  "* stands for any one part of the address the automation computes: a collection's name, an ID or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user.";
 const microsoftMail = (() => {
   const stored = microsoftProvider.leases!.prepareCall({
     method: "POST",
@@ -257,7 +257,7 @@ describe("connection lease confirmation page", () => {
         .replaceAll("&#x27;", "'")
         .replaceAll("&amp;", "&");
     const computed =
-      "Each place marked <computed> is filled in at every run, with any text, number or yes/no. Everything else is sent exactly as shown.";
+      "Each place marked <computed> is filled in at every run, with any text, number or yes/no, where the field allows it. Everything else is sent exactly as shown.";
 
     it("marks computed places and shows fixed text quoted, with hidden characters escaped", async () => {
       showCalls(
@@ -341,7 +341,7 @@ describe("connection lease confirmation page", () => {
       [
         "a list place",
         [sheetUrl, sheet.bodies],
-        "Sends this content. Each place marked <computed> or <computed list> is filled in at every run, with any text, number or yes/no. Everything else is sent exactly as shown. A computed list holds any number of rows of such values.",
+        "Sends this content. Each place marked <computed> or <computed list> is filled in at every run, with any text, number or yes/no, where the field allows it. Everything else is sent exactly as shown. A computed list holds any number of rows of such values.",
       ],
       [
         "two templates",

@@ -92,7 +92,7 @@ describe("Microsoft 365 lease list", () => {
     );
     // A * in a Graph address can select a function as well as an ID.
     expect(described("GET", `${graph}/me/drive/root/*`)).toEqual({
-      any: "one part of the address the automation computes: an ID, or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user",
+      any: "any one part of the address the automation computes: a collection's name, an ID or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user",
     });
   });
 
