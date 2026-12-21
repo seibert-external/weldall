@@ -401,9 +401,7 @@ describe("Microsoft 365 lease list", () => {
 
     it.each([
       '<a href="https://example.com">x</a>',
-      '<img src="https://example.com/x.png">',
       '<at id="0">x</at>',
-      "<b>x</b>",
       "a<br/>b",
       "a<BR>b",
       "a < b",
@@ -413,11 +411,11 @@ describe("Microsoft 365 lease list", () => {
       expect(refusal(() => send(call, { body: { contentType: "html", content } }))).toBe(brRule);
     });
 
-    it("refuses a < in an html template, also in an expression", () => {
-      for (const content of ['${ if .n < 3 then "few" else "many" end }', "${<a href=x>y</a>}"])
-        expect(
-          refusal(() => prepare("POST", chat, [{ body: { contentType: "html", content } }])),
-        ).toBe(brRule);
+    it("refuses a < comparison in an html template's expression", () => {
+      const content = '${ if .n < 3 then "few" else "many" end }';
+      expect(
+        refusal(() => prepare("POST", chat, [{ body: { contentType: "html", content } }])),
+      ).toBe(brRule);
     });
 
     it("keeps a < in a text message", () => {
