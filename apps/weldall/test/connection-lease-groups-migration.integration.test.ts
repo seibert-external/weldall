@@ -34,6 +34,8 @@ describe.skipIf(!server)("connection lease groups migration (isolated real Postg
           createdBy: "test",
           updatedBy: "test",
         },
+        // Columns from later migrations do not exist yet in this schema.
+        omit: { personalDataReportedAt: true },
       });
       const connection = await upgrade.connection.create({
         data: {
