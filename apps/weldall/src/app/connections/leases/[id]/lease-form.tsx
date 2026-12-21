@@ -171,8 +171,9 @@ export function LeaseForm({ id }: { id: string }) {
         <Heading level={1}>Confirm a connection lease</Heading>
         {about}
         <Text as="p">
-          The automation may use your account {lease.account} at {lease.connector} for these calls
-          until {dateFormatter.format(new Date(lease.expiresAt))}.
+          The automation may use your account {lease.account} at {lease.connector}, connection{" "}
+          {lease.connection}, for these calls until{" "}
+          {dateFormatter.format(new Date(lease.expiresAt))}.
         </Text>
       </VStack>
       <ul className="flex flex-col gap-3 border-y border-[var(--color-border)] py-4">
@@ -184,19 +185,30 @@ export function LeaseForm({ id }: { id: string }) {
               {call.method} {call.url}
             </Text>
             <Text color="secondary">Up to {call.dailyLimit} calls per day</Text>
-            {call.queries?.map((query) => (
-              <Text key={JSON.stringify(query)} color="secondary" className="break-all">
-                {Object.keys(query).length
-                  ? `Options: ${Object.entries(query)
-                      .map(([name, value]) =>
-                        value === null
-                          ? `${name}: any value, chosen at every run`
-                          : `${name} = ${value}`,
-                      )
-                      .join("; ")}`
-                  : "Without options"}
-              </Text>
-            ))}
+            {call.queries?.map((query) =>
+              Object.keys(query).length ? (
+                // One item per option, name and value quoted: a value cannot read as a second option.
+                <Fragment key={JSON.stringify(query)}>
+                  <Text color="secondary">Options:</Text>
+                  <ul className="m-0 list-none pl-4">
+                    {Object.entries(query).map(([name, value]) => (
+                      <li
+                        key={name}
+                        className="break-all text-sm text-[var(--color-text-secondary)]"
+                      >
+                        {value === null
+                          ? `${fixedText(name)}: any value, chosen at every run`
+                          : `${fixedText(name)} = ${fixedText(value)}`}
+                      </li>
+                    ))}
+                  </ul>
+                </Fragment>
+              ) : (
+                <Text key="{}" color="secondary">
+                  Without options
+                </Text>
+              ),
+            )}
             {call.recipients && (
               <Text color="secondary" className="break-all">
                 Mail only to {call.recipients.join(", ")}
@@ -247,6 +259,9 @@ export function LeaseForm({ id }: { id: string }) {
           Subject and text of a mail are whatever the automation sends.
         </Text>
       )}
+      <Text as="p" color="secondary">
+        Confirming replaces earlier leases of this automation.
+      </Text>
       {decide.error && (
         <Banner status="error" title="Cannot continue" description={decide.error.message} />
       )}

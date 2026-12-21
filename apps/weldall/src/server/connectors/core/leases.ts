@@ -190,6 +190,7 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
     automationId: lease.automationId,
     connector: connection.connector.name,
     account: connection.accountName,
+    connection: connection.name,
     // A provider without describeCall leaves description out, and the page reads it in Microsoft's terms.
     calls: (lease.calls as StoredLeaseCall[]).map((call) => ({
       ...call,

@@ -152,7 +152,9 @@ describe("leaseRules prepareCall", () => {
 
   it("describes a call from its entry", () => {
     const url = `${example}/items/*/comments`;
-    expect(rules.describeCall!(rules.prepareCall(call("POST", url)))).toEqual({
+    expect(
+      rules.describeCall!(rules.prepareCall(call("POST", url, [{ body: "${ .t }" }]))),
+    ).toEqual({
       about: "Everyone who sees the item.",
       any: "any item the person can see",
       link: url,

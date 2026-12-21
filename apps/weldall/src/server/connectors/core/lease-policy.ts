@@ -112,6 +112,7 @@ export function leaseRules(writes: readonly LeaseWrite[]): LeaseRules {
       if (method === "GET") return { method, url, dailyLimit };
       const write = find(method, url);
       if (!write) throw denied("the call is not on the list of writes.");
+      if (write.keys.length && !bodies?.length) throw denied("the call needs a body.");
       for (const body of bodies ?? []) {
         const problem = templateProblem(write, body);
         if (problem) throw denied(problem);
@@ -128,9 +129,14 @@ export function leaseRules(writes: readonly LeaseWrite[]): LeaseRules {
       if (method === "GET") return undefined;
       // The list as it is today decides, for leases already confirmed too: an entry made stricter
       // narrows them, an entry made looser widens them.
+      // The list has no revision. When an entry is ever loosened, give entries a revision and store
+      // it with the call, so that a confirmed lease must be renewed before the looser rule applies.
       const write = find(method, call.url);
       if (!write) throw denied("The lease allows a write that is no longer on the list.");
-      if (call.bodies?.some((template) => templateProblem(write, template)))
+      if (
+        (write.keys.length && !call.bodies?.length) ||
+        call.bodies?.some((template) => templateProblem(write, template))
+      )
         throw denied("The confirmed template no longer fits the list.");
       const confirmed = new URL(call.url).pathname.split("/");
       const requested = upstreamUrl.pathname.split("/");

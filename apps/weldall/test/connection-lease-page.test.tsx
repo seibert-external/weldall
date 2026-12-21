@@ -30,6 +30,7 @@ const lease = {
   automationId: "finance/offene-rechnungen",
   connector: "Microsoft 365 Automation",
   account: "anna@example.com",
+  connection: "work",
   status: "pending",
   confirmed: false,
   expiresAt: "2027-03-12T07:00:00.000Z",
@@ -50,6 +51,8 @@ const lease = {
 };
 const render = async () =>
   renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "lease-id" }) }));
+/** The options shown: each is its own list item that begins with the quoted name. */
+const options = (html: string) => html.match(/<li[^>]*>&quot;/g)?.length ?? 0;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -80,7 +83,9 @@ describe("connection lease confirmation page", () => {
     const free = "An option listed with any value can carry any value or be left out.";
     const html = await render();
     expect(html).toContain("Without options");
-    expect(html).toContain("Options: $top = 50; $skiptoken: any value, chosen at every run");
+    expect(html).toContain(">&quot;$top&quot; = &quot;50&quot;<");
+    expect(html).toContain(">&quot;$skiptoken&quot;: any value, chosen at every run<");
+    expect(options(html)).toBe(2);
     expect(html).toContain(free);
     expect(html).not.toContain("nothing next to it");
     mocks.useQuery.mockReturnValue({
@@ -92,6 +97,37 @@ describe("connection lease confirmation page", () => {
     expect(fixed).not.toContain(free);
     expect(fixed).toContain("exactly what these calls return and nothing next to it.");
   });
+  it("shows a value that reads like a second option as one option, quoted", async () => {
+    mocks.useQuery.mockReturnValue({
+      isPending: false,
+      error: null,
+      data: {
+        ...lease,
+        calls: [{ ...lease.calls[0]!, queries: [{ x: "1; $select = subject", y: "a\u202eb" }] }],
+      },
+    });
+    const html = await render();
+    expect(html).toContain(">&quot;x&quot; = &quot;1; $select = subject&quot;<");
+    expect(html).toContain(">&quot;y&quot; = &quot;a\\u202eb&quot;<");
+    expect(options(html)).toBe(2);
+  });
+
+  it("names the connection, so two connections at one connector differ", async () => {
+    const sentence = (connection: string) =>
+      `your account anna@example.com at Microsoft 365 Automation, connection ${connection}, for these calls`;
+    expect(await render()).toContain(sentence("work"));
+    mocks.useQuery.mockReturnValue({
+      isPending: false,
+      error: null,
+      data: { ...lease, connection: "privileged" },
+    });
+    expect(await render()).toContain(sentence("privileged"));
+  });
+
+  it("says that confirming replaces earlier leases of this automation", async () => {
+    expect(await render()).toContain("Confirming replaces earlier leases of this automation.");
+  });
+
   it("shows title, ID, account, every call with its daily limit, recipients and expiry", async () => {
     const html = await render();
     expect(html).toContain('class="login-panel setup-panel"');
