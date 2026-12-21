@@ -127,10 +127,7 @@ export function leaseRules(writes: readonly LeaseWrite[]): LeaseRules {
 
     authorizeRequest({ call, method, body, upstreamUrl }) {
       if (method === "GET") return undefined;
-      // The list as it is today decides, for leases already confirmed too: an entry made stricter
-      // narrows them, an entry made looser widens them.
-      // The list has no revision. When an entry is ever loosened, give entries a revision and store
-      // it with the call, so that a confirmed lease must be renewed before the looser rule applies.
+      // The list as it is today decides, for leases already confirmed too; loosening an entry widens them.
       const write = find(method, call.url);
       if (!write) throw denied("The lease allows a write that is no longer on the list.");
       if (
