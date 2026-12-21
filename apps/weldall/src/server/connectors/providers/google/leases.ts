@@ -61,8 +61,7 @@ export const googleLeaseWrites: readonly LeaseWrite[] = [
   {
     method: "POST",
     url: "https://www.googleapis.com/calendar/v3/calendars/{fixed}/events",
-    // No eventType: an absence event declines other people's meetings. A list of what is
-    // allowed needs no knowledge of a second spelling.
+    // No eventType: an absence event declines other people's meetings.
     keys: [
       "summary",
       "description",

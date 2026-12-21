@@ -79,13 +79,13 @@ export function fitsLeaseBody(
 }
 
 /**
- * The rule for text that a person confirms: control characters, line and paragraph separators, and
- * every format character except the soft hyphen and the two joiners, which emoji and many scripts
- * need.
- * Variation selectors are not format characters and pass on purpose: emoji and Japanese names
- * need them.
+ * The rule for text that a person confirms: control characters, line and paragraph separators,
+ * format characters and every other character that renders as nothing by default, such as U+034F or
+ * a Hangul filler. The soft hyphen and the two joiners pass, which emoji and many scripts need, and
+ * so do variation selectors, which emoji and Japanese names need.
  */
-export const HIDDEN_TEXT = /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u00AD\u200C\u200D])\p{Cf}/u;
+export const HIDDEN_TEXT =
+  /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u00AD\u200C\u200D]|\p{Variation_Selector})[\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 
 const visible = (text: unknown, max: number): text is string =>
   typeof text === "string" && text.length >= 1 && text.length <= max && !HIDDEN_TEXT.test(text);

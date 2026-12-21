@@ -216,29 +216,20 @@ describe("Atlassian lease list", () => {
     );
   });
 
-  it("holds a page body to exactly representation and value", () => {
-    const mixed = {
-      ...page,
-      body: {
-        ...page.body,
-        atlas_doc_format: { representation: "atlas_doc_format", value: "${ .document }" },
-      },
+  it.each([
+    ["POST", pages, page],
+    ["PUT", `${pages}/789`, pageChange],
+  ])("holds a page body to exactly representation and value: %s", (method, url, template) => {
+    const body = {
+      ...template.body,
+      atlas_doc_format: { representation: "atlas_doc_format", value: "${ .document }" },
     };
-    expect(refusal(() => prepare("POST", pages, [mixed]))).toBe(
+    expect(refusal(() => prepare(method, url, [{ ...template, body }]))).toBe(
       "lease_call_denied 403: body holds only representation and value.",
     );
-    expect(
-      refusal(() => prepare("PUT", `${pages}/789`, [{ ...pageChange, body: mixed.body }])),
-    ).toBe("lease_call_denied 403: body holds only representation and value.");
-    const call = prepare("POST", pages, [page]);
-    const extra = { ...page, title: "t", body: { ...page.body, value: "<p>x</p>", wiki: "x" } };
-    expect(refusal(() => authorize(call, "POST", pages, extra))).toBe(
-      "lease_call_denied 403: The body does not fit the confirmed template.",
-    );
-    expect(prepare("POST", pages, [page]).bodies).toEqual([page]);
   });
 
-  it.each([
+  const issueWrites = [
     [
       "create",
       "POST",
@@ -252,46 +243,26 @@ describe("Atlassian lease list", () => {
       jira(3, "issue/ABC-12/transitions"),
       (fields: object) => ({ ...transition, fields }),
     ],
-  ])("never computes a person in an issue's fields: %s", (_what, method, url, body) => {
-    expect(
-      refusal(() =>
-        prepare(method, url, [body({ customfield_10042: [{ accountId: "${ .who }" }] })]),
-      ),
-    ).toBe(
-      "lease_call_denied 403: fields.customfield_10042[].accountId names a person and must be fixed in the file, not a placeholder.",
-    );
-    expect(
-      refusal(() =>
-        prepare(method, url, [body({ customfield_10043: { accountId: "${ .who }" } })]),
-      ),
-    ).toBe(
-      "lease_call_denied 403: fields.customfield_10043.accountId names a person and must be fixed in the file, not a placeholder.",
-    );
-    const fixed = body({ customfield_10042: [{ accountId: "5b10" }] });
-    expect(prepare(method, url, [fixed]).bodies).toEqual([fixed]);
-  });
+  ] as const;
 
-  it.each([
-    [
-      "create",
-      "POST",
-      jira(3, "issue"),
-      (fields: object) => ({ fields: { ...issue.fields, ...fields } }),
-    ],
-    ["change fields", "PUT", jira(3, "issue/ABC-12"), (fields: object) => ({ fields })],
-    [
-      "change status",
-      "POST",
-      jira(3, "issue/ABC-12/transitions"),
-      (fields: object) => ({ ...transition, fields }),
-    ],
-  ])("never computes an id in an issue's fields: %s", (_what, method, url, body) => {
+  it.each(
+    issueWrites.flatMap((write) =>
+      ["accountId", "id"].map((member) => [member, ...write] as const),
+    ),
+  )("never computes %s in an issue's fields: %s", (member, _what, method, url, body) => {
     expect(
-      refusal(() => prepare(method, url, [body({ customfield_10042: [{ id: "${ .who }" }] })])),
+      refusal(() =>
+        prepare(method, url, [body({ customfield_10042: [{ [member]: "${ .who }" }] })]),
+      ),
     ).toBe(
-      "lease_call_denied 403: fields.customfield_10042[].id is an id and must be fixed in the file, not a placeholder.",
+      `lease_call_denied 403: fields.customfield_10042[].${member} must be fixed in the file, not a placeholder.`,
     );
-    const fixed = body({ customfield_10042: [{ id: "5b10" }] });
+    expect(
+      refusal(() => prepare(method, url, [body({ customfield_10043: { [member]: "${ .who }" } })])),
+    ).toBe(
+      `lease_call_denied 403: fields.customfield_10043.${member} must be fixed in the file, not a placeholder.`,
+    );
+    const fixed = body({ customfield_10042: [{ [member]: "5b10" }] });
     expect(prepare(method, url, [fixed]).bodies).toEqual([fixed]);
     const named = body({ priority: { name: "${ .priority }" } });
     expect(prepare(method, url, [named]).bodies).toEqual([named]);

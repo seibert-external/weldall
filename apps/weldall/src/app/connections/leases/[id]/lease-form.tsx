@@ -126,7 +126,7 @@ function CallList({ calls }: { calls: Call[] }) {
                     {Object.entries(query).map(([name, value]) => (
                       <li
                         key={name}
-                        className="break-all text-sm text-[var(--color-text-secondary)]"
+                        className="whitespace-pre-wrap break-all text-sm text-[var(--color-text-secondary)]"
                       >
                         {value === null
                           ? `${fixedText(name)}: any value, chosen at every run`
@@ -260,8 +260,8 @@ export function LeaseForm({ id }: { id: string }) {
   const about = (
     <VStack gap={1} hAlign="stretch">
       <Text type="label">{lease.title}</Text>
-      <Text as="p" color="secondary" className="break-all">
-        {lease.automationId} · {lease.id}
+      <Text as="p" color="secondary" className="whitespace-pre-wrap break-all">
+        {fixedText(lease.automationId)} · {lease.id}
       </Text>
     </VStack>
   );

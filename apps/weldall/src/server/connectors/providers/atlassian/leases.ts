@@ -23,8 +23,7 @@ const noMention = (body: Record<string, unknown>) =>
   hasMention(body) ? "The body holds a mention." : undefined;
 
 // Storage format is text the mention rule reads; atlas_doc_format carries ADF as a string, and
-// Confluence's nested form has no representation at this place. A member beside the two could carry
-// another representation past the rule.
+// Confluence's nested form has no representation at this place.
 function storagePage(body: Record<string, unknown>) {
   const page = body.body as Record<string, unknown> | undefined;
   if (page?.representation !== "storage")
@@ -35,17 +34,13 @@ function storagePage(body: Record<string, unknown>) {
 }
 
 // Jira Cloud names a user by accountId or id, also in a custom field that holds people (request
-// participants, approvers), so a computed one lets a run choose whom the issue addresses. The id
-// of a component, priority, version or option is fixed too; a file computes its name or value.
+// participants, approvers), so a computed one lets a run choose whom the issue addresses.
 function computedPerson(value: unknown, path: string): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   for (const [key, item] of Object.entries(value)) {
     const at = Array.isArray(value) ? `${path}[]` : `${path}.${key}`;
-    const computed = typeof item === "string" && SLOT.test(item);
-    if (computed && key === "accountId")
-      return `${at} names a person and must be fixed in the file, not a placeholder.`;
-    if (computed && key === "id")
-      return `${at} is an id and must be fixed in the file, not a placeholder.`;
+    if ((key === "accountId" || key === "id") && typeof item === "string" && SLOT.test(item))
+      return `${at} must be fixed in the file, not a placeholder.`;
     const found = computedPerson(item, at);
     if (found) return found;
   }

@@ -345,7 +345,8 @@ describe("requesting a connection lease", () => {
   });
 
   it("allows the joiners and the soft hyphen in titles and query values", async () => {
-    const title = "Wochenbericht \u{1F469}\u200D\u{1F4BB} f\u00FCr Zusammen\u00ADarbeit";
+    const title =
+      "Wochenbericht \u{1F469}\u200D\u{1F4BB} f\u00FCr Zusammen\u00ADarbeit \u2764\uFE0F";
     const queries = [
       { $search: "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", $select: "a\u00ADb" },
     ];
@@ -483,6 +484,10 @@ describe("requesting a connection lease", () => {
       { title: "Bericht\u{E0062}\u{E0061}\u{E0064}" },
       { title: "Bericht\u180E" },
       { automationId: "finance/offene\u200B-rechnungen" },
+      // Characters that render as nothing without being format characters.
+      { automationId: "finance/offene\u034F-rechnungen" },
+      { title: "Bericht\u3164" },
+      { calls: [{ ...exampleCalls[0], queries: [{ $select: "a\u034Fb" }] }] },
     ])
       expect(await requestLease(owner, request(overrides))).toMatchObject({
         status: 400,
