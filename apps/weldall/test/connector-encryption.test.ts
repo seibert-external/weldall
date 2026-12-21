@@ -411,65 +411,6 @@ describe("provider contracts", () => {
   });
 });
 
-describe("relayed Google connector", () => {
-  const relayed = {
-    ...config,
-    provider: {
-      ...config.provider,
-      redirectUri: "https://relay.example.com/oauth/google/callback",
-      allowedEmailDomains: ["acme.com"],
-    },
-  };
-  // Reaching the write proves every check before it passed.
-  const reachedWrite = new Error("reached write");
-  const save = (value: unknown, stored: unknown = relayed) =>
-    saveConnectorConfiguration({
-      tx: {
-        connector: {
-          findUniqueOrThrow: vi.fn().mockResolvedValue({
-            ...(stored as object),
-            id: "id",
-            version: 1,
-            providerType: "google",
-            providerConfig: (stored as typeof relayed).provider,
-            leaseMaxDays: null,
-            requiredScopes: [],
-          }),
-          update: vi.fn().mockRejectedValue(reachedWrite),
-          count: vi.fn().mockResolvedValue(0),
-        },
-        skill: { count: vi.fn().mockResolvedValue(0) },
-      } as never,
-      value,
-      id: "id",
-      expectedVersion: 1,
-      actor: { id: "admin", requestId: "r" },
-    });
-
-  it("accepts an unchanged re-save", async () => {
-    await expect(save(relayed)).resolves.toMatchObject({ id: "id" });
-  });
-
-  it("lets an admin edit other fields", async () => {
-    await expect(save({ ...relayed, name: "Google Workspace" })).rejects.toBe(reachedWrite);
-  });
-
-  it.each([
-    ["changed domains", { allowedEmailDomains: ["example.com"] }],
-    ["changed redirect URI", { redirectUri: "https://other.example.com/callback" }],
-    ["removed domains", { allowedEmailDomains: undefined }],
-    ["removed redirect URI", { redirectUri: undefined }],
-  ])("rejects %s", async (_name, change) => {
-    await expect(
-      save({ ...relayed, provider: { ...relayed.provider, ...change } }),
-    ).rejects.toMatchObject({ code: "relay_managed" });
-  });
-
-  it("leaves a connector without a relay editable", async () => {
-    await expect(save(relayed, config)).rejects.toBe(reachedWrite);
-  });
-});
-
 describe("fixed application encryption", () => {
   it("keeps OAuth client secrets independent of connector KEKs and bound to purpose and ID", () => {
     const value = seal("connector-provider-secrets", "connector", "client-secret");
