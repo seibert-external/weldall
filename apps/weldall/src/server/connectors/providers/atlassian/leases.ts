@@ -34,14 +34,18 @@ function storagePage(body: Record<string, unknown>) {
   return noMention(body);
 }
 
-// Jira Cloud names a user by accountId, also in a custom field that holds people (request
-// participants, approvers), so a computed one lets a run choose whom the issue addresses.
+// Jira Cloud names a user by accountId or id, also in a custom field that holds people (request
+// participants, approvers), so a computed one lets a run choose whom the issue addresses. The id
+// of a component, priority, version or option is fixed too; a file computes its name or value.
 function computedPerson(value: unknown, path: string): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   for (const [key, item] of Object.entries(value)) {
     const at = Array.isArray(value) ? `${path}[]` : `${path}.${key}`;
-    if (key === "accountId" && typeof item === "string" && SLOT.test(item))
+    const computed = typeof item === "string" && SLOT.test(item);
+    if (computed && key === "accountId")
       return `${at} names a person and must be fixed in the file, not a placeholder.`;
+    if (computed && key === "id")
+      return `${at} is an id and must be fixed in the file, not a placeholder.`;
     const found = computedPerson(item, at);
     if (found) return found;
   }
