@@ -216,6 +216,61 @@ describe("Atlassian lease list", () => {
     );
   });
 
+  it("holds a page body to exactly representation and value", () => {
+    const mixed = {
+      ...page,
+      body: {
+        ...page.body,
+        atlas_doc_format: { representation: "atlas_doc_format", value: "${ .document }" },
+      },
+    };
+    expect(refusal(() => prepare("POST", pages, [mixed]))).toBe(
+      "lease_call_denied 403: body holds only representation and value.",
+    );
+    expect(
+      refusal(() => prepare("PUT", `${pages}/789`, [{ ...pageChange, body: mixed.body }])),
+    ).toBe("lease_call_denied 403: body holds only representation and value.");
+    const call = prepare("POST", pages, [page]);
+    const extra = { ...page, title: "t", body: { ...page.body, value: "<p>x</p>", wiki: "x" } };
+    expect(refusal(() => authorize(call, "POST", pages, extra))).toBe(
+      "lease_call_denied 403: The body does not fit the confirmed template.",
+    );
+    expect(prepare("POST", pages, [page]).bodies).toEqual([page]);
+  });
+
+  it.each([
+    [
+      "create",
+      "POST",
+      jira(3, "issue"),
+      (fields: object) => ({ fields: { ...issue.fields, ...fields } }),
+    ],
+    ["change fields", "PUT", jira(3, "issue/ABC-12"), (fields: object) => ({ fields })],
+    [
+      "change status",
+      "POST",
+      jira(3, "issue/ABC-12/transitions"),
+      (fields: object) => ({ ...transition, fields }),
+    ],
+  ])("never computes a person in an issue's fields: %s", (_what, method, url, body) => {
+    expect(
+      refusal(() =>
+        prepare(method, url, [body({ customfield_10042: [{ accountId: "${ .who }" }] })]),
+      ),
+    ).toBe(
+      "lease_call_denied 403: fields.customfield_10042[].accountId names a person and must be fixed in the file, not a placeholder.",
+    );
+    expect(
+      refusal(() =>
+        prepare(method, url, [body({ customfield_10043: { accountId: "${ .who }" } })]),
+      ),
+    ).toBe(
+      "lease_call_denied 403: fields.customfield_10043.accountId names a person and must be fixed in the file, not a placeholder.",
+    );
+    const fixed = body({ customfield_10042: [{ accountId: "5b10" }] });
+    expect(prepare(method, url, [fixed]).bodies).toEqual([fixed]);
+  });
+
   it("holds a new page's space, parent and status fixed", () => {
     for (const key of ["spaceId", "parentId", "status"])
       expect(refusal(() => prepare("POST", pages, [{ ...page, [key]: "${ .x }" }]))).toBe(
