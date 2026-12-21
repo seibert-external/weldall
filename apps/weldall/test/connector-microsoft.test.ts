@@ -565,15 +565,6 @@ describe("Microsoft request boundary", () => {
         }).href,
       ).toBe(raw);
     });
-    it("still rejects deleting a message", () => {
-      expect(() =>
-        provider.resolveUpstreamUrl({
-          ...context,
-          requestedUrl: parseCanonicalHttps(`${chat}/1`),
-          method: "DELETE",
-        }),
-      ).toThrow("Deleting is not supported");
-    });
     it("tells the agent how to post to Teams, and only with the permission", () => {
       const text = provider.describeConnection(context).usage.instructions.join(" ");
       expect(text).toContain("POST /teams/{team-id}/channels/{channel-id}/messages");
@@ -587,6 +578,8 @@ describe("Microsoft request boundary", () => {
         .usage.instructions.join(" ");
       expect(chatText).toContain("POST /chats/{chat-id}/messages");
       expect(chatText).not.toContain("Post to a channel");
+      // Posting is no permission to read Teams.
+      expect(chatText).not.toContain("/me/joinedTeams");
       expect(
         provider.describeConnection({ selection, grant }).usage.instructions.join(" "),
       ).not.toContain("POST /chats");

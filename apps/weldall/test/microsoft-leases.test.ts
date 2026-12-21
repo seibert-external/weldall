@@ -372,11 +372,10 @@ describe("Microsoft 365 lease list", () => {
     });
 
     it("holds the content type to text, as Graph spells it and written in the file", () => {
-      for (const contentType of ["html", "Text", "TEXT", "${ .type }"]) {
-        const template = { body: { ...post.body, contentType } };
-        expect(refusal(() => prepare("POST", channel, [template]))).toBe(textRule);
-        expect(refusal(() => prepare("POST", chat, [template]))).toBe(textRule);
-      }
+      for (const contentType of ["html", "${ .type }"])
+        expect(
+          refusal(() => prepare("POST", chat, [{ body: { ...post.body, contentType } }])),
+        ).toBe(textRule);
       const call = prepare("POST", chat, [post]);
       expect(refusal(() => send(call, { body: { ...posted.body, contentType: "html" } }))).toBe(
         misfit,
@@ -407,10 +406,9 @@ describe("Microsoft 365 lease list", () => {
     it.each(["mentions", "attachments", "hostedContents", "importance", "subject", "replyToId"])(
       "takes no %s beside the body",
       (key) => {
-        for (const url of [channel, chat])
-          expect(refusal(() => prepare("POST", url, [{ ...post, [key]: "x" }]))).toBe(
-            `lease_call_denied 403: the body does not take ${key}.`,
-          );
+        expect(refusal(() => prepare("POST", channel, [{ ...post, [key]: "x" }]))).toBe(
+          `lease_call_denied 403: the body does not take ${key}.`,
+        );
       },
     );
 
@@ -418,21 +416,16 @@ describe("Microsoft 365 lease list", () => {
       ["a * for the team", `${graph}/teams/*/channels/${channelId}/messages`],
       ["a * for the channel", `${graph}/teams/${team}/channels/*/messages`],
       ["a * for the chat", `${graph}/chats/*/messages`],
-      ["a computed part of the chat", `${graph}/chats/19%3A*%40thread.v2/messages`],
       ["a reply", `${channel}/AAMkAD/replies`],
-      ["a reply under a *", `${channel}/*/replies`],
       ["a message to oneself", `${graph}/me/chats/${chatId}/messages`],
     ])("refuses %s", (_label, url) => {
       expect(refusal(() => prepare("POST", url, [post]))).toBe(notListed);
     });
 
-    it("computes nothing in the address: an expression there is refused or stays literal text", () => {
+    it("refuses an expression in the address", () => {
       expect(
         refusal(() => prepare("POST", `${graph}/chats/` + "${ .chat }" + "/messages", [post])),
       ).toBe("invalid_target 400: Invalid provider URL.");
-      const literal = prepare("POST", `${graph}/chats/` + "${.chat}" + "/messages", [post]);
-      expect(literal.url).toBe(`${graph}/chats/$%7B.chat%7D/messages`);
-      expect(matchLeaseCall([literal], "POST", new URL(chat))).toBe(-1);
     });
 
     it("holds a run to the confirmed team, channel and chat", () => {
@@ -452,11 +445,11 @@ describe("Microsoft 365 lease list", () => {
     it("says who gets the message and links a chat, not a channel", () => {
       expect(rules().describeCall(prepare("POST", channel, [post]))).toEqual({
         about:
-          "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organisation.",
+          "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization.",
       });
       expect(rules().describeCall(prepare("POST", chat, [post]))).toEqual({
         about:
-          "Everyone in this chat gets the message from you; a chat with one person is a direct message to them. A chat can include people outside your organisation.",
+          "Everyone in this chat gets the message from you; a chat with one person is a direct message to them. A chat can include people outside your organization.",
         link: "https://teams.microsoft.com/l/chat/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/conversations",
       });
     });

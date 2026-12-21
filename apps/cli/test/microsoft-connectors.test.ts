@@ -9,8 +9,9 @@ import { scopeCatalog } from "../../weldall/src/server/connectors/providers/micr
 const tenantId = "11111111-2222-3333-4444-555555555555";
 const clientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const offeredScopes = scopeCatalog.filter((scope) => !scope.required).map((scope) => scope.id);
-// One connector allows at most 20 of them; the catalog may offer more.
-const twenty = offeredScopes.slice(0, 20);
+// One connector allows at most 20 of them; the catalog may offer more. Sites.Selected excludes
+// other permissions, so this is the largest selection the server takes.
+const twenty = offeredScopes.filter((scope) => scope !== "Sites.Selected");
 
 describe("Microsoft connector IaC scope parity", () => {
   it("keeps the JSON schema scope set aligned with the server catalog", async () => {

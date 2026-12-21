@@ -162,9 +162,9 @@ Download files with `/contentStream` instead of `/content`: Graph answers `/cont
 
 ### Teams
 
-A connector with the Teams read permissions reads the user's teams, channels, chats and channel messages, and searches Teams messages. It cannot send, change or delete messages. `ChannelMessage.Send` and `ChatMessage.Send` let it post (see Writing).
+A connector with the Teams read permissions reads the user's teams, channels, chats and channel messages, and searches Teams messages. It cannot send, change or delete messages. `ChannelMessage.Read.All` always needs admin consent; without it, sign-in asks for administrator approval.
 
-A connector with `ChannelMessage.Send` or `ChatMessage.Send` also lets the person's own agent post to Teams through their connection, without a lease. Give these permissions to a connector used for automations, so that only the people who let automations post to Teams connect to it. `ChannelMessage.Read.All` always needs admin consent; without it, sign-in asks for administrator approval.
+A connector with `ChannelMessage.Send` or `ChatMessage.Send` also lets the person's own agent post to Teams through their connection, without a lease. Give these permissions to a connector used for automations, so that only the people who let automations post to Teams connect to it.
 
 Microsoft throttles reading Teams messages per app registration and per chat or channel, see [Microsoft Graph throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits).
 

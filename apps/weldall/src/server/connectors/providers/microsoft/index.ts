@@ -109,7 +109,10 @@ export const microsoftProvider = {
                   : []),
               ]
             : ["This connection is read-only: only GET, HEAD and POST /v1.0/search/query."]),
-          ...(scopeCatalog.some(({ id, group }) => group === "Teams" && grantedScopes.includes(id))
+          ...(scopeCatalog.some(
+            ({ id, group }) =>
+              group === "Teams" && !writeScopes.includes(id) && grantedScopes.includes(id),
+          )
             ? [
                 "Teams: GET /me/joinedTeams, /teams/{team-id}/channels, /me/chats, /chats/{chat-id}/messages, /teams/{team-id}/channels/{channel-id}/messages?$expand=replies.",
                 "Teams messages: $top at most 50; write spaces in $filter and $orderby as %20; filter chat messages by lastModifiedDateTime gt {time}.",

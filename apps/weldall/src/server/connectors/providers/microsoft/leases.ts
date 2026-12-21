@@ -142,11 +142,10 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
   {
     method: "POST",
     url: `${graph}/teams/{fixed}/channels/{fixed}/messages`,
-    // No mentions, attachments, hosted images, importance, subject or reply.
     keys: ["body"],
     check: checkTeamsMessage,
     about:
-      "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organisation.",
+      "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization.",
   },
   {
     method: "POST",
@@ -154,7 +153,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     keys: ["body"],
     check: checkTeamsMessage,
     about:
-      "Everyone in this chat gets the message from you; a chat with one person is a direct message to them. A chat can include people outside your organisation.",
+      "Everyone in this chat gets the message from you; a chat with one person is a direct message to them. A chat can include people outside your organization.",
     link: chatLink,
   },
 ];
