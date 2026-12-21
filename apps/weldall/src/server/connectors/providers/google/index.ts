@@ -35,8 +35,11 @@ export const googleProvider = {
   type: "google",
   parseConfiguration: parseGoogleConfiguration,
   parseSecrets: (value) => googleSecretsSchema.parse(value),
-  /** Identifies the OAuth client to prevent rebinding existing connections to a different application. */
-  getConfigurationIdentity: (value) => parseGoogleConfiguration(value).clientId,
+  /** A secret is bound to the client, where its codes go and who may connect. */
+  getConfigurationIdentity(value) {
+    const { clientId, redirectUri, allowedEmailDomains } = parseGoogleConfiguration(value);
+    return JSON.stringify([clientId, redirectUri ?? "", [...new Set(allowedEmailDomains)].sort()]);
+  },
   /** Offers provider-owned scope descriptions, never executable authorization claims. */
   describeSetup({ config, previousSelection }) {
     const parsed = parseGoogleConfiguration(config);
