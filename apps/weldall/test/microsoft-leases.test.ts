@@ -442,10 +442,11 @@ describe("Microsoft 365 lease list", () => {
         expect(match(url)).toBe(-1);
     });
 
-    it("says who gets the message and links a chat, not a channel", () => {
+    it("says who gets the message and links the channel and the chat", () => {
       expect(rules().describeCall(prepare("POST", channel, [post]))).toEqual({
         about:
           "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too.",
+        link: `https://teams.microsoft.com/l/channel/19%3A4a95f7d8db4c4e7fae857bcebe0623e6%40thread.tacv2/channel?groupId=${team}`,
       });
       expect(rules().describeCall(prepare("POST", chat, [post]))).toEqual({
         about:
@@ -463,6 +464,21 @@ describe("Microsoft 365 lease list", () => {
       expect(link("19%3Aa%3Fb%23c%26d@thread.v2")).toBe(
         "https://teams.microsoft.com/l/chat/19:a%3Fb%23c%26d@thread.v2/conversations",
       );
+    });
+
+    it("links a channel with its ids encoded, so no character in them moves the link", () => {
+      const link = (teamId: string, id: string) =>
+        rules().describeCall(
+          prepare("POST", `${graph}/teams/${teamId}/channels/${id}/messages`, [post]),
+        ).link;
+      expect(link("t%3Fx%23y%26groupId%3Dz", "19:a%3Fb%23c%26d@thread.tacv2")).toBe(
+        "https://teams.microsoft.com/l/channel/19%3Aa%3Fb%23c%26d%40thread.tacv2/channel?groupId=t%3Fx%23y%26groupId%3Dz",
+      );
+      // A slash cannot stand in an id: encoded it is refused, written out it is another address.
+      expect(refusal(() => link(team, "19%2Fa@thread.tacv2"))).toBe(
+        "invalid_target 400: Invalid provider URL.",
+      );
+      expect(refusal(() => link(team, "19/a@thread.tacv2"))).toBe(notListed);
     });
   });
 });

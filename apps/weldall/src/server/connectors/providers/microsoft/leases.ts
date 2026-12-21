@@ -90,13 +90,19 @@ function checkTeamsMessage({ body }: Record<string, unknown>) {
   return undefined;
 }
 
-/** The chat's Teams link: its id decoded from the address once, encoded as a link segment. */
+/** The id at a place of the address, decoded once; each link encodes it again for its place. */
+const idAt = (url: string, index: number) =>
+  decodeURIComponent(new URL(url).pathname.split("/")[index]!);
+
 const chatLink = (url: string) => {
-  const id = decodeURIComponent(new URL(url).pathname.split("/")[3]!);
   // Microsoft documents the link with : and @ as they are.
-  const segment = encodeURIComponent(id).replaceAll("%3A", ":").replaceAll("%40", "@");
+  const segment = encodeURIComponent(idAt(url, 3)).replaceAll("%3A", ":").replaceAll("%40", "@");
   return `https://teams.microsoft.com/l/chat/${segment}/conversations`;
 };
+
+// The word channel stands where Teams expects the channel's name, which Teams ignores.
+const channelLink = (url: string) =>
+  `https://teams.microsoft.com/l/channel/${encodeURIComponent(idAt(url, 5))}/channel?groupId=${encodeURIComponent(idAt(url, 3))}`;
 
 // The page shows an address, not the members of a group or the room it may stand for.
 const behind =
@@ -146,6 +152,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     check: checkTeamsMessage,
     about:
       "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too.",
+    link: channelLink,
   },
   {
     method: "POST",

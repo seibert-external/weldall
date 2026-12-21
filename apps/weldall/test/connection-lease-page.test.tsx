@@ -483,7 +483,7 @@ describe("connection lease confirmation page", () => {
       ]);
     });
 
-    it("shows a Teams channel and a chat with their sentences, a link only for the chat", async () => {
+    it("shows a Teams channel and a chat with their sentences, each with its link", async () => {
       const graph = "https://graph.microsoft.com/v1.0";
       const post = [{ body: { contentType: "text", content: "${ .text }" } }];
       const channel = microsoftCall(
@@ -497,12 +497,13 @@ describe("connection lease confirmation page", () => {
       inOrder(text, [
         "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too.",
         `POST ${channel.url}`,
+        "https://teams.microsoft.com/l/channel/19%3Aabc%40thread.tacv2/channel?groupId=fbe2bf47-16c8-47cf-b4a5-4b9b187c508b",
         '"contentType": "text"',
         "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too.",
         `POST ${chat.url}`,
         "https://teams.microsoft.com/l/chat/19:def@thread.v2/conversations",
       ]);
-      expect(text.match(/https:\/\/teams\.microsoft\.com/g)).toHaveLength(1);
+      expect(text.match(/https:\/\/teams\.microsoft\.com/g)).toHaveLength(2);
     });
 
     it("names the connection's details under the account", async () => {
