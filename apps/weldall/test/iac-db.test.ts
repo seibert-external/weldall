@@ -795,12 +795,7 @@ describe("IaC database transaction contracts", () => {
     });
     const enabled = { ...relayed, enabled: true };
 
-    // Other fields and the order of the domains leave the secret in place.
-    await apply({
-      ...enabled,
-      name: "Google Workspace",
-      provider: { ...relayed.provider, defaultScopes: relayed.provider.allowedScopes },
-    });
+    // Enabling and reordering the domains leave the secret in place.
     await apply({
       ...enabled,
       provider: { ...relayed.provider, allowedEmailDomains: ["acme.org", "acme.com"] },

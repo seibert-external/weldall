@@ -33,10 +33,7 @@ export const googleProvider = {
   type: "google",
   parseConfiguration: parseGoogleConfiguration,
   parseSecrets: (value) => googleSecretsSchema.parse(value),
-  /**
-   * Identifies the OAuth client and, for a relayed client, where its codes go and who may connect: a
-   * secret issued for one of these must not survive a change of it.
-   */
+  /** A secret is bound to the client, where its codes go and who may connect. */
   getConfigurationIdentity(value) {
     const { clientId, redirectUri, allowedEmailDomains } = parseGoogleConfiguration(value);
     return JSON.stringify([clientId, redirectUri ?? "", [...new Set(allowedEmailDomains)].sort()]);
