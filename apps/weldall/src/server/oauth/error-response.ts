@@ -16,3 +16,12 @@ export function loggedOauthErrorResponse(error: unknown): Response {
   }
   return oauthErrorResponse(error);
 }
+
+/** A fail-closed 503: the answer cannot be given authoritatively right now. */
+export function retryLaterResponse(description: string): Response {
+  const response = loggedOauthErrorResponse(
+    new WeldallAuthError("temporarily_unavailable", description, 503),
+  );
+  response.headers.set("retry-after", "30");
+  return response;
+}
