@@ -113,6 +113,28 @@ describe("connection lease confirmation page", () => {
     expect(options(html)).toBe(2);
   });
 
+  it("keeps the spaces of a fixed option value", async () => {
+    mocks.useQuery.mockReturnValue({
+      isPending: false,
+      error: null,
+      data: { ...lease, calls: [{ ...lease.calls[0]!, queries: [{ plan: "Plan  A" }] }] },
+    });
+    expect(await render()).toMatch(
+      /<li[^>]*whitespace-pre-wrap[^>]*>&quot;plan&quot; = &quot;Plan {2}A&quot;</,
+    );
+  });
+
+  it("shows the automation id quoted, a trailing space inside the quotes", async () => {
+    mocks.useQuery.mockReturnValue({
+      isPending: false,
+      error: null,
+      data: { ...lease, automationId: "finance/mail " },
+    });
+    expect(await render()).toMatch(
+      /whitespace-pre-wrap[^>]*>&quot;finance\/mail &quot; · lease-id</,
+    );
+  });
+
   it("names the connection beside account and connector", async () => {
     expect(await render()).toContain(
       "your account anna@example.com at Microsoft 365 Automation, connection work, for these calls",
@@ -228,7 +250,10 @@ describe("connection lease confirmation page", () => {
             data: [{ range: "Offboarding!A1", majorDimension: "${ .dim }", values: "${ .rows }" }],
           },
         ]),
-        { ...chat, bodies: [{ text: "<computed>" }, { "a\u202eb": "a\u202eb" }] },
+        {
+          ...chat,
+          bodies: [{ text: "<computed>" }, { "a\u202eb": "a\u202eb" }, { text: "a\u034fb" }],
+        },
       );
       const text = await read();
       for (const shown of [
@@ -237,6 +262,7 @@ describe("connection lease confirmation page", () => {
         '"values": <computed list>',
         '"text": "<computed>"',
         '"a\\u202eb": "a\\u202eb"',
+        '"text": "a\\u034fb"',
       ])
         expect(text).toContain(shown);
       expect(text).not.toContain("${");
