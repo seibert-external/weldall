@@ -372,32 +372,6 @@ describe("connection lease confirmation page", () => {
       );
     });
 
-    it("confirms with the ids of the rows it shows", async () => {
-      show({
-        ...lease,
-        parts: [
-          { ...jira, id: "row-a" },
-          { ...space, id: "row-b" },
-        ],
-      });
-      await render();
-      const fetcher = vi.fn(async () => Response.json({ status: "active" }));
-      vi.stubGlobal("fetch", fetcher);
-      try {
-        const [[{ mutationFn }]] = mocks.useMutation.mock.calls as [
-          [{ mutationFn: (decision: string) => Promise<unknown> }],
-        ];
-        await mutationFn("confirm");
-        const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-        expect(JSON.parse(init.body as string)).toEqual({
-          decision: "confirm",
-          leases: ["row-a", "row-b"],
-        });
-      } finally {
-        vi.unstubAllGlobals();
-      }
-    });
-
     it.each([
       [
         "no writes",

@@ -245,10 +245,9 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
     id: lease.groupId,
     title: lease.title,
     automationId: lease.automationId,
-    parts: rows.map(({ id: leaseId, connection, calls }) => {
+    parts: rows.map(({ connection, calls }) => {
       const provider = getConnectorProvider(connection.connector.providerType);
       return {
-        id: leaseId,
         connector: connection.connector.name,
         account: connection.accountName,
         connection: connection.name,
@@ -278,16 +277,10 @@ export async function decideLease({
   actor,
   id,
   confirm,
-  shown,
 }: {
   actor: ConnectorActor;
   id: string;
   confirm: boolean;
-  /**
-   * The ids of the rows the page showed, so that a page of a server that knows no groups cannot
-   * confirm rows it did not show; without them only a group of one is confirmed.
-   */
-  shown?: string[] | undefined;
 }) {
   // Serializable: all rows of the group change, with their audit events, or none.
   return runConnectorTransaction(async (tx) => {
@@ -304,13 +297,6 @@ export async function decideLease({
         "lease_request_expired",
         "This request has expired. Request the lease again.",
         410,
-      );
-    const seen = shown ?? [lease.id];
-    if (confirm && (seen.length !== rows.length || rows.some((row) => !seen.includes(row.id))))
-      throw new ConnectorError(
-        "lease_changed",
-        "This lease is not the one the page showed. Reload the page and decide again.",
-        409,
       );
     if (confirm) {
       const replaced = await tx.connectionLease.updateManyAndReturn({

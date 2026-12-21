@@ -94,15 +94,10 @@ async function requestLease(as: AuthorizedConnectorActor, body: unknown = reques
   );
   return { status: response.status, body: await response.json() };
 }
-async function decide(
-  as: AuthorizedConnectorActor,
-  id: string,
-  decision: "confirm" | "decline",
-  leases?: string[],
-) {
+async function decide(as: AuthorizedConnectorActor, id: string, decision: "confirm" | "decline") {
   mocks.actor = as;
   const response = await leaseRoute.POST(
-    json(`${WELDALL_ISSUER}/api/connectors/leases/${id}`, "POST", { decision, leases }),
+    json(`${WELDALL_ISSUER}/api/connectors/leases/${id}`, "POST", { decision }),
     context(id),
   );
   return { status: response.status, body: await response.json() };
@@ -893,14 +888,6 @@ describe("a lease over several connections", () => {
     db.connectionLease.findMany({ where: { groupId }, orderBy: { id: "asc" } });
   const secondRow = async (groupId: string) =>
     (await rows(groupId)).find(({ id }) => id !== groupId)!;
-  // Confirms as the page does: with the ids of the rows it showed.
-  const confirm = async (id: string, groupId = id) =>
-    decide(
-      owner,
-      id,
-      "confirm",
-      (await rows(groupId)).map((row) => row.id),
-    );
   const events = (id: string) =>
     db.auditEvent.findMany({
       where: { eventType: "connector.lifecycle", subjectType: "connection_lease", subjectId: id },
@@ -1028,9 +1015,9 @@ describe("a lease over several connections", () => {
 
   it("confirms the group from any row's id and replaces older leases at every connector", async () => {
     const older = (await requestLease(owner, group([second, microsoft]))).body.id;
-    expect(await confirm(older)).toMatchObject({ status: 200 });
+    expect(await decide(owner, older, "confirm")).toMatchObject({ status: 200 });
     const newer = (await requestLease(owner, group([microsoft, google]))).body.id;
-    expect(await confirm((await secondRow(newer)).id, newer)).toEqual({
+    expect(await decide(owner, (await secondRow(newer)).id, "confirm")).toEqual({
       status: 200,
       body: { status: "active" },
     });
@@ -1047,25 +1034,6 @@ describe("a lease over several connections", () => {
       ]);
   });
 
-  it("confirms a group only with the ids of exactly its rows, as the page showed them", async () => {
-    const { body } = await requestLease(owner, group([microsoft, google]));
-    const ids = (await rows(body.id)).map(({ id }) => id);
-    for (const leases of [undefined, [ids[0]!], [ids[0]!, "foreign"]])
-      expect(await decide(owner, body.id, "confirm", leases)).toMatchObject({
-        status: 409,
-        body: {
-          error: "lease_changed",
-          error_description:
-            "This lease is not the one the page showed. Reload the page and decide again.",
-        },
-      });
-    expect((await rows(body.id)).map(({ status }) => status)).toEqual(["PENDING", "PENDING"]);
-    expect(await decide(owner, body.id, "confirm", [...ids].reverse())).toMatchObject({
-      status: 200,
-    });
-    expect((await rows(body.id)).map(({ status }) => status)).toEqual(["ACTIVE", "ACTIVE"]);
-  });
-
   it("declines the whole group", async () => {
     const { body } = await requestLease(owner, group([microsoft, google]));
     expect(await decide(owner, body.id, "decline")).toMatchObject({ status: 200 });
@@ -1077,14 +1045,14 @@ describe("a lease over several connections", () => {
 
   it("revokes the whole group when the person revokes one row, and when an admin does", async () => {
     const mine = (await requestLease(owner, group([microsoft, google]))).body.id;
-    await confirm(mine);
+    await decide(owner, mine, "confirm");
     expect(await revoke(owner, mine)).toMatchObject({ status: 200 });
     for (const row of await rows(mine)) {
       expect(row).toMatchObject({ status: "REVOKED", revokedById: owner.id });
       expect(await operations(row.id)).toEqual(["lease.grant", "lease.revoke"]);
     }
     const theirs = (await requestLease(owner, group([microsoft, google]))).body.id;
-    await confirm(theirs);
+    await decide(owner, theirs, "confirm");
     await adminCaller().admin.managed.revokeLease({ id: (await secondRow(theirs)).id });
     for (const row of await rows(theirs))
       expect(row).toMatchObject({ status: "REVOKED", revokedById: admin.id });
@@ -1092,14 +1060,14 @@ describe("a lease over several connections", () => {
 
   it("keeps the group findable by its id after the first row's connection is deleted", async () => {
     const { body } = await requestLease(owner, group([second, google]));
-    await confirm(body.id);
+    await decide(owner, body.id, "confirm");
     const remaining = await secondRow(body.id);
     await db.connection.deleteMany({ where: { connectorId: secondConnectorId } });
     try {
       expect(await rows(body.id)).toEqual([expect.objectContaining({ id: remaining.id })]);
       expect(remaining.status).toBe("ACTIVE");
-      const { body: shown } = await page(body.id);
-      expect(shown).toMatchObject({
+      const { body: grouped } = await page(body.id);
+      expect(grouped).toMatchObject({
         id: body.id,
         status: "active",
         parts: [{ account: "google@example.com" }],
