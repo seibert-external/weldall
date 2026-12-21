@@ -626,6 +626,7 @@ describe("confirming a connection lease", () => {
         { method: "GET", url: `${graph}/me/messages`, dailyLimit: 6, queries: [{}] },
         { method: "POST", url: sendMail, dailyLimit: 2, recipients: ["team@example.com"] },
       ],
+      details: [],
     });
   });
 

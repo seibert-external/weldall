@@ -98,6 +98,8 @@ Choose a site on Atlassian's consent screen. Weldall checks it against the allow
 
 Requests use `api.atlassian.com`, not the site's own domain. For Confluence pages, use `/ex/confluence/CLOUD_ID/wiki/api/v2/pages`.
 
+An automation can use a person's Jira and Confluence connection for the calls the person confirmed: reads, and writes from a fixed list. See [Connection leases](../connection-leases/#writes-for-jira-and-confluence).
+
 :::note[Disconnect]
 `weldall connections disconnect my-jira` removes the connection from Weldall. To revoke Atlassian access, remove the app in your [Atlassian account settings](https://id.atlassian.com/manage-profile/apps). This can affect other connections using that app.
 :::

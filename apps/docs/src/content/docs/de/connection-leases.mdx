@@ -5,7 +5,7 @@ description: Den Automations-Dienst die Verbindung einer Person für die Aufrufe
 
 Eine Automation läuft nach Zeitplan, während niemand am Rechner sitzt. Eine Verbindungsfreigabe lässt den Automations-Dienst die Verbindung einer Person für eine Automationsdatei nutzen: nur für die Aufrufe, die die Person bestätigt hat, je bis zu einem Tageslimit und bis die Freigabe abläuft. Das Provider-Token bleibt auf dem Server; der Dienst ruft den Proxy von Weldall auf. Der Automations-Dienst führt Automationsdateien außerhalb von Weldall nach Zeitplan aus und meldet sich als der eine Maschinen-Client mit `weldall:automations` an.
 
-Freigaben gibt es für Microsoft-365- und Google-Connectors. Eine Anfrage für einen Connector eines anderen Typs bekommt `leases_disabled`.
+Freigaben gibt es für Microsoft-365-, Google- und Jira-und-Confluence-Connectors (Atlassian Cloud). Eine Anfrage für einen Connector eines anderen Typs bekommt `leases_disabled`.
 
 ## Freigaben einschalten
 
@@ -19,7 +19,7 @@ connectors:
       maxDays: 90
 ```
 
-Ohne den Block sind Freigaben aus. Der Block wirkt nur bei einem Connector, dessen Provider Regeln für Freigaben hat, heute Microsoft 365 und Google. `maxDays` ist die längste Freigabe, die der Connector erlaubt, von 1 bis 365 Tagen. Der Wert gilt bei der Anfrage; wird er später gesenkt, bleiben bestehende Freigaben, wie sie sind. Genau ein aktiver Machine Client muss den Scope `weldall:automations` haben; sonst antwortet eine Anfrage mit `leases_disabled`.
+Ohne den Block sind Freigaben aus. Der Block wirkt nur bei einem Connector, dessen Provider Regeln für Freigaben hat, heute Microsoft 365, Google und Atlassian Cloud. `maxDays` ist die längste Freigabe, die der Connector erlaubt, von 1 bis 365 Tagen. Der Wert gilt bei der Anfrage; wird er später gesenkt, bleiben bestehende Freigaben, wie sie sind. Genau ein aktiver Machine Client muss den Scope `weldall:automations` haben; sonst antwortet eine Anfrage mit `leases_disabled`.
 
 ## Anfragen, bestätigen, widerrufen
 
@@ -33,7 +33,7 @@ Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, d
 
 Eine Freigabe ist `pending`, `active`, `expired` oder `revoked`. Eine abgelehnte Anfrage ist `revoked`.
 
-Jeder Aufruf besteht aus Methode, Adresse und Tageslimit je UTC-Tag. Eine Anfrage passt zu einem Aufruf, wenn die Herkunft gleich ist und der Pfad Segment für Segment passt; `*` steht für ein oder mehr Zeichen ohne `/` innerhalb eines Segments. Bei Microsoft 365 steht `*` für einen Teil der Adresse, etwa eine ID: Ein Teil, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt (dort ohne Rücksicht auf Groß- und Kleinschreibung), passt nicht zu diesem Aufruf, und der Proxy sucht beim nächsten Aufruf weiter. Andere Namen, die Microsoft als Funktion liest, können an der Stelle eines `*` stehen. Ein Name, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt, etwa eine Liste namens `Delta`, muss in der Adresse selbst stehen. Groß- und Kleinschreibung zählt. In einer Google-Adresse passen diese Teile ebenfalls nie zu einem `*`, und ein schreibender Aufruf darf `*` nur dort haben, wo sein Eintrag in der [Liste der schreibenden Aufrufe](#schreibende-aufrufe-für-google) es erlaubt. Die Adresse eines Aufrufs enthält keine Query.
+Jeder Aufruf besteht aus Methode, Adresse und Tageslimit je UTC-Tag. Eine Anfrage passt zu einem Aufruf, wenn die Herkunft gleich ist und der Pfad Segment für Segment passt; `*` steht für ein oder mehr Zeichen ohne `/` innerhalb eines Segments. Bei Microsoft 365 steht `*` für einen Teil der Adresse, etwa eine ID: Ein Teil, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt (dort ohne Rücksicht auf Groß- und Kleinschreibung), passt nicht zu diesem Aufruf, und der Proxy sucht beim nächsten Aufruf weiter. Andere Namen, die Microsoft als Funktion liest, können an der Stelle eines `*` stehen. Ein Name, der `delta` ist oder mit `delta(`, `$`, `graph.` oder `microsoft.graph.` beginnt, etwa eine Liste namens `Delta`, muss in der Adresse selbst stehen. Groß- und Kleinschreibung zählt. In einer Google-, Jira- oder Confluence-Adresse passen diese Teile ebenfalls nie zu einem `*`, und ein schreibender Aufruf darf `*` nur dort haben, wo sein Eintrag in der Liste der schreibenden Aufrufe ([Google](#schreibende-aufrufe-für-google), [Jira und Confluence](#schreibende-aufrufe-für-jira-und-confluence)) es erlaubt. Die Adresse eines Aufrufs enthält keine Query.
 
 Von den Aufrufen, die zu einer Anfrage passen, entscheidet der erste der Freigabe: Sein Tageslimit zählt, und seine Body-Vorlagen werden verglichen; ein späterer Aufruf wird nicht versucht. Eine ausgeschriebene Adresse gehört also vor ein Muster mit `*`, das sie abdeckt, und andere Bodies für dieselbe Adresse gehören in die `bodies` dieses einen Aufrufs. Zwei Aufrufe mit gleicher Methode und Adresse werden beim Anfragen abgelehnt, gleich welche Queries oder Bodies sie haben.
 
@@ -46,7 +46,7 @@ Ein lesender Aufruf (`GET`) nennt seine Queries in `queries`:
 - Eine Anfrage passt zu einem Eintrag, wenn jeder Name, den sie sendet, im Eintrag steht, jeder feste Name mit genau seinem Text vorkommt und kein Name doppelt ist. Eine Option mit dem Wert `null` kann jeden Wert tragen oder fehlen. Namen werden nach dem Prozent-Dekodieren genau verglichen; `expand` oder `$Expand` passen also nicht zu `$expand`, und `+` bleibt ein Plus. Der Proxy sendet die geprüften Namen und Werte, je prozentkodiert, nicht die Schreibweise des Aufrufers.
 - Die Automation kann genau lesen, was diese Aufrufe liefern; ohne `null`-Option nichts daneben. Ein `null` bei `$expand` oder `$select` reicht an verknüpfte Ressourcen und jede Eigenschaft, ein `null` bei `$filter` an die ganze Sammlung.
 
-Ein schreibender Aufruf hat keine Query und keine `queries`. Bei Microsoft 365 ist der eine schreibende Aufruf das Senden einer Mail, wie unten beschrieben. Bei Google muss ein schreibender Aufruf auf der [Liste der schreibenden Aufrufe](#schreibende-aufrufe-für-google) stehen, und sein Body muss zu einer Vorlage passen, die die Person bestätigt hat.
+Ein schreibender Aufruf hat keine Query und keine `queries`. Bei Microsoft 365 ist der eine schreibende Aufruf das Senden einer Mail, wie unten beschrieben. Bei Google und bei Jira und Confluence muss ein schreibender Aufruf auf der Liste der schreibenden Aufrufe des Providers stehen ([Google](#schreibende-aufrufe-für-google), [Jira und Confluence](#schreibende-aufrufe-für-jira-und-confluence)), und sein Body muss zu einer Vorlage passen, die die Person bestätigt hat.
 
 Die Bestätigungsseite listet die Optionen unter jedem lesenden Aufruf, jede als markierter Punkt mit Name und festem Wert in Anführungszeichen; eine Option mit `null` lautet „any value, chosen at every run“. Mehrere Einträge in `queries` erscheinen als Alternativen, mit „Either“ und „or“. Eine Mail geht nur an die Empfänger, die die Person bestätigt hat, je eine einfache Adresse, und behält ihre Kopie in den gesendeten Elementen; Betreff und Text sendet die Automation, wie sie will. Der Proxy sendet eine Mail als `application/json` in UTF-8.
 
@@ -62,7 +62,7 @@ Eine Google-Freigabe erlaubt lesende Aufrufe (`GET`) an jeder Adresse, die die V
 
 Space, Tabelle und Kalender stehen in der Adresse so, wie die Datei sie nennt. Die Kennung von Termin oder Mail ist entweder ausgeschrieben oder enthält ein `*`. Beim Anfragen lehnt Weldall mit `the call is not on the list of writes.` einen schreibenden Aufruf ab, dessen Methode und Adresse zu keinem Eintrag passen, ebenso ein `*` an der Stelle von Space, Tabelle oder Kalender und eine ausgeschriebene Kennung, die ihre Regel verletzt. Ein `*` steht für einen Wert, der bei jedem Lauf berechnet wird. Bei jedem Lauf muss der ganze Teil der Adresse, samt festem Text um das `*`, die Regel erfüllen, sonst bekommt der Lauf `The address does not fit the confirmed call.` Ein Teil, für den kein `*` steht (siehe oben), etwa `delta`, bekommt `The connection lease does not allow this call.`
 
-Ein schreibender Aufruf nennt seine Body-Vorlagen in `bodies`. Eine Vorlage ist ein JSON-Objekt. Ein Text darin ist eine berechnete Stelle, wenn er, abgesehen von Leerzeichen davor oder danach, mit `${` beginnt und mit `}` endet, etwa `"${ .summary }"`: Die Automation füllt sie bei jedem Lauf aus. Jeder andere Text ist fest und muss genau so ankommen, wie er geschrieben ist, auch ein Text mit `${` in der Mitte: `"Hi ${ .name }"` ist keine Vorlage mit einem ausgefüllten Teil, und ein Lauf, der dort etwas anderes sendet, wird abgelehnt. Einen solchen Text baut man in einem Ausdruck. Weldall prüft den geparsten Body und leitet ihn neu serialisiert weiter, eine Zahl also so, wie JSON-Zahlen hier gelesen werden: Eine ganze Zahl über 2^53 verliert Genauigkeit, ein solcher Wert gehört in einen Text. Beim Anfragen muss jede Vorlage die Regeln des Eintrags einhalten: nur die Schlüssel, die der Eintrag erlaubt, die vorgeschriebenen Werte, keine berechnete Stelle, wo ein Wert fest sein muss. Ein schreibender Aufruf, dessen Eintrag einen Body nimmt, braucht mindestens eine Vorlage, sonst wird die Anfrage mit `the call needs a body.` abgelehnt; einer, dessen Eintrag keinen nimmt, das Löschen eines Termins oder das Verschieben einer Mail in den Papierkorb, nimmt keine `bodies`.
+Ein schreibender Aufruf nennt seine Body-Vorlagen in `bodies`. Eine Vorlage ist ein JSON-Objekt. Ein Text darin ist eine berechnete Stelle, wenn er, abgesehen von Leerzeichen davor oder danach, mit `${` beginnt und mit `}` endet, etwa `"${ .summary }"`: Die Automation füllt sie bei jedem Lauf aus. Jeder andere Text ist fest und muss genau so ankommen, wie er geschrieben ist, auch ein Text mit `${` in der Mitte: `"Hi ${ .name }"` ist keine Vorlage mit einem ausgefüllten Teil, und ein Lauf, der dort etwas anderes sendet, wird abgelehnt. Einen solchen Text baut man in einem Ausdruck. Weldall prüft den geparsten Body und leitet ihn neu serialisiert weiter, eine Zahl also so, wie JSON-Zahlen hier gelesen werden: Eine ganze Zahl über 2^53 verliert Genauigkeit, ein solcher Wert gehört in einen Text. Beim Anfragen muss jede Vorlage die Regeln des Eintrags einhalten: nur die Schlüssel, die der Eintrag erlaubt, keine berechnete Stelle, wo ein Wert fest sein muss, und die eigene Regel des Eintrags, etwa `RAW` bei Tabellenwerten oder `storage` bei einer Confluence-Seite. Ein schreibender Aufruf, dessen Eintrag einen Body nimmt, braucht mindestens eine Vorlage, sonst wird die Anfrage mit `the call needs a body.` abgelehnt; einer, dessen Eintrag keinen nimmt, das Löschen eines Termins oder das Verschieben einer Mail in den Papierkorb, nimmt keine `bodies`.
 
 Der Body eines Laufs passt zu einer Vorlage, wenn:
 
@@ -113,6 +113,60 @@ Eine Anfrage mit einem schreibenden Aufruf in eine Tabelle und einer Chat-Nachri
 
 Ein Lauf kann dann `"values": [[true], [false]]` in den Bereich schreiben und `{ "text": "Two people leave this month." }` senden.
 
+## Schreibende Aufrufe für Jira und Confluence
+
+Eine Jira-und-Confluence-Freigabe erlaubt lesende Aufrufe (`GET`) an jeder Adresse, die die Verbindung erreicht, gebunden an ihre Adresse und ihre Queries wie oben. Ein schreibender Aufruf ist nur erlaubt, wenn Methode und Adresse zu einem Eintrag dieser Liste passen. `<site>` ist die Cloud-ID der Site der Verbindung. Jeden Jira-Eintrag gibt es für `rest/api/2` und für `rest/api/3`; die Liste zeigt `3`.
+
+- **Ticket anlegen**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue`. Der Body nimmt nur `fields` und `update`. `fields.project`, `fields.issuetype`, `fields.assignee`, `fields.reporter` und `fields.security` (wer das Ticket sehen darf) sind fest; jedes andere Feld, auch ein benutzerdefiniertes, darf berechnet sein, außer einem Element namens `accountId` oder `id` (siehe unten).
+- **Ticket kommentieren**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/comment`. Der Body nimmt nur `body`, `visibility` und `properties`. `visibility` ist fest. Jira macht einen so angelegten Kommentar an einer Service-Desk-Anfrage öffentlich; der Kunde sieht ihn, außer er ist als intern markiert.
+- **Status eines Tickets ändern**: `POST https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>/transitions`. Der Body nimmt nur `transition`, `fields` und `update`. `transition`, `fields.assignee`, `fields.reporter` und `fields.security` sind fest.
+- **Felder eines Tickets ändern**: `PUT https://api.atlassian.com/ex/jira/<site>/rest/api/3/issue/<issue>`. Der Body nimmt nur `fields` und `update`. `fields.assignee`, `fields.reporter`, `fields.project`, `fields.issuetype` und `fields.security` sind fest.
+- **Seite anlegen**: `POST https://api.atlassian.com/ex/confluence/<site>/wiki/api/v2/pages`. Der Body nimmt nur `spaceId`, `status`, `title`, `parentId` und `body`. `body.representation` muss `"storage"` sein. `spaceId`, `parentId` und `status` sind fest.
+- **Seite ändern**: `PUT https://api.atlassian.com/ex/confluence/<site>/wiki/api/v2/pages/<page>`. Der Body nimmt nur `id`, `status`, `title`, `spaceId`, `parentId`, `ownerId`, `body` und `version`. `body.representation` muss `"storage"` sein. `id`, `spaceId`, `ownerId`, `parentId` und `status` sind fest; ein Lauf kann die Seite also nicht verschieben, keiner anderen Person übergeben und nicht aus dem Papierkorb holen. Confluence braucht `version.number`, die aktuelle Version der Seite plus eins: Die Automation liest die Seite zuerst und berechnet sie.
+
+In jedem Jira-Eintrag ist `update` als Ganzes fest, weil es setzt, was `fields` setzt, auch den Zuständigen und einen Kommentar. Ein fester Schlüssel darf fehlen; wo er steht, steht an ihm, unter ihm und über ihm keine berechnete Stelle. Andere Jira-Felder als die festen dürfen berechnet sein, mit einer Ausnahme: Ein Element namens `accountId` oder `id`, die beiden Arten, wie Jira Cloud eine Person nennt, muss irgendwo unter `fields`, auch in einem benutzerdefinierten Feld, in der Datei fest stehen, ohne berechnete Stelle darin; ein berechnetes wird beim Anfragen abgelehnt. Damit ist auch die ID einer Komponente, Priorität, Version, Option oder eines übergeordneten Tickets fest; eine Datei berechnet dann ihren `name` oder `value` oder den `key` des übergeordneten Tickets. Eine Person, die ein anderes Element nennt, etwa `name` oder `emailAddress` in einem älteren Feldtyp, erkennt die Regel nicht; ein solches Element zeigt die Seite als berechnet. Was die benutzerdefinierten Felder einer Site bedeuten, weiß Weldall ebenso wenig: Ein berechnetes benutzerdefiniertes Feld kann erweitern, wer das Ticket sieht, etwa die Organisationen, mit denen eine Service-Desk-Anfrage geteilt ist, und die Seite sagt das bei jedem schreibenden Ticket-Aufruf, der `fields` nimmt.
+
+Site und Seite stehen in der Adresse so, wie die Datei sie nennt. Das Ticket ist entweder ausgeschrieben oder enthält ein `*`: ein Ticketschlüssel wie `ABC-12` oder eine numerische Ticket-ID, damit keines von Jiras Wörtern an dieser Stelle, etwa `bulk`, `picker`, `createmeta` oder `archive`, dort stehen kann. Ein Schlüssel mit festem Anfang, `ABC-*`, hält den Lauf an Ticketschlüssel, die mit `ABC-` beginnen. Ein Projekt verspricht das nicht: Ein Ticket, das aus dem Projekt verschoben wurde, antwortet weiter auf seinen alten Schlüssel. Beim Anfragen bekommen ein `*` an der Stelle der Seite und ein Ticket, das die Regel verletzt, `the call is not on the list of writes.`; jede andere Site als die der Verbindung bekommt `upstream_denied` (siehe unten). Bei jedem Lauf muss das Ticket die Regel erfüllen, sonst bekommt der Lauf `The address does not fit the confirmed call.`
+
+Ein Seiten-Body ist genau `{ "representation": "storage", "value": ... }`. Eine Seite ohne Body, eine andere Darstellung, ein weiteres Element neben den beiden oder Confluences verschachtelte Form wie `{ "atlas_doc_format": { ... } }` wird beim Anfragen abgelehnt, und ein Lauf, der eine solche sendet, passt nicht zur Vorlage. `value` ist ein Text: Eine Vorlage ohne `value` oder mit einem anderen Wert wird beim Anfragen abgelehnt, und ein Lauf, der es mit einer Zahl oder `true` oder `false` füllt, bekommt `body.value must be a text.`
+
+Kein schreibender Jira- oder Confluence-Aufruf enthält eine Erwähnung. Ein Body wird abgelehnt, wenn er enthält:
+
+- einen Text mit `[~`, eine Erwähnung in Wiki-Markup wie `[~accountid:...]`;
+- einen Text mit einem Benutzer-Element des Speicherformats von Confluence unter beliebigem Präfix, etwa `<ri:user`, oder mit einer Namensraum-Deklaration (`xmlns`), in beliebiger Groß- und Kleinschreibung;
+- ein Objekt mit `"type": "mention"` in beliebiger Tiefe, eine Erwähnung im Atlassian Document Format, die ein Team ebenso nennen kann wie eine Person.
+
+Eine Vorlage mit Erwähnung wird beim Anfragen abgelehnt, ein Body eines Laufs mit Erwähnung bekommt `The body holds a mention.`
+
+Body-Vorlagen, wann der Body eines Laufs zu ihnen passt und dass die Liste entscheidet, wie sie heute ist, gelten wie oben für Google beschrieben.
+
+Der Abgleich mit der Verbindung hält jeden Aufruf, lesend oder schreibend, an Site und Produkte der Verbindung und an Jiras `rest/api/2`, `rest/api/3`, `rest/agile/1.0` und `rest/servicedeskapi` oder Confluences `wiki/rest/api` und `wiki/api/v2`; eine Adresse außerhalb davon oder mit `%` im Pfad bekommt `403` `upstream_denied`, beim Anfragen und bei jedem Lauf. Ein fester Wert, der prozentkodiert werden muss, etwa einer mit Leerzeichen, kann also nicht in einer Jira- oder Confluence-Adresse stehen. Ob die Berechtigungen der Verbindung einen Aufruf abdecken, wird nicht geprüft; ein Aufruf, den sie nicht abdecken, besteht die Anfrage und bekommt beim Lauf Atlassians eigenen Fehler, der kein `x-weldall-error` trägt.
+
+Die Bestätigungsseite nennt unter dem Konto Site und Site-URL der Verbindung.
+
+Eine Anfrage mit einem Kommentar an jedem Ticket, dessen Schlüssel mit `OPS-` beginnt, sieht so aus:
+
+```json
+{
+  "connector": "company-jira",
+  "connection": "my-jira",
+  "automationId": "ops/new-incidents",
+  "title": "Incident comments",
+  "fileHash": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+  "days": 90,
+  "calls": [
+    {
+      "method": "POST",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-4b33-8444-def123456789/rest/api/2/issue/OPS-*/comment",
+      "dailyLimit": 20,
+      "bodies": [{ "body": "${ .note }" }]
+    }
+  ]
+}
+```
+
+Ein Lauf kann dann `OPS-41` mit `{ "body": "Cleared at 10:05." }` kommentieren.
+
 ## Wenn eine Freigabe angefragt wird
 
 Weldall prüft zuerst die Queries aller lesenden Aufrufe; eine Ablehnung dort bekommt `400` `invalid_request`, ohne den Aufruf zu nennen. Dann prüft es jeden Aufruf der Reihe nach, zuerst gegen die Verbindung der Person, so wie der Proxy sie bei jedem Lauf prüft, dann gegen die Regeln des Providers für Freigaben. Eine Ablehnung dort behält ihren Code und Status und stellt ihrer `error_description` den Aufruf voran, gezählt ab 1, so wie die Anfrage ihn nennt: `Call 2 (POST https://chat.googleapis.com/v1/spaces/*/messages): the call is not on the list of writes.` Diese Prüfungen können antworten:
@@ -120,6 +174,7 @@ Weldall prüft zuerst die Queries aller lesenden Aufrufe; eine Ablehnung dort be
 - `400` `invalid_target`: Die Adresse ist keine gültige `https`-URL oder eine, die der Provider nicht bedient.
 - `400` `invalid_method`: Microsoft 365 erlaubt diese Methode an dieser Adresse für diese Verbindung nicht.
 - `400` `invalid_scopes`, `400` `grant_mismatch`: Die Berechtigungen der Verbindung passen nicht mehr zum Connector; die Person verbindet neu.
+- `403` `upstream_denied`: Die Adresse liegt außerhalb von Site, Produkten oder API-Pfaden der Atlassian-Verbindung.
 - `403` `lease_call_denied`: Die Regeln für Freigaben lehnen den Aufruf ab.
 
 Bei Google prüft der Abgleich mit der Verbindung die Herkunft und ob die Berechtigungen der Verbindung noch zum Connector passen, nicht ob sie den Aufruf abdecken. Ein Aufruf, den sie nicht abdecken, besteht die Anfrage und bekommt beim Lauf Googles eigenes `403`, das kein `x-weldall-error` trägt.
@@ -152,6 +207,7 @@ Die Freigabe nennt die Verbindung; `x-weldall-connection` wird nicht gelesen. Au
 | `connection_unavailable`, `conflict`                                   | 409    | Ein anderer Aufruf erneuert oder ändert gerade die Verbindung.                                                     |
 | `connector_unavailable`                                                | 503    | Weldall konnte den Aufruf nicht abschließen.                                                                       |
 | `invalid_target`, `invalid_method`, `invalid_scopes`, `grant_mismatch` | 400    | Die Verbindung erlaubt diese Adresse oder Methode nicht, oder ihre Berechtigungen passen nicht mehr zum Connector. |
+| `upstream_denied`                                                      | 403    | Die Adresse liegt außerhalb von Site, Produkten oder API-Pfaden der Atlassian-Verbindung.                          |
 
 `rate_limit` trägt `Retry-After` mit den Sekunden, die in der Minute der Verbindung noch bleiben. `connection_unavailable`, `conflict` und `refresh_failed` kommen, bevor der Aufruf Weldall verlässt: Ein lesender Aufruf darf wiederholt werden, und ein abgelehnter schreibender Aufruf wurde nicht gesendet. Ein 503 `connector_unavailable` kann auch kommen, nachdem der Provider den Aufruf angenommen hat, ebenso 502 `redirect_denied` und 413 `too_large`: Ein lesender Aufruf darf wiederholt werden, ein schreibender gilt als möglicherweise gesendet.
 

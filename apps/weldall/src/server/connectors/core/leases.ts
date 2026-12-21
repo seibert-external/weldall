@@ -49,6 +49,8 @@ const leaseInclude = {
     select: {
       name: true,
       accountName: true,
+      providerSelection: true,
+      providerGrant: true,
       owner: { select: { email: true } },
       connector: { select: { key: true, name: true, providerType: true } },
     },
@@ -191,6 +193,12 @@ export async function getLease({ actor, id }: { actor: ConnectorActor; id: strin
     connector: connection.connector.name,
     account: connection.accountName,
     connection: connection.name,
+    // The connection's site, for providers that name one.
+    details:
+      provider.describeConnection({
+        selection: connection.providerSelection,
+        grant: connection.providerGrant,
+      }).details ?? [],
     // A provider without describeCall leaves description out, and the page reads it in Microsoft's terms.
     calls: (lease.calls as StoredLeaseCall[]).map((call) => ({
       ...call,
