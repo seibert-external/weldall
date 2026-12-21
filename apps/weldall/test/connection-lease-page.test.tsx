@@ -30,6 +30,7 @@ const lease = {
   automationId: "finance/offene-rechnungen",
   connector: "Microsoft 365 Automation",
   account: "anna@example.com",
+  connection: "work",
   status: "pending",
   confirmed: false,
   expiresAt: "2027-03-12T07:00:00.000Z",
@@ -49,18 +50,26 @@ const lease = {
     },
   ],
 };
-type Part = { connector: string; account: string; details: object[]; calls: object[] };
+type Part = {
+  connector: string;
+  account: string;
+  connection: string;
+  details: object[];
+  calls: object[];
+};
 /** The page's data: a lease of one connection written flat, or a group with its parts. */
 const show = (data: Partial<Part> & { parts?: Part[] } & Record<string, unknown>) => {
-  const { connector, account, details, calls, parts, ...rest } = data;
+  const { connector, account, connection, details, calls, parts, ...rest } = data;
   mocks.useQuery.mockReturnValue({
     isPending: false,
     error: null,
-    data: { ...rest, parts: parts ?? [{ connector, account, details, calls }] },
+    data: { ...rest, parts: parts ?? [{ connector, account, connection, details, calls }] },
   });
 };
 const render = async () =>
   renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "lease-id" }) }));
+/** The options shown: each is its own list item that begins with the quoted name. */
+const options = (html: string) => html.match(/<li[^>]*>&quot;/g)?.length ?? 0;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -90,7 +99,9 @@ describe("connection lease confirmation page", () => {
     const free = "An option listed with any value can carry any value or be left out.";
     const html = await render();
     expect(html).toContain("Without options");
-    expect(html).toContain("Options: $top = 50; $skiptoken: any value, chosen at every run");
+    expect(html).toContain(">&quot;$top&quot; = &quot;50&quot;<");
+    expect(html).toContain(">&quot;$skiptoken&quot;: any value, chosen at every run<");
+    expect(options(html)).toBe(2);
     expect(html).toContain(free);
     expect(html).not.toContain("nothing next to it");
     show({ ...lease, calls: [{ ...lease.calls[0]!, queries: [{}, { $top: "50" }] }] });
@@ -98,6 +109,29 @@ describe("connection lease confirmation page", () => {
     expect(fixed).not.toContain(free);
     expect(fixed).toContain("exactly what these calls return and nothing next to it.");
   });
+  it("shows a value that reads like a second option as one option, quoted", async () => {
+    show({
+      ...lease,
+      calls: [{ ...lease.calls[0]!, queries: [{ x: "1; $select = subject", y: "a\u202eb" }] }],
+    });
+    const html = await render();
+    expect(html).toContain(">&quot;x&quot; = &quot;1; $select = subject&quot;<");
+    expect(html).toContain(">&quot;y&quot; = &quot;a\\u202eb&quot;<");
+    expect(options(html)).toBe(2);
+  });
+
+  it("names the connection, so two connections at one connector differ", async () => {
+    const sentence = (connection: string) =>
+      `your account anna@example.com at Microsoft 365 Automation, connection ${connection}, for these calls`;
+    expect(await render()).toContain(sentence("work"));
+    show({ ...lease, connection: "privileged" });
+    expect(await render()).toContain(sentence("privileged"));
+  });
+
+  it("says that confirming replaces earlier leases of this automation", async () => {
+    expect(await render()).toContain("Confirming replaces earlier leases of this automation.");
+  });
+
   it("shows title, ID, account, every call with its daily limit, recipients and expiry", async () => {
     const html = await render();
     expect(html).toContain('class="login-panel setup-panel"');
@@ -257,10 +291,16 @@ describe("connection lease confirmation page", () => {
     const jira = {
       connector: "Jira and Confluence",
       account: "anna@example.com",
+      connection: "my-jira",
       details: [{ label: "Site", value: "Example (11111111-2222)" }],
       calls: [jiraRead],
     };
-    const space = { ...google, account: "anna.chat@example.com", calls: [chat] };
+    const space = {
+      ...google,
+      account: "anna.chat@example.com",
+      connection: "my-chat",
+      calls: [chat],
+    };
     const until = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
       new Date(lease.expiresAt),
     );
@@ -279,13 +319,14 @@ describe("connection lease confirmation page", () => {
         lease.title,
         "This automation uses 2 of your connections for 1 read call and 1 write call, each up to the daily limit shown with it. Confirm allows all of them together; Decline allows none of them.",
         "Jira and Confluence",
-        `The automation may use your account anna@example.com at Jira and Confluence for these calls until ${until}.`,
+        `The automation may use your account anna@example.com at Jira and Confluence, connection my-jira, for these calls until ${until}.`,
         "Site: Example (11111111-2222)",
         `GET ${jiraUrl}`,
-        "Options: jql = project = OPS; fields = summary",
+        '"jql" = "project = OPS"',
+        '"fields" = "summary"',
         readNote,
         "Google Automation",
-        `The automation may use your account anna.chat@example.com at Google Automation for these calls until ${until}.`,
+        `The automation may use your account anna.chat@example.com at Google Automation, connection my-chat, for these calls until ${until}.`,
         chat.description.about!,
         `POST ${chatUrl}`,
         "2 connections, 1 read call, 1 write call.",

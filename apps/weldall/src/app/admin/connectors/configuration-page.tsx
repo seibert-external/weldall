@@ -407,7 +407,8 @@ export function GoogleConnectorDialog({
         config: {
           ...configuration,
           type: "google",
-          provider: { clientId, allowedScopes, defaultScopes },
+          // Keep fields this dialog does not edit, such as a relay redirect URI.
+          provider: { ...config?.provider, clientId, allowedScopes, defaultScopes },
         } satisfies ConnectorConfigInput,
         ...(clientSecret ? { providerSecrets: { clientSecret } } : {}),
       });

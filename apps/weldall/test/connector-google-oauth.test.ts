@@ -40,17 +40,18 @@ async function identityToken(claims: JWTPayload = {}) {
     .setProtectedHeader({ alg: "RS256", kid: "test-key" })
     .sign(keys.privateKey);
 }
-const complete = () =>
+const callbackUrl = "https://weldall.example.com/api/connectors/google/callback";
+const complete = (providerConfig: object = config) =>
   provider.completeAuthorization({
-    config,
+    config: providerConfig,
     secrets,
     selection: { scopes },
     callback: new URLSearchParams({ code: "private-code" }),
     attempt: { verifier: "v".repeat(43), nonce },
-    callbackUrl: "https://weldall.example.com/api/connectors/google/callback",
+    callbackUrl,
   });
-async function rejectedCredentials() {
-  const error: unknown = await complete().catch((error: unknown) => error);
+async function rejectedCredentials(providerConfig?: object) {
+  const error: unknown = await complete(providerConfig).catch((error: unknown) => error);
   expect(error).toMatchObject({ code: "identity_unverified" });
   expect(error).not.toHaveProperty("cause");
   expect(JSON.stringify(error)).not.toMatch(/private-access|private-refresh|private-client-secret/);
@@ -177,5 +178,63 @@ describe("Google identity verification and cleanup", () => {
     expect(error).toMatchObject({ code: "authorization_lost" });
     expect(error).not.toHaveProperty("credentials");
     expect(fetcher).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Google behind a callback relay", () => {
+  const redirectUri = "https://relay.example.com/oauth/google/callback";
+  const relayed = { ...config, redirectUri };
+  const tokenRequest = () =>
+    fetcher.mock.calls.find(([target]) => String(target).endsWith("/token"))![1]!
+      .body as URLSearchParams;
+
+  it("validates the relay fields", () => {
+    expect(provider.parseConfiguration({ ...relayed, allowedEmailDomains: ["acme.com"] })).toEqual({
+      ...relayed,
+      allowedEmailDomains: ["acme.com"],
+    });
+    for (const invalid of [
+      { redirectUri: "http://relay.example.com/cb" },
+      { allowedEmailDomains: [] },
+      { allowedEmailDomains: ["not a domain"] },
+    ])
+      expect(() => provider.parseConfiguration({ ...config, ...invalid })).toThrow();
+  });
+
+  it("sends the relay as redirect and prefixes the state with this host", async () => {
+    const begin = async (providerConfig: object) => {
+      const { url, state } = await provider.beginAuthorization({
+        config: providerConfig,
+        secrets,
+        selection: { scopes },
+        callbackUrl,
+      });
+      return { params: new URL(url).searchParams, state };
+    };
+    const own = await begin(config);
+    expect(own.params.get("redirect_uri")).toBe(callbackUrl);
+    expect(own.state).not.toContain("~");
+    const relay = await begin(relayed);
+    expect(relay.params.get("redirect_uri")).toBe(redirectUri);
+    expect(relay.state).toMatch(/^weldall\.example\.com~[\w-]{43}$/);
+    expect(relay.params.get("state")).toBe(relay.state);
+  });
+
+  it("exchanges the code with the relay redirect", async () => {
+    await complete(relayed);
+    expect(tokenRequest().get("redirect_uri")).toBe(redirectUri);
+  });
+
+  it("accepts an account of an allowed domain", async () => {
+    tokenResponse.id_token = await identityToken({ email: "owner@acme.com" });
+    const result = await complete({ ...relayed, allowedEmailDomains: ["acme.com"] });
+    expect(result.accountName).toBe("owner@acme.com");
+  });
+
+  it("revokes an account outside the allowed domains", async () => {
+    tokenResponse.id_token = await identityToken({ email: "owner@eu.acme.com" });
+    expect(await rejectedCredentials({ ...relayed, allowedEmailDomains: ["acme.com"] })).toEqual({
+      revocationToken: "private-refresh",
+    });
   });
 });

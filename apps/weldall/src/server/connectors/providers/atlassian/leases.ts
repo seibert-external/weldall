@@ -1,3 +1,4 @@
+import { SLOT } from "../../core/lease-calls";
 import type { LeaseWrite } from "../../core/lease-policy";
 
 const jira = "https://api.atlassian.com/ex/jira/{fixed}/rest/api";
@@ -22,11 +23,32 @@ const noMention = (body: Record<string, unknown>) =>
   hasMention(body) ? "The body holds a mention." : undefined;
 
 // Storage format is text the mention rule reads; atlas_doc_format carries ADF as a string, and
-// Confluence's nested form has no representation at this place.
-const storagePage = (body: Record<string, unknown>) =>
-  (body.body as { representation?: unknown } | undefined)?.representation === "storage"
-    ? noMention(body)
-    : 'the body must set body.representation to "storage".';
+// Confluence's nested form has no representation at this place. A member beside the two could carry
+// another representation past the rule.
+function storagePage(body: Record<string, unknown>) {
+  const page = body.body as Record<string, unknown> | undefined;
+  if (page?.representation !== "storage")
+    return 'the body must set body.representation to "storage".';
+  if (Object.keys(page).some((key) => key !== "representation" && key !== "value"))
+    return "body holds only representation and value.";
+  return noMention(body);
+}
+
+// Jira Cloud names a user by accountId, also in a custom field that holds people (request
+// participants, approvers), so a computed one lets a run choose whom the issue addresses.
+function computedPerson(value: unknown, path: string): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  for (const [key, item] of Object.entries(value)) {
+    const at = Array.isArray(value) ? `${path}[]` : `${path}.${key}`;
+    if (key === "accountId" && typeof item === "string" && SLOT.test(item))
+      return `${at} names a person and must be fixed in the file, not a placeholder.`;
+    const found = computedPerson(item, at);
+    if (found) return found;
+  }
+  return undefined;
+}
+const issueCheck = (body: Record<string, unknown>) =>
+  computedPerson(body.fields, "fields") ?? noMention(body);
 
 const watchers = "Watchers of the issue are notified.";
 const refused = "A text that mentions someone is refused.";
@@ -47,7 +69,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
       "fields.security",
       "update",
     ],
-    check: noMention,
+    check: issueCheck,
     about: `Everyone who can see the project sees the issue, created under your name. Jira tells its watchers and the people the project's notification settings name. ${refused}`,
   },
   {
@@ -66,7 +88,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
     ids: issueId,
     keys: ["transition", "fields", "update"],
     fixed: ["transition", "fields.assignee", "fields.reporter", "fields.security", "update"],
-    check: noMention,
+    check: issueCheck,
     about: `The issue moves on in its workflow as shown below, under your name. ${watchers} ${refused}`,
     any: anyIssue,
   },
@@ -83,7 +105,7 @@ const jiraWrites = (version: 2 | 3): LeaseWrite[] => [
       "fields.security",
       "update",
     ],
-    check: noMention,
+    check: issueCheck,
     about: `The fields shown below change, under your name. ${watchers} ${refused}`,
     any: anyIssue,
   },

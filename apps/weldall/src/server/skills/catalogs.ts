@@ -23,8 +23,14 @@ import { errorForLog, logger } from "../observability/logger";
 
 const REFRESH_INTERVAL_MS = 10 * 60 * 1_000;
 const MAX_STALE_MS = 24 * 60 * 60 * 1_000;
-const LEASE_MS = 30_000;
-/** Each of the metadata and skill catalog requests. */
+const LEASE_MS = 45_000;
+/**
+ * The metadata request is the first a refresh sends, so it is the one that waits while a resource
+ * that scales to zero starts, which can take some 15 s. The requests after it find the resource
+ * running.
+ */
+const METADATA_TIMEOUT_MS = 20_000;
+/** The skill catalog request. */
 const FETCH_TIMEOUT_MS = 5_000;
 /**
  * Prisma's wait for a connection before the refresh transaction starts; the transaction renews the
@@ -195,7 +201,7 @@ const fetchMetadata = async (
   try {
     response = await fetcher(metadataUrl, {
       redirect: "error",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
       headers: { accept: "application/json" },
     });
   } catch {
@@ -387,6 +393,7 @@ const PERSIST_TRANSACTION = { maxWait: TRANSACTION_MAX_WAIT_MS, timeout: 15_000 
 /** The timing a refresh relies on to keep its lease (pinned in tests). */
 export const REFRESH_TIMING = {
   leaseMs: LEASE_MS,
+  metadataTimeoutMs: METADATA_TIMEOUT_MS,
   fetchTimeoutMs: FETCH_TIMEOUT_MS,
   readBudgetMs: READ_BUDGET_MS,
   transactionMaxWaitMs: TRANSACTION_MAX_WAIT_MS,

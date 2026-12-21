@@ -664,6 +664,7 @@ describe("confirming a connection lease", () => {
       parts: [
         {
           account: "work@example.com",
+          connection: "work",
           calls: [
             { method: "GET", url: `${graph}/me/messages`, dailyLimit: 6, queries: [{}] },
             { method: "POST", url: sendMail, dailyLimit: 2, recipients: ["team@example.com"] },

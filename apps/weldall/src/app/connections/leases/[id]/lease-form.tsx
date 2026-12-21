@@ -114,19 +114,27 @@ function CallList({ calls }: { calls: Call[] }) {
             {call.method} {call.url}
           </Text>
           <Text color="secondary">Up to {call.dailyLimit} calls per day</Text>
-          {call.queries?.map((query) => (
-            <Text key={JSON.stringify(query)} color="secondary" className="break-all">
-              {Object.keys(query).length
-                ? `Options: ${Object.entries(query)
-                    .map(([name, value]) =>
-                      value === null
-                        ? `${name}: any value, chosen at every run`
-                        : `${name} = ${value}`,
-                    )
-                    .join("; ")}`
-                : "Without options"}
-            </Text>
-          ))}
+          {call.queries?.map((query) =>
+            Object.keys(query).length ? (
+              // One item per option, name and value quoted: a value cannot read as a second option.
+              <Fragment key={JSON.stringify(query)}>
+                <Text color="secondary">Options:</Text>
+                <ul className="m-0 list-none pl-4">
+                  {Object.entries(query).map(([name, value]) => (
+                    <li key={name} className="break-all text-sm text-[var(--color-text-secondary)]">
+                      {value === null
+                        ? `${fixedText(name)}: any value, chosen at every run`
+                        : `${fixedText(name)} = ${fixedText(value)}`}
+                    </li>
+                  ))}
+                </ul>
+              </Fragment>
+            ) : (
+              <Text key="{}" color="secondary">
+                Without options
+              </Text>
+            ),
+          )}
           {call.recipients && (
             <Text color="secondary" className="break-all">
               Mail only to {call.recipients.join(", ")}
@@ -291,8 +299,8 @@ export function LeaseForm({ id }: { id: string }) {
             <VStack gap={2} hAlign="stretch">
               {group && <Heading level={2}>{part.connector}</Heading>}
               <Text as="p">
-                The automation may use your account {part.account} at {part.connector} for these
-                calls until {until}.
+                The automation may use your account {part.account} at {part.connector}, connection{" "}
+                {part.connection}, for these calls until {until}.
               </Text>
               {part.details.map(({ label, value }) => (
                 <Text key={label} as="p" color="secondary" className="break-all">
@@ -305,6 +313,9 @@ export function LeaseForm({ id }: { id: string }) {
           </VStack>
         </section>
       ))}
+      <Text as="p" color="secondary">
+        Confirming replaces earlier leases of this automation.
+      </Text>
       {decide.error && (
         <Banner status="error" title="Cannot continue" description={decide.error.message} />
       )}
