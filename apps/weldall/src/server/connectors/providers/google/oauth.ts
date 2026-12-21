@@ -127,7 +127,13 @@ export async function completeGoogleAuthorization({
   input,
 }: {
   client: GoogleClient;
-  input: { code: string; redirectUri: string; nonce: string; verifier: string };
+  input: {
+    code: string;
+    redirectUri: string;
+    allowedEmailDomains?: string[] | undefined;
+    nonce: string;
+    verifier: string;
+  };
 }) {
   const value = await exchangeGoogleToken(
     new URLSearchParams({
@@ -156,7 +162,9 @@ export async function completeGoogleAuthorization({
       typeof payload.email !== "string" ||
       payload.email.length > 320 ||
       payload.email_verified !== true ||
-      (payload.azp !== undefined && payload.azp !== client.clientId)
+      (payload.azp !== undefined && payload.azp !== client.clientId) ||
+      (input.allowedEmailDomains &&
+        !input.allowedEmailDomains.includes(payload.email.toLowerCase().split("@")[1]!))
     )
       throw new ProviderTokenError({ authorizationLost: true });
     return {

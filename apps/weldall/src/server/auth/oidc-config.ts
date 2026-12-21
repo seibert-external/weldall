@@ -37,7 +37,7 @@ export const oidcScopesSchema = z
       !scopes.includes("offline_access") &&
       new Set(scopes).size === scopes.length,
   );
-const domainSchema = z
+export const domainSchema = z
   .string()
   .trim()
   .toLowerCase()

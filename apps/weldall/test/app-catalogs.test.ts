@@ -640,7 +640,9 @@ describe("app discovery", () => {
     const timing = REFRESH_TIMING;
     // The sides share one deadline, the rest of the read budget: their number does not add up.
     // The metadata and the skill catalog leave them at least ten seconds of it ...
-    expect(timing.readBudgetMs - 2 * timing.fetchTimeoutMs).toBeGreaterThanOrEqual(10_000);
+    expect(
+      timing.readBudgetMs - timing.metadataTimeoutMs - timing.fetchTimeoutMs,
+    ).toBeGreaterThanOrEqual(10_000);
     // ... and the reads plus the wait for a connection end at least five seconds before the lease,
     // when the transaction renews it as its first statement.
     expect(timing.readBudgetMs + timing.transactionMaxWaitMs).toBeLessThanOrEqual(
