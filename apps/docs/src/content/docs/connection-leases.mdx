@@ -29,7 +29,7 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page names the account, the connector and the connection the lease uses, and that confirming again replaces earlier leases of the automation. Administrators see active leases under **Connection leases** and can revoke them.
+The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls. Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page shows the automation id in quotes, names the account, the connector and the connection the lease uses, and says that confirming again replaces earlier leases of the automation. Administrators see active leases under **Connection leases** and can revoke them.
 
 A lease is `pending`, `active`, `expired` or `revoked`. A declined request is `revoked`.
 
@@ -41,7 +41,7 @@ A read call (`GET`) names its queries in `queries`:
 
 - 1 to 20 different entries of at most 20 names each. Each maps an option name to the exact text a run sends, or to `null` for a value chosen at every run; `{}` stands for no query.
 - A name is 1 to 100 printable ASCII characters without a space, and not `__proto__`. A fixed value has at most 1000 characters.
-- Values, titles and automation ids hold no control characters, line or paragraph separators, or invisible or direction-changing characters; the soft hyphen and the joiners U+200C and U+200D are allowed.
+- Values, titles and automation ids hold no control characters, line or paragraph separators, format characters (which include the direction-changing ones) or other characters that render as nothing by default, such as U+034F; the soft hyphen, the joiners U+200C and U+200D and variation selectors are allowed.
 - A request names at most 50 calls, each with a daily limit of at most 10,000. A refused `queries` answers `invalid_request` with the rule in `error_description`.
 - A request fits an entry when every name it sends is in the entry, every fixed name is present with exactly its text, and no name repeats. An option whose value is `null` can carry any value or be left out. Names are compared exactly after percent-decoding, so `expand` or `$Expand` do not fit `$expand`, and `+` stays a plus. The proxy sends the checked names and values, each percent-encoded, not the caller's spelling of the query.
 - The automation can read exactly what these calls return; with no `null` option, nothing next to it. A `null` `$expand` or `$select` reaches related resources and every property, a `null` `$filter` the whole collection.
@@ -71,7 +71,7 @@ A run's body fits a template when:
 - every computed place holds a text, a number or `true` or `false`, never `null`, an object or a list. Only where the entry allows a list, such as `data[].values`, may a computed place hold a list of rows, each a value or a list of values;
 - every number is finite: a number too large to store, such as `1e400`, is refused.
 
-The body must be UTF-8 JSON. The proxy sends the checked value as compact JSON, not the bytes the service sent. Weldall holds a run's body to the confirmed templates and does not read the file, which the lease names only by its hash. A body that fits no template, or any body on a call without templates, answers `403` `lease_call_denied` with `The body does not fit the confirmed template.`
+The body must be UTF-8 JSON. The proxy sends the checked value as compact JSON, not the bytes the service sent. Weldall holds a run's body to the confirmed templates and does not read the file, which the lease names only by its hash. A body that fits no template, or any body on a write that takes none, answers `403` `lease_call_denied` with `The body does not fit the confirmed template.`; a stored write that takes a body but has no template answers `The confirmed template no longer fits the list.`
 
 A Chat message holds no mention: a text that contains `<users/` (a person, or with `<users/all>` the whole space) or Google's tag form `<chat-user`, in any letter case, is refused. A template with a mention is refused when the lease is requested, a run's body with one answers `The body holds a mention.`
 
