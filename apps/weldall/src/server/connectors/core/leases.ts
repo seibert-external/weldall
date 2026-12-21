@@ -141,7 +141,18 @@ export async function requestLease({
     );
   // Every connection passes all checks before any row is written.
   const parts = [];
-  for (const entry of connections) parts.push(await prepareConnection({ actor, entry }));
+  for (const entry of connections)
+    try {
+      parts.push(await prepareConnection({ actor, entry }));
+    } catch (error) {
+      // Each entry counts its calls from 1: with several, the refusal names its connector.
+      if (!(error instanceof ConnectorError) || connections.length === 1) throw error;
+      throw new ConnectorError(
+        error.code,
+        `Connection ${entry.connector}: ${error.message}`,
+        error.status,
+      );
+    }
   const groupId = randomUUID();
   const createdAt = new Date();
   const days = Math.min(input.days, ...parts.map(({ maxDays }) => maxDays));

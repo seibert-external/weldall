@@ -944,6 +944,26 @@ describe("a lease over several connections", () => {
     expect(await db.connectionLease.count({ where: { ownerId: owner.id } })).toBe(0);
   });
 
+  it("names the connector of the entry a refusal comes from, only when there are several", async () => {
+    const missing = { ...google, connection: "missing" };
+    expect(await requestLease(owner, group([microsoft, missing]))).toMatchObject({
+      status: 409,
+      body: {
+        error: "no_connection",
+        error_description: `Connection ${googleKey}: You have no connection at this connector.`,
+      },
+    });
+    const elsewhere = { ...google, calls: [{ ...google.calls[0]!, url: "https://example.com/x" }] };
+    const { status, body } = await requestLease(owner, group([microsoft, elsewhere]));
+    expect({ status, error: body.error }).toEqual({ status: 400, error: "invalid_target" });
+    expect(body.error_description).toMatch(
+      new RegExp(`^Connection ${googleKey}: Call 1 \\(POST https://example\\.com/x\\): `),
+    );
+    expect(await requestLease(owner, group([missing]))).toMatchObject({
+      body: { error_description: "You have no connection at this connector." },
+    });
+  });
+
   it("shows every connection of the group with its account and calls", async () => {
     const { body } = await requestLease(owner, group([microsoft, google]));
     const { status, body: lease } = await page((await secondRow(body.id)).id);
