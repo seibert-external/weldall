@@ -1869,6 +1869,9 @@
         "sandbox": {
           "type": "boolean"
         },
+        "replySuggestions": {
+          "type": "boolean"
+        },
         "models": {
           "type": "object",
           "additionalProperties": false,
@@ -2035,6 +2038,9 @@
           "type": "boolean"
         },
         "sandbox": {
+          "type": "boolean"
+        },
+        "replySuggestions": {
           "type": "boolean"
         },
         "models": {

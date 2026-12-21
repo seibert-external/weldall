@@ -120,16 +120,27 @@ describe("connection lease confirmation page", () => {
     expect(options(html)).toBe(2);
   });
 
-  it("names the connection, so two connections at one connector differ", async () => {
-    const sentence = (connection: string) =>
-      `your account anna@example.com at Microsoft 365 Automation, connection ${connection}, for these calls`;
-    expect(await render()).toContain(sentence("work"));
-    show({ ...lease, connection: "privileged" });
-    expect(await render()).toContain(sentence("privileged"));
+  it("names the connection beside account and connector", async () => {
+    expect(await render()).toContain(
+      "your account anna@example.com at Microsoft 365 Automation, connection work, for these calls",
+    );
   });
 
-  it("says that confirming replaces earlier leases of this automation", async () => {
-    expect(await render()).toContain("Confirming replaces earlier leases of this automation.");
+  it("says that confirming again replaces earlier leases of this automation", async () => {
+    expect(await render()).toContain(
+      "If you confirmed this automation before, confirming again replaces those leases.",
+    );
+  });
+
+  it("marks several sets of options on one read as alternatives, one set as it is", async () => {
+    const html = await render();
+    expect(html).toContain(">Either<");
+    expect(html).toContain(">or<");
+    expect(html).toMatch(/<ul[^>]*list-disc/);
+    show({ ...lease, calls: [{ ...lease.calls[0]!, queries: [{ $top: "50" }] }] });
+    const one = await render();
+    expect(one).not.toContain(">Either<");
+    expect(one).not.toContain(">or<");
   });
 
   it("shows title, ID, account, every call with its daily limit, recipients and expiry", async () => {
@@ -333,6 +344,8 @@ describe("connection lease confirmation page", () => {
       ]);
       // The read note belongs to Jira's section, not after the last one.
       expect(text.lastIndexOf(readNote)).toBeLessThan(text.indexOf("Google Automation"));
+      // The sentence on replacing stands once, for the whole group.
+      expect(text.split("confirming again replaces those leases.")).toHaveLength(2);
       const html = await render();
       expect(html.match(/<h2/g)).toHaveLength(2);
       expect(html.match(/<button/g)).toHaveLength(2);

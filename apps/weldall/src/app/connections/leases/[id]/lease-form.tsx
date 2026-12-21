@@ -114,27 +114,32 @@ function CallList({ calls }: { calls: Call[] }) {
             {call.method} {call.url}
           </Text>
           <Text color="secondary">Up to {call.dailyLimit} calls per day</Text>
-          {call.queries?.map((query) =>
-            Object.keys(query).length ? (
-              // One item per option, name and value quoted: a value cannot read as a second option.
-              <Fragment key={JSON.stringify(query)}>
-                <Text color="secondary">Options:</Text>
-                <ul className="m-0 list-none pl-4">
-                  {Object.entries(query).map(([name, value]) => (
-                    <li key={name} className="break-all text-sm text-[var(--color-text-secondary)]">
-                      {value === null
-                        ? `${fixedText(name)}: any value, chosen at every run`
-                        : `${fixedText(name)} = ${fixedText(value)}`}
-                    </li>
-                  ))}
-                </ul>
-              </Fragment>
-            ) : (
-              <Text key="{}" color="secondary">
-                Without options
-              </Text>
-            ),
-          )}
+          {call.queries?.map((query, index, queries) => (
+            <Fragment key={JSON.stringify(query)}>
+              {/* Several sets of options are alternatives, as several templates are. */}
+              {queries.length > 1 && <Text color="secondary">{index ? "or" : "Either"}</Text>}
+              {Object.keys(query).length ? (
+                <>
+                  <Text color="secondary">Options:</Text>
+                  {/* One marked item per option, quoted: a value cannot read as a second option. */}
+                  <ul className="m-0 list-disc pl-5">
+                    {Object.entries(query).map(([name, value]) => (
+                      <li
+                        key={name}
+                        className="break-all text-sm text-[var(--color-text-secondary)]"
+                      >
+                        {value === null
+                          ? `${fixedText(name)}: any value, chosen at every run`
+                          : `${fixedText(name)} = ${fixedText(value)}`}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <Text color="secondary">Without options</Text>
+              )}
+            </Fragment>
+          ))}
           {call.recipients && (
             <Text color="secondary" className="break-all">
               Mail only to {call.recipients.join(", ")}
@@ -315,7 +320,7 @@ export function LeaseForm({ id }: { id: string }) {
         </section>
       ))}
       <Text as="p" color="secondary">
-        Confirming replaces earlier leases of this automation.
+        If you confirmed this automation before, confirming again replaces those leases.
       </Text>
       {decide.error && (
         <Banner status="error" title="Cannot continue" description={decide.error.message} />

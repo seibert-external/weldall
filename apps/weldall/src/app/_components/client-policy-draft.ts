@@ -17,6 +17,7 @@ export interface ClientPolicyDraft {
   approvalMode: ClientPolicyApprovalMode | "unset";
   shell: Toggle;
   sandbox: Toggle;
+  replySuggestions: Toggle;
   /** One skill slug per line. */
   homeSkills: string;
   /** JSON object of extension name to boolean, or empty. */
@@ -38,6 +39,7 @@ const DRAFT_FIELD: Record<PolicyField, keyof ClientPolicyDraft> = {
   approvalMode: "approvalMode",
   shell: "shell",
   sandbox: "sandbox",
+  replySuggestions: "replySuggestions",
   homeSkills: "homeSkills",
   extensions: "extensions",
   models: "models",
@@ -60,6 +62,7 @@ export function draftFromPolicy(
     approvalMode: policy?.approvalMode ?? "unset",
     shell: toggle(policy?.shell),
     sandbox: toggle(policy?.sandbox),
+    replySuggestions: toggle(policy?.replySuggestions),
     homeSkills: (policy?.homeSkills ?? []).join("\n"),
     extensions: json(policy?.extensions),
     models: json(policy?.models),
@@ -84,6 +87,8 @@ export function policyFromDraft(
   if (draft.approvalMode !== "unset") candidate.approvalMode = draft.approvalMode;
   if (draft.shell !== "unset") candidate.shell = draft.shell === "on";
   if (draft.sandbox !== "unset") candidate.sandbox = draft.sandbox === "on";
+  if (draft.replySuggestions !== "unset")
+    candidate.replySuggestions = draft.replySuggestions === "on";
   const skills = lines(draft.homeSkills);
   if (skills.length) candidate.homeSkills = skills;
   const jsonFields = ["extensions", "models", ...(kind === "default" ? ["modelAccess"] : [])];

@@ -62,6 +62,12 @@ export function mergeClientPolicies(
   const sandbox = sandboxes.length ? sandboxes.every(Boolean) : defaultPolicy?.sandbox;
   if (sandbox !== undefined) merged.sandbox = sandbox;
 
+  const replySuggestionSets = set("replySuggestions");
+  const replySuggestions = replySuggestionSets.length
+    ? replySuggestionSets.some(Boolean)
+    : defaultPolicy?.replySuggestions;
+  if (replySuggestions !== undefined) merged.replySuggestions = replySuggestions;
+
   const modelSets = set("models");
   if (modelSets.length) {
     const provider = modelSets[0]!.provider;
@@ -128,6 +134,7 @@ export const CLIENT_POLICY_FIELDS = [
   "modelAccess",
   "modelKey",
   "models",
+  "replySuggestions",
   "sandbox",
   "shell",
 ] as const satisfies readonly ClientPolicyField[];

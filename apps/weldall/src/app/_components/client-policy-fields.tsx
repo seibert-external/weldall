@@ -24,6 +24,8 @@ const WHAT: Partial<Record<Field, string>> = {
     "When the app asks before it acts: chat only talks and uses no tools, approve asks before every tool call, smart_approve asks only before risky ones, auto never asks.",
   shell: "Whether the app may run commands in a terminal on the computer.",
   sandbox: "Keeps the app's terminal commands and file tools inside the chat's project folder.",
+  replySuggestions:
+    "Offers up to three suggested replies after each answer. Each suggestion round is one extra model call.",
   homeSkills:
     "Skills pinned at the top of the app's home screen, in this order. One skill slug per line.",
   extensions:
@@ -41,6 +43,7 @@ const GROUP_RULE: Partial<Record<Field, string>> = {
   shell: "On in any of a person's groups turns the terminal on for that person.",
   sandbox:
     "On only if every one of a person's groups that sets it says On, so Off here also turns it off for members of other groups.",
+  replySuggestions: "On in any of a person's groups turns suggested replies on for that person.",
   homeSkills: "Pins from groups come before the default's.",
   extensions:
     "Per extension, On in any of a person's groups wins; the default's other extensions stay.",
@@ -97,6 +100,11 @@ export function ClientPolicyFields({
       />
       <Selector label="Shell" options={TOGGLE_OPTIONS} {...common("shell")} />
       <Selector label="Sandbox" options={TOGGLE_OPTIONS} {...common("sandbox")} />
+      <Selector
+        label="Reply suggestions"
+        options={TOGGLE_OPTIONS}
+        {...common("replySuggestions")}
+      />
       <TextArea label="Home skills" rows={4} {...common("homeSkills")} />
       <TextArea label="Extensions" rows={4} {...common("extensions")} />
       <TextArea label="Models" rows={6} {...common("models")} />

@@ -271,6 +271,32 @@ describe("Atlassian lease list", () => {
     expect(prepare(method, url, [fixed]).bodies).toEqual([fixed]);
   });
 
+  it.each([
+    [
+      "create",
+      "POST",
+      jira(3, "issue"),
+      (fields: object) => ({ fields: { ...issue.fields, ...fields } }),
+    ],
+    ["change fields", "PUT", jira(3, "issue/ABC-12"), (fields: object) => ({ fields })],
+    [
+      "change status",
+      "POST",
+      jira(3, "issue/ABC-12/transitions"),
+      (fields: object) => ({ ...transition, fields }),
+    ],
+  ])("never computes an id in an issue's fields: %s", (_what, method, url, body) => {
+    expect(
+      refusal(() => prepare(method, url, [body({ customfield_10042: [{ id: "${ .who }" }] })])),
+    ).toBe(
+      "lease_call_denied 403: fields.customfield_10042[].id is an id and must be fixed in the file, not a placeholder.",
+    );
+    const fixed = body({ customfield_10042: [{ id: "5b10" }] });
+    expect(prepare(method, url, [fixed]).bodies).toEqual([fixed]);
+    const named = body({ priority: { name: "${ .priority }" } });
+    expect(prepare(method, url, [named]).bodies).toEqual([named]);
+  });
+
   it("holds a new page's space, parent and status fixed", () => {
     for (const key of ["spaceId", "parentId", "status"])
       expect(refusal(() => prepare("POST", pages, [{ ...page, [key]: "${ .x }" }]))).toBe(
