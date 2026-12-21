@@ -185,7 +185,7 @@ If the backend has no Weldall user token and instead identifies people by a veri
 body: JSON.stringify({ email: "alice@example.com", scopes: ["randomapp:mint-key"] }),
 ```
 
-The email must be the person's Weldall email. Weldall matches it after the same trimming and lowercasing it applies to scope assignments. An email that belongs to no Weldall user, or whose address Weldall has not verified, answers `404 not_found` exactly like an unknown `subject`, so the response does not reveal which emails have accounts. Sending both fields or neither returns `400 invalid_request`.
+The email must be the person's Weldall email. Weldall matches it after the same trimming and lowercasing it applies to scope assignments. An email that belongs to no Weldall user, or whose address Weldall has not verified, answers `404 not_found` exactly like an unknown `subject`; the response does not distinguish unknown from unverified addresses. Machine clients holding `weldall:subject-scopes-check` can tell whether an email belongs to a verified Weldall user, so grant that scope only to trusted backends. Sending both fields or neither returns `400 invalid_request`.
 
 A successful response contains sorted `granted` and `missing` arrays plus `evaluatedAt`. Responses are marked `no-store`; a caller may apply its own short cache. Weldall returns `503 temporarily_unavailable` rather than reporting an authoritative missing scope when a relevant group provider cannot be evaluated.
 

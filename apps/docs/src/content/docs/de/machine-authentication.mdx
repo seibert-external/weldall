@@ -185,7 +185,7 @@ Hat das Backend kein Weldall-Benutzertoken und erkennt Personen stattdessen an e
 body: JSON.stringify({ email: "alice@example.com", scopes: ["randomapp:mint-key"] }),
 ```
 
-Die E-Mail-Adresse muss die Weldall-Adresse der Person sein. Weldall gleicht sie nach demselben Trimmen und Kleinschreiben ab wie bei Scope-Zuweisungen. Eine Adresse, die zu keinem Weldall-Benutzer gehört oder die Weldall nicht verifiziert hat, liefert `404 not_found`, genau wie ein unbekannter `subject`, sodass die Antwort nicht verrät, welche Adressen ein Konto haben. Werden beide Felder oder keines gesendet, folgt `400 invalid_request`.
+Die E-Mail-Adresse muss die Weldall-Adresse der Person sein. Weldall gleicht sie nach demselben Trimmen und Kleinschreiben ab wie bei Scope-Zuweisungen. Eine Adresse, die zu keinem Weldall-Benutzer gehört oder die Weldall nicht verifiziert hat, liefert `404 not_found`, genau wie ein unbekannter `subject`; die Antwort unterscheidet nicht zwischen unbekannten und unverifizierten Adressen. Machine Clients mit `weldall:subject-scopes-check` können erkennen, ob eine Adresse zu einem verifizierten Weldall-Benutzer gehört, daher wird dieser Scope nur vertrauenswürdigen Backends zugewiesen. Werden beide Felder oder keines gesendet, folgt `400 invalid_request`.
 
 Eine erfolgreiche Antwort enthält sortierte Arrays `granted` und `missing` sowie `evaluatedAt`. Die Antwort ist mit `no-store` markiert; der Aufrufer kann selbst kurzzeitig cachen. Wenn ein relevanter Gruppen-Provider nicht ausgewertet werden kann, liefert Weldall `503 temporarily_unavailable`, statt einen Scope fälschlich als sicher fehlend zu melden.
 

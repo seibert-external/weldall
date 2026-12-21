@@ -78,12 +78,24 @@ export async function subjectScopesCheck(request: Request): Promise<Response> {
       SUBJECT_SCOPES_CHECK_SCOPE_KEY,
     );
     const body = await requestBody(request);
+    const identity =
+      body.email !== undefined
+        ? { email: body.email }
+        : body.subject !== undefined
+          ? { subject: body.subject }
+          : undefined;
+    if (!identity) {
+      throw new WeldallAuthError(
+        "invalid_request",
+        "exactly one of subject or email and unique valid scopes are required",
+      );
+    }
     const result = await checkSubjectScopesForMachine({
       clientId: actor.clientId,
       keyId: actor.keyId,
       keyThumbprint: actor.keyThumbprint,
       scopes: body.scopes,
-      ...(body.email === undefined ? { subject: body.subject! } : { email: body.email }),
+      ...identity,
     });
     return Response.json(
       { ...result, evaluatedAt: new Date().toISOString() },
