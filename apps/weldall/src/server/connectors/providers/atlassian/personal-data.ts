@@ -55,12 +55,6 @@ export async function reportAtlassianAccounts(
     await response.body?.cancel();
     throw new Error(`Atlassian report-accounts answered ${response.status}.`);
   }
-  const cyclePeriod = response.headers.get("cycle-period");
-  if (cyclePeriod)
-    logger.info(
-      { event: "connector.atlassian_personal_data.cycle_period", cyclePeriod },
-      "Atlassian asked for a different reporting cycle",
-    );
   // "updated" means the stored name may be stale. Weldall reads only the account ID for access
   // decisions and replaces the stored name on the next reconnect.
   const { accounts: answered } = reportResponse.parse(await response.json());
@@ -71,8 +65,10 @@ export async function reportAtlassianAccounts(
 
 /** Borrows a current token from one of the connector's connections, refreshing it if needed. */
 async function borrowAccessToken(
+  connectorId: string,
   connections: { id: string; ownerId: string; status: string; enabled: boolean }[],
 ) {
+  let failure: unknown;
   for (const connection of connections
     .filter(({ status, enabled }) => status === "READY" && enabled)
     .slice(0, TOKEN_ATTEMPTS)) {
@@ -85,16 +81,17 @@ async function borrowAccessToken(
       const { credentials } = await accessCredentials({ actor, selector: connection.id });
       return credentialsSchema.parse(credentials).accessToken;
     } catch (error) {
-      logger.warn(
-        {
-          event: "connector.atlassian_personal_data.token_unavailable",
-          connectionId: connection.id,
-          error: errorForLog(error),
-        },
-        "Could not use a connection to report Atlassian accounts",
-      );
+      failure = error;
     }
   }
+  logger.warn(
+    {
+      event: "connector.atlassian_personal_data.token_unavailable",
+      connectorId,
+      ...(failure === undefined ? {} : { error: errorForLog(failure) }),
+    },
+    "No connection could report Atlassian accounts",
+  );
   return null;
 }
 
@@ -117,12 +114,11 @@ export async function reportConnectorAccounts(
   // The stored name was fetched with the connection, so its creation is the oldest retrieval time.
   const accounts = new Map<string, Date>();
   for (const { accountId, createdAt } of connections) {
-    if (accountId === "unknown") continue;
     const known = accounts.get(accountId);
     if (!known || createdAt < known) accounts.set(accountId, createdAt);
   }
   if (accounts.size > 0) {
-    const accessToken = await borrowAccessToken(connections);
+    const accessToken = await borrowAccessToken(connectorId, connections);
     if (!accessToken) return;
     const reported = [...accounts].map(([accountId, updatedAt]) => ({ accountId, updatedAt }));
     const closed: string[] = [];
@@ -208,7 +204,7 @@ export async function reportDueAtlassianConnectors(now = Date.now()) {
 
 const reportingStartedKey = Symbol.for("weldall.atlassian-personal-data-reporting");
 
-/** Checks hourly for due connectors, starting at a random point so reports avoid fixed times. */
+/** Checks hourly for due connectors. */
 export function startAtlassianPersonalDataReporting(): void {
   const processState = globalThis as { [reportingStartedKey]?: true };
   if (processState[reportingStartedKey]) return;
@@ -217,5 +213,5 @@ export function startAtlassianPersonalDataReporting(): void {
     await reportDueAtlassianConnectors();
     setTimeout(() => void run(), HOUR_MS).unref();
   };
-  setTimeout(() => void run(), Math.random() * HOUR_MS).unref();
+  void run();
 }
