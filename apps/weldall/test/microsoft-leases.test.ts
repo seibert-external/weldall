@@ -364,22 +364,66 @@ describe("Microsoft 365 lease list", () => {
       body: { contentType: "text", content: '3 offene Tickets\n<at id="0">x</at>' },
     };
     const bodyRule = "lease_call_denied 403: body holds exactly contentType and content.";
-    const textRule = 'lease_call_denied 403: body.contentType is "text", written in the file.';
+    const typeRule =
+      'lease_call_denied 403: body.contentType is "text" or "html", written in the file.';
+    const brRule =
+      "lease_call_denied 403: with html, body.content holds no < other than in <br>; escape computed text, as jq's @html does.";
+    const lines = { body: { contentType: "html", content: "${ .text }" } };
+    const listed = { body: { contentType: "html", content: "R-1 &lt;offen&gt;<br>R-2 &amp; R-3" } };
 
     it("passes a plain text message to a channel and to a chat", () => {
       for (const url of [channel, chat])
         expect(forwarded(send(prepare("POST", url, [post]), posted))).toEqual(posted);
     });
 
-    it("holds the content type to text, as Graph spells it and written in the file", () => {
-      for (const contentType of ["html", "${ .type }"])
+    it("passes an html message with line breaks to a channel and to a chat", () => {
+      for (const url of [channel, chat])
+        expect(forwarded(send(prepare("POST", url, [lines]), listed))).toEqual(listed);
+    });
+
+    it("holds the content type to text or html, as Graph spells them and written in the file", () => {
+      for (const contentType of ["HTML", "${ .type }"])
         expect(
           refusal(() => prepare("POST", chat, [{ body: { ...post.body, contentType } }])),
-        ).toBe(textRule);
+        ).toBe(typeRule);
       const call = prepare("POST", chat, [post]);
       expect(refusal(() => send(call, { body: { ...posted.body, contentType: "html" } }))).toBe(
         misfit,
       );
+    });
+
+    it("takes an expression that joins escaped lines with <br>", () => {
+      const joined = {
+        body: { contentType: "html", content: '${ [.items[] | @html] | join("<br>") }' },
+      };
+      expect(prepare("POST", chat, [joined]).bodies).toEqual([joined]);
+    });
+
+    it.each([
+      '<a href="https://example.com">x</a>',
+      '<img src="https://example.com/x.png">',
+      '<at id="0">x</at>',
+      "<b>x</b>",
+      "a<br/>b",
+      "a<BR>b",
+      "a < b",
+      "${<a href=x>y</a>}",
+    ])("refuses %s in an html message at run", (content) => {
+      const call = prepare("POST", chat, [lines]);
+      expect(refusal(() => send(call, { body: { contentType: "html", content } }))).toBe(brRule);
+    });
+
+    it("refuses a < in an html template, also in an expression", () => {
+      for (const content of ['${ if .n < 3 then "few" else "many" end }', "${<a href=x>y</a>}"])
+        expect(
+          refusal(() => prepare("POST", chat, [{ body: { contentType: "html", content } }])),
+        ).toBe(brRule);
+    });
+
+    it("keeps a < in a text message", () => {
+      const call = prepare("POST", chat, [post]);
+      const sent = { body: { contentType: "text", content: "a < b <b>x</b>" } };
+      expect(forwarded(send(call, sent))).toEqual(sent);
     });
 
     it("needs a body with exactly a content type and a content", () => {
@@ -445,12 +489,12 @@ describe("Microsoft 365 lease list", () => {
     it("says who gets the message and links the channel and the chat", () => {
       expect(rules().describeCall(prepare("POST", channel, [post]))).toEqual({
         about:
-          "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too.",
+          "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. Teams shows the content as text, with line breaks at most: no formatting, link, image or mention.",
         link: `https://teams.microsoft.com/l/channel/19%3A4a95f7d8db4c4e7fae857bcebe0623e6%40thread.tacv2/channel?groupId=${team}`,
       });
       expect(rules().describeCall(prepare("POST", chat, [post]))).toEqual({
         about:
-          "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too.",
+          "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. Teams shows the content as text, with line breaks at most: no formatting, link, image or mention.",
         link: "https://teams.microsoft.com/l/chat/19:2da4c29f6d7041eca70b638b43d45437@thread.v2/conversations",
       });
     });

@@ -80,13 +80,19 @@ function checkEvent({ attendees, location, body, subject, start, end }: Record<s
 
 /**
  * A mention needs `mentions`, an attachment `attachments` or `hostedContents`; the body takes
- * none of them. `text` keeps markup in the content from showing as formatting, a link or an image.
+ * none of them. `text` keeps markup in the content from showing as formatting, a link or an image,
+ * and `html` with no tag but `<br>` adds only line breaks.
  */
 function checkTeamsMessage({ body }: Record<string, unknown>) {
   if (!holdsOnly(body, ["contentType", "content"]) || Object.keys(body).length !== 2)
     return "body holds exactly contentType and content.";
-  if (body.contentType !== "text") return 'body.contentType is "text", written in the file.';
+  if (body.contentType !== "text" && body.contentType !== "html")
+    return 'body.contentType is "text" or "html", written in the file.';
   if (typeof body.content !== "string") return "body.content is a text.";
+  // Also in an expression: the check cannot tell a template from a run, and a computed place
+  // takes any text at run time, so skipping expression-shaped text would pass `${<a href=...>}`.
+  if (body.contentType === "html" && body.content.replaceAll("<br>", "").includes("<"))
+    return "with html, body.content holds no < other than in <br>; escape computed text, as jq's @html does.";
   return undefined;
 }
 
@@ -151,7 +157,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     keys: ["body"],
     check: checkTeamsMessage,
     about:
-      "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too.",
+      "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. Teams shows the content as text, with line breaks at most: no formatting, link, image or mention.",
     link: channelLink,
   },
   {
@@ -160,7 +166,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     keys: ["body"],
     check: checkTeamsMessage,
     about:
-      "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too.",
+      "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. Teams shows the content as text, with line breaks at most: no formatting, link, image or mention.",
     link: chatLink,
   },
 ];

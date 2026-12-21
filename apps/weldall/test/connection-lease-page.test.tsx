@@ -495,11 +495,11 @@ describe("connection lease confirmation page", () => {
       show({ ...lease, calls: [channel, chat] });
       const text = await read();
       inOrder(text, [
-        "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too.",
+        "Everyone in the channel sees the message, also who joins later; it is posted under your name. A channel can be shared with people outside your organization. Apps and workflows that read this channel receive it too. Teams shows the content as text, with line breaks at most: no formatting, link, image or mention.",
         `POST ${channel.url}`,
         "https://teams.microsoft.com/l/channel/19%3Aabc%40thread.tacv2/channel?groupId=fbe2bf47-16c8-47cf-b4a5-4b9b187c508b",
         '"contentType": "text"',
-        "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too.",
+        "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. Teams shows the content as text, with line breaks at most: no formatting, link, image or mention.",
         `POST ${chat.url}`,
         "https://teams.microsoft.com/l/chat/19:def@thread.v2/conversations",
       ]);
