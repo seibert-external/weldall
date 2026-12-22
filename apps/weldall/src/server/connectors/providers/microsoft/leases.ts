@@ -137,8 +137,8 @@ export const microsoftReadAny =
   "any one part of the address the automation computes: a collection's name, an ID or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user";
 
 // A person column and a lookup column take the number of a person or of an entry of another list
-// under `<Column>LookupId`; computed, a run would choose whom the entry names. Graph's spelling is
-// not documented, so any letter case counts until the live test shows how Graph reads it.
+// under `<Column>LookupId`; computed, a run would choose whom the entry names. Graph does not
+// document whether column names are case-sensitive, so any letter case counts.
 const LOOKUP_COLUMN = /lookupid$/i;
 
 function fixedLookups(columns: Record<string, unknown>, path: string): string | undefined {
@@ -156,7 +156,8 @@ function checkNewEntry({ fields }: Record<string, unknown>): string | undefined 
   return fixedLookups(fields as Record<string, unknown>, "fields.");
 }
 
-// The address up to the list or the file.
+// The address up to the list or the file: it cuts after eight segments, so a rule whose list or file
+// sits at another depth, or whose site id is not one segment, needs its own cut.
 const targetOf = (url: string) => url.split("/", 8).join("/");
 const named = (target: string, field: string) => ({
   target,

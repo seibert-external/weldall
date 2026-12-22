@@ -27,12 +27,12 @@ const rowsAdd = (table = "Tabelle1") =>
 
 const prepare = (method: string, url: string, bodies?: unknown[]) =>
   rules().prepareCall({ method, url, dailyLimit: 10, ...(bodies ? { bodies } : {}) });
-const send = (call: StoredLeaseCall, body: unknown) =>
+const send = (call: StoredLeaseCall, body: unknown, url = call.url) =>
   rules().authorizeRequest({
     call,
     method: call.method,
     body: body === undefined ? undefined : new TextEncoder().encode(JSON.stringify(body)),
-    upstreamUrl: new URL(call.url),
+    upstreamUrl: new URL(url),
   });
 const forwarded = (body: Uint8Array | undefined) =>
   body && JSON.parse(new TextDecoder().decode(body));
@@ -643,19 +643,12 @@ describe("Microsoft 365 lease list", () => {
     const entryAt = (id: string) => `${listItems}/${id}/fields`;
     const change = { Status: "erledigt", Bemerkung: "${ .note }" };
     const changed = { Status: "erledigt", Bemerkung: "am 22.12. erledigt" };
-    const sendTo = (call: StoredLeaseCall, url: string, body: unknown) =>
-      rules().authorizeRequest({
-        call,
-        method: call.method,
-        body: new TextEncoder().encode(JSON.stringify(body)),
-        upstreamUrl: new URL(url),
-      });
     const address = "lease_call_denied 403: The address does not fit the confirmed call.";
 
     it("passes a change of the named columns at a computed entry", () => {
       const call = prepare("PATCH", anyEntry, [change]);
-      expect(forwarded(sendTo(call, entryAt("7"), changed))).toEqual(changed);
-      expect(forwarded(sendTo(call, entryAt("1234567890"), changed))).toEqual(changed);
+      expect(forwarded(send(call, changed, entryAt("7")))).toEqual(changed);
+      expect(forwarded(send(call, changed, entryAt("1234567890")))).toEqual(changed);
     });
 
     it("says which entries and which list, and looks up the list's name", () => {
@@ -679,9 +672,9 @@ describe("Microsoft 365 lease list", () => {
 
     it.each(["0", "007", "7a", "12345678901"])("refuses the entry %s", (id) => {
       expect(refusal(() => prepare("PATCH", entryAt(id), [change]))).toBe(notListed);
-      expect(
-        refusal(() => sendTo(prepare("PATCH", anyEntry, [change]), entryAt(id), changed)),
-      ).toBe(address);
+      expect(refusal(() => send(prepare("PATCH", anyEntry, [change]), changed, entryAt(id)))).toBe(
+        address,
+      );
     });
 
     it.each(["AssignedToLookupId", "assignedtolookupid", "AssignedToLookupID"])(
@@ -701,7 +694,7 @@ describe("Microsoft 365 lease list", () => {
       );
       const call = prepare("PATCH", anyEntry, [change]);
       for (const body of [{ Status: "erledigt" }, { ...changed, Titel: "x" }])
-        expect(refusal(() => sendTo(call, entryAt("7"), body))).toBe(misfit);
+        expect(refusal(() => send(call, body, entryAt("7")))).toBe(misfit);
     });
 
     // The item place of a change, as a real call spells it. Each form is refused at one of two
@@ -733,7 +726,7 @@ describe("Microsoft 365 lease list", () => {
       const call = prepare("PATCH", anyEntry, [change]);
       const url = parseCanonicalHttps(entryAt("7"));
       expect(matchLeaseCall([call], "PATCH", url)).toBe(0);
-      expect(forwarded(sendTo(call, url.href, changed))).toEqual(changed);
+      expect(forwarded(send(call, changed, url.href))).toEqual(changed);
     });
 
     it("keeps the site and the list fixed and refuses deleting an entry", () => {
