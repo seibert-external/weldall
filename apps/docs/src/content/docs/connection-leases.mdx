@@ -50,7 +50,7 @@ A write call takes no query and no `queries`. It must be on the provider's list 
 
 ### What the page shows
 
-The page leads each call with a sentence such as "Read cells in Google Sheets" or "Post messages under your name in Google Chat". The sentences are Weldall's own; from the automation's file the page takes only the title, which stands in quotes. A read at an address without a sentence says "Weldall has no plain description for this call" and shows method and address.
+The page leads each call with a sentence such as "Read cells in Google Sheets" or "Post messages under your name in Google Chat". Sentences and labels are Weldall's own. What comes from the automation's file, such as the title, fixed values and the names of fields Weldall does not know, stands in quotes. Exceptions are a part of the address with a `*`, the address of a call without a sentence, and **Technical details**. A read at an address without a sentence says "Weldall has no plain description for this call" and shows method and address.
 
 Below the sentence stand the place, every option of a read or every value of a write, who sees a write and the daily limit:
 
@@ -58,7 +58,7 @@ Below the sentence stand the place, every option of a read or every value of a w
 - A `*` stands in words, such as "any event in this calendar, chosen at each run". Where it is only a part, such as `OPS-*`, or Weldall has no sentence for the address, it stays and a line below explains it. In a Microsoft 365 read it can also select a function, such as `search(q='x')` under a drive item.
 - Formatting that changes nothing for the person is left out, and the page says so: plain text as a mail's or message's `contentType`, `storage` for a Confluence page, `RAW` for a spreadsheet, and the frame of a Jira text of plain paragraphs. Any other value in these places, such as `html`, shows.
 - Several entries in `queries` or `bodies` show as alternatives, with "Either" and "or".
-- The names of a spreadsheet, a Chat space, a Confluence page and a Teams channel are looked up through the person's connection when the page opens. These lookups count toward the connection's request limit and stand in the audit log as the person's own calls. Without the permission for it, the page shows a link such as "Open this space", for a Confluence page its ID. The lookup needs `chat.spaces.readonly` for a space, `read:page:confluence` for a page and `Channel.ReadBasic.All` for a channel; a spreadsheet needs no permission beyond the one to read or write it.
+- The names of a spreadsheet, a Chat space, a Confluence page and a Teams channel are looked up through the person's connection when the page opens. These lookups count toward the connection's request limit and stand in the audit log as the person's own calls. Where a name is missing, for example without the permission or when the lookup takes too long, the page shows a link such as "Open this space", for a Confluence page its ID. The lookup needs `chat.spaces.readonly` for a space, `read:page:confluence` for a page and `Channel.ReadBasic.All` for a channel; a spreadsheet needs no permission beyond the one to read or write it.
 
 The page also names the account and the connection, says until when the permission works, and that allowing replaces the person's earlier permission for the same automation. Method, address, the template as written, the automation id and the lease id stand under **Technical details**.
 
