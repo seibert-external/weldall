@@ -1,4 +1,7 @@
 export const AUDIT_EVENT_TYPES = [
+  "audit.viewed",
+  "login.succeeded",
+  "login.denied",
   "login.installation.completed",
   "login.provider.saved",
   "connector.configuration",

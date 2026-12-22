@@ -296,6 +296,9 @@ const groupScopesMetadata = z
   })
   .strict();
 
+// The fixed codes of ConnectorError and LoginError.
+const errorCode = z.string().min(1).max(100);
+
 const connectorMetadata = z
   .object({
     operation: z.string().regex(/^[a-zA-Z0-9._-]{1,100}$/),
@@ -342,6 +345,9 @@ const connectorMetadata = z
   .strict();
 
 const metadataSchemas = {
+  "audit.viewed": z.object({}).strict(),
+  "login.succeeded": z.object({}).strict(),
+  "login.denied": z.object({ errorCode }).strict(),
   "connector.configuration": connectorMetadata,
   "connector.lifecycle": connectorMetadata,
   "connector.request": connectorMetadata,
