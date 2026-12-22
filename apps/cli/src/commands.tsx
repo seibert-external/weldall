@@ -66,6 +66,7 @@ import {
   type SkillWarning,
 } from "./services/skills.js";
 import { scopesToon } from "./scopes-toon.js";
+import { searchTerms } from "./search-terms.js";
 import { skillDetailToon, skillMatchesToon, skillsToon } from "./skills-toon.js";
 import {
   appendixCache,
@@ -96,13 +97,6 @@ const skillPreview = (skill: Skill): CachedSkillPreview => ({
     : { sourceName: "Weldall" }),
 });
 
-const normalizedSearchTerms = (value: string): string[] => {
-  const terms = [
-    ...new Set((value.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(Boolean)),
-  ];
-  return terms.length > 1 ? terms.filter((term) => term.length >= 3) : terms;
-};
-
 /**
  * Searches cached skill metadata without a network request. Exact phrase
  * matches rank first; otherwise multi-word queries match and rank by the
@@ -114,7 +108,7 @@ export const findCachedSkills = (
 ): CachedSkillPreview[] => {
   const phrase = query.trim().toLocaleLowerCase();
   if (!phrase) return [];
-  const terms = normalizedSearchTerms(phrase);
+  const terms = searchTerms(phrase);
   return skills
     .map((skill, index) => {
       const values = [

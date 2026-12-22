@@ -15,6 +15,7 @@ import {
 } from "@weldall/sdk/mcp";
 import type { WeldallConfig } from "../config.js";
 import { CliError } from "../errors.js";
+import { searchTerms, words } from "../search-terms.js";
 import { listScopesWithSubject } from "./resources.js";
 import { loadNativeMcpCatalog, resolveNativeMcp } from "./native-mcp.js";
 import { listConnectors, listConnections } from "./connections.js";
@@ -187,18 +188,28 @@ export async function discoverNativeResources(
   for (const key of request.skills) selectedSkills.set(key, summary("skill", key));
   if (request.query) {
     const query = request.query.toLowerCase();
-    const candidates: QueryHit[] = snapshot.result.resources
+    const terms = searchTerms(query);
+    // The whole text found in a source ranks above any number of its words. Stricter than the
+    // skill search in commands.tsx: a word counts only as a whole word, and words count only when
+    // the source holds more than half of them. Every hit here is activated, so a weak one puts a
+    // skill's instructions before the model for nothing.
+    const score = (text: string): number => {
+      const lowered = text.toLowerCase();
+      if (lowered.includes(query)) return terms.length + 1;
+      const held = new Set(words(lowered));
+      const matched = terms.filter((term) => held.has(term)).length;
+      return matched * 2 > terms.length ? matched : 0;
+    };
+    const scored: (QueryHit & { score: number })[] = snapshot.result.resources
       .filter(
         (resource) =>
           resource.mcp &&
-          resource.mcp.discoveryScopes.every((scope) => resource.grantedScopes.includes(scope)) &&
-          `${resource.key} ${resource.name} ${resource.mcp.description}`
-            .toLowerCase()
-            .includes(query),
+          resource.mcp.discoveryScopes.every((scope) => resource.grantedScopes.includes(scope)),
       )
       .map((resource) => ({
         summary: summary("resource", resource.key, resource.name, resource.mcp!.description),
         dep: { kind: "resource", resourceKey: resource.key },
+        score: score(`${resource.key} ${resource.name} ${resource.mcp!.description}`),
       }));
     const catalogResults = await Promise.allSettled([connectors(), skills()]);
     response.warnings = catalogResults.flatMap((result, index) =>
@@ -215,47 +226,49 @@ export async function discoverNativeResources(
       const grouped = connectorResult.value.filter((row) => !row.ownService);
       for (const type of [...new Set(grouped.map((row) => row.type))].sort()) {
         const rows = grouped.filter((row) => row.type === type);
-        if (rows.some((row) => `${row.key} ${row.name} ${row.type}`.toLowerCase().includes(query)))
-          candidates.push({
-            summary: summary(
-              "connector",
-              type,
-              rows
-                .map((row) => row.name)
-                .join(", ")
-                .slice(0, 200),
-              type,
-              `connector-type:${type}`,
-            ),
-            dep: { kind: "connector", connectorType: type },
-          });
+        scored.push({
+          summary: summary(
+            "connector",
+            type,
+            rows
+              .map((row) => row.name)
+              .join(", ")
+              .slice(0, 200),
+            type,
+            `connector-type:${type}`,
+          ),
+          dep: { kind: "connector", connectorType: type },
+          score: Math.max(...rows.map((row) => score(`${row.key} ${row.name} ${row.type}`))),
+        });
       }
       // Each of these is a service of its own, and its type does not say which one.
       for (const row of connectorResult.value.filter((row) => row.ownService))
-        if (`${row.key} ${row.name}`.toLowerCase().includes(query))
-          candidates.push({
-            summary: summary(
-              "connector",
-              row.key,
-              row.name.slice(0, 200),
-              "",
-              `connector-type:${row.type}:${row.key}`,
-            ),
-            dep: { kind: "connector", connectorType: row.type },
-            onlyConnector: row.key,
-          });
+        scored.push({
+          summary: summary(
+            "connector",
+            row.key,
+            row.name.slice(0, 200),
+            "",
+            `connector-type:${row.type}:${row.key}`,
+          ),
+          dep: { kind: "connector", connectorType: row.type },
+          onlyConnector: row.key,
+          score: score(`${row.key} ${row.name}`),
+        });
     }
     const skillResult = catalogResults[1];
     if (skillResult.status === "fulfilled")
       for (const item of skillResult.value.result.items) {
-        if (
-          item.available &&
-          `${item.slug} ${item.title} ${item.preview} ${item.meta?.tags?.join(" ") ?? ""}`
-            .toLowerCase()
-            .includes(query)
-        )
-          candidates.push({ summary: summary("skill", item.slug, item.title, item.preview) });
+        if (item.available)
+          scored.push({
+            summary: summary("skill", item.slug, item.title, item.preview),
+            score: score(
+              `${item.slug} ${item.title} ${item.preview} ${item.meta?.tags?.join(" ") ?? ""}`,
+            ),
+          });
       }
+    const best = Math.max(1, ...scored.map((hit) => hit.score));
+    const candidates: QueryHit[] = scored.filter((hit) => hit.score === best);
     candidates.sort((a, b) =>
       a.summary.id < b.summary.id ? -1 : a.summary.id > b.summary.id ? 1 : 0,
     );

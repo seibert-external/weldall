@@ -479,6 +479,51 @@ it("paginates search hits without activating unseen skills and binds cursors to 
   ).rejects.toThrow("catalog changed");
 });
 
+describe("a search text of several words", () => {
+  const tagged = (slug: string, preview: string, tags: string[]) => ({
+    ...skill(slug),
+    preview,
+    meta: { tags },
+  });
+  const find = async (query: string) =>
+    (await discoverNativeResources(config, { query, catalogOnly: true })).results.map(
+      (entry) => entry.key,
+    );
+  beforeEach(() => {
+    vi.mocked(listSkillsWithSubject).mockResolvedValue({
+      subject: "alice",
+      result: {
+        items: [
+          tagged("gateway.hubspot-read", "Read contacts and companies", ["deals", "hubspot"]),
+          tagged("sales.lookup", "Look up a customer in HubSpot", ["sales"]),
+          tagged("dwh.query", "Query HubSpot deals in the warehouse", ["bigquery"]),
+        ],
+        warnings: [],
+      },
+    });
+  });
+
+  it("finds the sources that hold most of its words, though none holds it as a phrase", async () => {
+    expect(await find("HubSpot deals lesen")).toEqual(["dwh.query", "gateway.hubspot-read"]);
+  });
+
+  it("finds only the sources that hold the most of its words", async () => {
+    expect(await find("HubSpot deals warehouse query read")).toEqual(["dwh.query"]);
+  });
+
+  it("finds only what holds it as a phrase when a source does", async () => {
+    expect(await find("HubSpot deals")).toEqual(["dwh.query"]);
+  });
+
+  it("finds nothing when no source holds more than half of its words", async () => {
+    expect(await find("Taskmate Microsoft Teams Preis HubSpot")).toEqual([]);
+  });
+
+  it("does not count a word found only inside a longer one", async () => {
+    expect(await find("deal sale custom")).toEqual([]);
+  });
+});
+
 it("preserves existing exposure and reuses its exact account when a skill overlaps", async () => {
   vi.mocked(listConnections).mockResolvedValue([account(), account("second")]);
   const result = await discoverNativeResources(config, {
