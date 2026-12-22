@@ -36,7 +36,7 @@ describe("provider-generated Atlassian usage", () => {
     const url = new URL(example.url);
     expect(url.origin).toBe("https://api.atlassian.com");
     expect(url.pathname).toBe(`/ex/jira/${cloudId}/rest/api/3/search/jql`);
-    expect(url.searchParams.get("jql")).toBe("ORDER BY created DESC");
+    expect(url.searchParams.get("jql")).toBe("created >= -30d ORDER BY created DESC");
     expect(url.searchParams.get("fields")).toBe("summary,status,assignee,created");
     expect(example.method).toBe("GET");
     expect(metadata.usage.instructions.join(" ")).toContain("nextPageToken");
@@ -47,11 +47,16 @@ describe("provider-generated Atlassian usage", () => {
     [["jira"], ["read:jira-user"], ["Current Jira user"]],
     [["jira"], ["read:user:jira"], ["Current Jira user"]],
     [["jira"], ["write:jira-work"], []],
-    [["confluence"], ["read:confluence-content.all"], ["Confluence pages (v1)"]],
+    [["confluence"], ["read:confluence-content.all"], []],
     [["confluence"], ["read:page:confluence"], ["Confluence pages"]],
-    [["confluence"], ["read:confluence-space.summary"], ["Confluence spaces (v1)"]],
+    [["confluence"], ["read:confluence-space.summary"], []],
     [["confluence"], ["read:space:confluence"], ["Confluence spaces"]],
-    [["confluence"], ["search:confluence"], ["Search Confluence pages"]],
+    [["confluence"], ["search:confluence"], ["Search Confluence pages", "Confluence spaces"]],
+    [
+      ["confluence"],
+      ["read:space:confluence", "search:confluence"],
+      ["Confluence spaces", "Search Confluence pages"],
+    ],
     [["confluence"], ["write:confluence-content"], []],
   ] as const)(
     "limits examples to granted products %j and permissions %j",
@@ -71,7 +76,9 @@ describe("provider-generated Atlassian usage", () => {
         "read:issue-meta:jira",
       ],
     );
-    expect(metadata.usage.examples.map((example) => example.label)).toEqual(["Latest Jira issues"]);
+    expect(metadata.usage.examples.map((example) => example.label)).toEqual([
+      "Jira issues created in the last 30 days",
+    ]);
   });
   it("generates only URLs accepted by the existing provider request boundary", () => {
     const { metadata, selection, grant, config } = display(
@@ -86,5 +93,6 @@ describe("provider-generated Atlassian usage", () => {
       ).toBe(example.url);
     }
     expect(metadata.usage.instructions.join(" ")).toContain("_links.next");
+    expect(metadata.usage.instructions.join(" ")).toContain("v2 needs granular scopes");
   });
 });
