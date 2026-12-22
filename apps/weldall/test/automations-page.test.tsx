@@ -18,6 +18,7 @@ vi.mock("../src/server/branding", () => ({
 }));
 vi.mock("../src/server/admin/service", () => ({ isAdminEmail: async () => false }));
 vi.mock("../src/server/statistics/access", () => ({ canViewStatistics: async () => false }));
+vi.mock("../src/server/audit/access", () => ({ canViewAudit: async () => false }));
 vi.mock("../src/server/agents/service", () => ({ agentsOffered: async () => false }));
 vi.mock("../src/server/apps/service", () => ({ appsOffered: async () => false }));
 vi.mock("../src/server/automations/service", () => ({

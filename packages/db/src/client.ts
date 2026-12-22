@@ -11,7 +11,10 @@ const afterCommitCallbacks = (globalForPrisma.prismaAfterCommit ??= new WeakMap(
 export const db = globalForPrisma.prisma ?? createClient();
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
 
-/** Runs the callback once the transaction has committed, and never if it rolls back. */
+/**
+ * Runs the callback once the transaction has committed, and never if it rolls back. It must not
+ * throw: the caller would see an error although the data is stored.
+ */
 export function afterCommit(tx: Prisma.TransactionClient, callback: Callback): void {
   const callbacks = afterCommitCallbacks.get(tx);
   if (callbacks) callbacks.push(callback);

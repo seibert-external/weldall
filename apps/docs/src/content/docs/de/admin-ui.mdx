@@ -77,11 +77,11 @@ Diese schreibgeschützte Liste zeigt Apps, die Ressourcen mit aktivierter App Di
 
 ## Audit logs
 
-Das Audit-Log erfasst Anmeldungen, ausgestellte und abgelehnte Tokens, Connector-Aufrufe sowie Konfigurationsänderungen aus der Oberfläche oder über IaC. Filtere nach Zeitraum, Ereignistyp, Ergebnis und E-Mail-Adresse und öffne ein Ereignis für die Details. Dasselbe Log, gefiltert auf eine Person, steht auf ihrer Seite unter **Users**.
+Das Audit-Log erfasst Anmeldungen, ausgestellte und abgelehnte Tokens, Connector-Aufrufe sowie Konfigurationsänderungen aus der Oberfläche oder über IaC. Filtere nach Zeitraum, Ereignistyp, Ergebnis und E-Mail-Adresse und öffne ein Ereignis für die Details. Dasselbe Log, gefiltert auf eine Person, steht auf ihrer Seite unter **Users**, ohne abgelehnte Browser-Anmeldungen.
 
 - **Anmeldungen** heißen `login.succeeded` und `login.denied`; die über CLI oder Desktop-App tragen eine `clientId`. Eine Ablehnung erfasst Weldall, sobald der Login-Provider die Person erkannt hat, mit der Ursache in `errorCode`. Akteur einer abgelehnten Browser-Anmeldung ist die ID der Person beim Provider; die E-Mail-Adresse steht nur dabei, wenn der Provider sie bestätigt hat. Token-Erneuerungen werden nicht erfasst.
-- **Abgelehnte Connector-Aufrufe** nennen die Ursache in `errorCode`, zum Beispiel `rate_limit` oder `invalid_method`.
-- **Das Öffnen des Logs** wird als `audit.viewed` erfasst.
+- **Abgelehnte Connector-Aufrufe** nennen die Ursache in `errorCode`. Das Ergebnis ist `denied`, wenn die Person die Verbindung nicht nutzen darf, und `failed` bei jeder anderen Ursache, zum Beispiel `rate_limit` oder `invalid_method`.
+- **Das Öffnen der Log-Seite** wird als `audit.viewed` erfasst, das Öffnen einer Personenseite oder eine direkte API-Abfrage nicht.
 
 Weldall behält Audit-Einträge, bis du sie aus der Datenbank löschst.
 
