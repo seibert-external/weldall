@@ -76,6 +76,7 @@ Optionale Variablen – wenn du OpenBao nicht nutzt, lass die beiden OpenBao-Var
 | `WELDALL_OPENBAO_HOST`        | Adresse des OpenBao-Servers ohne Pfad, z. B. `https://openbao.example.com`.                                                                            |
 | `WELDALL_OPENBAO_TOKEN`       | Zugriffstoken für OpenBao. Bleibt auf dem Server und wird weder in der Datenbank noch in Logs gespeichert. Weldall verlängert es im laufenden Betrieb. |
 | `LOG_LEVEL`                   | Legt fest, wie ausführlich Weldall protokolliert. Standard ist `INFO`.                                                                                 |
+| `WELDALL_AUDIT_STDOUT`        | Auf `true` schreibt Weldall jeden [Audit-Eintrag](../admin-ui/#audit-logs) zusätzlich auf die Standardausgabe, für deinen Log-Collector.               |
 | `WELDALL_CLIENT_URL_SCHEME`   | URL-Schema des Desktop-Clients, den eure Leute nutzen, für „Open in client“. Standard ist `weldall-desktop`.                                           |
 | `WELDALL_CLIENT_DOWNLOAD_URL` | HTTPS-Link, unter dem Leute die Weldall-App herunterladen, angezeigt auf `/start`.                                                                     |
 | `WELDALL_CLIENT_DOWNLOADS`    | Downloads je Plattform für `/start`, ein JSON-Array mit bis zu 10 Einträgen, z. B. `[{"os":"mac","arch":"arm64","url":"https://…"}]`.                  |

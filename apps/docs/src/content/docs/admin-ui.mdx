@@ -77,7 +77,29 @@ This read-only list shows apps that resources with app discovery report, for exa
 
 ## Audit logs
 
-The audit log records issued and denied tokens, connector requests, and configuration changes made in the interface or through IaC. Filter by period, event type, outcome and user email, and open an event for its details. The same log, filtered to one person, appears on their user page.
+The audit log records sign-ins, issued and denied tokens, connector requests, and configuration changes made in the interface or through IaC. Filter by period, event type, outcome and user email, and open an event for its details. The same log, filtered to one person, appears on their user page.
+
+- **Sign-ins** are `login.succeeded` and `login.denied`; those through the CLI or the desktop app carry a `clientId`. Weldall records a refusal once the login provider has identified the person, with the cause in `errorCode`. The actor of a refused browser sign-in is the provider's ID for the person, with the email only if the provider verified it. Token refreshes are not recorded.
+- **Refused connector requests** name the cause in `errorCode`, for example `rate_limit` or `invalid_method`.
+- **Opening the log** is recorded as `audit.viewed`.
+
+Weldall keeps audit records until you delete them from the database.
+
+### Access for auditors
+
+The `weldall:audit` scope opens the log at `/audit`, without any other part of the administration. Assign it like every other scope. **Audit logs** then appears in the person's navigation.
+
+### Forward the log
+
+With `WELDALL_AUDIT_STDOUT=true`, Weldall also writes every record to standard output as one JSON line, where your log collector can pick it up:
+
+```text
+{"event":"audit.recorded","service":"weldall","id":"cmxz0lh5u000dh0bj148gp1no","schemaVersion":1,"eventType":"login.denied","occurredAt":"2026-12-22T18:05:45.378Z","actorType":"user","actorId":"248289761001","actorEmail":"jane.adams@example.com","clientId":null,"requestId":"d828d8df-2daf-4ac3-93c3-ac611240b7f7","correlationId":null,"deduplicationKey":null,"outcome":"denied","reasonCode":"invalid_grant","subjectType":"login-provider","subjectId":"00000000-0000-4000-8000-000000000001","metadata":{"errorCode":"email_domain_denied"},"createdAt":"2026-12-22T18:05:45.378Z"}
+```
+
+The lines contain email addresses, which Weldall masks in its other log output, so they are off by default. `LOG_LEVEL` does not affect them.
+
+The database is authoritative. Weldall writes a line only after the record is stored, so a crash in between can lose the line but not the record. Large IaC changes produce lines of up to about 85 KB, and many container runtimes split lines at 16 KB; set your collector to join them.
 
 ## Client policies
 
