@@ -1,5 +1,15 @@
 # @weldall/weldall
 
+## 0.33.0
+
+### Minor Changes
+
+- ee47be3: A Microsoft 365 connection lease can allow adding entries to a fixed SharePoint list, changing the columns of its entries with `PATCH`, and adding rows to a fixed Excel table. A column ending in `LookupId` stays fixed, an Excel text that starts with `=`, `+`, `-` or `@` is refused, and the confirmation page names the list and the workbook.
+
+### Patch Changes
+
+- 5c8e562: The start page tells admins that the first Microsoft connection needs a Microsoft admin to approve the shared app for their organization.
+
 ## 0.32.0
 
 ### Minor Changes
