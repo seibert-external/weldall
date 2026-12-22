@@ -334,6 +334,7 @@ const connectorMetadata = z
     connectionKey: z.string().max(120).optional(),
     credentialManagerId: z.string().max(191).optional(),
     outcome: z.enum(["success", "denied", "failed"]).optional(),
+    errorCode: errorCode.optional(),
     requestFingerprint: z
       .string()
       .regex(/^[a-f0-9]{64}$/)

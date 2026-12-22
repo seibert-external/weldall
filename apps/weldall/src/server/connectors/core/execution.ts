@@ -198,7 +198,12 @@ export async function executeConnectionRequest({
         (error instanceof ConnectorError && [403, 404].includes(error.status))
           ? "denied"
           : "failed",
-      details: { ...details, ...(leaseError && { leaseError }), durationMs: Date.now() - started },
+      details: {
+        ...details,
+        ...(leaseError && { leaseError }),
+        ...(error instanceof ConnectorError && { errorCode: error.code }),
+        durationMs: Date.now() - started,
+      },
     });
     throw error;
   }

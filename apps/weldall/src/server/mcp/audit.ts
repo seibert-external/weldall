@@ -16,6 +16,7 @@ export function writeMcpAudit(input: {
     authorizationSource?: "owner" | "scope";
     toolName?: string;
     requestFingerprint?: string;
+    errorCode?: string;
     durationMs?: number;
   };
 }) {
@@ -24,7 +25,9 @@ export function writeMcpAudit(input: {
       eventType: "connector.request",
       actorType: input.actor.type ?? "user",
       actorId: input.actor.id,
+      ...(input.actor.email ? { actorEmail: input.actor.email } : {}),
       requestId: input.actor.requestId,
+      ...(input.actor.correlationId ? { correlationId: input.actor.correlationId } : {}),
       subjectType: "connection",
       subjectId: input.subjectId,
       outcome: input.outcome ?? "success",

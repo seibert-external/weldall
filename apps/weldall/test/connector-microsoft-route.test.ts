@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { writeConnectorAuditLog } from "../src/server/connectors/audit";
 import { executeConnectionRequest } from "../src/server/connectors/core/execution";
 import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
 import {
@@ -62,5 +63,10 @@ describe("Microsoft connector requests", () => {
       execute("DELETE", "https://graph.microsoft.com/v1.0/me/drive/items/1"),
     ).rejects.toMatchObject({ code: "invalid_method" });
     expect(fetcher).not.toHaveBeenCalled();
+    expect(writeConnectorAuditLog).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        details: expect.objectContaining({ method: "DELETE", errorCode: "invalid_method" }),
+      }),
+    );
   });
 });

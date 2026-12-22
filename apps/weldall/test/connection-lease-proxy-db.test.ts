@@ -250,11 +250,10 @@ async function expectDenied(input: Parameters<typeof call>[0], status: number, c
   if (!input.lease) return;
   const added = (await requestEvents(input.lease)).slice(before);
   expect(
-    added.map(({ actorType, outcome, metadata }) => ({
-      actorType,
-      outcome,
-      leaseError: (metadata as { leaseError?: string }).leaseError,
-    })),
+    added.map(({ actorType, outcome, metadata }) => {
+      const { leaseError, errorCode } = metadata as { leaseError?: string; errorCode?: string };
+      return { actorType, outcome, leaseError, errorCode };
+    }),
   ).toEqual(
     // A failed authentication leaves no machine to attribute the call to.
     ["invalid_token", "insufficient_scope"].includes(code)
@@ -265,6 +264,7 @@ async function expectDenied(input: Parameters<typeof call>[0], status: number, c
             // A lease refusal is denied also at 409 and 429; other codes only at 403 and 404.
             outcome: code.startsWith("lease_") || [403, 404].includes(status) ? "denied" : "failed",
             leaseError: code,
+            errorCode: code,
           },
         ],
   );
@@ -748,6 +748,10 @@ describe("limits", () => {
     expect({ status: limited.status, error: limited.error }).toEqual({
       status: 429,
       error: "rate_limit",
+    });
+    expect((await requestEvents(id)).at(-1)).toMatchObject({
+      outcome: "failed",
+      metadata: { errorCode: "rate_limit" },
     });
   });
 });

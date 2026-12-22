@@ -66,6 +66,7 @@ export async function authenticateConnectorLeaseActor({
         authorizationSource: "lease",
         ...(id.length <= 191 && { leaseId: id }),
         leaseError: "connection_denied",
+        errorCode: "connection_denied",
       },
     });
     connectionDenied();
