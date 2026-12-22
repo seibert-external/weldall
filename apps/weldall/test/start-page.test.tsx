@@ -152,7 +152,9 @@ describe("start page", () => {
     expect(html.indexOf("Systems for your organization")).toBeLessThan(
       html.indexOf("Install the app and sign in"),
     );
-    expect(html).toContain("You approve it for your organization when you first connect.");
+    expect(html).toContain(
+      "Approve it for your organization when you first connect, ideally as a Global Administrator.",
+    );
     expect(html).toContain("Before connecting, allow this domain in Atlassian Administration");
     expect(html).toContain("<code>https://w.example.com/**</code>");
     expect(html).toContain('href="https://admin.atlassian.com"');
