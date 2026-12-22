@@ -235,7 +235,7 @@ export async function executeMcpOperation(
         error instanceof ConnectorError && [403, 404].includes(error.status) ? "denied" : "failed",
       details: {
         ...details(),
-        ...(error instanceof ConnectorError ? { errorCode: error.code } : {}),
+        errorCode: error instanceof ConnectorError ? error.code : "connector_unavailable",
       },
     });
     throw error;

@@ -353,7 +353,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
         expect(await response.json()).toEqual({ error: "setup_unavailable" });
         expect(await fixture.prisma.loginAttempt.count()).toBe(0);
         expect(await fixture.prisma.user.count()).toBe(0);
-        expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(0);
+        expect(await fixture.prisma.auditEvent.count()).toBe(0);
       } finally {
         vi.stubEnv(name, previous);
       }
@@ -373,7 +373,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     expect((await request("/oidc/setup", { ...body, token: "wrong" })).status).toBe(400);
     expect(await fixture.prisma.loginAttempt.count()).toBe(0);
     expect(await fixture.prisma.user.count()).toBe(0);
-    expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(0);
+    expect(await fixture.prisma.auditEvent.count()).toBe(0);
   });
   it("keeps one server-owned callback across tabs, secret changes and long form dwell without a draft cookie", async () => {
     const initial = await firstProviderId();
