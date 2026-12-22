@@ -28,7 +28,7 @@ export function describeAtlassianUsage(value: unknown): ConnectionUsage {
         maxResults: "10",
         fields: "summary,status,assignee,created",
       }).toString();
-      examples.push({ label: "Latest Jira issues", method: "GET", url: url.toString() });
+      examples.push({ label: "Jira issues created in the last 30 days", method: "GET", url: url.toString() });
       instructions.push(
         "To search a project, set jql to 'project = PROJECT_KEY ORDER BY created DESC' and URL-encode the query value. Use /rest/api/3/search/jql, not the old /rest/api/3/search endpoint.",
         "Jira issue search uses nextPageToken: request the next page with that query parameter, keeping the same JQL and fields. Stop when isLast is true or no nextPageToken is returned. Do not assume the response includes a total count.",
@@ -43,8 +43,11 @@ export function describeAtlassianUsage(value: unknown): ConnectionUsage {
   }
   if (grant.products.includes("confluence")) {
     const base = `https://api.atlassian.com/ex/confluence/${grant.cloudId}`;
+    const granular = hasScopes("read:page:confluence") || hasScopes("read:space:confluence");
     instructions.push(
-      `Confluence API base: ${base}/wiki/api/v2/ (v2) or ${base}/wiki/rest/api/ (v1).`,
+      granular
+        ? `Confluence API base: ${base}/wiki/api/v2/ (v2) or ${base}/wiki/rest/api/ (v1).`
+        : `Confluence API base: ${base}/wiki/rest/api/ (v1; v2 needs granular scopes).`,
     );
     if (grant.scopes.includes("read:page:confluence")) {
       examples.push({
@@ -75,7 +78,7 @@ export function describeAtlassianUsage(value: unknown): ConnectionUsage {
           url: `${base}/wiki/rest/api/search?cql=type%3Dspace&limit=10`,
         });
       instructions.push(
-        "To read a Confluence page, search with cql=id%3DPAGE_ID and expand=content.body.storage.",
+        "To read a Confluence page, search with ?cql=id%3DPAGE_ID&expand=content.body.storage.",
         "For Confluence search, use the next-page query parameters from the JSON response's _links.next URL on the same gateway search endpoint. Stop when _links.next is absent.",
       );
     }

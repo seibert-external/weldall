@@ -72,7 +72,7 @@ describe("provider-generated Atlassian usage", () => {
         "read:issue-meta:jira",
       ],
     );
-    expect(metadata.usage.examples.map((example) => example.label)).toEqual(["Latest Jira issues"]);
+    expect(metadata.usage.examples.map((example) => example.label)).toEqual(["Jira issues created in the last 30 days"]);
   });
   it("generates only URLs accepted by the existing provider request boundary", () => {
     const { metadata, selection, grant, config } = display(
@@ -87,5 +87,6 @@ describe("provider-generated Atlassian usage", () => {
       ).toBe(example.url);
     }
     expect(metadata.usage.instructions.join(" ")).toContain("_links.next");
+    expect(metadata.usage.instructions.join(" ")).toContain("v2 needs granular scopes");
   });
 });
