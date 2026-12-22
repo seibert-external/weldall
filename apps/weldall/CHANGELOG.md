@@ -1,5 +1,15 @@
 # @weldall/weldall
 
+## 0.30.0
+
+### Minor Changes
+
+- bb082d8: The page that confirms a connection lease says in plain language what the automation may read and write, where, who sees it and until when. It names the spreadsheet, Chat space, Confluence page or Teams channel where the connection may look the name up, and keeps addresses and templates under technical details.
+
+### Patch Changes
+
+- ea59607: Atlassian connections only suggest Confluence and Jira requests that Atlassian accepts with the classic scopes: spaces and page content come from Confluence search, and the Jira example query is bounded to the last 30 days.
+
 ## 0.29.0
 
 ### Minor Changes
