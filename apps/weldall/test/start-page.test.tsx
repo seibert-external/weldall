@@ -153,7 +153,7 @@ describe("start page", () => {
       html.indexOf("Install the app and sign in"),
     );
     expect(html).toContain(
-      "Approve it for your organization when you first connect, ideally as a Global Administrator.",
+      "The first connection needs a Microsoft admin to approve it for your organization.",
     );
     expect(html).toContain("Before connecting, allow this domain in Atlassian Administration");
     expect(html).toContain("<code>https://w.example.com/**</code>");

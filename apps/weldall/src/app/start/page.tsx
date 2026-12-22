@@ -333,7 +333,7 @@ function SystemStatus({ connector }: { connector: OnboardingState["connectors"][
   return (
     <span className="start-system-note">
       {connector.type === "microsoft"
-        ? "Ready. Approve it for your organization when you first connect, ideally as a Global Administrator."
+        ? "Ready. The first connection needs a Microsoft admin to approve it for your organization."
         : "Ready"}
     </span>
   );
