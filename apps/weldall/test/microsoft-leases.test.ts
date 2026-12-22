@@ -13,6 +13,12 @@ const channelId = encodeURIComponent("19:4a95f7d8db4c4e7fae857bcebe0623e6@thread
 const chatId = encodeURIComponent("19:2da4c29f6d7041eca70b638b43d45437@thread.v2");
 const channel = `${graph}/teams/${team}/channels/${channelId}/messages`;
 const chat = `${graph}/chats/${chatId}/messages`;
+// A site id as Graph returns it, encoded once as the automation format writes it.
+const spSiteId =
+  "contoso.sharepoint.com,2c712ad5-1b9a-4b2c-9f3e-8a6b3f0e1d2a,8e1b3c4d-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+const spSite = encodeURIComponent(spSiteId);
+const spList = "b2d4f6a8-1c3e-4a5b-9d7f-2e4c6a8b0d1f";
+const listItems = `${graph}/sites/${spSite}/lists/${spList}/items`;
 
 const prepare = (method: string, url: string, bodies?: unknown[]) =>
   rules().prepareCall({ method, url, dailyLimit: 10, ...(bodies ? { bodies } : {}) });
@@ -548,6 +554,70 @@ describe("Microsoft 365 lease list", () => {
         "invalid_target 400: Invalid provider URL.",
       );
       expect(refusal(() => link(team, "19/a@thread.tacv2"))).toBe(notListed);
+    });
+  });
+
+  describe("SharePoint list entry, added", () => {
+    const entry = { fields: { Title: "${ .title }", Anzahl: "${ .count }", Status: "offen" } };
+    const added = { fields: { Title: "R-1", Anzahl: 3, Status: "offen" } };
+    const fieldsRule = "lease_call_denied 403: the body needs fields, a map of columns.";
+
+    it("passes an entry with computed values when requested and in the run", () => {
+      expect(forwarded(send(prepare("POST", listItems, [entry]), added))).toEqual(added);
+    });
+
+    it("takes the site id with its commas written out or encoded once, and shows the commas", () => {
+      const written = `${graph}/sites/${spSiteId}/lists/${spList}/items`;
+      for (const url of [listItems, written])
+        expect(rules().describeCall(prepare("POST", url, [entry]))).toMatchObject({
+          action: "Add entries to a SharePoint list",
+          about:
+            "Each entry is added under your name. Everyone who can see the list sees it; alerts and flows on the list may notify people.",
+          places: [
+            { label: "Site", value: spSiteId, target: false },
+            { label: "List", value: spList, target: true },
+          ],
+        });
+    });
+
+    it("looks up the list's name", () => {
+      expect(rules().lookupName(prepare("POST", listItems, [entry]))).toEqual({
+        url: `${graph}/sites/${spSite}/lists/${spList}`,
+        path: ["displayName"],
+      });
+    });
+
+    it.each(["AssignedToLookupId", "assignedtolookupid", "AssignedToLookupID", "ProjektLookupId"])(
+      "holds the column %s fixed, in the file and as a list",
+      (column) => {
+        for (const value of ["${ .who }", ["${ .who }"]])
+          expect(
+            refusal(() =>
+              prepare("POST", listItems, [{ fields: { Title: "x", [column]: value } }]),
+            ),
+          ).toBe(computed(`fields.${column}`));
+        expect(
+          prepare("POST", listItems, [{ fields: { Title: "x", [column]: 12 } }]).bodies,
+        ).toHaveLength(1);
+      },
+    );
+
+    it("needs fields as a map written in the file", () => {
+      for (const template of [{}, { fields: "${ .fields }" }, { fields: [] }, { fields: null }])
+        expect(refusal(() => prepare("POST", listItems, [template]))).toBe(fieldsRule);
+    });
+
+    it("takes nothing beside fields", () => {
+      expect(refusal(() => prepare("POST", listItems, [{ ...entry, id: "7" }]))).toBe(
+        "lease_call_denied 403: the body does not take id.",
+      );
+    });
+
+    it("refuses a run that sends another column", () => {
+      const call = prepare("POST", listItems, [entry]);
+      expect(
+        refusal(() => send(call, { fields: { ...added.fields, AssignedToLookupId: 5 } })),
+      ).toBe(misfit);
     });
   });
 });

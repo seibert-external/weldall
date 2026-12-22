@@ -1,5 +1,5 @@
 import { isPlainAddress } from "../../core/lease-calls";
-import type { LeaseRead, LeaseWrite } from "../../core/lease-policy";
+import { hasFreePlace, type LeaseRead, type LeaseWrite } from "../../core/lease-policy";
 
 const graph = "https://graph.microsoft.com/v1.0";
 const recipientLists = ["toRecipients", "ccRecipients", "bccRecipients"];
@@ -136,6 +136,34 @@ const messageLabels = { "body.content": "Text", "body.contentType": "Text: forma
 export const microsoftReadAny =
   "any one part of the address the automation computes: a collection's name, an ID or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user";
 
+// A person column and a lookup column take the number of a person or of an entry of another list
+// under `<Column>LookupId`; computed, a run would choose whom the entry names. Graph's spelling is
+// not documented, so any letter case counts until the live test shows how Graph reads it.
+const LOOKUP_COLUMN = /lookupid$/i;
+
+function fixedLookups(columns: Record<string, unknown>, path: string): string | undefined {
+  const name = Object.keys(columns).find(
+    (column) => LOOKUP_COLUMN.test(column) && hasFreePlace(columns[column]),
+  );
+  return name === undefined
+    ? undefined
+    : `${path}${name} must be fixed in the file, not a placeholder.`;
+}
+
+function checkNewEntry({ fields }: Record<string, unknown>): string | undefined {
+  if (typeof fields !== "object" || fields === null || Array.isArray(fields))
+    return "the body needs fields, a map of columns.";
+  return fixedLookups(fields as Record<string, unknown>, "fields.");
+}
+
+// The address up to the list or the file.
+const targetOf = (url: string) => url.split("/", 8).join("/");
+const named = (target: string, field: string) => ({
+  target,
+  name: (url: string) => ({ url: targetOf(url), path: [field] }),
+});
+const sharePointList = named("List", "displayName");
+
 /** The Microsoft 365 writes a person can confirm for an automation. */
 export const microsoftLeaseWrites: readonly LeaseWrite[] = [
   {
@@ -227,6 +255,17 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     about:
       "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
     link: chatLink,
+  },
+  {
+    method: "POST",
+    url: `${graph}/sites/{fixed}/lists/{fixed}/items`,
+    keys: ["fields"],
+    check: checkNewEntry,
+    action: "Add entries to a SharePoint list",
+    places: ["Site", "List"],
+    ...sharePointList,
+    about:
+      "Each entry is added under your name. Everyone who can see the list sees it; alerts and flows on the list may notify people.",
   },
 ];
 
