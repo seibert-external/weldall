@@ -585,6 +585,18 @@ describe("Microsoft 365 lease list", () => {
         });
     });
 
+    // The run's address is matched against the confirmed one segment by segment as written, by
+    // matchLeaseCall; authorizeRequest only checks the places that hold a *.
+    it("matches the site id as written: a run in the other spelling finds no confirmed call", () => {
+      const written = `${graph}/sites/${spSiteId}/lists/${spList}/items`;
+      const matches = (confirmed: string, run: string) =>
+        matchLeaseCall([prepare("POST", confirmed, [entry])], "POST", new URL(run));
+      expect(matches(listItems, listItems)).toBe(0);
+      expect(matches(written, written)).toBe(0);
+      expect(matches(listItems, written)).toBe(-1);
+      expect(matches(written, listItems)).toBe(-1);
+    });
+
     it("looks up the list's name", () => {
       expect(rules().lookupName(prepare("POST", listItems, [entry]))).toEqual({
         url: `${graph}/sites/${spSite}/lists/${spList}`,
@@ -692,36 +704,32 @@ describe("Microsoft 365 lease list", () => {
         expect(refusal(() => sendTo(call, entryAt("7"), body))).toBe(misfit);
     });
 
-    // The item place of a change, as a real call spells it, through the stages in order: the
-    // address check (parseCanonicalHttps), the call list (matchLeaseCall), then the rule.
+    // The item place of a change, as a real call spells it. Each form is refused at one of two
+    // stages: the address check throws, or the call list finds no match.
     it.each([
-      ["1/2", "matchLeaseCall", `${listItems}/1/2/fields`, "PATCH"],
-      ["1%2f2", "parseCanonicalHttps", `${listItems}/1%2f2/fields`, "PATCH"],
-      ["..", "parseCanonicalHttps", `${listItems}/../fields`, "PATCH"],
-      ["7?x=1", "matchLeaseCall", `${listItems}/7?x=1/fields`, "PATCH"],
-      ["7#x", "parseCanonicalHttps", `${listItems}/7#x/fields`, "PATCH"],
-      ["7/fields/versions", "matchLeaseCall", `${listItems}/7/fields/versions`, "PATCH"],
-      ["an empty place", "matchLeaseCall", `${listItems}//fields`, "PATCH"],
-      ["no /fields", "matchLeaseCall", `${listItems}/7`, "PATCH"],
-    ])("stops the item place %s at %s", (_form, stage, raw, method) => {
+      ["1/2", "matchLeaseCall", `${listItems}/1/2/fields`],
+      ["1%2f2", "parseCanonicalHttps", `${listItems}/1%2f2/fields`],
+      ["..", "parseCanonicalHttps", `${listItems}/../fields`],
+      ["7?x=1", "matchLeaseCall", `${listItems}/7?x=1/fields`],
+      ["7#x", "parseCanonicalHttps", `${listItems}/7#x/fields`],
+      ["7/fields/versions", "matchLeaseCall", `${listItems}/7/fields/versions`],
+      ["an empty place", "matchLeaseCall", `${listItems}//fields`],
+      ["no /fields", "matchLeaseCall", `${listItems}/7`],
+    ])("stops the item place %s at %s", (_form, stage, raw) => {
       const call = prepare("PATCH", anyEntry, [change]);
-      let url: URL;
+      let url: URL | undefined;
       try {
         url = parseCanonicalHttps(raw);
       } catch {
         expect(stage).toBe("parseCanonicalHttps");
-        return;
       }
-      expect(stage).not.toBe("parseCanonicalHttps");
-      if (matchLeaseCall([call], method, url) === -1) {
+      if (url) {
         expect(stage).toBe("matchLeaseCall");
-        return;
+        expect(matchLeaseCall([call], "PATCH", url)).toBe(-1);
       }
-      expect(stage).toBe("authorizeRequest");
-      expect(refusal(() => sendTo(call, url.href, changed))).toBe(address);
     });
 
-    it("passes a plain item place through all three stages", () => {
+    it("passes a plain item place through both stages and the rule", () => {
       const call = prepare("PATCH", anyEntry, [change]);
       const url = parseCanonicalHttps(entryAt("7"));
       expect(matchLeaseCall([call], "PATCH", url)).toBe(0);

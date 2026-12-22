@@ -35,7 +35,6 @@ export type LeaseRead = LeaseText & Pick<LeaseWrite, "url" | "ids">;
 /**
  * The top-level keys a write's body may have: a list, empty when the call takes no body, or
  * "named in the file" where the provider takes free names at the top, such as a list's columns.
- * A list of what is allowed cannot go stale when the provider adds fields or a second spelling.
  */
 type LeaseKeys = readonly string[] | "named in the file";
 

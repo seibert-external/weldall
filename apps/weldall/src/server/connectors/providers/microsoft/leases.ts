@@ -156,8 +156,6 @@ function checkNewEntry({ fields }: Record<string, unknown>): string | undefined 
   return fixedLookups(fields as Record<string, unknown>, "fields.");
 }
 
-const checkEntryChange = (body: Record<string, unknown>) => fixedLookups(body, "");
-
 // The address up to the list or the file.
 const targetOf = (url: string) => url.split("/", 8).join("/");
 const named = (target: string, field: string) => ({
@@ -287,11 +285,10 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
   {
     method: "PATCH",
     url: `${graph}/sites/{fixed}/lists/{fixed}/items/{id}/fields`,
-    // The entry's number, as Graph gives it.
     ids: /^[1-9][0-9]{0,9}$/,
     // Graph takes the columns at the top of the body (a fieldValueSet): no list of keys can know them.
     keys: "named in the file",
-    check: checkEntryChange,
+    check: (body) => fixedLookups(body, ""),
     action: "Change entries in a SharePoint list",
     places: ["Site", "List", "Entry"],
     any: "any entry in this list",
