@@ -55,7 +55,9 @@ export const auth = betterAuth({
     },
   },
   rateLimit: {
-    customRules: { "/oauth2/token": false },
+    // Limits count per IP address, and a company shares one: every chat start of a
+    // client reads userinfo, so its colleagues would lock each other out.
+    customRules: { "/oauth2/token": false, "/oauth2/userinfo": false },
   },
   socialProviders: {},
   plugins: [
