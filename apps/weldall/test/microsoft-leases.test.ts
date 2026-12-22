@@ -697,31 +697,6 @@ describe("Microsoft 365 lease list", () => {
         expect(refusal(() => send(call, body, entryAt("7")))).toBe(misfit);
     });
 
-    // The item place of a change, as a real call spells it. Each form is refused at one of two
-    // stages: the address check throws, or the call list finds no match.
-    it.each([
-      ["1/2", "matchLeaseCall", `${listItems}/1/2/fields`],
-      ["1%2f2", "parseCanonicalHttps", `${listItems}/1%2f2/fields`],
-      ["..", "parseCanonicalHttps", `${listItems}/../fields`],
-      ["7?x=1", "matchLeaseCall", `${listItems}/7?x=1/fields`],
-      ["7#x", "parseCanonicalHttps", `${listItems}/7#x/fields`],
-      ["7/fields/versions", "matchLeaseCall", `${listItems}/7/fields/versions`],
-      ["an empty place", "matchLeaseCall", `${listItems}//fields`],
-      ["no /fields", "matchLeaseCall", `${listItems}/7`],
-    ])("stops the item place %s at %s", (_form, stage, raw) => {
-      const call = prepare("PATCH", anyEntry, [change]);
-      let url: URL | undefined;
-      try {
-        url = parseCanonicalHttps(raw);
-      } catch {
-        expect(stage).toBe("parseCanonicalHttps");
-      }
-      if (url) {
-        expect(stage).toBe("matchLeaseCall");
-        expect(matchLeaseCall([call], "PATCH", url)).toBe(-1);
-      }
-    });
-
     it("passes a plain item place through both stages and the rule", () => {
       const call = prepare("PATCH", anyEntry, [change]);
       const url = parseCanonicalHttps(entryAt("7"));

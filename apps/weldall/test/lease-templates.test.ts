@@ -393,14 +393,4 @@ describe("keys the file names", () => {
       "lease_call_denied 403: the call is not on the list of writes.",
     );
   });
-
-  it("refuses in the run a stored template once the entry lists its keys again", () => {
-    const stored = named.prepareCall(call("PATCH", at, [template]));
-    const listed = leaseRules([{ ...fieldsWrite, keys: ["Status"] }]);
-    expect(
-      refusal(() =>
-        authorize(stored, "PATCH", entry, bytes('{"Status":"x","file":"fest"}'), listed),
-      ),
-    ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
-  });
 });

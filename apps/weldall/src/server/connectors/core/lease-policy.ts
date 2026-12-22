@@ -88,17 +88,15 @@ export const hasFreePlace = (value: unknown): boolean =>
     : typeof value === "object" && value !== null && Object.values(value).some(hasFreePlace);
 
 /**
- * What `keys` allows. Every place that reads `keys` goes through here: a string has `.length` and
- * `.includes` as well, so a check written for a list would pass another form by accident. A new
- * form needs a case below, or this function no longer compiles.
+ * What `keys` allows. Every read of a rule's keys goes through here: a string has `.length` and
+ * `.includes` as well, so a check written for a list would pass another form by accident.
  */
-function keyRule(keys: LeaseKeys): { takesBody: boolean; takes: (key: string) => boolean } {
-  if (typeof keys !== "string")
-    return { takesBody: keys.length > 0, takes: (key) => keys.includes(key) };
-  switch (keys) {
-    case "named in the file":
-      return { takesBody: true, takes: () => true };
-  }
+function keyRule(keys: LeaseKeys) {
+  const named = keys === "named in the file";
+  return {
+    takesBody: named || keys.length > 0,
+    takes: (key: string) => named || keys.includes(key),
+  };
 }
 
 /** Why a template breaks the write's rules, or undefined when it keeps them. */
