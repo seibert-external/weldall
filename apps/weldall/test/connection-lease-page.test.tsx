@@ -126,11 +126,11 @@ describe("page to allow an automation", () => {
       '"Stand aus der Testtabelle in den Chat"',
       "Account\nanna@example.com\nConnection\nmy-google\n",
       "It will be able to:",
-      'Read cells in Google Sheets\nSpreadsheet\n"Testtabelle"\nCells\n"Daten!A2:B4"\nUp to 100 a day',
+      'Read cells in Google Sheets\nSpreadsheet\n"Testtabelle"\nCells\n"Daten!A2:B4"\nUp to 100 times a day',
       'Post messages under your name in Google Chat\nSpace\n"Automation test"\nText\nwritten by the automation at each run\nEveryone in this Chat space sees the message.',
-      "Up to 100 a day",
+      "Up to 100 times a day",
       "It can use this connection for nothing else.",
-      `Works until ${until}. You can stop it any time.`,
+      `Works until ${until}. You can stop it any time with the Weldall CLI, or ask an administrator.`,
       'If you allowed the automation "team/stand-in-den-chat" before, this replaces that permission.',
       "Technical details",
       "Cancel",
@@ -455,10 +455,22 @@ describe("page to allow an automation", () => {
     const url = "https://bigquery.googleapis.com/bigquery/v2/projects/demo/datasets";
     showCalls(google("GET", url, [{ filter: "labels.team:ops" }]));
     inOrder(await open(), [
-      "Weldall has no plain description for this call",
+      "Read data at an address Weldall has no description for",
       `GET ${url}`,
       'Option "filter"\n"labels.team:ops"',
     ]);
+  });
+
+  it("calls no write a read, also one that is no longer on the list", async () => {
+    showCalls({ ...chat, description: {} });
+    const text = await open();
+    inOrder(text, ["Weldall has no description for this call", `POST ${chatUrl}`, 'Field "text"']);
+    expect(text).not.toContain("Read data");
+  });
+
+  it("says once for a limit of one", async () => {
+    showCalls(google("POST", chatUrl, [{ text: "Fertig" }], 1));
+    expect(await open()).toContain("\nUp to once a day\n");
   });
 
   it("says what * stands for", async () => {

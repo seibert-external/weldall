@@ -203,7 +203,12 @@ function CallItem({ call, name }: { call: Call; name: string | undefined }) {
           <Text weight="semibold">{action}</Text>
         ) : (
           <>
-            <Text weight="semibold">Weldall has no plain description for this call</Text>
+            {/* A write gets here only when a release took it off the list; its runs are refused. */}
+            <Text weight="semibold">
+              {call.method === "GET"
+                ? "Read data at an address Weldall has no description for"
+                : "Weldall has no description for this call"}
+            </Text>
             <Text className="wrap-anywhere">
               {call.method} {call.url}
             </Text>
@@ -244,7 +249,9 @@ function CallItem({ call, name }: { call: Call; name: string | undefined }) {
           </Text>
         )}
         {about && <Text color="secondary">{about}</Text>}
-        <Text color="secondary">Up to {call.dailyLimit} a day</Text>
+        <Text color="secondary">
+          {call.dailyLimit === 1 ? "Up to once a day" : `Up to ${call.dailyLimit} times a day`}
+        </Text>
       </div>
     </li>
   );
@@ -382,7 +389,8 @@ export function LeaseForm({ id }: { id: string }) {
           quotes are fixed.
         </Text>
         <Text as="p">
-          Works until {dateFormatter.format(new Date(lease.expiresAt))}. You can stop it any time.
+          Works until {dateFormatter.format(new Date(lease.expiresAt))}. You can stop it any time
+          with the Weldall CLI, or ask an administrator.
         </Text>
         <Text as="p">
           If you allowed the automation {fixedText(lease.automationId)} before, this replaces that
