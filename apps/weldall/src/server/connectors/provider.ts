@@ -170,4 +170,6 @@ export interface ConnectorProvider {
     request: ConnectorProxyRequest;
     signal: AbortSignal;
   }): RequestInit;
+  /** Removes from an answer what would let the caller reach the provider past Weldall. */
+  filterResponse?(input: { headers: Headers; body: Uint8Array }): Uint8Array;
 }

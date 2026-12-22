@@ -161,7 +161,7 @@ Mails and files can contain instructions aimed at the agent. With `Mail.Send`, `
 An automation can use a person's Microsoft 365 connection for the calls the person confirmed: reads, and writes from a fixed list. See [Connection leases](../connection-leases/#writes-for-microsoft-365).
 
 :::note[File contents]
-Download files with `/contentStream` instead of `/content`: Graph answers `/content` with a redirect to another host, and Weldall does not follow provider redirects.
+Download files with `/contentStream` instead of `/content`: Graph answers `/content` with a redirect to another host, and Weldall does not follow provider redirects. Graph's answers about files also carry download addresses that work without a sign-in (`@microsoft.graph.downloadUrl`); Weldall removes them.
 :::
 
 ### Teams

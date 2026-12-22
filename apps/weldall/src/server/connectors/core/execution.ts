@@ -155,7 +155,9 @@ export async function executeConnectionRequest({
           await response.body?.cancel();
           throw error;
         }
-        const bytes = await readBoundedBody({ response, maximum: TRANSFER_LIMIT, signal });
+        let bytes = await readBoundedBody({ response, maximum: TRANSFER_LIMIT, signal });
+        if (provider.filterResponse)
+          bytes = provider.filterResponse({ headers: responseHeaders, body: bytes });
         responseHeaders.set("cache-control", "no-store");
         responseHeaders.set("x-content-type-options", "nosniff");
         await writeConnectorAuditLog({

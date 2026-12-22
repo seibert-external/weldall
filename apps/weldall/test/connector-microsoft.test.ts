@@ -672,3 +672,29 @@ describe("Microsoft request boundary", () => {
     });
   });
 });
+
+describe("Microsoft answers", () => {
+  const filter = (body: string) =>
+    Buffer.from(
+      provider.filterResponse({
+        headers: new Headers({ "content-type": "application/json;odata.metadata=minimal" }),
+        body: Buffer.from(body),
+      }),
+    ).toString();
+
+  it("lose the download addresses of files at any depth", () => {
+    const plain = { id: "1", webUrl: "https://contoso.sharepoint.com/b" };
+    const file = {
+      "@microsoft.graph.downloadUrl": "https://contoso.sharepoint.com/download?tempauth=secret",
+      "@content.downloadUrl": "https://contoso.sharepoint.com/download?tempauth=secret",
+      ...plain,
+    };
+    expect(JSON.parse(filter(JSON.stringify({ value: [file, { children: [file] }] })))).toEqual({
+      value: [plain, { children: [plain] }],
+    });
+  });
+  it("stay byte for byte without such an address or when they do not parse", () => {
+    for (const body of ['{ "value": [ {"Betrag": 3.0} ] }', '{"@microsoft.graph.downloadUrl": '])
+      expect(filter(body)).toBe(body);
+  });
+});
