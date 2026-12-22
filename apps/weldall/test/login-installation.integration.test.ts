@@ -1977,10 +1977,9 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
         expect((await signIn({ email_verified: false })).headers.get("location")).toContain(
           "unverified_identity",
         );
-        expect(failures.mock.calls.map(([fields]) => fields.event)).toEqual([
-          "audit.login.write_failed",
-          "audit.login.write_failed",
-        ]);
+        expect(failures.mock.calls.map(([fields]) => (fields as { event?: string }).event)).toEqual(
+          ["audit.login.write_failed", "audit.login.write_failed"],
+        );
       } finally {
         failures.mockRestore();
       }

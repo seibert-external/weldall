@@ -120,6 +120,7 @@ describe("audit lines on standard output", () => {
       id: actorId,
       email: actorEmail,
       requestId: randomUUID(),
+      source: "admin_api" as const,
     };
     const config = {
       id,
