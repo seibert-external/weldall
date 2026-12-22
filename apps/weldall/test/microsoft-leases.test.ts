@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchLeaseCall, type StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
+import { parseCanonicalHttps } from "../src/server/connectors/core/transport";
 import { ConnectorError } from "../src/server/connectors/errors";
 import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
 
@@ -19,6 +20,10 @@ const spSiteId =
 const spSite = encodeURIComponent(spSiteId);
 const spList = "b2d4f6a8-1c3e-4a5b-9d7f-2e4c6a8b0d1f";
 const listItems = `${graph}/sites/${spSite}/lists/${spList}/items`;
+const driveId = "b!kFjS0r8x2Ey0bC5mN7pQ1wZ3vY4uT6sR8qP0oN2mL4kJ6hG8fD0sA2";
+const workbookId = "01ABCDEF2GHIJKLMNOPQRSTUVWXYZ234";
+const rowsAdd = (table = "Tabelle1") =>
+  `${graph}/drives/${driveId}/items/${workbookId}/workbook/tables/${table}/rows/add`;
 
 const prepare = (method: string, url: string, bodies?: unknown[]) =>
   rules().prepareCall({ method, url, dailyLimit: 10, ...(bodies ? { bodies } : {}) });
@@ -687,6 +692,42 @@ describe("Microsoft 365 lease list", () => {
         expect(refusal(() => sendTo(call, entryAt("7"), body))).toBe(misfit);
     });
 
+    // The item place of a change, as a real call spells it, through the stages in order: the
+    // address check (parseCanonicalHttps), the call list (matchLeaseCall), then the rule.
+    it.each([
+      ["1/2", "matchLeaseCall", `${listItems}/1/2/fields`, "PATCH"],
+      ["1%2f2", "parseCanonicalHttps", `${listItems}/1%2f2/fields`, "PATCH"],
+      ["..", "parseCanonicalHttps", `${listItems}/../fields`, "PATCH"],
+      ["7?x=1", "matchLeaseCall", `${listItems}/7?x=1/fields`, "PATCH"],
+      ["7#x", "parseCanonicalHttps", `${listItems}/7#x/fields`, "PATCH"],
+      ["7/fields/versions", "matchLeaseCall", `${listItems}/7/fields/versions`, "PATCH"],
+      ["an empty place", "matchLeaseCall", `${listItems}//fields`, "PATCH"],
+      ["no /fields", "matchLeaseCall", `${listItems}/7`, "PATCH"],
+    ])("stops the item place %s at %s", (_form, stage, raw, method) => {
+      const call = prepare("PATCH", anyEntry, [change]);
+      let url: URL;
+      try {
+        url = parseCanonicalHttps(raw);
+      } catch {
+        expect(stage).toBe("parseCanonicalHttps");
+        return;
+      }
+      expect(stage).not.toBe("parseCanonicalHttps");
+      if (matchLeaseCall([call], method, url) === -1) {
+        expect(stage).toBe("matchLeaseCall");
+        return;
+      }
+      expect(stage).toBe("authorizeRequest");
+      expect(refusal(() => sendTo(call, url.href, changed))).toBe(address);
+    });
+
+    it("passes a plain item place through all three stages", () => {
+      const call = prepare("PATCH", anyEntry, [change]);
+      const url = parseCanonicalHttps(entryAt("7"));
+      expect(matchLeaseCall([call], "PATCH", url)).toBe(0);
+      expect(forwarded(sendTo(call, url.href, changed))).toEqual(changed);
+    });
+
     it("keeps the site and the list fixed and refuses deleting an entry", () => {
       for (const url of [
         `${graph}/sites/*/lists/${spList}/items/*/fields`,
@@ -694,6 +735,76 @@ describe("Microsoft 365 lease list", () => {
       ])
         expect(refusal(() => prepare("PATCH", url, [change]))).toBe(notListed);
       expect(refusal(() => prepare("DELETE", `${listItems}/7`))).toBe(notListed);
+    });
+  });
+
+  describe("Excel rows", () => {
+    const rows = { values: "${ .rows }" };
+    const formulaRule =
+      "lease_call_denied 403: a text in values must not start with =, + or -: Excel reads it as a formula.";
+
+    it("passes rows computed as a whole, with negative numbers", () => {
+      const sent = {
+        values: [
+          ["R-1", 3, true],
+          ["R-2", -5, false],
+        ],
+      };
+      expect(forwarded(send(prepare("POST", rowsAdd(), [rows]), sent))).toEqual(sent);
+    });
+
+    it("passes fixed rows with computed cells", () => {
+      const template = { values: [["${ .title }", 1]] };
+      const sent = { values: [["R-1", 1]] };
+      expect(forwarded(send(prepare("POST", rowsAdd(), [template]), sent))).toEqual(sent);
+    });
+
+    it("says where the rows go, looks up the workbook's name and shows a table's name decoded", () => {
+      const call = prepare("POST", rowsAdd("Tabelle%201"), [rows]);
+      expect(rules().describeCall(call)).toMatchObject({
+        action: "Add rows to a table in an Excel workbook",
+        about:
+          "Rows are added at the end of this table. Everyone who can open the workbook sees them; formulas and charts that use the table update. A text that starts with =, + or - is refused, so the automation writes values, never a formula.",
+        lists: ["values"],
+        places: [
+          { label: "Drive ID", value: driveId, target: false },
+          { label: "Workbook", value: workbookId, target: true },
+          { label: "Table", value: "Tabelle 1", target: false },
+        ],
+      });
+      expect(rules().lookupName(call)).toEqual({
+        url: `${graph}/drives/${driveId}/items/${workbookId}`,
+        path: ["name"],
+      });
+    });
+
+    it("takes values only, and needs them", () => {
+      expect(refusal(() => prepare("POST", rowsAdd(), [{ ...rows, index: 0 }]))).toBe(
+        "lease_call_denied 403: the body does not take index.",
+      );
+      expect(refusal(() => prepare("POST", rowsAdd(), [{}]))).toBe(
+        "lease_call_denied 403: the body needs values, a list of rows.",
+      );
+    });
+
+    it.each(["=SUM(A1:A2)", "+49 170 1234567", "-5", "=", "-"])(
+      "refuses the text %j in the file and in a run",
+      (cell) => {
+        expect(refusal(() => prepare("POST", rowsAdd(), [{ values: [[cell]] }]))).toBe(formulaRule);
+        const call = prepare("POST", rowsAdd(), [rows]);
+        expect(refusal(() => send(call, { values: [["ok", cell]] }))).toBe(formulaRule);
+      },
+    );
+
+    it("keeps drive, workbook and table fixed", () => {
+      for (const url of [
+        `${graph}/drives/*/items/${workbookId}/workbook/tables/Tabelle1/rows/add`,
+        `${graph}/drives/${driveId}/items/*/workbook/tables/Tabelle1/rows/add`,
+        rowsAdd("*"),
+        `${graph}/me/drive/items/${workbookId}/workbook/tables/Tabelle1/rows/add`,
+        `${graph}/drives/${driveId}/items/${workbookId}/workbook/tables/Tabelle1/rows/itemAt(index=0)`,
+      ])
+        expect(refusal(() => prepare("POST", url, [rows]))).toBe(notListed);
     });
   });
 });

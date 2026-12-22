@@ -165,6 +165,21 @@ const named = (target: string, field: string) => ({
   name: (url: string) => ({ url: targetOf(url), path: [field] }),
 });
 const sharePointList = named("List", "displayName");
+const workbook = named("Workbook", "name");
+
+// Excel reads a text that starts with +, - or = as a formula, as Google does without RAW. A number
+// is no text, so -5 passes.
+const formula = (value: unknown): boolean =>
+  typeof value === "string"
+    ? /^[=+-]/.test(value)
+    : typeof value === "object" && value !== null && Object.values(value).some(formula);
+
+function checkRows({ values }: Record<string, unknown>): string | undefined {
+  if (values === undefined) return "the body needs values, a list of rows.";
+  if (formula(values))
+    return "a text in values must not start with =, + or -: Excel reads it as a formula.";
+  return undefined;
+}
 
 /** The Microsoft 365 writes a person can confirm for an automation. */
 export const microsoftLeaseWrites: readonly LeaseWrite[] = [
@@ -283,6 +298,21 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     ...sharePointList,
     about:
       "Only the fields shown here change, under your name; the entry's other fields stay as they are. Everyone who can see the list sees the change; alerts and flows on the list may notify people.",
+  },
+  {
+    method: "POST",
+    // One form of address: /drives/{drive}/items/{item} serves OneDrive and sites alike.
+    url: `${graph}/drives/{fixed}/items/{fixed}/workbook/tables/{fixed}/rows/add`,
+    // No index: rows go at the end, where they move no other row.
+    keys: ["values"],
+    lists: ["values"],
+    check: checkRows,
+    action: "Add rows to a table in an Excel workbook",
+    places: ["Drive ID", "Workbook", "Table"],
+    ...workbook,
+    labels: { values: "Rows", "values[]": "Row", "values[][]": "Cell" },
+    about:
+      "Rows are added at the end of this table. Everyone who can open the workbook sees them; formulas and charts that use the table update. A text that starts with =, + or - is refused, so the automation writes values, never a formula.",
   },
 ];
 

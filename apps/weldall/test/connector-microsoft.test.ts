@@ -507,6 +507,10 @@ describe("Microsoft request boundary", () => {
         "PATCH",
         "https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com,1,2/lists/L/items/7/fields",
       ],
+      [
+        "POST",
+        "https://graph.microsoft.com/v1.0/drives/b!x/items/01AB/workbook/tables/Tabelle1/rows/add",
+      ],
     ])("allows %s %s", (method, raw) => {
       expect(resolveWrite(raw, method).href).toBe(raw);
     });

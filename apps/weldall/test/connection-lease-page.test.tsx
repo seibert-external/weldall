@@ -566,6 +566,21 @@ describe("page to allow an automation", () => {
     ]);
   });
 
+  it("names the workbook and says that a run writes any number of rows", async () => {
+    const drive = "b!kFjS0r8x2Ey0bC5mN7pQ1wZ3vY4uT6sR8qP0oN2mL4kJ6hG8fD0sA2";
+    const file = "01ABCDEF2GHIJKLMNOPQRSTUVWXYZ234";
+    const url = `${graph}/drives/${drive}/items/${file}/workbook/tables/Tabelle1/rows/add`;
+    show(
+      { parts: [{ ...part, calls: [microsoft("POST", url, [{ values: "${ .rows }" }])] }] },
+      { [url]: "Bericht.xlsx" },
+    );
+    inOrder(await open(), [
+      `Add rows to a table in an Excel workbook\nDrive ID\n"${drive}"\nWorkbook\n"Bericht.xlsx", ID "${file}"\nTable\n"Tabelle1"\n`,
+      "Rows\nany number of rows, written by the automation at each run\n",
+      "never a formula.",
+    ]);
+  });
+
   it("says that a body is empty, alone and among alternatives", async () => {
     const empty = "No text or other content";
     showCalls(google("POST", chatUrl, [{}]));
