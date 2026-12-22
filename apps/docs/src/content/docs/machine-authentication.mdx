@@ -191,7 +191,7 @@ body: JSON.stringify({ email: "alice@example.com", scopes: ["randomapp:mint-key"
 
 Weldall trims and lowercases the email as it does for scope assignments. An email needs no Weldall user: Weldall evaluates the email assignments and the directory group memberships of whoever uses that address now. An address unknown everywhere is entitled to none of the scopes and answers `200` with every scope in `missing`. The answer to an `email` also contains `subject`: the `sub` of the Weldall user whose verified email this is, or `null` without one. A backend that stores people by `sub`, such as the owner of an item, uses it to recognise them. Sending both fields or neither returns `400 invalid_request`.
 
-A successful response contains sorted `granted` and `missing` arrays plus `evaluatedAt`. Responses are marked `no-store`; a caller may apply its own short cache. Weldall returns `503 temporarily_unavailable` with `retry-after: 30` rather than reporting an authoritative missing scope when a relevant group provider cannot be evaluated.
+A successful response contains sorted `granted` and `missing` arrays plus `evaluatedAt`, and `subject` for an `email`. Responses are marked `no-store`; a caller may apply its own short cache. Weldall returns `503 temporarily_unavailable` with `retry-after: 30` rather than reporting an authoritative missing scope when a relevant group provider cannot be evaluated.
 
 ## Check group membership and list groups
 
@@ -268,7 +268,7 @@ Every requested group appears in exactly one array, sorted by provider key and g
 
 ### Privacy
 
-A machine client with `weldall:groups-list` can search all group names of the connected directories. A machine client with `weldall:groups-check` or `weldall:subject-scopes-check` can learn the group memberships or scope entitlements of any email address, not only of people who use the backend. Grant these scopes only to trusted backends.
+A machine client with `weldall:groups-list` can search all group names of the connected directories. A machine client with `weldall:groups-check` or `weldall:subject-scopes-check` can learn the group memberships or scope entitlements of any email address, not only of people who use the backend, and through `check-scopes` whether a Weldall user has that address and the user's `sub`. Grant these scopes only to trusted backends.
 
 ## Protect the receiving service
 

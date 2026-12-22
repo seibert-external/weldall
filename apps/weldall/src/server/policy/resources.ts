@@ -280,7 +280,7 @@ export async function checkSubjectScopesForMachine(input: {
   const resolution = await resolveProviderMemberships(normalizedEmail);
   return db.$transaction(async (tx) => {
     await lockConfigurationChanges(tx);
-    // An email names no Weldall user, so only a subject has a user row to hold still.
+    // Only a subject check is about a known user row, so only that row is held still.
     if ("subject" in input.identity) {
       await lockSubjectEmail(tx, input.identity.subject, normalizedEmail);
     }
