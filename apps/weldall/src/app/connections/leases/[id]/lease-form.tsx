@@ -57,7 +57,8 @@ const fixedText = (value: unknown, indent?: number) =>
 
 type Call = Lease["parts"][number]["calls"][number];
 type Labels = Readonly<Record<string, string>> | undefined;
-type Row = { label: string; value: ReactNode };
+/** A `hidden` row holds formatting that the page leaves out. */
+type Row = { label: string; value: ReactNode; hidden?: boolean };
 type Description = NonNullable<Call["description"]>;
 
 /**
@@ -88,13 +89,15 @@ const Varies = ({ children }: { children: ReactNode }) => (
  * Every value of a body with its path, spelled as `lists` and `labels` spell it. Values of a list
  * with several entries carry the entry's number; a key with other characters than a name's is
  * quoted, so that it cannot spell the path of another field. Only the exact values the entry lists as
- * formatting are left out.
+ * formatting are hidden, and never all there is of a field or a body: a document without text empties
+ * the field it is sent to.
  */
 function bodyRows(value: unknown, description: Description, path = "", number = ""): Row[] {
   const { lists, labels, formatting } = description;
+  const label = `${labelOf(labels, path, "Field")}${number && ` ${number}`}`;
   if (!path && typeof value === "object" && value !== null && !Object.keys(value).length) return [];
-  if (typeof value === "object" && value !== null && Object.keys(value).length)
-    return Array.isArray(value)
+  if (typeof value === "object" && value !== null && Object.keys(value).length) {
+    const rows = Array.isArray(value)
       ? value.flatMap((item, index) =>
           bodyRows(
             item,
@@ -107,11 +110,15 @@ function bodyRows(value: unknown, description: Description, path = "", number = 
           const name = /^[\w-]+$/.test(key) ? key : fixedText(key);
           return bodyRows(item, description, path ? `${path}.${name}` : name, number);
         });
-  if (formatting && Object.hasOwn(formatting, path) && formatting[path]!.includes(value)) return [];
-  const label = labelOf(labels, path, "Field");
+    if (!rows.every(({ hidden }) => hidden)) return rows;
+    if (!path) return rows.map((row) => ({ ...row, hidden: false }));
+    return labels && Object.hasOwn(labels, path) ? [{ label, value: fixedText(value) }] : rows;
+  }
   return [
     {
-      label: number ? `${label} ${number}` : label,
+      label,
+      hidden:
+        formatting && Object.hasOwn(formatting, path) ? formatting[path]!.includes(value) : false,
       value:
         typeof value === "string" && SLOT.test(value) ? (
           <Varies>
@@ -159,10 +166,7 @@ function CallItem({ call, name }: { call: Call; name: string | undefined }) {
   const { action, about, any, link, labels, places } = call.description ?? {};
   // A * that stands alone reads as its meaning; one that shows as part of a text needs a line.
   const partial = !action || places?.some(({ value }) => value !== "*" && value.includes("*"));
-  const formatted = call.bodies?.some((body) => {
-    const shown = bodyRows(body, call.description ?? {}).length;
-    return shown < bodyRows(body, { ...call.description, formatting: undefined }).length;
-  });
+  const bodies = call.bodies?.map((body) => bodyRows(body, call.description ?? {}));
   // The provider's answer, quoted but without fixedText: its escapes would break common emoji, the
   // lookup refuses the other hidden characters, and nothing is enforced by the name.
   const quotedName = name && JSON.stringify(name);
@@ -226,11 +230,11 @@ function CallItem({ call, name }: { call: Call; name: string | undefined }) {
           }
           sets={
             call.queries?.map((query) => queryRows(query, labels)) ??
-            call.bodies?.map((body) => bodyRows(body, call.description ?? {})) ??
+            bodies?.map((rows) => rows.filter(({ hidden }) => !hidden)) ??
             []
           }
         />
-        {formatted && (
+        {bodies?.flat().some(({ hidden }) => hidden) && (
           <Text color="secondary">Formatting details are under Technical details.</Text>
         )}
         {unknownOption && (
@@ -381,7 +385,8 @@ export function LeaseForm({ id }: { id: string }) {
           Works until {dateFormatter.format(new Date(lease.expiresAt))}. You can stop it any time.
         </Text>
         <Text as="p">
-          If you allowed this automation before, this replaces your earlier permission.
+          If you allowed the automation {fixedText(lease.automationId)} before, this replaces that
+          permission.
         </Text>
       </VStack>
       <Details lease={lease} calls={calls} />

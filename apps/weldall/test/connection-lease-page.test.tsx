@@ -131,7 +131,7 @@ describe("page to allow an automation", () => {
       "Up to 100 a day",
       "It can use this connection for nothing else.",
       `Works until ${until}. You can stop it any time.`,
-      "If you allowed this automation before, this replaces your earlier permission.",
+      'If you allowed the automation "team/stand-in-den-chat" before, this replaces that permission.',
       "Technical details",
       "Cancel",
       "Allow",
@@ -148,7 +148,6 @@ describe("page to allow an automation", () => {
       `GET ${cellsUrl}`,
       `POST ${chatUrl}`,
       '"text": "${ .summary }"',
-      '"team/stand-in-den-chat"',
       "lease-id",
     ]) {
       expect(details).toContain(text);
@@ -273,6 +272,59 @@ describe("page to allow an automation", () => {
     }
     showCalls(chat);
     expect(await open()).not.toContain(note);
+  });
+
+  it("shows a field that formatting alone fills, since that empties it", async () => {
+    const note = "Formatting details are under Technical details.";
+    const description = { type: "doc", version: 1, content: [{ type: "paragraph" }] };
+    // As the database orders the keys or not: the page shows the value as it is stored.
+    const row = `Description\n${JSON.stringify(description)}\n`;
+    for (const url of [`${jira}/issue/OPS-1`, `${jira}/issue/OPS-1/transitions`]) {
+      const method = url.endsWith("transitions") ? "POST" : "PUT";
+      const step = method === "POST" ? { transition: { id: "31" } } : {};
+      showCalls(
+        atlassian(method, url, [{ ...step, fields: { labels: ["triaged"], description } }]),
+      );
+      const text = await open();
+      expect(text).toContain('Label\n"triaged"\n');
+      expect(text).toContain(row);
+      expect(text).not.toContain(note);
+      showCalls(atlassian(method, url, [{ ...step, fields: { description } }]));
+      expect(await open()).toContain(row);
+    }
+    showCalls(
+      atlassian("PUT", `${jira}/issue/OPS-1`, [
+        { fields: { description } },
+        { fields: { summary: "Stand" } },
+      ]),
+    );
+    const either = await open();
+    expect(either).toContain(`\nEither\n${row}or\nTitle\n"Stand"\n`);
+    expect(either).not.toContain("No text or other content");
+    showCalls(google("POST", `${sheetUrl}/values:batchUpdate`, [{ valueInputOption: "RAW" }]));
+    expect(await open()).toContain('Field "valueInputOption"\n"RAW"\n');
+  });
+
+  it("keeps line breaks and empty paragraphs of a text out of the rows", async () => {
+    const text = (t: string) => ({ type: "text", text: t });
+    showCalls(
+      atlassian("POST", `${jira}/issue/OPS-1/comment`, [
+        {
+          body: {
+            type: "doc",
+            version: 1,
+            content: [
+              { type: "paragraph", content: [text("a"), { type: "hardBreak" }, text("b")] },
+              { type: "paragraph" },
+              { type: "paragraph", content: [text("c")] },
+            ],
+          },
+        },
+      ]),
+    );
+    expect(await open()).toContain(
+      '\nIssue\n"OPS-1"\nText 1.1\n"a"\nText 1.3\n"b"\nText 3\n"c"\nFormatting details are',
+    );
   });
 
   it("shows any other value at a formatting path, and a formatting value at any other path", async () => {

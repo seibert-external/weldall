@@ -67,7 +67,7 @@ const documentFormatting = (path: string) => ({
   [`${path}.type`]: ["doc"],
   [`${path}.version`]: [1],
   [`${path}.content[].type`]: ["paragraph"],
-  [`${path}.content[].content[].type`]: ["text"],
+  [`${path}.content[].content[].type`]: ["text", "hardBreak"],
 });
 const issueFormatting = documentFormatting("fields.description");
 const issueLabels = {

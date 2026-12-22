@@ -127,7 +127,7 @@ export const googleLeaseWrites: readonly LeaseWrite[] = [
       "end.timeZone": "End time zone",
       "attendees[].email": "Guest",
       "attendees[].optional": "Attendance optional",
-      transparency: "Blocks time",
+      transparency: "Busy or free (transparency)",
       visibility: "Visibility",
       colorId: "Color",
       recurrence: "Repeats",
