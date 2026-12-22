@@ -6,6 +6,7 @@ export const MCP_SCOPE_KEY = "weldall:mcp";
 export const IAC_SCOPE_KEY = "weldall:iac";
 export const SUBJECT_SCOPES_CHECK_SCOPE_KEY = "weldall:subject-scopes-check";
 export const STATISTICS_SCOPE_KEY = "weldall:statistics";
+export const AUDIT_SCOPE_KEY = "weldall:audit";
 export const AUTOMATIONS_SCOPE_KEY = "weldall:automations";
 export const GROUPS_LIST_SCOPE_KEY = "weldall:groups-list";
 export const GROUPS_CHECK_SCOPE_KEY = "weldall:groups-check";
@@ -53,6 +54,11 @@ export const SYSTEM_SCOPE_DEFINITIONS = [
     id: "scope-weldall-statistics",
     key: STATISTICS_SCOPE_KEY,
     description: "View org-wide Weldall usage statistics.",
+  },
+  {
+    id: "scope-weldall-audit",
+    key: AUDIT_SCOPE_KEY,
+    description: "Read the Weldall audit log.",
   },
   {
     id: "scope-weldall-automations",

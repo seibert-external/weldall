@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import {
+  AUDIT_SCOPE_KEY,
   db,
   ensureSystemScopes,
   GROUPS_CHECK_SCOPE_KEY,
@@ -26,6 +27,15 @@ describe("built-in system scope provisioning", () => {
       description: "View org-wide Weldall usage statistics.",
     });
     expect(isMachineOnlySystemScope(STATISTICS_SCOPE_KEY)).toBe(false);
+  });
+
+  it("defines weldall:audit as a system scope for people", () => {
+    expect(SYSTEM_SCOPE_DEFINITIONS).toContainEqual({
+      id: "scope-weldall-audit",
+      key: "weldall:audit",
+      description: "Read the Weldall audit log.",
+    });
+    expect(isMachineOnlySystemScope(AUDIT_SCOPE_KEY)).toBe(false);
   });
 
   it("defines the group check and list scopes as machine-only system scopes", () => {

@@ -8,7 +8,7 @@ export interface RequestIdentifiers {
   correlationId?: string;
 }
 
-export function requestIdentifiers(request: Request): RequestIdentifiers {
+export function requestIdentifiers(request: { headers: Pick<Headers, "get"> }): RequestIdentifiers {
   const suppliedRequestId = request.headers.get("x-request-id")?.trim();
   const suppliedCorrelationId = request.headers.get("x-correlation-id")?.trim();
   return {

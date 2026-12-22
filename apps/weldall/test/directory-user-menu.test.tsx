@@ -9,12 +9,13 @@ vi.mock("../src/app/_components/directory-primitive-search", () => ({
 
 import { DirectoryUserMenu } from "../src/app/_components/directory-user-menu";
 
-const menu = (showAutomations: boolean) =>
+const menu = (showAutomations: boolean, canViewAudit = false) =>
   renderToStaticMarkup(
     <DirectoryUserMenu
       email="holder@example.com"
       isAdmin={false}
       canViewStatistics={false}
+      canViewAudit={canViewAudit}
       showAutomations={showAutomations}
     />,
   );
@@ -24,5 +25,10 @@ describe("directory user menu", () => {
     expect(menu(true)).toContain('href="/automations"');
     expect(menu(true)).toContain('aria-current="page"');
     expect(menu(false)).not.toContain('href="/automations"');
+  });
+
+  it("shows the audit log only to people who may read it", () => {
+    expect(menu(false, true)).toContain('href="/audit"');
+    expect(menu(false)).not.toContain('href="/audit"');
   });
 });
