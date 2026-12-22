@@ -54,6 +54,10 @@ const calendarUrl = "https://www.googleapis.com/calendar/v3/calendars/team/event
 const site = "11111111-2222-3333-4444-555555555555";
 const jira = `https://api.atlassian.com/ex/jira/${site}/rest/api/3`;
 const pageUrl = `https://api.atlassian.com/ex/confluence/${site}/wiki/api/v2/pages/98765`;
+const spSiteId =
+  "contoso.sharepoint.com,2c712ad5-1b9a-4b2c-9f3e-8a6b3f0e1d2a,8e1b3c4d-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+const spList = "b2d4f6a8-1c3e-4a5b-9d7f-2e4c6a8b0d1f";
+const listItemsUrl = `${graph}/sites/${encodeURIComponent(spSiteId)}/lists/${spList}/items`;
 
 const chat = google("POST", chatUrl, [{ text: "${ .summary }" }]);
 const cells = google("GET", cellsUrl);
@@ -535,6 +539,46 @@ describe("page to allow an automation", () => {
       expect(text).toContain('Team ID\n"team-a"\nChannel\n"General"\n');
       expect(await page(method, "team-b")).not.toBe(text);
     }
+  });
+
+  it("names the SharePoint list and shows each column by its name", async () => {
+    const call = microsoft("POST", listItemsUrl, [
+      { fields: { Title: "${ .title }", Status: "offen" } },
+    ]);
+    show({ parts: [{ ...part, calls: [call] }] }, { [listItemsUrl]: "Aufgaben" });
+    inOrder(await open(), [
+      `Add entries to a SharePoint list\nSite\n"${spSiteId}"\nList\n"Aufgaben", ID "${spList}"\n`,
+      'Field "fields.Title"\nwritten by the automation at each run\n',
+      'Field "fields.Status"\n"offen"\n',
+      "Each entry is added under your name.",
+    ]);
+  });
+
+  it("shows a change of any SharePoint entry with the columns it sets", async () => {
+    const url = `${listItemsUrl}/*/fields`;
+    const call = microsoft("PATCH", url, [{ Status: "erledigt", Bemerkung: "${ .note }" }]);
+    show({ parts: [{ ...part, calls: [call] }] }, { [url]: "Aufgaben" });
+    inOrder(await open(), [
+      `Change entries in a SharePoint list\nSite\n"${spSiteId}"\nList\n"Aufgaben", ID "${spList}"\nEntry\nany entry in this list, chosen at each run\n`,
+      'Field "Status"\n"erledigt"\n',
+      'Field "Bemerkung"\nwritten by the automation at each run\n',
+      "Only the fields shown here change",
+    ]);
+  });
+
+  it("names the workbook and says that a run writes any number of rows", async () => {
+    const drive = "b!kFjS0r8x2Ey0bC5mN7pQ1wZ3vY4uT6sR8qP0oN2mL4kJ6hG8fD0sA2";
+    const file = "01ABCDEF2GHIJKLMNOPQRSTUVWXYZ234";
+    const url = `${graph}/drives/${drive}/items/${file}/workbook/tables/Tabelle1/rows/add`;
+    show(
+      { parts: [{ ...part, calls: [microsoft("POST", url, [{ values: "${ .rows }" }])] }] },
+      { [url]: "Bericht.xlsx" },
+    );
+    inOrder(await open(), [
+      `Add rows to a table in an Excel workbook\nDrive ID\n"${drive}"\nWorkbook\n"Bericht.xlsx", ID "${file}"\nTable\n"Tabelle1"\n`,
+      "Rows\nany number of rows, written by the automation at each run\n",
+      "never a formula.",
+    ]);
   });
 
   it("says that a body is empty, alone and among alternatives", async () => {

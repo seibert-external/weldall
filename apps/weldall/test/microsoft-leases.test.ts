@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchLeaseCall, type StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
+import { parseCanonicalHttps } from "../src/server/connectors/core/transport";
 import { ConnectorError } from "../src/server/connectors/errors";
 import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
 
@@ -13,15 +14,25 @@ const channelId = encodeURIComponent("19:4a95f7d8db4c4e7fae857bcebe0623e6@thread
 const chatId = encodeURIComponent("19:2da4c29f6d7041eca70b638b43d45437@thread.v2");
 const channel = `${graph}/teams/${team}/channels/${channelId}/messages`;
 const chat = `${graph}/chats/${chatId}/messages`;
+// A site id as Graph returns it, encoded once as the automation format writes it.
+const spSiteId =
+  "contoso.sharepoint.com,2c712ad5-1b9a-4b2c-9f3e-8a6b3f0e1d2a,8e1b3c4d-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+const spSite = encodeURIComponent(spSiteId);
+const spList = "b2d4f6a8-1c3e-4a5b-9d7f-2e4c6a8b0d1f";
+const listItems = `${graph}/sites/${spSite}/lists/${spList}/items`;
+const driveId = "b!kFjS0r8x2Ey0bC5mN7pQ1wZ3vY4uT6sR8qP0oN2mL4kJ6hG8fD0sA2";
+const workbookId = "01ABCDEF2GHIJKLMNOPQRSTUVWXYZ234";
+const rowsAdd = (table = "Tabelle1") =>
+  `${graph}/drives/${driveId}/items/${workbookId}/workbook/tables/${table}/rows/add`;
 
 const prepare = (method: string, url: string, bodies?: unknown[]) =>
   rules().prepareCall({ method, url, dailyLimit: 10, ...(bodies ? { bodies } : {}) });
-const send = (call: StoredLeaseCall, body: unknown) =>
+const send = (call: StoredLeaseCall, body: unknown, url = call.url) =>
   rules().authorizeRequest({
     call,
     method: call.method,
     body: body === undefined ? undefined : new TextEncoder().encode(JSON.stringify(body)),
-    upstreamUrl: new URL(call.url),
+    upstreamUrl: new URL(url),
   });
 const forwarded = (body: Uint8Array | undefined) =>
   body && JSON.parse(new TextDecoder().decode(body));
@@ -548,6 +559,253 @@ describe("Microsoft 365 lease list", () => {
         "invalid_target 400: Invalid provider URL.",
       );
       expect(refusal(() => link(team, "19/a@thread.tacv2"))).toBe(notListed);
+    });
+  });
+
+  describe("SharePoint list entry, added", () => {
+    const entry = { fields: { Title: "${ .title }", Anzahl: "${ .count }", Status: "offen" } };
+    const added = { fields: { Title: "R-1", Anzahl: 3, Status: "offen" } };
+    const fieldsRule = "lease_call_denied 403: the body needs fields, a map of columns.";
+
+    it("passes an entry with computed values when requested and in the run", () => {
+      expect(forwarded(send(prepare("POST", listItems, [entry]), added))).toEqual(added);
+    });
+
+    it("takes the site id with its commas written out or encoded once, and shows the commas", () => {
+      const written = `${graph}/sites/${spSiteId}/lists/${spList}/items`;
+      for (const url of [listItems, written])
+        expect(rules().describeCall(prepare("POST", url, [entry]))).toMatchObject({
+          action: "Add entries to a SharePoint list",
+          about:
+            "Each entry is added under your name. Everyone who can see the list sees it; alerts and flows on the list may notify people.",
+          places: [
+            { label: "Site", value: spSiteId, target: false },
+            { label: "List", value: spList, target: true },
+          ],
+        });
+    });
+
+    // The run's address is matched against the confirmed one segment by segment as written, by
+    // matchLeaseCall; authorizeRequest only checks the places that hold a *.
+    it("matches the site id as written: a run in the other spelling finds no confirmed call", () => {
+      const written = `${graph}/sites/${spSiteId}/lists/${spList}/items`;
+      const matches = (confirmed: string, run: string) =>
+        matchLeaseCall([prepare("POST", confirmed, [entry])], "POST", new URL(run));
+      expect(matches(listItems, listItems)).toBe(0);
+      expect(matches(written, written)).toBe(0);
+      expect(matches(listItems, written)).toBe(-1);
+      expect(matches(written, listItems)).toBe(-1);
+    });
+
+    it("looks up the list's name", () => {
+      expect(rules().lookupName(prepare("POST", listItems, [entry]))).toEqual({
+        url: `${graph}/sites/${spSite}/lists/${spList}`,
+        path: ["displayName"],
+      });
+    });
+
+    it.each(["AssignedToLookupId", "assignedtolookupid", "AssignedToLookupID", "ProjektLookupId"])(
+      "holds the column %s fixed, in the file and as a list",
+      (column) => {
+        for (const value of ["${ .who }", ["${ .who }"]])
+          expect(
+            refusal(() =>
+              prepare("POST", listItems, [{ fields: { Title: "x", [column]: value } }]),
+            ),
+          ).toBe(computed(`fields.${column}`));
+        expect(
+          prepare("POST", listItems, [{ fields: { Title: "x", [column]: 12 } }]).bodies,
+        ).toHaveLength(1);
+      },
+    );
+
+    it("needs fields as a map written in the file", () => {
+      for (const template of [{}, { fields: "${ .fields }" }, { fields: [] }, { fields: null }])
+        expect(refusal(() => prepare("POST", listItems, [template]))).toBe(fieldsRule);
+    });
+
+    it("takes nothing beside fields", () => {
+      expect(refusal(() => prepare("POST", listItems, [{ ...entry, id: "7" }]))).toBe(
+        "lease_call_denied 403: the body does not take id.",
+      );
+    });
+
+    it("refuses a run that sends another column", () => {
+      const call = prepare("POST", listItems, [entry]);
+      expect(
+        refusal(() => send(call, { fields: { ...added.fields, AssignedToLookupId: 5 } })),
+      ).toBe(misfit);
+    });
+  });
+
+  describe("SharePoint list entry, changed", () => {
+    const anyEntry = `${listItems}/*/fields`;
+    const entryAt = (id: string) => `${listItems}/${id}/fields`;
+    const change = { Status: "erledigt", Bemerkung: "${ .note }" };
+    const changed = { Status: "erledigt", Bemerkung: "am 22.12. erledigt" };
+    const address = "lease_call_denied 403: The address does not fit the confirmed call.";
+
+    it("passes a change of the named columns at a computed entry", () => {
+      const call = prepare("PATCH", anyEntry, [change]);
+      expect(forwarded(send(call, changed, entryAt("7")))).toEqual(changed);
+      expect(forwarded(send(call, changed, entryAt("1234567890")))).toEqual(changed);
+    });
+
+    it("says which entries and which list, and looks up the list's name", () => {
+      const call = prepare("PATCH", anyEntry, [change]);
+      expect(rules().describeCall(call)).toMatchObject({
+        action: "Change entries in a SharePoint list",
+        about:
+          "Only the fields shown here change, under your name; the entry's other fields stay as they are. Everyone who can see the list sees the change; alerts and flows on the list may notify people.",
+        any: "any entry in this list",
+        places: [
+          { label: "Site", value: spSiteId, target: false },
+          { label: "List", value: spList, target: true },
+          { label: "Entry", value: "*", target: false },
+        ],
+      });
+      expect(rules().lookupName(call)).toEqual({
+        url: `${graph}/sites/${spSite}/lists/${spList}`,
+        path: ["displayName"],
+      });
+    });
+
+    it.each(["0", "007", "7a", "12345678901"])("refuses the entry %s", (id) => {
+      expect(refusal(() => prepare("PATCH", entryAt(id), [change]))).toBe(notListed);
+      expect(refusal(() => send(prepare("PATCH", anyEntry, [change]), changed, entryAt(id)))).toBe(
+        address,
+      );
+    });
+
+    it.each(["AssignedToLookupId", "assignedtolookupid", "AssignedToLookupID"])(
+      "holds the column %s fixed",
+      (column) => {
+        for (const value of ["${ .who }", ["${ .who }"]])
+          expect(refusal(() => prepare("PATCH", anyEntry, [{ ...change, [column]: value }]))).toBe(
+            computed(column),
+          );
+        expect(prepare("PATCH", anyEntry, [{ ...change, [column]: 12 }]).bodies).toHaveLength(1);
+      },
+    );
+
+    it("needs a body and holds a run to the confirmed columns", () => {
+      expect(refusal(() => prepare("PATCH", anyEntry))).toBe(
+        "lease_call_denied 403: the call needs a body.",
+      );
+      const call = prepare("PATCH", anyEntry, [change]);
+      for (const body of [{ Status: "erledigt" }, { ...changed, Titel: "x" }])
+        expect(refusal(() => send(call, body, entryAt("7")))).toBe(misfit);
+    });
+
+    it("passes a plain item place through both stages and the rule", () => {
+      const call = prepare("PATCH", anyEntry, [change]);
+      const url = parseCanonicalHttps(entryAt("7"));
+      expect(matchLeaseCall([call], "PATCH", url)).toBe(0);
+      expect(forwarded(send(call, changed, url.href))).toEqual(changed);
+    });
+
+    it("keeps the site and the list fixed and refuses deleting an entry", () => {
+      for (const url of [
+        `${graph}/sites/*/lists/${spList}/items/*/fields`,
+        `${graph}/sites/${spSite}/lists/*/items/*/fields`,
+      ])
+        expect(refusal(() => prepare("PATCH", url, [change]))).toBe(notListed);
+      expect(refusal(() => prepare("DELETE", `${listItems}/7`))).toBe(notListed);
+    });
+  });
+
+  describe("Excel rows", () => {
+    const rows = { values: "${ .rows }" };
+    const formulaRule =
+      "lease_call_denied 403: a text in values must not start with =, +, - or @: Excel reads it as a formula.";
+
+    it("passes rows computed as a whole, with negative numbers", () => {
+      const sent = {
+        values: [
+          ["R-1", 3, true],
+          ["R-2", -5, false],
+        ],
+      };
+      expect(forwarded(send(prepare("POST", rowsAdd(), [rows]), sent))).toEqual(sent);
+    });
+
+    it("passes fixed rows with computed cells", () => {
+      const template = { values: [["${ .title }", 1]] };
+      const sent = { values: [["R-1", 1]] };
+      expect(forwarded(send(prepare("POST", rowsAdd(), [template]), sent))).toEqual(sent);
+    });
+
+    it("says where the rows go, looks up the workbook's name and shows a table's name decoded", () => {
+      const call = prepare("POST", rowsAdd("Tabelle%201"), [rows]);
+      expect(rules().describeCall(call)).toMatchObject({
+        action: "Add rows to a table in an Excel workbook",
+        about:
+          "Rows are added at the end of this table. Everyone who can open the workbook sees them; formulas and charts that use the table update. A text that starts with =, +, - or @ is refused, so the automation writes values, never a formula.",
+        lists: ["values"],
+        places: [
+          { label: "Drive ID", value: driveId, target: false },
+          { label: "Workbook", value: workbookId, target: true },
+          { label: "Table", value: "Tabelle 1", target: false },
+        ],
+      });
+      expect(rules().lookupName(call)).toEqual({
+        url: `${graph}/drives/${driveId}/items/${workbookId}`,
+        path: ["name"],
+      });
+    });
+
+    it("takes values only, and needs them", () => {
+      expect(refusal(() => prepare("POST", rowsAdd(), [{ ...rows, index: 0 }]))).toBe(
+        "lease_call_denied 403: the body does not take index.",
+      );
+      expect(refusal(() => prepare("POST", rowsAdd(), [{}]))).toBe(
+        "lease_call_denied 403: the body needs values, a list of rows.",
+      );
+    });
+
+    it.each(["=SUM(A1:A2)", "+49 170 1234567", "-5", "=", "-", "@SUM(1,2)", "@"])(
+      "refuses the text %j in the file and in a run",
+      (cell) => {
+        expect(refusal(() => prepare("POST", rowsAdd(), [{ values: [[cell]] }]))).toBe(formulaRule);
+        const call = prepare("POST", rowsAdd(), [rows]);
+        expect(refusal(() => send(call, { values: [["ok", cell]] }))).toBe(formulaRule);
+      },
+    );
+
+    it("refuses @SUM(1,2) as a fixed cell, as a first cell and as a later cell of a later row", () => {
+      const cell = "@SUM(1,2)";
+      expect(refusal(() => prepare("POST", rowsAdd(), [{ values: [["a", cell]] }]))).toBe(
+        formulaRule,
+      );
+      const call = prepare("POST", rowsAdd(), [rows]);
+      expect(refusal(() => send(call, { values: [[cell, 1]] }))).toBe(formulaRule);
+      expect(
+        refusal(() =>
+          send(call, {
+            values: [
+              ["a", "b"],
+              ["c", cell],
+            ],
+          }),
+        ),
+      ).toBe(formulaRule);
+    });
+
+    it("passes a text with a space or an apostrophe before the =", () => {
+      const sent = { values: [[" =1", "'=1"]] };
+      expect(forwarded(send(prepare("POST", rowsAdd(), [sent]), sent))).toEqual(sent);
+      expect(forwarded(send(prepare("POST", rowsAdd(), [rows]), sent))).toEqual(sent);
+    });
+
+    it("keeps drive, workbook and table fixed", () => {
+      for (const url of [
+        `${graph}/drives/*/items/${workbookId}/workbook/tables/Tabelle1/rows/add`,
+        `${graph}/drives/${driveId}/items/*/workbook/tables/Tabelle1/rows/add`,
+        rowsAdd("*"),
+        `${graph}/me/drive/items/${workbookId}/workbook/tables/Tabelle1/rows/add`,
+        `${graph}/drives/${driveId}/items/${workbookId}/workbook/tables/Tabelle1/rows/itemAt(index=0)`,
+      ])
+        expect(refusal(() => prepare("POST", url, [rows]))).toBe(notListed);
     });
   });
 });

@@ -1,5 +1,5 @@
 import { isPlainAddress } from "../../core/lease-calls";
-import type { LeaseRead, LeaseWrite } from "../../core/lease-policy";
+import { hasFreePlace, type LeaseRead, type LeaseWrite } from "../../core/lease-policy";
 
 const graph = "https://graph.microsoft.com/v1.0";
 const recipientLists = ["toRecipients", "ccRecipients", "bccRecipients"];
@@ -136,6 +136,50 @@ const messageLabels = { "body.content": "Text", "body.contentType": "Text: forma
 export const microsoftReadAny =
   "any one part of the address the automation computes: a collection's name, an ID or a function such as search(q='x'), but never delta, a part that begins with $ or delta(, or a type cast such as microsoft.graph.user";
 
+// A person column and a lookup column take the number of a person or of an entry of another list
+// under `<Column>LookupId`; computed, a run would choose whom the entry names. Graph does not
+// document whether column names are case-sensitive, so any letter case counts.
+const LOOKUP_COLUMN = /lookupid$/i;
+
+function fixedLookups(columns: Record<string, unknown>, path: string): string | undefined {
+  const name = Object.keys(columns).find(
+    (column) => LOOKUP_COLUMN.test(column) && hasFreePlace(columns[column]),
+  );
+  return name === undefined
+    ? undefined
+    : `${path}${name} must be fixed in the file, not a placeholder.`;
+}
+
+function checkNewEntry({ fields }: Record<string, unknown>): string | undefined {
+  if (typeof fields !== "object" || fields === null || Array.isArray(fields))
+    return "the body needs fields, a map of columns.";
+  return fixedLookups(fields as Record<string, unknown>, "fields.");
+}
+
+// The address up to the list or the file: it cuts after eight segments, so a rule whose list or file
+// sits at another depth, or whose site id is not one segment, needs its own cut.
+const targetOf = (url: string) => url.split("/", 8).join("/");
+const named = (target: string, field: string) => ({
+  target,
+  name: (url: string) => ({ url: targetOf(url), path: [field] }),
+});
+const sharePointList = named("List", "displayName");
+const workbook = named("Workbook", "name");
+
+// Excel reads a text that starts with +, - or = as a formula, as Google does without RAW, and one
+// that starts with @ too (it stores it as a formula). A number is no text, so -5 passes.
+const formula = (value: unknown): boolean =>
+  typeof value === "string"
+    ? /^[=+\-@]/.test(value)
+    : typeof value === "object" && value !== null && Object.values(value).some(formula);
+
+function checkRows({ values }: Record<string, unknown>): string | undefined {
+  if (values === undefined) return "the body needs values, a list of rows.";
+  if (formula(values))
+    return "a text in values must not start with =, +, - or @: Excel reads it as a formula.";
+  return undefined;
+}
+
 /** The Microsoft 365 writes a person can confirm for an automation. */
 export const microsoftLeaseWrites: readonly LeaseWrite[] = [
   {
@@ -227,6 +271,46 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     about:
       "Everyone in this chat gets the message from you, and people added later may see it; a chat with one person is a direct message to them. A chat can include people outside your organization. Apps and workflows that read this chat receive it too. The message is text with line breaks at most: the automation cannot add formatting, a link or image tag, a mention or an attachment.",
     link: chatLink,
+  },
+  {
+    method: "POST",
+    url: `${graph}/sites/{fixed}/lists/{fixed}/items`,
+    keys: ["fields"],
+    check: checkNewEntry,
+    action: "Add entries to a SharePoint list",
+    places: ["Site", "List"],
+    ...sharePointList,
+    about:
+      "Each entry is added under your name. Everyone who can see the list sees it; alerts and flows on the list may notify people.",
+  },
+  {
+    method: "PATCH",
+    url: `${graph}/sites/{fixed}/lists/{fixed}/items/{id}/fields`,
+    ids: /^[1-9][0-9]{0,9}$/,
+    // Graph takes the columns at the top of the body (a fieldValueSet): no list of keys can know them.
+    keys: "named in the file",
+    check: (body) => fixedLookups(body, ""),
+    action: "Change entries in a SharePoint list",
+    places: ["Site", "List", "Entry"],
+    any: "any entry in this list",
+    ...sharePointList,
+    about:
+      "Only the fields shown here change, under your name; the entry's other fields stay as they are. Everyone who can see the list sees the change; alerts and flows on the list may notify people.",
+  },
+  {
+    method: "POST",
+    // One form of address: /drives/{drive}/items/{item} serves OneDrive and sites alike.
+    url: `${graph}/drives/{fixed}/items/{fixed}/workbook/tables/{fixed}/rows/add`,
+    // No index: rows go at the end, where they move no other row.
+    keys: ["values"],
+    lists: ["values"],
+    check: checkRows,
+    action: "Add rows to a table in an Excel workbook",
+    places: ["Drive ID", "Workbook", "Table"],
+    ...workbook,
+    labels: { values: "Rows", "values[]": "Row", "values[][]": "Cell" },
+    about:
+      "Rows are added at the end of this table. Everyone who can open the workbook sees them; formulas and charts that use the table update. A text that starts with =, +, - or @ is refused, so the automation writes values, never a formula.",
   },
 ];
 
