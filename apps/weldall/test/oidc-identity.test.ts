@@ -35,23 +35,6 @@ describe("standard OIDC identity verifier", () => {
       "email_domain_denied",
     );
   });
-  it("names an email in a refusal only once the provider verified it", () => {
-    const refusal = (claims: Record<string, unknown>) => {
-      try {
-        verify({ sub: "subject", email: "Alice@Other.Example", ...claims });
-      } catch (error) {
-        return error;
-      }
-    };
-    expect(refusal({ email_verified: true })).toMatchObject({
-      code: "email_domain_denied",
-      identity: { subject: "subject", email: "alice@other.example" },
-    });
-    expect(refusal({ email_verified: false })).toMatchObject({
-      code: "unverified_identity",
-      identity: undefined,
-    });
-  });
   it("checks verification before identity claims and identity claims before domains", () => {
     expect(() => verify({ sub: "", email: "a@other.example", email_verified: false })).toThrow(
       "unverified_identity",

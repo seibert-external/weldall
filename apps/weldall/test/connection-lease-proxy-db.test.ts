@@ -744,15 +744,7 @@ describe("limits", () => {
       where: { id: connectionId },
       data: { rateCount: 60, rateWindow: new Date() },
     });
-    const limited = await call({ lease: id });
-    expect({ status: limited.status, error: limited.error }).toEqual({
-      status: 429,
-      error: "rate_limit",
-    });
-    expect((await requestEvents(id)).at(-1)).toMatchObject({
-      outcome: "failed",
-      metadata: { errorCode: "rate_limit" },
-    });
+    await expectDenied({ lease: id }, 429, "rate_limit");
   });
 });
 

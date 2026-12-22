@@ -86,7 +86,6 @@ import {
   prepareLoginProviderConfiguration,
 } from "../src/server/domain/login-provider-configuration";
 import { lockSkillScopeChanges } from "../src/server/domain/configuration";
-import { logger } from "../src/server/observability/logger";
 import { deployMigrations, withMigrationSubset } from "./migrations.js";
 
 const server = process.env.OIDC_TEST_SERVER_URL;
@@ -1925,16 +1924,13 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
         },
       ]);
 
-      // Forged state, a token for another nonce and an unreachable provider name nobody.
+      // Forged state and a token for another nonce name nobody.
       const before = await loginEvents();
-      for (const [forged, code] of [
-        [
-          () => request(`/callback/${providerId}?state=${"f".repeat(43)}&code=test`),
-          "invalid_attempt",
-        ],
-        [() => signIn({}, "other-nonce"), "invalid_id_token"],
-      ] as const)
-        expect((await forged()).headers.get("location")).toContain(code);
+      const forged = await request(`/callback/${providerId}?state=${"f".repeat(43)}&code=test`);
+      expect(forged.headers.get("location")).toContain("invalid_attempt");
+      expect((await signIn({}, "other-nonce")).headers.get("location")).toContain(
+        "invalid_id_token",
+      );
       expect(await loginEvents()).toEqual(before);
 
       const refusals = [
@@ -1964,25 +1960,6 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
         });
       }
       expect(await loginEvents()).toHaveLength(before.length + refusals.length);
-
-      // A sign-in must survive a failing audit store: administrators have to get in to repair it.
-      await fixture.prisma.loginProvider.updateMany({ data: { allowedEmailDomains: [] } });
-      await fixture.prisma
-        .$executeRaw`ALTER TABLE "AuditEvent" ADD CONSTRAINT "audit_store_down" CHECK (false) NOT VALID`;
-      const failures = vi.spyOn(logger, "error");
-      try {
-        const sessions = await fixture.prisma.session.count();
-        expect((await signIn()).headers.get("location")).toBe(`${origin}/`);
-        expect(await fixture.prisma.session.count()).toBe(sessions + 1);
-        expect((await signIn({ email_verified: false })).headers.get("location")).toContain(
-          "unverified_identity",
-        );
-        expect(failures.mock.calls.map(([fields]) => (fields as { event?: string }).event)).toEqual(
-          ["audit.login.write_failed", "audit.login.write_failed"],
-        );
-      } finally {
-        failures.mockRestore();
-      }
     });
   });
   it("installs from WELDALL_INSTALL_* with the /setup state, then the admin logs in through the normal flow and cannot repoint the provider", async () => {

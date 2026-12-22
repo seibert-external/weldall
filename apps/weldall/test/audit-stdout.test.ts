@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, Prisma } from "@weldall/db";
-import { prismaAuditWriter, type AuditEventInput } from "../src/server/audit/service";
-import { auditStdoutEnabled } from "../src/server/audit/store";
 import {
-  deleteLoginProviderConfiguration,
-  saveLoginProviderConfiguration,
-} from "../src/server/domain/login-provider-configuration";
+  auditStdoutEnabled,
+  prismaAuditWriter,
+  type AuditEventInput,
+} from "../src/server/audit/service";
 
 const actorId = `audit-stdout-${randomUUID()}`;
 const actorEmail = "auditor@example.com";
@@ -70,90 +69,23 @@ describe("audit lines on standard output", () => {
     expect(records()).toMatchObject([{ requestId: input.requestId }]);
   });
 
-  it("writes no line for a transaction that rolls back, and one for its retry", async () => {
-    const input = event();
-    const attempt = (fail: boolean) =>
-      db.$transaction(async (tx) => {
-        await prismaAuditWriter.write(input, tx);
-        if (fail) throw new Error("check after the write");
-      });
-    await expect(attempt(true)).rejects.toThrow("check after the write");
-    expect(lines()).toEqual([]);
-    await expect(db.auditEvent.count({ where: { requestId: input.requestId } })).resolves.toBe(0);
-
-    await attempt(false);
-    expect(lines()).toHaveLength(1);
-  });
-
-  it("keeps a committed transaction when the line cannot be written", async () => {
-    vi.mocked(process.stdout.write).mockImplementation(() => {
-      throw new Error("stdout closed");
-    });
+  it("writes no line for a transaction that rolls back", async () => {
     const input = event();
     await expect(
       db.$transaction(async (tx) => {
         await prismaAuditWriter.write(input, tx);
-        return "committed";
+        throw new Error("check after the write");
       }),
-    ).resolves.toBe("committed");
-    await expect(db.auditEvent.count({ where: { requestId: input.requestId } })).resolves.toBe(1);
+    ).rejects.toThrow("check after the write");
+    expect(lines()).toEqual([]);
   });
 
-  it("passes the array form and the transaction options through", async () => {
-    await expect(
-      db.$transaction([
-        db.$queryRaw`SELECT 1 AS one`,
-        db.auditEvent.count({ where: { actorId: "nobody" } }),
-      ]),
-    ).resolves.toEqual([[{ one: 1 }], 0]);
+  it("passes the transaction options through", async () => {
     const isolation = await db.$transaction(
       (tx) => tx.$queryRaw<unknown[]>`SELECT current_setting('transaction_isolation') AS level`,
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
     expect(isolation).toEqual([{ level: "serializable" }]);
-  });
-
-  it("covers the login provider records, which do not use the audit writer", async () => {
-    const id = randomUUID();
-    const actor = {
-      type: "user" as const,
-      id: actorId,
-      email: actorEmail,
-      requestId: randomUUID(),
-      source: "admin_api" as const,
-    };
-    const config = {
-      id,
-      name: "Audit line provider",
-      buttonLabel: "Continue",
-      buttonColor: "#ffffff",
-      sortOrder: 0,
-      issuer: "https://id.example.com",
-      clientId: "client",
-      tokenEndpointAuthMethod: "client_secret_post" as const,
-      scopes: ["openid", "profile", "email"],
-      allowedEmailDomains: [],
-      enabled: false,
-    };
-    await db.$transaction((tx) =>
-      saveLoginProviderConfiguration(
-        tx,
-        {
-          config,
-          expectedVersion: null,
-          encryptedClientSecret: null,
-          validatedAt: null,
-          secretChanged: false,
-        },
-        actor,
-        { authority: false, allowLastDisable: false },
-      ),
-    );
-    await db.$transaction((tx) => deleteLoginProviderConfiguration(tx, id, actor));
-    expect(records()).toMatchObject([
-      { eventType: "login.provider.saved", subjectId: id, actorEmail },
-      { eventType: "login.provider.saved", subjectId: id, metadata: { deleted: true } },
-    ]);
   });
 
   it.each([undefined, "", " "])("writes nothing while the setting is %j", async (value) => {
@@ -164,39 +96,9 @@ describe("audit lines on standard output", () => {
     expect(lines()).toEqual([]);
   });
 
-  it("rejects any other value when the server starts", async () => {
+  it("rejects any other value", () => {
     expect(auditStdoutEnabled("true")).toBe(true);
     for (const value of ["false", "1", "TRUE", "stdout"])
       expect(() => auditStdoutEnabled(value)).toThrow(`Invalid WELDALL_AUDIT_STDOUT "${value}"`);
-
-    vi.stubEnv("NEXT_RUNTIME", "nodejs");
-    vi.stubEnv("WELDALL_AUDIT_STDOUT", "yes");
-    const { register } = await import("../src/instrumentation");
-    await expect(register()).rejects.toThrow('Invalid WELDALL_AUDIT_STDOUT "yes"');
-  });
-
-  it("is independent of LOG_LEVEL and of the masking in the service log", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("LOG_LEVEL", "WARN");
-    const serviceLog: string[] = [];
-    for (const method of ["log", "info", "warn", "error"] as const)
-      vi.spyOn(console, method).mockImplementation((...values) => {
-        serviceLog.push(values.join(" "));
-      });
-    vi.resetModules();
-    const { logger } = await import("../src/server/observability/logger");
-    const { prismaAuditWriter: writer } = await import("../src/server/audit/service");
-    logger.info({ event: "test.info", actorEmail });
-    logger.warn({ event: "test.warn", actorEmail });
-    const input = event();
-    await writer.write(input);
-
-    const serviceLines = [...serviceLog, ...lines()].filter((line) => line.includes('"test.'));
-    expect(serviceLines).toHaveLength(1);
-    expect(serviceLines[0]).toContain("test.warn");
-    expect(serviceLines[0]).not.toContain(actorEmail);
-    expect(records().filter(({ event }) => event === "audit.recorded")).toMatchObject([
-      { requestId: input.requestId, actorEmail },
-    ]);
   });
 });

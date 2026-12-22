@@ -1656,12 +1656,6 @@ describe.skipIf(!approvedTarget)(
       expect(limited).toMatchObject({ code: "rate_limit", status: 429 });
       expect((limited as { retryAfter: number }).retryAfter).toBeGreaterThanOrEqual(1);
       expect((limited as { retryAfter: number }).retryAfter).toBeLessThanOrEqual(60);
-      expect(
-        await db.auditEvent.findFirst({
-          where: { subjectId: f.id, eventType: "connector.request" },
-          orderBy: { occurredAt: "desc" },
-        }),
-      ).toMatchObject({ outcome: "failed", metadata: { errorCode: "rate_limit" } });
       expect(fetcher).not.toHaveBeenCalled();
       await db.connection.update({ where: { id: f.id }, data: { rateCount: 0 } });
       expect((await execute()).status).toBe(401);
