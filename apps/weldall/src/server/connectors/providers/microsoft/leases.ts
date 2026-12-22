@@ -272,6 +272,7 @@ export const microsoftLeaseReads: readonly LeaseRead[] = [
     labels: {
       startDateTime: "From",
       endDateTime: "Until",
+      $select: "Fields",
       $top: "Entries per page",
       $skip: "Entries skipped",
     },
