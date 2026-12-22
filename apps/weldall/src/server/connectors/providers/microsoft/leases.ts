@@ -123,8 +123,8 @@ const channel = {
   // Needs Channel.ReadBasic.All.
   name: (url: string) => ({ url: url.replace(/\/messages$/, ""), path: ["displayName"] }),
 };
-// The link names the team; no page row repeats its ID.
-const team = "";
+// Every team has a channel of the same name, such as General: the ID tells them apart.
+const team = "Team ID";
 
 // The page shows an address, not the members of a group or the room it may stand for.
 const behind =
@@ -249,7 +249,8 @@ const itemId = /^[A-Za-z0-9_=-]{16,}$/;
 export const microsoftLeaseReads: readonly LeaseRead[] = [
   {
     url: `${graph}/me/messages`,
-    action: "Read the mails in your Outlook mailbox, deleted ones included",
+    action:
+      "Read the mails in your Outlook mailbox, also deleted ones unless the search or filter leaves them out",
     labels: { $search: "Search", ...odata },
   },
   {

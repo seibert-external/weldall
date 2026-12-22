@@ -342,7 +342,7 @@ describe("page to allow an automation", () => {
     );
     const text = await open();
     inOrder(text, [
-      "Read the mails in your Outlook mailbox, deleted ones included",
+      "Read the mails in your Outlook mailbox, also deleted ones unless the search or filter leaves them out",
       "\nEither\nNo filter or other option\nor\n",
       "Filter\nany value or none, chosen at each run\n",
       'Entries per page\n"50"\n',
@@ -456,6 +456,30 @@ describe("page to allow an automation", () => {
     expect(await open()).toContain('Page\nID "98765"\n');
     show({ parts: [{ ...part, calls: [atlassian("GET", pageUrl)] }] }, { [pageUrl]: "Runbook" });
     expect(await open()).toContain('Page\n"Runbook", ID "98765"\n');
+  });
+
+  it("tells channels of the same name in different teams apart", async () => {
+    const page = async (method: string, team: string) => {
+      const url = `${graph}/teams/${team}/channels/19%3Aabc%40thread.tacv2/messages`;
+      const values =
+        method === "GET" ? [] : [{ body: { contentType: "text", content: "${ .t }" } }];
+      show({ parts: [{ ...part, calls: [microsoft(method, url, values)] }] }, { [url]: "General" });
+      return open();
+    };
+    for (const method of ["GET", "POST"]) {
+      const text = await page(method, "team-a");
+      expect(text).toContain('Team ID\n"team-a"\nChannel\n"General"\n');
+      expect(await page(method, "team-b")).not.toBe(text);
+    }
+  });
+
+  it("says that a body is empty, alone and among alternatives", async () => {
+    const empty = "No text or other content";
+    showCalls(google("POST", chatUrl, [{}]));
+    expect(await open()).toContain(`\n${empty}\n`);
+    expect(await open()).not.toContain("Field");
+    showCalls(google("POST", chatUrl, [{}, { text: "Fertig" }]));
+    inOrder(await open(), [`\nEither\n${empty}\nor\nText\n"Fertig"\n`]);
   });
 
   it("puts the title in quotes it cannot close", async () => {

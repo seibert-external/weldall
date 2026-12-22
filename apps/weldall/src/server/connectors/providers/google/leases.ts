@@ -221,7 +221,8 @@ export const googleLeaseReads: readonly LeaseRead[] = [
   },
   {
     url: "https://www.googleapis.com/drive/v3/files",
-    action: "List your files in Google Drive, those in the trash included",
+    action:
+      "List files in Google Drive that you own or that are shared with you, also from the trash unless the search leaves it out",
     labels: {
       q: "Search",
       corpora: "Searched in",

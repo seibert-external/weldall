@@ -210,12 +210,10 @@ describe("the descriptions of every provider", () => {
     const places = entry.places ?? [];
     expect(entry.action).toMatch(/^[A-Z]/);
     expect(places).toHaveLength(entry.url.match(/\{(fixed|id)\}/g)?.length ?? 0);
-    // Only the site, which stands under the account, and the team, which the channel's link names.
+    // Only the site, which stands under the account.
     places.forEach((label, index) => {
       if (!label)
-        expect(entry.url.split(/\{(?:fixed|id)\}/)[index]).toMatch(
-          /\/ex\/(jira|confluence)\/$|\/teams\/$/,
-        );
+        expect(entry.url.split(/\{(?:fixed|id)\}/)[index]).toMatch(/\/ex\/(jira|confluence)\/$/);
     });
     // The page shows these words where a whole place is computed.
     if (entry.url.includes("{id}")) expect(entry.any).toMatch(/^any /);

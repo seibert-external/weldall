@@ -14,7 +14,10 @@ type LeaseText = {
   link?: (url: string) => string | undefined;
   /** The provider's address that answers the target's name, and the path to it in the answer. */
   name?: (url: string) => LeaseNameLookup;
-  /** Labels of known body paths, spelled as `lists` spells them, or of a read's known options. */
+  /**
+   * Labels of known body paths, spelled as `lists` spells them, or of a read's known options. The
+   * order of the keys is the order of the rows on the page.
+   */
   labels?: Readonly<Record<string, string>>;
   /**
    * Body paths with the values there that change nothing for the person. The page leaves out such a
@@ -34,7 +37,10 @@ export type LeaseWrite = LeaseText & {
   method: "POST" | "PUT" | "DELETE";
   /** The full address; `{fixed}` is a segment the file fixes, `{id}` one that may contain `*`. */
   url: string;
-  /** The rule for the value at `{id}`, fixed when requested and filled in at run time. */
+  /**
+   * The rule for the value at `{id}`. A write keeps it when requested and at run time. In a read it
+   * only decides whether an address written out gets this sentence; its `*` is not held to it.
+   */
   ids?: RegExp;
   /**
    * The top-level keys a body may have; empty when the call takes no body. A list of what is
@@ -116,7 +122,7 @@ function fitsWrite(
     pattern.every((part, index) => {
       const segment = segments[index]!;
       if (part === "{fixed}") return segment !== "" && !segment.includes("*");
-      // A `*` segment meets `ids` at run time, where the value is known.
+      // A write's `*` segment meets `ids` at run time, where the value is known; a read's never does.
       if (part === "{id}")
         return segment !== "" && (segment.includes("*") || (write.ids?.test(segment) ?? true));
       return part === segment;

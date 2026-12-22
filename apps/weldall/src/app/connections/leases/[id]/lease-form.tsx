@@ -92,6 +92,7 @@ const Varies = ({ children }: { children: ReactNode }) => (
  */
 function bodyRows(value: unknown, description: Description, path = "", number = ""): Row[] {
   const { lists, labels, formatting } = description;
+  if (!path && typeof value === "object" && value !== null && !Object.keys(value).length) return [];
   if (typeof value === "object" && value !== null && Object.keys(value).length)
     return Array.isArray(value)
       ? value.flatMap((item, index) =>
@@ -144,16 +145,12 @@ function Rows({ rows }: { rows: Row[] }) {
   );
 }
 
-/** Sets of rows of which each run uses one; an empty set says so only beside another. */
-const Alternatives = ({ sets, empty }: { sets: Row[][]; empty: string }) =>
+/** Sets of rows of which each run uses one. */
+const Alternatives = ({ sets, empty }: { sets: Row[][]; empty: string | undefined }) =>
   sets.map((rows, index) => (
     <Fragment key={index}>
       {sets.length > 1 && <Text weight="semibold">{index ? "or" : "Either"}</Text>}
-      {rows.length ? (
-        <Rows rows={rows} />
-      ) : (
-        sets.length > 1 && <Text color="secondary">{empty}</Text>
-      )}
+      {rows.length ? <Rows rows={rows} /> : empty && <Text color="secondary">{empty}</Text>}
     </Fragment>
   ));
 
@@ -219,7 +216,14 @@ function CallItem({ call, name }: { call: Call; name: string | undefined }) {
           </Text>
         )}
         <Alternatives
-          empty={call.queries ? "No filter or other option" : "No text or other content"}
+          // A read's only set may be empty in silence: its sentence already says what it reads.
+          empty={
+            call.bodies
+              ? "No text or other content"
+              : call.queries && call.queries.length > 1
+                ? "No filter or other option"
+                : undefined
+          }
           sets={
             call.queries?.map((query) => queryRows(query, labels)) ??
             call.bodies?.map((body) => bodyRows(body, call.description ?? {})) ??
