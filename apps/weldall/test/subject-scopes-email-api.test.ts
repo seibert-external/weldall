@@ -27,6 +27,10 @@ const providerOrigin = `https://${providerKey}.example`;
 const directEmail = `direct-${runId}@example.com`;
 const memberEmail = `member-${runId}@example.com`;
 const inactiveEmail = `inactive-${runId}@example.com`;
+const userEmail = `user-${runId}@example.com`;
+const unverifiedEmail = `unverified-${runId}@example.com`;
+const userId = `email-check-user-${runId}`;
+const unverifiedUserId = `email-check-unverified-${runId}`;
 const members: Record<string, string[]> = { [memberEmail]: ["scope-group"] };
 let providerAvailable = true;
 let machine: TestMachine;
@@ -76,6 +80,17 @@ beforeAll(async () => {
       updatedBy: actorId,
       grants: { create: { scopeId: direct!.id, createdBy: actorId } },
     },
+  });
+  await db.user.createMany({
+    data: [
+      { id: userId, name: "Email Check User", email: userEmail, emailVerified: true },
+      {
+        id: unverifiedUserId,
+        name: "Unverified Email Check User",
+        email: unverifiedEmail,
+        emailVerified: false,
+      },
+    ],
   });
   machine = await createTestMachine({
     clientId: `email-scope-client-${runId}`,
@@ -134,6 +149,7 @@ afterAll(async () => {
   await db.groupScopeAssignment.deleteMany({ where: { providerId } });
   await db.groupProvider.deleteMany({ where: { id: providerId } });
   await db.emailScopeAssignment.deleteMany({ where: { normalizedEmail: directEmail } });
+  await db.user.deleteMany({ where: { id: { in: [userId, unverifiedUserId] } } });
   await db.machineClient.deleteMany({ where: { id: machine.id } });
   await db.downstreamResource.deleteMany({
     where: { resourceIdentifier: { in: [resourceIdentifier, foreignResourceIdentifier] } },
@@ -163,8 +179,25 @@ describe("machine scope checks by email", () => {
     await expect(response.json()).resolves.toEqual({
       granted: [directKey],
       missing: [otherKey],
+      subject: null,
       evaluatedAt: expect.any(String),
     });
+  });
+
+  it("names the verified Weldall user of the email", async () => {
+    const response = await check({ email: ` ${userEmail.toUpperCase()} `, scopes: [directKey] });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      granted: [],
+      missing: [directKey],
+      subject: userId,
+    });
+  });
+
+  it("names no user whose email Weldall has not verified", async () => {
+    const response = await check({ email: unverifiedEmail, scopes: [directKey] });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ subject: null });
   });
 
   it("evaluates group assignments through the person's directory memberships", async () => {

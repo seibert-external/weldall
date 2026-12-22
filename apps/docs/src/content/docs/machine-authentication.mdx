@@ -189,7 +189,7 @@ A backend without a Weldall user token sends `email` instead: an address it veri
 body: JSON.stringify({ email: "alice@example.com", scopes: ["randomapp:mint-key"] }),
 ```
 
-Weldall trims and lowercases the email as it does for scope assignments. An email needs no Weldall user: Weldall evaluates the email assignments and the directory group memberships of whoever uses that address now. An address unknown everywhere is entitled to none of the scopes and answers `200` with every scope in `missing`. Sending both fields or neither returns `400 invalid_request`.
+Weldall trims and lowercases the email as it does for scope assignments. An email needs no Weldall user: Weldall evaluates the email assignments and the directory group memberships of whoever uses that address now. An address unknown everywhere is entitled to none of the scopes and answers `200` with every scope in `missing`. The answer to an `email` also contains `subject`: the `sub` of the Weldall user whose verified email this is, or `null` without one. A backend that stores people by `sub`, such as the owner of an item, uses it to recognise them. Sending both fields or neither returns `400 invalid_request`.
 
 A successful response contains sorted `granted` and `missing` arrays plus `evaluatedAt`. Responses are marked `no-store`; a caller may apply its own short cache. Weldall returns `503 temporarily_unavailable` with `retry-after: 30` rather than reporting an authoritative missing scope when a relevant group provider cannot be evaluated.
 

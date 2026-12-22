@@ -232,7 +232,9 @@ export class SubjectScopeCheckError extends Error {
 
 /**
  * Which of the requested scopes Weldall would currently grant the person in a token. The machine
- * may only ask about scopes of its allowed resources.
+ * may only ask about scopes of its allowed resources. For an email it also names the verified
+ * Weldall user of that address, or null without one, so a backend that stores people by `sub`
+ * (an owner, say) can recognise them in a login that only gave it an address.
  */
 export async function checkSubjectScopesForMachine(input: {
   clientId: string;
@@ -240,7 +242,7 @@ export async function checkSubjectScopesForMachine(input: {
   keyThumbprint: string;
   identity: PersonIdentity;
   scopes: string[];
-}): Promise<{ granted: ScopeKey[]; missing: ScopeKey[] }> {
+}): Promise<{ granted: ScopeKey[]; missing: ScopeKey[]; subject?: string | null }> {
   const requestedScopes = sortedUnique(input.scopes.map((scope) => scopeKeySchema.parse(scope)));
   const machine = await db.machineClient.findUnique({
     where: { clientId: input.clientId },
@@ -282,7 +284,7 @@ export async function checkSubjectScopesForMachine(input: {
     if ("subject" in input.identity) {
       await lockSubjectEmail(tx, input.identity.subject, normalizedEmail);
     }
-    const [effectiveGrants, authorizedMachine] = await Promise.all([
+    const [effectiveGrants, authorizedMachine, emailUser] = await Promise.all([
       loadEffectiveScopeGrants(tx, normalizedEmail, resolution.memberships),
       tx.machineClient.findFirst({
         where: {
@@ -314,6 +316,12 @@ export async function checkSubjectScopesForMachine(input: {
           },
         },
       }),
+      "email" in input.identity
+        ? tx.user.findUnique({
+            where: { email: normalizedEmail },
+            select: { id: true, emailVerified: true },
+          })
+        : null,
     ]);
     const stillQueryable = new Set(
       authorizedMachine?.allowedResources.flatMap(({ resource }) =>
@@ -345,7 +353,8 @@ export async function checkSubjectScopesForMachine(input: {
       });
       if (uncertainGrant) throw new SubjectScopeCheckError("TEMPORARILY_UNAVAILABLE");
     }
-    return { granted, missing };
+    if (!("email" in input.identity)) return { granted, missing };
+    return { granted, missing, subject: emailUser?.emailVerified ? emailUser.id : null };
   });
 }
 

@@ -189,7 +189,7 @@ Ein Backend ohne Weldall-Benutzertoken sendet stattdessen `email`: eine Adresse,
 body: JSON.stringify({ email: "alice@example.com", scopes: ["randomapp:mint-key"] }),
 ```
 
-Weldall entfernt Leerzeichen am Rand und schreibt die Adresse klein, genau wie bei Scope-Zuweisungen. Eine E-Mail-Adresse braucht keinen Weldall-Benutzer: Weldall wertet die E-Mail-Zuweisungen und die Gruppenmitgliedschaften im Verzeichnis für die Person aus, die diese Adresse jetzt nutzt. Eine überall unbekannte Adresse ist zu keinem der Scopes berechtigt und erhält `200` mit allen Scopes in `missing`. Wer beide Felder oder keines sendet, erhält `400 invalid_request`.
+Weldall entfernt Leerzeichen am Rand und schreibt die Adresse klein, genau wie bei Scope-Zuweisungen. Eine E-Mail-Adresse braucht keinen Weldall-Benutzer: Weldall wertet die E-Mail-Zuweisungen und die Gruppenmitgliedschaften im Verzeichnis für die Person aus, die diese Adresse jetzt nutzt. Eine überall unbekannte Adresse ist zu keinem der Scopes berechtigt und erhält `200` mit allen Scopes in `missing`. Die Antwort auf eine `email` enthält zusätzlich `subject`: den `sub` des Weldall-Benutzers mit dieser verifizierten Adresse, oder `null`, wenn es keinen gibt. Ein Backend, das Personen über `sub` speichert, etwa als Besitzer eines Eintrags, erkennt sie daran wieder. Wer beide Felder oder keines sendet, erhält `400 invalid_request`.
 
 Eine erfolgreiche Antwort enthält sortierte Arrays `granted` und `missing` sowie `evaluatedAt`. Die Antwort ist mit `no-store` markiert; der Aufrufer kann selbst kurzzeitig cachen. Wenn ein relevanter Gruppen-Provider nicht ausgewertet werden kann, liefert Weldall `503 temporarily_unavailable` mit `retry-after: 30`, statt einen Scope fälschlich als sicher fehlend zu melden.
 

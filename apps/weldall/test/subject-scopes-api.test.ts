@@ -214,11 +214,14 @@ describe("machine subject scope checks", () => {
       scopes: [missingScopeKey, grantedScopeKey],
     });
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
+    const body = await response.json();
+    expect(body).toMatchObject({
       granted: [grantedScopeKey],
       missing: [missingScopeKey],
       evaluatedAt: expect.any(String),
     });
+    // The caller already knows the subject; only an email check names one.
+    expect(body).not.toHaveProperty("subject");
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
