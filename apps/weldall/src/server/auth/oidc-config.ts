@@ -1,7 +1,14 @@
 import { z } from "zod";
 
 export class LoginError extends Error {
-  constructor(readonly code: string) {
+  /**
+   * @param identity The person a verified ID token names, so that the audit log can name them too.
+   * The email only if the provider verified it.
+   */
+  constructor(
+    readonly code: string,
+    public identity?: { subject: string; email?: string },
+  ) {
     super(code);
   }
 }

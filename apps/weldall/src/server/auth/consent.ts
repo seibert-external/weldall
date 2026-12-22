@@ -1,3 +1,4 @@
+import { auditLogin } from "../audit/login";
 import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../oauth/constants";
 import { authorizePath, consentPath } from "./endpoint-allowlist";
 import { LOGIN_SCOPE_REQUIRED_DESCRIPTION, hasLoginScopeForUserId } from "./login-policy";
@@ -61,5 +62,13 @@ export async function denyCliConsentWithoutLoginScope(
   const userId = session?.user?.id;
   if (typeof userId === "string" && (await hasLoginScopeForUserId(userId))) return null;
   const url = oauthErrorUrl(query);
-  return url ? Response.json({ redirect: true, url }) : null;
+  if (!url) return null;
+  if (typeof userId === "string")
+    await auditLogin({
+      request,
+      actor: { userId },
+      clientId: WELDALL_CLIENT_ID,
+      denied: { reasonCode: "scope_not_granted", errorCode: "access_denied" },
+    });
+  return Response.json({ redirect: true, url });
 }

@@ -115,7 +115,9 @@ afterAll(async () => {
   });
   await db.groupScopeAssignment.deleteMany({ where: { provider: { key: groupProviderKey } } });
   await db.groupProvider.deleteMany({ where: { key: groupProviderKey } });
-  await db.auditEvent.deleteMany({ where: { actorId: "login-policy-test" } });
+  await db.auditEvent.deleteMany({
+    where: { actorId: { in: ["login-policy-test", deniedUserId, groupUserId] } },
+  });
   await db.emailScopeAssignment.deleteMany({
     where: { normalizedEmail: { in: [allowedEmail, deniedEmail] } },
   });
@@ -259,6 +261,44 @@ describe("weldall:login policy", () => {
     await expect(
       requireLoginScopeForOAuthGrant({ grantType: "refresh_token", user: { id: groupUserId } }),
     ).resolves.toEqual({});
+  });
+
+  it("records a refused CLI sign-in for the signed-in person only", async () => {
+    const consent = (userId: string | undefined, redirectUri: string, requestId: string) =>
+      denyCliConsentWithoutLoginScope(
+        new Request(`${WELDALL_ISSUER}/api/auth/oauth2/consent`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-request-id": requestId },
+          body: JSON.stringify({
+            accept: true,
+            oauth_query: new URLSearchParams({
+              client_id: WELDALL_CLIENT_ID,
+              redirect_uri: redirectUri,
+            }).toString(),
+          }),
+        }),
+        userId ? { user: { id: userId } } : null,
+      );
+    const loopback = "http://127.0.0.1:43123/callback";
+    const requestId = `consent-${runId}`;
+    expect((await consent(deniedUserId, loopback, requestId))?.status).toBe(200);
+    expect((await consent(undefined, loopback, requestId))?.status).toBe(200);
+    await expect(consent(allowedUserId, loopback, requestId)).resolves.toBeNull();
+    await expect(
+      consent(deniedUserId, "https://client.example/callback", requestId),
+    ).resolves.toBeNull();
+    await expect(db.auditEvent.findMany({ where: { requestId } })).resolves.toMatchObject([
+      {
+        eventType: "login.denied",
+        actorType: "user",
+        actorId: deniedUserId,
+        actorEmail: deniedEmail,
+        clientId: WELDALL_CLIENT_ID,
+        outcome: "denied",
+        reasonCode: "scope_not_granted",
+        metadata: { errorCode: "access_denied" },
+      },
+    ]);
   });
 
   it("returns a loopback OAuth error for accepted CLI consent without weldall:login", async () => {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createAuthEndpoint, getSessionFromCtx } from "better-auth/api";
 import { requireAdminUser } from "../admin/service";
+import { auditLogin } from "../audit/login";
 import { errorForLog, logger } from "../observability/logger";
 import {
   listLoginProviders,
@@ -14,6 +15,7 @@ import { z } from "zod";
 import { WELDALL_ISSUER } from "../oauth/constants";
 import { LoginError, providerConfigSchema, emailSchema } from "./oidc-config";
 import { randomValue, setupConfigurationIssues } from "./oidc-credentials";
+import type { VerifiedIdentity } from "./oidc-identity";
 import { testResultUrl } from "./login-test-result-url";
 import {
   callbackUrl,
@@ -258,6 +260,7 @@ export function oidcLoginPlugin(): BetterAuthPlugin {
           ctx.setHeader("referrer-policy", "no-referrer");
           let result: Awaited<ReturnType<typeof completeVerifiedAttempt>>;
           let attempt: ConsumedAttempt | undefined;
+          let identity: VerifiedIdentity | undefined;
           try {
             const url = new URL(ctx.request.url);
             if (
@@ -281,7 +284,7 @@ export function oidcLoginPlugin(): BetterAuthPlugin {
                 throw new LoginError("invalid_test_session");
             };
             if (attempt.mode === "provider-test") await assertTestAdmin();
-            const identity = await verifyAttempt(attempt, url.search);
+            identity = await verifyAttempt(attempt, url.search);
             if (attempt.mode === "provider-test" || attempt.mode === "setup-test") {
               if (attempt.mode === "provider-test") await assertTestAdmin();
               return ctx.redirect(testResultUrl(attempt.mode, attempt.payload.testId!, true));
@@ -294,6 +297,15 @@ export function oidcLoginPlugin(): BetterAuthPlugin {
               attempt.payload.testId
             )
               return ctx.redirect(testResultUrl(attempt.mode, attempt.payload.testId, false, code));
+            // Only after a verified ID token: otherwise anyone could fill the log with forged callbacks.
+            const refused = error instanceof LoginError ? (identity ?? error.identity) : undefined;
+            if (refused)
+              await auditLogin({
+                request: ctx.request,
+                actor: refused,
+                providerId: ctx.params.providerId,
+                denied: { reasonCode: "invalid_grant", errorCode: code },
+              });
             return ctx.redirect(`${WELDALL_ISSUER}/login?loginError=${encodeURIComponent(code)}`);
           }
           // Use Better Auth's own session creation and signed cookies, only after committed completion/linking.
@@ -301,6 +313,11 @@ export function oidcLoginPlugin(): BetterAuthPlugin {
           if (!session)
             return ctx.redirect(`${WELDALL_ISSUER}/login?loginError=session_unavailable`);
           await setSessionCookie(ctx, { session, user: result.user });
+          await auditLogin({
+            request: ctx.request,
+            actor: { userId: result.user.id },
+            providerId: ctx.params.providerId,
+          });
           return ctx.redirect(`${WELDALL_ISSUER}${result.returnTo}`);
         },
       ),

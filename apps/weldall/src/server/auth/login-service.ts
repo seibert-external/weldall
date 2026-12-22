@@ -463,7 +463,8 @@ export async function verifyAttempt(attempt: ConsumedAttempt, query: string) {
   );
   if (attempt.mode === "setup" || attempt.mode === "setup-test") {
     await assertSetupOpen(attempt);
-    if (identity.email !== attempt.payload.adminEmail) throw new LoginError("setup_email_mismatch");
+    if (identity.email !== attempt.payload.adminEmail)
+      throw new LoginError("setup_email_mismatch", identity);
   }
   return identity;
 }
