@@ -717,7 +717,7 @@ describe("Microsoft 365 lease list", () => {
   describe("Excel rows", () => {
     const rows = { values: "${ .rows }" };
     const formulaRule =
-      "lease_call_denied 403: a text in values must not start with =, + or -: Excel reads it as a formula.";
+      "lease_call_denied 403: a text in values must not start with =, +, - or @: Excel reads it as a formula.";
 
     it("passes rows computed as a whole, with negative numbers", () => {
       const sent = {
@@ -740,7 +740,7 @@ describe("Microsoft 365 lease list", () => {
       expect(rules().describeCall(call)).toMatchObject({
         action: "Add rows to a table in an Excel workbook",
         about:
-          "Rows are added at the end of this table. Everyone who can open the workbook sees them; formulas and charts that use the table update. A text that starts with =, + or - is refused, so the automation writes values, never a formula.",
+          "Rows are added at the end of this table. Everyone who can open the workbook sees them; formulas and charts that use the table update. A text that starts with =, +, - or @ is refused, so the automation writes values, never a formula.",
         lists: ["values"],
         places: [
           { label: "Drive ID", value: driveId, target: false },
@@ -763,7 +763,7 @@ describe("Microsoft 365 lease list", () => {
       );
     });
 
-    it.each(["=SUM(A1:A2)", "+49 170 1234567", "-5", "=", "-"])(
+    it.each(["=SUM(A1:A2)", "+49 170 1234567", "-5", "=", "-", "@SUM(1,2)", "@"])(
       "refuses the text %j in the file and in a run",
       (cell) => {
         expect(refusal(() => prepare("POST", rowsAdd(), [{ values: [[cell]] }]))).toBe(formulaRule);
@@ -771,6 +771,31 @@ describe("Microsoft 365 lease list", () => {
         expect(refusal(() => send(call, { values: [["ok", cell]] }))).toBe(formulaRule);
       },
     );
+
+    it("refuses @SUM(1,2) as a fixed cell, as a first cell and as a later cell of a later row", () => {
+      const cell = "@SUM(1,2)";
+      expect(refusal(() => prepare("POST", rowsAdd(), [{ values: [["a", cell]] }]))).toBe(
+        formulaRule,
+      );
+      const call = prepare("POST", rowsAdd(), [rows]);
+      expect(refusal(() => send(call, { values: [[cell, 1]] }))).toBe(formulaRule);
+      expect(
+        refusal(() =>
+          send(call, {
+            values: [
+              ["a", "b"],
+              ["c", cell],
+            ],
+          }),
+        ),
+      ).toBe(formulaRule);
+    });
+
+    it("passes a text with a space or an apostrophe before the =", () => {
+      const sent = { values: [[" =1", "'=1"]] };
+      expect(forwarded(send(prepare("POST", rowsAdd(), [sent]), sent))).toEqual(sent);
+      expect(forwarded(send(prepare("POST", rowsAdd(), [rows]), sent))).toEqual(sent);
+    });
 
     it("keeps drive, workbook and table fixed", () => {
       for (const url of [

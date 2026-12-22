@@ -166,17 +166,17 @@ const named = (target: string, field: string) => ({
 const sharePointList = named("List", "displayName");
 const workbook = named("Workbook", "name");
 
-// Excel reads a text that starts with +, - or = as a formula, as Google does without RAW. A number
-// is no text, so -5 passes.
+// Excel reads a text that starts with +, - or = as a formula, as Google does without RAW, and one
+// that starts with @ too (it stores it as a formula). A number is no text, so -5 passes.
 const formula = (value: unknown): boolean =>
   typeof value === "string"
-    ? /^[=+-]/.test(value)
+    ? /^[=+\-@]/.test(value)
     : typeof value === "object" && value !== null && Object.values(value).some(formula);
 
 function checkRows({ values }: Record<string, unknown>): string | undefined {
   if (values === undefined) return "the body needs values, a list of rows.";
   if (formula(values))
-    return "a text in values must not start with =, + or -: Excel reads it as a formula.";
+    return "a text in values must not start with =, +, - or @: Excel reads it as a formula.";
   return undefined;
 }
 
@@ -310,7 +310,7 @@ export const microsoftLeaseWrites: readonly LeaseWrite[] = [
     ...workbook,
     labels: { values: "Rows", "values[]": "Row", "values[][]": "Cell" },
     about:
-      "Rows are added at the end of this table. Everyone who can open the workbook sees them; formulas and charts that use the table update. A text that starts with =, + or - is refused, so the automation writes values, never a formula.",
+      "Rows are added at the end of this table. Everyone who can open the workbook sees them; formulas and charts that use the table update. A text that starts with =, +, - or @ is refused, so the automation writes values, never a formula.",
   },
 ];
 
