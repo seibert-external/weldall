@@ -32,9 +32,16 @@ export type LeaseNameLookup = { url: string; path: readonly string[] };
 /** A read with a sentence of its own. The list only describes: every other GET is allowed as well. */
 export type LeaseRead = LeaseText & Pick<LeaseWrite, "url" | "ids">;
 
+/**
+ * The top-level keys a write's body may have: a list, empty when the call takes no body, or
+ * "named in the file" where the provider takes free names at the top, such as a list's columns.
+ * A list of what is allowed cannot go stale when the provider adds fields or a second spelling.
+ */
+type LeaseKeys = readonly string[] | "named in the file";
+
 /** One write a provider allows under a lease. */
 export type LeaseWrite = LeaseText & {
-  method: "POST" | "PUT" | "DELETE";
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
   /** The full address; `{fixed}` is a segment the file fixes, `{id}` one that may contain `*`. */
   url: string;
   /**
@@ -42,11 +49,7 @@ export type LeaseWrite = LeaseText & {
    * only decides whether an address written out gets this sentence; its `*` is not held to it.
    */
   ids?: RegExp;
-  /**
-   * The top-level keys a body may have; empty when the call takes no body. A list of what is
-   * allowed cannot go stale when the provider adds fields or accepts a second spelling.
-   */
-  keys: readonly string[];
+  keys: LeaseKeys;
   /** Paths below which no free place stands; a missing path is fine. */
   fixed?: readonly string[];
   /** Paths at which a free place may hold a list. */
@@ -85,12 +88,27 @@ export const hasFreePlace = (value: unknown): boolean =>
     ? SLOT.test(value)
     : typeof value === "object" && value !== null && Object.values(value).some(hasFreePlace);
 
+/**
+ * What `keys` allows. Every place that reads `keys` goes through here: a string has `.length` and
+ * `.includes` as well, so a check written for a list would pass another form by accident. A new
+ * form needs a case below, or this function no longer compiles.
+ */
+function keyRule(keys: LeaseKeys): { takesBody: boolean; takes: (key: string) => boolean } {
+  if (typeof keys !== "string")
+    return { takesBody: keys.length > 0, takes: (key) => keys.includes(key) };
+  switch (keys) {
+    case "named in the file":
+      return { takesBody: true, takes: () => true };
+  }
+}
+
 /** Why a template breaks the write's rules, or undefined when it keeps them. */
 function templateProblem(write: LeaseWrite, template: unknown) {
   if (typeof template !== "object" || template === null || Array.isArray(template))
     return "a body is an object.";
-  if (write.keys.length === 0) return "the call takes no body.";
-  const extra = Object.keys(template).find((key) => !write.keys.includes(key));
+  const rule = keyRule(write.keys);
+  if (!rule.takesBody) return "the call takes no body.";
+  const extra = Object.keys(template).find((key) => !rule.takes(key));
   if (extra !== undefined) return `the body does not take ${extra}.`;
   for (const path of write.fixed ?? []) {
     const steps = path.split(".");
@@ -173,7 +191,7 @@ export function leaseRules(
       if (method === "GET") return { method, url, dailyLimit };
       const write = find(method, url);
       if (!write) throw denied("the call is not on the list of writes.");
-      if (write.keys.length && !bodies?.length) throw denied("the call needs a body.");
+      if (keyRule(write.keys).takesBody && !bodies?.length) throw denied("the call needs a body.");
       for (const body of bodies ?? []) {
         const problem = templateProblem(write, body);
         if (problem) throw denied(problem);
@@ -192,7 +210,7 @@ export function leaseRules(
       const write = find(method, call.url);
       if (!write) throw denied("The lease allows a write that is no longer on the list.");
       if (
-        (write.keys.length && !call.bodies?.length) ||
+        (keyRule(write.keys).takesBody && !call.bodies?.length) ||
         call.bodies?.some((template) => templateProblem(write, template))
       )
         throw denied("The confirmed template no longer fits the list.");

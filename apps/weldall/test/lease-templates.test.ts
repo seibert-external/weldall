@@ -345,3 +345,62 @@ describe("leaseRules authorizeRequest", () => {
     ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
   });
 });
+
+describe("keys the file names", () => {
+  const fieldsWrite: LeaseWrite = {
+    method: "PATCH",
+    url: `${example}/lists/{fixed}/items/{id}/fields`,
+    ids: /^[1-9][0-9]{0,9}$/,
+    keys: "named in the file",
+    action: "Change entries",
+    about: "Everyone who sees the list.",
+    places: ["List", "Entry"],
+    any: "any entry in this list",
+  };
+  const named = leaseRules([fieldsWrite]);
+  const at = `${example}/lists/L1/items/*/fields`;
+  const entry = `${example}/lists/L1/items/7/fields`;
+  const template = { Status: "${ .status }", file: "fest" };
+
+  it("takes every top-level key a template names, not only those spelled in the form's text", () => {
+    expect(named.prepareCall(call("PATCH", at, [template]))).toEqual({
+      method: "PATCH",
+      url: at,
+      dailyLimit: 10,
+      bodies: [template],
+    });
+  });
+
+  it("needs a body", () => {
+    expect(refusal(() => named.prepareCall(call("PATCH", at)))).toBe(
+      "lease_call_denied 403: the call needs a body.",
+    );
+  });
+
+  it("holds a run to exactly the keys of the confirmed template", () => {
+    const stored = named.prepareCall(call("PATCH", at, [template]));
+    expect(
+      text(authorize(stored, "PATCH", entry, bytes('{"Status":"erledigt","file":"fest"}'), named)),
+    ).toBe('{"Status":"erledigt","file":"fest"}');
+    for (const body of ['{"Status":"erledigt"}', '{"Status":"x","file":"fest","Owner":"y"}'])
+      expect(refusal(() => authorize(stored, "PATCH", entry, bytes(body), named))).toBe(
+        "lease_call_denied 403: The body does not fit the confirmed template.",
+      );
+  });
+
+  it("matches the method PATCH only", () => {
+    expect(refusal(() => named.prepareCall(call("POST", at, [template])))).toBe(
+      "lease_call_denied 403: the call is not on the list of writes.",
+    );
+  });
+
+  it("refuses in the run a stored template once the entry lists its keys again", () => {
+    const stored = named.prepareCall(call("PATCH", at, [template]));
+    const listed = leaseRules([{ ...fieldsWrite, keys: ["Status"] }]);
+    expect(
+      refusal(() =>
+        authorize(stored, "PATCH", entry, bytes('{"Status":"x","file":"fest"}'), listed),
+      ),
+    ).toBe("lease_call_denied 403: The confirmed template no longer fits the list.");
+  });
+});
