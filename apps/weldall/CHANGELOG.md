@@ -1,5 +1,15 @@
 # @weldall/weldall
 
+## 0.32.0
+
+### Minor Changes
+
+- 9ac5639: The audit log can go to your log collector and to auditors. `WELDALL_AUDIT_STDOUT=true` also writes every audit record to standard output as one JSON line. The new scope `weldall:audit` opens the log at `/audit` without administrator access. The log now records sign-ins, sign-ins that Weldall refuses after the login provider identified the person, and openings of the log itself. Refused connector requests name their cause in `errorCode`, and MCP records carry the email address and correlation ID.
+
+### Patch Changes
+
+- 8661c62: Microsoft 365 connectors remove the download addresses that work without a sign-in (`@microsoft.graph.downloadUrl`, `@content.downloadUrl`) from Graph's answers. Files are read through Weldall with `/contentStream`, as before.
+
 ## 0.31.0
 
 ### Minor Changes
