@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@weldall/db";
 import type { LoginProvider } from "@prisma/client";
-import { storeAuditEvent } from "../audit/service";
+import { storeAuditEvent } from "../audit/store";
 import { LoginError, providerConfigSchema } from "../auth/oidc-config";
 import { seal, unseal } from "../auth/oidc-credentials";
 import { discover } from "../auth/oidc-runtime";

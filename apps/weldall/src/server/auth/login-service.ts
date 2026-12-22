@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { randomState, randomNonce, randomPKCECodeVerifier } from "openid-client";
 import { db, ensureSystemScopes, ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY, type Prisma } from "@weldall/db";
 import { z } from "zod";
-import { storeAuditEvent } from "../audit/service";
+import { storeAuditEvent } from "../audit/store";
 import { WELDALL_ISSUER } from "../oauth/constants";
 import { emailSchema, LoginError, providerConfigSchema, type ProviderConfig } from "./oidc-config";
 import { digest, requireSetupToken, seal, unseal } from "./oidc-credentials";

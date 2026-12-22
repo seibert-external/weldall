@@ -1,11 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, Prisma } from "@weldall/db";
-import {
-  auditStdoutEnabled,
-  prismaAuditWriter,
-  type AuditEventInput,
-} from "../src/server/audit/service";
+import { prismaAuditWriter, type AuditEventInput } from "../src/server/audit/service";
+import { auditStdoutEnabled } from "../src/server/audit/store";
 
 const actorId = `audit-stdout-${randomUUID()}`;
 const actorEmail = "auditor@example.com";

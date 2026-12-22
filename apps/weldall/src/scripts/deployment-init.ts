@@ -1,5 +1,5 @@
 import { db } from "@weldall/db";
-import { auditStdoutEnabled } from "../server/audit/service";
+import { auditStdoutEnabled } from "../server/audit/store";
 import { completeInstallationFromEnvironment } from "../server/auth/login-service";
 import { installationVariablesSet } from "../server/auth/installation-environment";
 import { prepareProductionDatabase } from "../server/deployment";
