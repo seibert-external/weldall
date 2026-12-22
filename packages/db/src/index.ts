@@ -1,4 +1,4 @@
-export { db } from "./client.js";
+export { afterCommit, db } from "./client.js";
 export {
   ADMIN_SCOPE_KEY,
   AUTOMATIONS_SCOPE_KEY,
