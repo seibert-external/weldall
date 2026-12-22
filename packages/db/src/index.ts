@@ -1,6 +1,7 @@
-export { db } from "./client.js";
+export { afterCommit, db } from "./client.js";
 export {
   ADMIN_SCOPE_KEY,
+  AUDIT_SCOPE_KEY,
   AUTOMATIONS_SCOPE_KEY,
   GROUPS_CHECK_SCOPE_KEY,
   GROUPS_LIST_SCOPE_KEY,

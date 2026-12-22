@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { randomState, randomNonce, randomPKCECodeVerifier } from "openid-client";
 import { db, ensureSystemScopes, ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY, type Prisma } from "@weldall/db";
 import { z } from "zod";
+import { storeAuditEvent } from "../audit/store";
 import { WELDALL_ISSUER } from "../oauth/constants";
 import { emailSchema, LoginError, providerConfigSchema, type ProviderConfig } from "./oidc-config";
 import { digest, requireSetupToken, seal, unseal } from "./oidc-credentials";
@@ -385,21 +386,19 @@ async function commitInstallation(
       create: { assignmentId: assignment.id, scopeId: scope.id, createdBy: actor.id },
       update: {},
     });
-  await tx.auditEvent.create({
-    data: {
-      eventType: "login.installation.completed",
-      actorType: actor.type,
-      actorId: actor.id,
-      actorEmail: actor.type === "user" ? admin.email : null,
-      requestId: randomUUID(),
-      outcome: "success",
-      subjectType: "login-provider",
-      subjectId: providerId,
-      metadata: {
-        providerId,
-        scopes: [ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY],
-        ...(actor.type === "machine" ? { source: "environment", adminEmail: admin.email } : {}),
-      },
+  await storeAuditEvent(tx, {
+    eventType: "login.installation.completed",
+    actorType: actor.type,
+    actorId: actor.id,
+    actorEmail: actor.type === "user" ? admin.email : null,
+    requestId: randomUUID(),
+    outcome: "success",
+    subjectType: "login-provider",
+    subjectId: providerId,
+    metadata: {
+      providerId,
+      scopes: [ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY],
+      ...(actor.type === "machine" ? { source: "environment", adminEmail: admin.email } : {}),
     },
   });
   await tx.loginInstallation.update({
@@ -464,7 +463,8 @@ export async function verifyAttempt(attempt: ConsumedAttempt, query: string) {
   );
   if (attempt.mode === "setup" || attempt.mode === "setup-test") {
     await assertSetupOpen(attempt);
-    if (identity.email !== attempt.payload.adminEmail) throw new LoginError("setup_email_mismatch");
+    if (identity.email !== attempt.payload.adminEmail)
+      throw new LoginError("setup_email_mismatch", identity);
   }
   return identity;
 }

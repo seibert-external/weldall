@@ -18,6 +18,7 @@ import {
   sharedEnabledSchema,
 } from "../connectors/core/shared-connections";
 import { isTrustedBrowserRequest } from "../auth/browser-request";
+import { canViewAudit } from "../audit/access";
 import { AUDIT_EVENT_TYPES, getAuditEvent, listAuditEvents } from "../audit/service";
 import {
   AdminDomainError,
@@ -33,6 +34,7 @@ import {
   getResource,
   getSkill,
   getUser,
+  isAdminEmail,
   listAssignments,
   listResources,
   listScopeOptions,
@@ -171,6 +173,27 @@ const adminProcedure = loggedProcedure.use(async ({ ctx, next }) => {
     ...(ctx.correlationId ? { correlationId: ctx.correlationId } : {}),
   };
   return next({ ctx: { ...ctx, adminActor: actor } });
+});
+
+const auditProcedure = loggedProcedure.use(async ({ ctx, next }) => {
+  const user = ctx.session?.user;
+  if (!user) {
+    throw new TRPCError({
+      code: "UNAUTHORIZED",
+      message: "Sign in is required.",
+    });
+  }
+  assertBrowserRequest(ctx.request);
+  if (
+    !user.emailVerified ||
+    !((await isAdminEmail(user.email)) || (await canViewAudit(user.email)))
+  ) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Audit log access is required.",
+    });
+  }
+  return next();
 });
 
 // Read-only like skillRetrievalMetrics.summary, so it skips the browser-request check that
@@ -372,7 +395,7 @@ export const appRouter = trpc.router({
         .query(({ input }) => mapDomainErrors(() => getUser(input.id))),
     }),
     auditEvents: trpc.router({
-      list: adminProcedure
+      list: auditProcedure
         .input(
           z
             .object({
@@ -408,7 +431,7 @@ export const appRouter = trpc.router({
             userId ? listUserAuditEvents(userId, auditInput) : listAuditEvents(auditInput),
           );
         }),
-      get: adminProcedure
+      get: auditProcedure
         .input(z.object({ id: z.string().min(1).max(191) }).strict())
         .query(({ input }) => mapDomainErrors(() => getAuditEvent(input.id))),
     }),

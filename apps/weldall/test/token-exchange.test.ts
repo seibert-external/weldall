@@ -403,6 +403,9 @@ describe("Weldall token exchange", () => {
     };
     try {
       expect((await refreshRequest(allowedGroupRefreshToken)).status).toBe(200);
+      await expect(
+        db.auditEvent.count({ where: { actorId: userId, eventType: "login.succeeded" } }),
+      ).resolves.toBe(0);
       expect((await exchangeRequest()).status).toBe(200);
       member = false;
       expireCachedMemberships();
@@ -776,6 +779,61 @@ describe("Weldall token exchange", () => {
         where: { requestId: replayRequestId, eventType: "id_jag.denied" },
       }),
     ).resolves.toMatchObject({ reasonCode: "replay_detected" });
+  });
+
+  it("records a sign-in for a code exchange, which survives a failing audit store", async () => {
+    const { db } = await import("@weldall/db");
+    const { signWeldallJwt } = await import("../src/server/oauth/jwt.js");
+    const { tokenFacadeWithAuditWriter } = await import("../src/server/oauth/facade.js");
+    const issuedToken = `code-exchange-${randomUUID()}`;
+    const now = Math.floor(Date.now() / 1_000);
+    authHandler.mockResolvedValueOnce(
+      Response.json({
+        access_token: await signWeldallJwt({
+          iss: WELDALL_ISSUER,
+          sub: userId,
+          aud: WELDALL_RESOURCE,
+          client_id: WELDALL_CLIENT_ID,
+          scope: "openid offline_access weldall:scopes",
+          cnf: { jkt: deviceKey.jkt },
+          iat: now,
+          exp: now + 300,
+        }),
+        refresh_token: issuedToken,
+        token_type: "DPoP",
+      }),
+    );
+    const proof = await createDpopProof({
+      ...deviceKey,
+      method: "POST",
+      url: WELDALL_TOKEN_ENDPOINT,
+    });
+    const write = vi.fn().mockRejectedValue(new Error("audit unavailable"));
+    const response = await tokenFacadeWithAuditWriter(
+      new Request(WELDALL_TOKEN_ENDPOINT, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", dpop: proof },
+        body: new URLSearchParams({ grant_type: "authorization_code", code: "code" }),
+      }),
+      { write },
+    );
+    // Later tests expect a single binding for this person.
+    await db.oAuthDeviceRefreshBinding.delete({
+      where: { tokenHash: createHash("sha256").update(issuedToken, "ascii").digest("base64url") },
+    });
+    expect(response.status).toBe(200);
+    expect(write.mock.calls).toMatchObject([
+      [
+        {
+          eventType: "login.succeeded",
+          actorType: "user",
+          actorId: userId,
+          actorEmail: email,
+          clientId: WELDALL_CLIENT_ID,
+          outcome: "success",
+        },
+      ],
+    ]);
   });
 
   it("fails ID-JAG issuance closed when the audit store cannot write", async () => {

@@ -4,7 +4,7 @@ import { encrypt } from "../../../apps/weldall/src/server/connectors/encryption.
 import { seal } from "../../../apps/weldall/src/server/auth/oidc-credentials.js";
 import { reviewExpensesSkill } from "../../../apps/expenses/src/review-skill.js";
 import { Prisma, PrismaClient } from "@prisma/client";
-import { STATISTICS_SCOPE_KEY } from "../src/system-scopes.js";
+import { AUDIT_SCOPE_KEY, STATISTICS_SCOPE_KEY } from "../src/system-scopes.js";
 import { DEVELOPMENT_SKILL_SCOPE_KEYS, seedDevelopmentSkills } from "./seed.dev-skills.js";
 import {
   DEVELOPMENT_USERS,
@@ -202,23 +202,23 @@ try {
   await seedDevelopmentSkillRetrievals(db);
   await seedDevelopmentUsageEvents(db);
 
-  // A non-admin who can open /statistics, so a fresh setup shows the page without a manual grant.
-  const statisticsScope = await db.scope.findUniqueOrThrow({
-    where: { key: STATISTICS_SCOPE_KEY },
-    select: { id: true },
-  });
-  const statisticsViewer = await db.emailScopeAssignment.upsert({
-    where: { normalizedEmail: "jane.adams@example.com" },
-    create: { normalizedEmail: "jane.adams@example.com", createdBy: actor, updatedBy: actor },
-    update: {},
-  });
-  await db.emailScopeGrant.upsert({
-    where: {
-      assignmentId_scopeId: { assignmentId: statisticsViewer.id, scopeId: statisticsScope.id },
-    },
-    create: { assignmentId: statisticsViewer.id, scopeId: statisticsScope.id, createdBy: actor },
-    update: {},
-  });
+  // Non-admins who can open /statistics and /audit, so a fresh setup shows both without a manual grant.
+  for (const [normalizedEmail, key] of [
+    ["jane.adams@example.com", STATISTICS_SCOPE_KEY],
+    ["omar.haddad@example.com", AUDIT_SCOPE_KEY],
+  ] as const) {
+    const scope = await db.scope.findUniqueOrThrow({ where: { key }, select: { id: true } });
+    const assignment = await db.emailScopeAssignment.upsert({
+      where: { normalizedEmail },
+      create: { normalizedEmail, createdBy: actor, updatedBy: actor },
+      update: {},
+    });
+    await db.emailScopeGrant.upsert({
+      where: { assignmentId_scopeId: { assignmentId: assignment.id, scopeId: scope.id } },
+      create: { assignmentId: assignment.id, scopeId: scope.id, createdBy: actor },
+      update: {},
+    });
+  }
 
   const publicJwk = parseDevelopmentMachinePublicJwk(process.env.DEV_M2M_SIGNING_PUBLIC_JWK);
   const kid = parseDevelopmentMachineKid(process.env.DEV_M2M_SIGNING_KID);

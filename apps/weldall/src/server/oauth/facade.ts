@@ -20,6 +20,7 @@ import {
   WELDALL_TOKEN_ENDPOINT,
 } from "./constants";
 import type { AuditEventType, AuditReasonCode } from "../../lib/audit";
+import { auditLogin } from "../audit/login";
 import { auditRequestIdentifiers, prismaAuditWriter, type AuditWriter } from "../audit/service";
 import { auth } from "../auth/auth";
 import { errorForLog, logger } from "../observability/logger";
@@ -518,6 +519,10 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
           expiresAt: new Date(Date.now() + 30 * 86_400_000),
         },
       });
+      await auditLogin(
+        { request, actor: { userId: payload.sub }, clientId: WELDALL_CLIENT_ID },
+        auditWriter,
+      );
     }
     return response;
   } catch (error) {

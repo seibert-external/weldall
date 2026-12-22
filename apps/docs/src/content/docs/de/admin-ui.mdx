@@ -77,7 +77,29 @@ Diese schreibgeschützte Liste zeigt Apps, die Ressourcen mit aktivierter App Di
 
 ## Audit logs
 
-Das Audit-Log erfasst ausgestellte und abgelehnte Tokens, Connector-Aufrufe sowie Konfigurationsänderungen aus der Oberfläche oder über IaC. Filtere nach Zeitraum, Ereignistyp, Ergebnis und E-Mail-Adresse und öffne ein Ereignis für die Details. Dasselbe Log, gefiltert auf eine Person, steht auf ihrer Seite unter **Users**.
+Das Audit-Log erfasst Anmeldungen, ausgestellte und abgelehnte Tokens, Connector-Aufrufe sowie Konfigurationsänderungen aus der Oberfläche oder über IaC. Filtere nach Zeitraum, Ereignistyp, Ergebnis und E-Mail-Adresse und öffne ein Ereignis für die Details. Dasselbe Log, gefiltert auf eine Person, steht auf ihrer Seite unter **Users**, ohne abgelehnte Browser-Anmeldungen.
+
+- **Anmeldungen** heißen `login.succeeded` und `login.denied`; die über CLI oder Desktop-App tragen eine `clientId`. Eine Ablehnung erfasst Weldall, sobald der Login-Provider die Person erkannt hat, mit der Ursache in `errorCode`. Akteur einer abgelehnten Browser-Anmeldung ist die ID der Person beim Provider; die E-Mail-Adresse steht nur dabei, wenn der Provider sie bestätigt hat. Token-Erneuerungen werden nicht erfasst.
+- **Abgelehnte Connector-Aufrufe** nennen die Ursache in `errorCode`. `denied` heißt, dass der Zugriff auf Verbindung, Tool oder Ressource abgelehnt wurde oder eine Verbindungsfreigabe den Aufruf nicht erlaubt; `failed` steht für jede andere Ursache, zum Beispiel `rate_limit` oder `invalid_method`. Aufrufe, die Weldall ablehnt, bevor es die Verbindung nachschlägt, etwa wegen fehlgeschlagener Anmeldung, werden nicht erfasst.
+- **Das Öffnen der Log-Seite** wird als `audit.viewed` erfasst, das Öffnen einer Personenseite oder eine direkte API-Abfrage nicht.
+
+Weldall behält Audit-Einträge, bis du sie aus der Datenbank löschst.
+
+### Zugriff für Auditoren
+
+Der Scope `weldall:audit` öffnet das Log unter `/audit`, ohne den Rest der Administration. Weise ihn zu wie jeden anderen Scope. Danach steht **Audit logs** in der Navigation der Person.
+
+### Das Log weiterleiten
+
+Mit `WELDALL_AUDIT_STDOUT=true` schreibt Weldall jeden Eintrag zusätzlich als eine JSON-Zeile auf die Standardausgabe, wo dein Log-Collector ihn abholen kann:
+
+```text
+{"event":"audit.recorded","service":"weldall","id":"cmxz0lh5u000dh0bj148gp1no","schemaVersion":1,"eventType":"login.denied","occurredAt":"2026-12-22T18:05:45.378Z","actorType":"user","actorId":"248289761001","actorEmail":"jane.adams@example.com","clientId":null,"requestId":"d828d8df-2daf-4ac3-93c3-ac611240b7f7","correlationId":null,"deduplicationKey":null,"outcome":"denied","reasonCode":"invalid_grant","subjectType":"login-provider","subjectId":"00000000-0000-4000-8000-000000000001","metadata":{"errorCode":"email_domain_denied"},"createdAt":"2026-12-22T18:05:45.378Z"}
+```
+
+Die Zeilen enthalten E-Mail-Adressen, die Weldall in seinen übrigen Logs maskiert. Deshalb sind sie standardmäßig aus. `LOG_LEVEL` wirkt nicht auf sie.
+
+Maßgeblich ist die Datenbank. Weldall schreibt eine Zeile erst, wenn der Eintrag gespeichert ist; ein Absturz dazwischen kann die Zeile kosten, nicht den Eintrag. Große IaC-Änderungen erzeugen Zeilen von bis zu etwa 85 KB, und viele Container-Laufzeiten teilen Zeilen bei 16 KB. Stelle deinen Collector so ein, dass er sie wieder zusammensetzt.
 
 ## Client policies
 

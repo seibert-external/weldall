@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@weldall/db";
 import type { LoginProvider } from "@prisma/client";
+import { storeAuditEvent } from "../audit/store";
 import { LoginError, providerConfigSchema } from "../auth/oidc-config";
 import { seal, unseal } from "../auth/oidc-credentials";
 import { discover } from "../auth/oidc-runtime";
@@ -120,24 +121,22 @@ export async function saveLoginProviderConfiguration(
         data: { ...data, version: { increment: 1 } },
       })
     : await tx.loginProvider.create({ data: { ...data, id, createdBy: actor.id } });
-  await tx.auditEvent.create({
-    data: {
-      eventType: "login.provider.saved",
-      actorType: actor.type,
-      actorId: actor.id,
-      ...(actor.email ? { actorEmail: actor.email } : {}),
-      requestId: actor.requestId,
-      outcome: "success",
-      subjectType: "login-provider",
-      subjectId: id,
-      metadata: {
-        providerId: id,
-        versionBefore: row?.version ?? 0,
-        versionAfter: saved.version,
-        enabledBefore: row?.enabled ?? false,
-        enabledAfter: saved.enabled,
-        secretChanged: prepared.secretChanged,
-      },
+  await storeAuditEvent(tx, {
+    eventType: "login.provider.saved",
+    actorType: actor.type,
+    actorId: actor.id,
+    ...(actor.email ? { actorEmail: actor.email } : {}),
+    requestId: actor.requestId,
+    outcome: "success",
+    subjectType: "login-provider",
+    subjectId: id,
+    metadata: {
+      providerId: id,
+      versionBefore: row?.version ?? 0,
+      versionAfter: saved.version,
+      enabledBefore: row?.enabled ?? false,
+      enabledAfter: saved.enabled,
+      secretChanged: prepared.secretChanged,
     },
   });
   return saved;
@@ -152,23 +151,21 @@ export async function deleteLoginProviderConfiguration(
     throw new LoginError("last_provider_acknowledgement_required");
   await tx.loginProvider.delete({ where: { id, version: row.version } });
   await tx.loginAttempt.deleteMany({ where: { providerId: id } });
-  await tx.auditEvent.create({
-    data: {
-      eventType: "login.provider.saved",
-      actorType: actor.type,
-      actorId: actor.id,
-      requestId: actor.requestId,
-      outcome: "success",
-      subjectType: "login-provider",
-      subjectId: id,
-      metadata: {
-        providerId: id,
-        deleted: true,
-        versionBefore: row.version,
-        enabledBefore: row.enabled,
-        enabledAfter: false,
-        secretChanged: false,
-      },
+  await storeAuditEvent(tx, {
+    eventType: "login.provider.saved",
+    actorType: actor.type,
+    actorId: actor.id,
+    requestId: actor.requestId,
+    outcome: "success",
+    subjectType: "login-provider",
+    subjectId: id,
+    metadata: {
+      providerId: id,
+      deleted: true,
+      versionBefore: row.version,
+      enabledBefore: row.enabled,
+      enabledAfter: false,
+      secretChanged: false,
     },
   });
 }

@@ -1,4 +1,5 @@
 import { db } from "@weldall/db";
+import { auditStdoutEnabled } from "../server/audit/store";
 import { completeInstallationFromEnvironment } from "../server/auth/login-service";
 import { installationVariablesSet } from "../server/auth/installation-environment";
 import { prepareProductionDatabase } from "../server/deployment";
@@ -21,6 +22,8 @@ async function installFromEnvironment() {
 
 logger.info({ event: "deployment_init.started" }, "Deployment initialization started");
 try {
+  // Stops the container on an invalid setting, like an invalid LOG_LEVEL.
+  auditStdoutEnabled();
   if (process.env.WELDALL_DEPLOYMENT_MODE === "production") {
     await prepareProductionDatabase();
     await installFromEnvironment();

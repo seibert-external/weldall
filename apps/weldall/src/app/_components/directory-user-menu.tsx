@@ -15,12 +15,14 @@ type SectionKey =
   | "resources"
   | "scopes"
   | "statistics"
+  | "audit"
   | "administration";
 
 export function DirectoryUserMenu({
   email,
   isAdmin,
   canViewStatistics,
+  canViewAudit,
   showAgents = false,
   showApps = false,
   showAutomations = false,
@@ -28,6 +30,7 @@ export function DirectoryUserMenu({
   email: string;
   isAdmin: boolean;
   canViewStatistics: boolean;
+  canViewAudit: boolean;
   /** A resource publishes shared agents (`agentsOffered`): the Agents tab is shown. */
   showAgents?: boolean;
   /** A resource publishes apps (`appsOffered`): the Apps tab is shown. */
@@ -101,6 +104,14 @@ export function DirectoryUserMenu({
             isActive={activeSection === "statistics"}
           />
         ) : null}
+        {canViewAudit ? (
+          <DirectoryNavLink
+            href="/audit"
+            label="Audit logs"
+            icon={<AuditIcon />}
+            isActive={activeSection === "audit"}
+          />
+        ) : null}
         {isAdmin ? (
           <DirectoryNavLink
             href="/admin/resources"
@@ -155,6 +166,7 @@ function getActiveSection(pathname: string): SectionKey | null {
   if (pathname === "/resources" || pathname.startsWith("/resources/")) return "resources";
   if (pathname === "/scopes" || pathname.startsWith("/scopes/")) return "scopes";
   if (pathname === "/statistics" || pathname.startsWith("/statistics/")) return "statistics";
+  if (pathname === "/audit") return "audit";
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return "administration";
   return null;
 }
@@ -273,6 +285,15 @@ function StatisticsIcon(props: IconProps) {
     <IconBase {...props}>
       <path d="M4 20h16" />
       <path d="M7 16v-5M12 16V6M17 16v-8" />
+    </IconBase>
+  );
+}
+
+function AuditIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M5 4h14v16H5z" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
     </IconBase>
   );
 }

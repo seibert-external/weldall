@@ -563,6 +563,10 @@ function caller(userId?: string) {
   return appRouter.createCaller({
     request: new Request(`${WELDALL_ISSUER}/api/trpc`),
     requestId: randomUUID(),
-    session: userId ? ({ user: { id: userId } } as TrpcContext["session"]) : null,
+    session: userId
+      ? ({
+          user: { id: userId, email: `${userId}@example.com`, emailVerified: true },
+        } as TrpcContext["session"])
+      : null,
   });
 }

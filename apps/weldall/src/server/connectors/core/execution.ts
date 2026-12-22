@@ -183,12 +183,12 @@ export async function executeConnectionRequest({
       },
     });
   } catch (error) {
-    // A leased call names every refusal: the automations service decides by these codes.
-    const leaseError = actor.lease
-      ? error instanceof ConnectorError || error instanceof WeldallAuthError
+    const errorCode =
+      error instanceof ConnectorError || error instanceof WeldallAuthError
         ? error.code
-        : "connector_unavailable"
-      : undefined;
+        : "connector_unavailable";
+    // A leased call names every refusal: the automations service decides by these codes.
+    const leaseError = actor.lease && errorCode;
     await writeConnectorAuditLog({
       tx: db,
       actor,
@@ -200,7 +200,12 @@ export async function executeConnectionRequest({
         (error instanceof ConnectorError && [403, 404].includes(error.status))
           ? "denied"
           : "failed",
-      details: { ...details, ...(leaseError && { leaseError }), durationMs: Date.now() - started },
+      details: {
+        ...details,
+        ...(leaseError && { leaseError }),
+        errorCode,
+        durationMs: Date.now() - started,
+      },
     });
     throw error;
   }

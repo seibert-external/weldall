@@ -11,6 +11,7 @@ import {
 } from "../../lib/audit";
 import { requestIdentifiers } from "../observability/http";
 import { CLIENT_POLICY_FIELDS } from "../policy/client-policy";
+import { serializeAuditEvent, storeAuditEvent } from "./store";
 
 export { AUDIT_EVENT_TYPES } from "../../lib/audit";
 export type { AuditEventDto, AuditEventType } from "../../lib/audit";
@@ -296,6 +297,9 @@ const groupScopesMetadata = z
   })
   .strict();
 
+// The fixed codes of ConnectorError and LoginError.
+const errorCode = z.string().min(1).max(100);
+
 const connectorMetadata = z
   .object({
     operation: z.string().regex(/^[a-zA-Z0-9._-]{1,100}$/),
@@ -330,6 +334,7 @@ const connectorMetadata = z
     connectionKey: z.string().max(120).optional(),
     credentialManagerId: z.string().max(191).optional(),
     outcome: z.enum(["success", "denied", "failed"]).optional(),
+    errorCode: errorCode.optional(),
     requestFingerprint: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
@@ -342,6 +347,9 @@ const connectorMetadata = z
   .strict();
 
 const metadataSchemas = {
+  "audit.viewed": z.object({}).strict(),
+  "login.succeeded": z.object({}).strict(),
+  "login.denied": z.object({ errorCode }).strict(),
   "connector.configuration": connectorMetadata,
   "connector.lifecycle": connectorMetadata,
   "connector.request": connectorMetadata,
@@ -473,24 +481,21 @@ export const prismaAuditWriter: AuditWriter = {
   async write(input, transaction) {
     const event = auditInputSchema.parse(input);
     const metadata = metadataSchemas[event.eventType].parse(event.metadata);
-    const client = transaction ?? db;
-    await client.auditEvent.create({
-      data: {
-        schemaVersion: AUDIT_SCHEMA_VERSION,
-        eventType: event.eventType,
-        actorType: event.actorType,
-        actorId: event.actorId,
-        ...(event.actorEmail ? { actorEmail: event.actorEmail.trim().toLowerCase() } : {}),
-        ...(event.clientId ? { clientId: event.clientId } : {}),
-        requestId: event.requestId,
-        ...(event.correlationId ? { correlationId: event.correlationId } : {}),
-        ...(event.deduplicationKey ? { deduplicationKey: event.deduplicationKey } : {}),
-        outcome: event.outcome,
-        ...(event.reasonCode ? { reasonCode: event.reasonCode } : {}),
-        ...(event.subjectType ? { subjectType: event.subjectType } : {}),
-        ...(event.subjectId ? { subjectId: event.subjectId } : {}),
-        metadata: metadata as Prisma.InputJsonObject,
-      },
+    await storeAuditEvent(transaction ?? db, {
+      schemaVersion: AUDIT_SCHEMA_VERSION,
+      eventType: event.eventType,
+      actorType: event.actorType,
+      actorId: event.actorId,
+      ...(event.actorEmail ? { actorEmail: event.actorEmail.trim().toLowerCase() } : {}),
+      ...(event.clientId ? { clientId: event.clientId } : {}),
+      requestId: event.requestId,
+      ...(event.correlationId ? { correlationId: event.correlationId } : {}),
+      ...(event.deduplicationKey ? { deduplicationKey: event.deduplicationKey } : {}),
+      outcome: event.outcome,
+      ...(event.reasonCode ? { reasonCode: event.reasonCode } : {}),
+      ...(event.subjectType ? { subjectType: event.subjectType } : {}),
+      ...(event.subjectId ? { subjectId: event.subjectId } : {}),
+      metadata: metadata as Prisma.InputJsonObject,
     });
   },
 };
@@ -567,30 +572,3 @@ export async function getAuditEvent(id: string): Promise<AuditEventDto | null> {
 }
 
 export const auditRequestIdentifiers = requestIdentifiers;
-
-function serializeAuditEvent(event: {
-  id: string;
-  schemaVersion: number;
-  eventType: string;
-  occurredAt: Date;
-  actorType: string;
-  actorId: string;
-  actorEmail: string | null;
-  clientId: string | null;
-  requestId: string;
-  correlationId: string | null;
-  outcome: string;
-  reasonCode: string | null;
-  subjectType: string | null;
-  subjectId: string | null;
-  metadata: Prisma.JsonValue;
-}): AuditEventDto {
-  return {
-    ...event,
-    eventType: event.eventType as AuditEventType,
-    occurredAt: event.occurredAt.toISOString(),
-    actorType: event.actorType as AuditActorType,
-    outcome: event.outcome as AuditOutcome,
-    reasonCode: event.reasonCode as AuditReasonCode | null,
-  };
-}

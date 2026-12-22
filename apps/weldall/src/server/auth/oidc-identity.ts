@@ -23,7 +23,7 @@ function validatedIdentityFromClaims(
     config.allowedEmailDomains.length &&
     !config.allowedEmailDomains.includes(email.data.split("@")[1]!)
   )
-    throw new LoginError("email_domain_denied");
+    throw new LoginError("email_domain_denied", { subject: claims.sub, email: email.data });
   return {
     issuer: config.issuer,
     subject: claims.sub,

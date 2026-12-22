@@ -65,7 +65,13 @@ const approved =
   (process.env.CI === "true" &&
     process.env.POSTGRES_URL === "postgresql://postgres:postgres@localhost:5432/postgres");
 const prefix = `mcp-${randomBytes(6).toString("hex")}`;
-const actor = { id: prefix, email: `${prefix}@example.com`, requestId: prefix, scopeKeys: [] };
+const actor = {
+  id: prefix,
+  email: `${prefix}@example.com`,
+  requestId: prefix,
+  correlationId: `${prefix}-correlation`,
+  scopeKeys: [],
+};
 const scopes = canonicalScopes([
   "read:me",
   "read:account",
@@ -472,6 +478,19 @@ describe.skipIf(!approved)(
       const before = network.fetch.mock.calls.length;
       await expect(f.call("tools")).rejects.toMatchObject({ code: "rate_limit" });
       expect(network.fetch).toHaveBeenCalledTimes(before);
+      const events = await db.auditEvent.findMany({
+        where: { subjectId: f.connection.id, eventType: "connector.request" },
+        orderBy: { occurredAt: "asc" },
+      });
+      expect(events).toMatchObject([
+        { outcome: "success", actorEmail: actor.email, correlationId: actor.correlationId },
+        {
+          outcome: "failed",
+          actorEmail: actor.email,
+          correlationId: actor.correlationId,
+          metadata: { errorCode: "rate_limit" },
+        },
+      ]);
     });
     it("avoids warm discovery sessions and repeated tools/list, retaining quotas, audits and safe timings", async () => {
       const f = await setup(createMemoryMcpToolCache());

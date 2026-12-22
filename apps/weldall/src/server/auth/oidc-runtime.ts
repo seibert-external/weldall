@@ -171,7 +171,12 @@ export async function verifyCallback(
       (claims.azp !== undefined && claims.azp !== config.clientId)
     )
       throw new LoginError("invalid_id_token");
-    return identityVerifierForIssuer(config.issuer).verifyIdentity(claims, config);
+    try {
+      return identityVerifierForIssuer(config.issuer).verifyIdentity(claims, config);
+    } catch (error) {
+      if (error instanceof LoginError) error.identity ??= { subject: claims.sub };
+      throw error;
+    }
   } catch (error) {
     if (error instanceof LoginError) throw error;
     throw new LoginError(

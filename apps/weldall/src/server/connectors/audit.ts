@@ -43,6 +43,7 @@ export interface ConnectorAuditDetails {
   leaseId?: string;
   automationId?: string;
   leaseError?: string;
+  errorCode?: string;
   connectionId?: string;
   fileHash?: string;
   machineClientId?: string;

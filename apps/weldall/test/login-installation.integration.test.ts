@@ -165,6 +165,10 @@ function attempt(providerId: string, mode = "setup", email = "alice@example.com"
     },
   };
 }
+// Sign-ins write their own records, covered separately; everything else here changes configuration.
+const configurationAudits = {
+  where: { eventType: { notIn: ["login.succeeded", "login.denied"] } },
+};
 async function snapshot() {
   return {
     installation: await fixture.prisma.loginInstallation.findMany(),
@@ -175,7 +179,7 @@ async function snapshot() {
     assignments: await fixture.prisma.emailScopeAssignment.findMany(),
     scopes: await fixture.prisma.scope.findMany(),
     grants: await fixture.prisma.emailScopeGrant.findMany(),
-    audits: await fixture.prisma.auditEvent.findMany(),
+    audits: await fixture.prisma.auditEvent.findMany(configurationAudits),
   };
 }
 const setupBody = (mode: "setup" | "setup-test", providerConfig = config) => ({
@@ -461,7 +465,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       expect((await request(complete.path)).headers.get("location")).toBe(`${origin}/`);
       expect(await fixture.prisma.emailScopeGrant.count()).toBe(2);
       expect(await fixture.prisma.session.count()).toBe(1);
-      expect(await fixture.prisma.auditEvent.count()).toBe(1);
+      expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(1);
     });
   });
   it("an Entra ID rejection names its allowlisted reason in the setup test and the first administrator login", async () => {
@@ -630,7 +634,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
         expect((await (await pending).json()).error).toBe("setup_completed");
         expect(await fixture.prisma.loginAttempt.count()).toBe(0);
         expect(await fixture.prisma.loginProvider.count()).toBe(1);
-        expect(await fixture.prisma.auditEvent.count()).toBe(1);
+        expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(1);
         expect(await fixture.prisma.session.count()).toBe(1);
       });
     },
@@ -689,7 +693,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       await fixture.prisma.session.count(),
       await fixture.prisma.loginProvider.count(),
       await fixture.prisma.emailScopeGrant.count(),
-      await fixture.prisma.auditEvent.count(),
+      await fixture.prisma.auditEvent.count(configurationAudits),
     ])
       expect(count).toBe(0);
   });
@@ -723,7 +727,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     expect(session.user.email).toBe("alice@example.com");
     expect(session.user.id).toBe(existing.id);
     expect(await fixture.prisma.emailScopeGrant.count()).toBe(2);
-    expect(await fixture.prisma.auditEvent.count()).toBe(1);
+    expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(1);
     expect(await fixture.prisma.loginAttempt.count()).toBe(0);
     const account = await fixture.prisma.account.findFirstOrThrow();
     expect(account.accessToken).toBeNull();
@@ -754,7 +758,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     expect((await login()).headers.get("location")).toContain("unverified_identity");
     fixture.claims = {};
     expect(await fixture.prisma.session.count()).toBe(sessionsBefore + 1);
-    expect(await fixture.prisma.auditEvent.count()).toBe(1);
+    expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(1);
     expect(await fixture.prisma.emailScopeGrant.count()).toBe(2);
   });
   it("provider changes during code exchange prevent all login completion writes", async () => {
@@ -1336,7 +1340,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     );
     expect(results.every((r) => r.status === "rejected")).toBe(true);
     expect(await fixture.prisma.emailScopeGrant.count()).toBe(before);
-    expect(await fixture.prisma.auditEvent.count()).toBe(1);
+    expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(1);
   });
   it("two fresh setup completions race on a genuine DB row lock; exactly one wins", async () => {
     const raceName = `weldall_oidc_test_${randomUUID().replaceAll("-", "")}`;
@@ -1383,7 +1387,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       expect(await fixture.prisma.user.count()).toBe(1);
       expect(await fixture.prisma.account.count()).toBe(1);
       expect(await fixture.prisma.loginProvider.count()).toBe(1);
-      expect(await fixture.prisma.auditEvent.count()).toBe(1);
+      expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(1);
       expect(await fixture.prisma.emailScopeGrant.count()).toBe(2);
       expect(await fixture.prisma.session.count()).toBe(0);
     } finally {
@@ -1527,7 +1531,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       accounts: await fixture.prisma.account.findMany(),
       sessions: await fixture.prisma.session.findMany(),
       grants: await fixture.prisma.emailScopeGrant.findMany(),
-      audits: await fixture.prisma.auditEvent.findMany(),
+      audits: await fixture.prisma.auditEvent.findMany(configurationAudits),
     });
     // Better Auth would refresh these still-valid sessions under an unrestricted lookup.
     await fixture.prisma.session.updateMany({
@@ -1662,7 +1666,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       enabled: true,
       acknowledgeAuthority: true,
     };
-    const before = await fixture.prisma.auditEvent.count();
+    const before = await fixture.prisma.auditEvent.count(configurationAudits);
     expect(
       (await request("/oidc/admin-save", body, { origin: "https://evil.example.com" })).status,
     ).toBe(403);
@@ -1678,7 +1682,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     expect((await request("/oidc/admin-save", body)).status).toBe(400);
     expect((await request("/oidc/admin-test", { ...body, testId: randomUUID() })).status).toBe(400);
     await fixture.prisma.emailScopeGrant.createMany({ data: grants });
-    expect(await fixture.prisma.auditEvent.count()).toBe(before);
+    expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(before);
     expect(
       await fixture.prisma.loginProvider.findUnique({ where: { id: draft.providerId } }),
     ).toBeNull();
@@ -1707,7 +1711,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       request("/oidc/admin-save", update),
     ]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
-    expect(await fixture.prisma.auditEvent.count()).toBe(before + 2);
+    expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(before + 2);
     expect(
       (await fixture.prisma.loginProvider.findUniqueOrThrow({ where: { id: dto.id } })).version,
     ).toBe(2);
@@ -1780,7 +1784,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       expect(reorderedResponse.status).toBe(200);
       const reordered = (await reorderedResponse.json()).provider;
       expect(reordered.validatedAt).toBe(enabled.validatedAt);
-      const before = await fixture.prisma.auditEvent.count();
+      const before = await fixture.prisma.auditEvent.count(configurationAudits);
       expect(
         (await request("/oidc/admin-save", { ...base, expectedVersion: reordered.version })).status,
       ).toBe(400);
@@ -1803,7 +1807,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
           })
         ).status,
       ).toBe(400);
-      expect(await fixture.prisma.auditEvent.count()).toBe(before);
+      expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(before);
       const failedLogin = await request(
         `/callback/${row.id}?state=${inFlight.searchParams.get("state")}&code=test`,
       );
@@ -1819,7 +1823,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     });
     const rows = await fixture.prisma.loginProvider.findMany();
     expect(rows).toHaveLength(2);
-    const before = await fixture.prisma.auditEvent.count();
+    const before = await fixture.prisma.auditEvent.count(configurationAudits);
     const { clientSecret: _, ...nonsecret } = config;
     const results = await Promise.all(
       rows.map((row) =>
@@ -1833,7 +1837,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     );
     expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
     expect(await fixture.prisma.loginProvider.count({ where: { enabled: true } })).toBe(1);
-    expect(await fixture.prisma.auditEvent.count()).toBe(before + 1);
+    expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(before + 1);
     const template = rows[0]!;
     await fixture.prisma.loginProvider.createMany({
       data: Array.from({ length: 98 }, () => {
@@ -1855,7 +1859,108 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     });
     expect((await denied.json()).error).toBe("too_many_providers");
     expect(await fixture.prisma.loginProvider.count()).toBe(100);
-    expect(await fixture.prisma.auditEvent.count()).toBe(before + 1);
+    expect(await fixture.prisma.auditEvent.count(configurationAudits)).toBe(before + 1);
+  });
+  it("records browser sign-ins and refusals of verified people, and nothing for forged callbacks", async () => {
+    await freshInstallation(async () => {
+      const loginEvents = () =>
+        fixture.prisma.auditEvent.findMany({
+          where: { eventType: { in: ["login.succeeded", "login.denied"] } },
+          orderBy: { occurredAt: "asc" },
+        });
+      const providerId = firstProviderId();
+      async function signIn(claims: Record<string, unknown> = {}, nonce?: string) {
+        const start = await (await request("/oidc/start", { providerId, returnTo: "/" })).json();
+        const url = new URL(start.url);
+        fixture.nonce = nonce ?? url.searchParams.get("nonce")!;
+        fixture.claims = claims;
+        return request(
+          `/callback/${providerId}?state=${url.searchParams.get("state")}&code=test`,
+          undefined,
+          { "x-request-id": "sign-in-request", "x-correlation-id": "sign-in-correlation" },
+        );
+      }
+      const written: string[] = [];
+      const stdout = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+        written.push(String(chunk));
+        return true;
+      });
+      vi.stubEnv("WELDALL_AUDIT_STDOUT", "true");
+      try {
+        const test = await beginSetup("setup-test");
+        fixture.nonce = test.nonce;
+        fixture.claims = { email_verified: false };
+        expectTestResult(await request(test.path), "setup-test", test.testId!, false);
+        expect(await loginEvents()).toEqual([]);
+
+        const setup = await beginSetup("setup");
+        fixture.nonce = setup.nonce;
+        fixture.claims = {};
+        expect((await request(setup.path)).headers.get("location")).toBe(`${origin}/`);
+      } finally {
+        stdout.mockRestore();
+        vi.stubEnv("WELDALL_AUDIT_STDOUT", undefined);
+      }
+      expect(written.map((line) => JSON.parse(line).eventType)).toEqual([
+        "login.installation.completed",
+        "login.succeeded",
+      ]);
+
+      const alice = await fixture.prisma.user.findFirstOrThrow();
+      expect((await signIn()).headers.get("location")).toBe(`${origin}/`);
+      expect((await loginEvents()).slice(1)).toMatchObject([
+        {
+          eventType: "login.succeeded",
+          actorType: "user",
+          actorId: alice.id,
+          actorEmail: "alice@example.com",
+          clientId: null,
+          requestId: "sign-in-request",
+          correlationId: "sign-in-correlation",
+          outcome: "success",
+          reasonCode: null,
+          subjectType: "login-provider",
+          subjectId: providerId,
+        },
+      ]);
+
+      // Forged state and a token for another nonce name nobody.
+      const before = await loginEvents();
+      const forged = await request(`/callback/${providerId}?state=${"f".repeat(43)}&code=test`);
+      expect(forged.headers.get("location")).toContain("invalid_attempt");
+      expect((await signIn({}, "other-nonce")).headers.get("location")).toContain(
+        "invalid_id_token",
+      );
+      expect(await loginEvents()).toEqual(before);
+
+      const refusals = [
+        // The provider did not verify this email, so only its subject is named.
+        [{ email_verified: false }, "unverified_identity", null],
+        [{ email: "alice@other.example.com" }, "identity_email_changed", "alice@other.example.com"],
+        [{}, "email_domain_denied", "alice@example.com"],
+      ] as const;
+      for (const [claims, errorCode, actorEmail] of refusals) {
+        if (errorCode === "email_domain_denied")
+          await fixture.prisma.loginProvider.updateMany({
+            data: { allowedEmailDomains: ["corp.example.com"] },
+          });
+        const sessions = await fixture.prisma.session.count();
+        expect((await signIn(claims)).headers.get("location")).toContain(errorCode);
+        expect(await fixture.prisma.session.count()).toBe(sessions);
+        expect((await loginEvents()).at(-1)).toMatchObject({
+          eventType: "login.denied",
+          actorType: "user",
+          actorId: "alice",
+          actorEmail,
+          requestId: "sign-in-request",
+          outcome: "denied",
+          reasonCode: "invalid_grant",
+          subjectId: providerId,
+          metadata: { errorCode },
+        });
+      }
+      expect(await loginEvents()).toHaveLength(before.length + refusals.length);
+    });
   });
   it("installs from WELDALL_INSTALL_* with the /setup state, then the admin logs in through the normal flow and cannot repoint the provider", async () => {
     await freshInstallation(async () => {
@@ -1893,7 +1998,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       expect(assignment.grants.map((grant) => grant.scope.key).sort()).toEqual(
         [ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY].sort(),
       );
-      const [audit, ...otherAudits] = await fixture.prisma.auditEvent.findMany();
+      const [audit, ...otherAudits] = await fixture.prisma.auditEvent.findMany(configurationAudits);
       expect(otherAudits).toEqual([]);
       expect(audit).toMatchObject({
         eventType: "login.installation.completed",

@@ -30,6 +30,9 @@ vi.mock("../src/server/skills/catalogs", () => ({ refreshDueCatalogs: vi.fn() })
 vi.mock("../src/server/statistics/access", () => ({
   canViewStatistics: vi.fn().mockResolvedValue(false),
 }));
+vi.mock("../src/server/audit/access", () => ({
+  canViewAudit: vi.fn().mockResolvedValue(false),
+}));
 vi.mock("../src/server/apps/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/server/apps/service")>()),
   appsOffered: vi.fn().mockResolvedValue(true),
