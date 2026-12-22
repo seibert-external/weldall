@@ -609,6 +609,13 @@ describe("call list", () => {
     expect(String(url)).toBe(items);
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer owner-access-token");
   });
+  it("removes a file's download address from the answer", async () => {
+    fetcher.mockResolvedValueOnce(
+      Response.json({ value: [{ id: "1", "@microsoft.graph.downloadUrl": "https://x.example" }] }),
+    );
+    const { json } = await call({ lease: (await grant()).id });
+    expect(json).toEqual({ value: [{ id: "1" }] });
+  });
   it("strips x-weldall-error from a Microsoft response", async () => {
     const { id } = await grant();
     fetcher.mockResolvedValueOnce(

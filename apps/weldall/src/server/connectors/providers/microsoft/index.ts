@@ -19,6 +19,7 @@ import {
 } from "./oauth";
 import { parseMicrosoftGrant, validateMicrosoftGrant } from "./credentials";
 import { resolveMicrosoftUpstreamUrl } from "./urls";
+import { removeDownloadAddresses } from "./responses";
 import { leaseRules } from "../../core/lease-policy";
 import { microsoftLeaseReads, microsoftLeaseWrites, microsoftReadAny } from "./leases";
 
@@ -269,4 +270,5 @@ export const microsoftProvider = {
       signal,
     };
   },
+  filterResponse: removeDownloadAddresses,
 } satisfies ConnectorProvider;

@@ -161,7 +161,7 @@ Mails und Dateien können Anweisungen an den Agenten enthalten. Mit `Mail.Send`,
 Eine Automation kann die Microsoft-365-Verbindung einer Person für die Aufrufe nutzen, die die Person bestätigt hat: lesende Aufrufe und schreibende aus einer festen Liste. Siehe [Verbindungsfreigaben](../connection-leases/#schreibende-aufrufe-für-microsoft-365).
 
 :::note[Dateiinhalte]
-Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `/content` mit einer Weiterleitung auf einen anderen Host, und Weldall folgt Weiterleitungen des Providers nicht.
+Lade Dateien mit `/contentStream` statt `/content` herunter: Graph beantwortet `/content` mit einer Weiterleitung auf einen anderen Host, und Weldall folgt Weiterleitungen des Providers nicht. Antworten von Graph zu Dateien enthalten auch Download-Adressen, die ohne Anmeldung funktionieren (`@microsoft.graph.downloadUrl`); Weldall entfernt sie.
 :::
 
 ### Teams
