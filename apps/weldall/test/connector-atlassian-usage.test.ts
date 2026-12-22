@@ -52,7 +52,11 @@ describe("provider-generated Atlassian usage", () => {
     [["confluence"], ["read:confluence-space.summary"], []],
     [["confluence"], ["read:space:confluence"], ["Confluence spaces"]],
     [["confluence"], ["search:confluence"], ["Search Confluence pages", "Confluence spaces"]],
-    [["confluence"], ["read:space:confluence", "search:confluence"], ["Confluence spaces", "Search Confluence pages"]],
+    [
+      ["confluence"],
+      ["read:space:confluence", "search:confluence"],
+      ["Confluence spaces", "Search Confluence pages"],
+    ],
     [["confluence"], ["write:confluence-content"], []],
   ] as const)(
     "limits examples to granted products %j and permissions %j",
@@ -72,7 +76,9 @@ describe("provider-generated Atlassian usage", () => {
         "read:issue-meta:jira",
       ],
     );
-    expect(metadata.usage.examples.map((example) => example.label)).toEqual(["Jira issues created in the last 30 days"]);
+    expect(metadata.usage.examples.map((example) => example.label)).toEqual([
+      "Jira issues created in the last 30 days",
+    ]);
   });
   it("generates only URLs accepted by the existing provider request boundary", () => {
     const { metadata, selection, grant, config } = display(

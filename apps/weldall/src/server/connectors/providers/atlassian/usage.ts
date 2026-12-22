@@ -28,7 +28,11 @@ export function describeAtlassianUsage(value: unknown): ConnectionUsage {
         maxResults: "10",
         fields: "summary,status,assignee,created",
       }).toString();
-      examples.push({ label: "Jira issues created in the last 30 days", method: "GET", url: url.toString() });
+      examples.push({
+        label: "Jira issues created in the last 30 days",
+        method: "GET",
+        url: url.toString(),
+      });
       instructions.push(
         "To search a project, set jql to 'project = PROJECT_KEY ORDER BY created DESC' and URL-encode the query value. Use /rest/api/3/search/jql, not the old /rest/api/3/search endpoint.",
         "Jira issue search uses nextPageToken: request the next page with that query parameter, keeping the same JQL and fields. Stop when isLast is true or no nextPageToken is returned. Do not assume the response includes a total count.",
@@ -44,7 +48,8 @@ export function describeAtlassianUsage(value: unknown): ConnectionUsage {
   if (grant.products.includes("confluence")) {
     const base = `https://api.atlassian.com/ex/confluence/${grant.cloudId}`;
     const granular =
-      grant.scopes.includes("read:page:confluence") || grant.scopes.includes("read:space:confluence");
+      grant.scopes.includes("read:page:confluence") ||
+      grant.scopes.includes("read:space:confluence");
     instructions.push(
       granular
         ? `Confluence API base: ${base}/wiki/api/v2/ (v2) or ${base}/wiki/rest/api/ (v1).`
