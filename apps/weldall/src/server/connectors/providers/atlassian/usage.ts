@@ -24,7 +24,7 @@ export function describeAtlassianUsage(value: unknown): ConnectionUsage {
     ) {
       const url = new URL(`${base}/rest/api/3/search/jql`);
       url.search = new URLSearchParams({
-        jql: "ORDER BY created DESC",
+        jql: "created >= -30d ORDER BY created DESC",
         maxResults: "10",
         fields: "summary,status,assignee,created",
       }).toString();
@@ -55,23 +55,12 @@ export function describeAtlassianUsage(value: unknown): ConnectionUsage {
       instructions.push(
         "For Confluence v2 pages, take the cursor from the JSON response's _links.next URL and request the same gateway endpoint with cursor set to that value. Stop when _links.next is absent.",
       );
-    } else if (grant.scopes.includes("read:confluence-content.all"))
-      examples.push({
-        label: "Confluence pages (v1)",
-        method: "GET",
-        url: `${base}/wiki/rest/api/content?type=page&limit=10`,
-      });
+    }
     if (grant.scopes.includes("read:space:confluence"))
       examples.push({
         label: "Confluence spaces",
         method: "GET",
         url: `${base}/wiki/api/v2/spaces?limit=10`,
-      });
-    else if (grant.scopes.includes("read:confluence-space.summary"))
-      examples.push({
-        label: "Confluence spaces (v1)",
-        method: "GET",
-        url: `${base}/wiki/rest/api/space?limit=10`,
       });
     if (grant.scopes.includes("search:confluence")) {
       examples.push({
@@ -79,7 +68,14 @@ export function describeAtlassianUsage(value: unknown): ConnectionUsage {
         method: "GET",
         url: `${base}/wiki/rest/api/search?cql=type%3Dpage&limit=10`,
       });
+      if (!grant.scopes.includes("read:space:confluence"))
+        examples.push({
+          label: "Confluence spaces",
+          method: "GET",
+          url: `${base}/wiki/rest/api/search?cql=type%3Dspace&limit=10`,
+        });
       instructions.push(
+        "To read a Confluence page, search with cql=id%3DPAGE_ID and expand=content.body.storage.",
         "For Confluence search, use the next-page query parameters from the JSON response's _links.next URL on the same gateway search endpoint. Stop when _links.next is absent.",
       );
     }
