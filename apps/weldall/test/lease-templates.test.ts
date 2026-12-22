@@ -1,7 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { fitsLeaseBody, type StoredLeaseCall } from "../src/server/connectors/core/lease-calls";
-import { leaseRules, type LeaseWrite } from "../src/server/connectors/core/lease-policy";
-import { googleLeaseWrites } from "../src/server/connectors/providers/google/leases";
+import {
+  leaseRules,
+  type LeaseRead,
+  type LeaseWrite,
+} from "../src/server/connectors/core/lease-policy";
+import type { ConnectorProvider } from "../src/server/connectors/provider";
+import { atlassianProvider } from "../src/server/connectors/providers/atlassian";
+import {
+  atlassianLeaseReads,
+  atlassianLeaseWrites,
+} from "../src/server/connectors/providers/atlassian/leases";
+import { googleProvider } from "../src/server/connectors/providers/google";
+import {
+  googleLeaseReads,
+  googleLeaseWrites,
+} from "../src/server/connectors/providers/google/leases";
+import { microsoftProvider } from "../src/server/connectors/providers/microsoft";
+import {
+  microsoftLeaseReads,
+  microsoftLeaseWrites,
+} from "../src/server/connectors/providers/microsoft/leases";
 import { ConnectorError } from "../src/server/connectors/errors";
 
 const chat = { text: "${ .msg }" };
@@ -77,7 +96,10 @@ const comment: LeaseWrite = {
   url: `${example}/items/{id}/comments`,
   ids: /^([A-Z][A-Z0-9_]*-[1-9][0-9]*|[1-9][0-9]*)$/,
   keys: ["body"],
+  action: "Comment on items",
   about: "Everyone who sees the item.",
+  places: ["Item"],
+  target: "Item",
   any: "any item the person can see",
   link: (url) => url,
 };
@@ -155,7 +177,9 @@ describe("leaseRules prepareCall", () => {
     expect(
       rules.describeCall!(rules.prepareCall(call("POST", url, [{ body: "${ .t }" }]))),
     ).toEqual({
+      action: "Comment on items",
       about: "Everyone who sees the item.",
+      places: [{ label: "Item", value: "*", target: true }],
       any: "any item the person can see",
       link: url,
     });
@@ -171,6 +195,85 @@ const authorize = (
   body?: Uint8Array,
   use = rules,
 ) => use.authorizeRequest({ call: stored, method, body, upstreamUrl: new URL(url) });
+
+describe("the descriptions of every provider", () => {
+  const entries: (LeaseWrite | LeaseRead)[] = [
+    ...googleLeaseWrites,
+    ...googleLeaseReads,
+    ...atlassianLeaseWrites,
+    ...atlassianLeaseReads,
+    ...microsoftLeaseWrites,
+    ...microsoftLeaseReads,
+  ];
+
+  it.each(entries)("label every place of $url, or show it elsewhere", (entry) => {
+    const places = entry.places ?? [];
+    expect(entry.action).toMatch(/^[A-Z]/);
+    expect(places).toHaveLength(entry.url.match(/\{(fixed|id)\}/g)?.length ?? 0);
+    // Only the site, which stands under the account.
+    places.forEach((label, index) => {
+      if (!label)
+        expect(entry.url.split(/\{(?:fixed|id)\}/)[index]).toMatch(/\/ex\/(jira|confluence)\/$/);
+    });
+    // The page shows these words where a whole place is computed.
+    if (entry.url.includes("{id}")) expect(entry.any).toMatch(/^any /);
+    if (entry.target) expect(places).toContain(entry.target);
+    expect(Boolean(entry.link ?? entry.name)).toBe(Boolean(entry.target));
+  });
+
+  const leasesOf = (provider: Pick<ConnectorProvider, "leases">) => provider.leases!;
+  const read = (url: string) => ({ method: "GET", url, dailyLimit: 1 });
+
+  it("describe a read at its exact address only, and show a place decoded once", () => {
+    const sheet = "https://sheets.googleapis.com/v4/spreadsheets/S1/values";
+    expect(
+      leasesOf(googleProvider).describeCall(read(`${sheet}/Offene%20Punkte!A%2A`)),
+    ).toMatchObject({
+      action: "Read cells in Google Sheets",
+      link: "https://docs.google.com/spreadsheets/d/S1",
+      places: [
+        { label: "Spreadsheet", value: "S1", target: true },
+        // Decoded, the fixed star would read as a place the automation computes.
+        { label: "Cells", value: "Offene%20Punkte!A%2A", target: false },
+      ],
+    });
+    expect(
+      leasesOf(googleProvider).describeCall(read(`${sheet}/Offene%20Punkte!A1`)).places![1]!.value,
+    ).toBe("Offene Punkte!A1");
+    for (const [provider, url] of [
+      [googleProvider, `${sheet}:batchGet`],
+      [googleProvider, "https://www.googleapis.com/drive/v3/files/generateIds"],
+      [microsoftProvider, "https://graph.microsoft.com/v1.0/me/messages/delta"],
+      [atlassianProvider, "https://api.atlassian.com/ex/jira/site/rest/api/3/issue/picker"],
+    ] as const)
+      expect(leasesOf(provider).describeCall(read(url)).action).toBeUndefined();
+  });
+
+  it.each([
+    [
+      atlassianProvider,
+      "https://api.atlassian.com/ex/confluence/site/wiki/api/v2/pages/7",
+      "https://api.atlassian.com/ex/confluence/site/wiki/api/v2/pages/7",
+      "title",
+    ],
+    [
+      microsoftProvider,
+      "https://graph.microsoft.com/v1.0/teams/t/channels/19%3Aa@thread.tacv2/messages",
+      "https://graph.microsoft.com/v1.0/teams/t/channels/19%3Aa@thread.tacv2",
+      "displayName",
+    ],
+  ])("look up the name of %#", (provider, url, address, path) => {
+    const lookup = leasesOf(provider).lookupName(read(url));
+    expect({ ...lookup, path: lookup?.path.join(".") }).toEqual({ url: address, path });
+  });
+
+  it("look up no other name", () => {
+    expect(leasesOf(googleProvider).lookupName(read(events))).toBeUndefined();
+    expect(
+      leasesOf(microsoftProvider).lookupName(read("https://graph.microsoft.com/v1.0/me")),
+    ).toBeUndefined();
+  });
+});
 
 describe("leaseRules authorizeRequest", () => {
   const message = () => rules.prepareCall(call("POST", space, [{ text: "${ .m }" }]));

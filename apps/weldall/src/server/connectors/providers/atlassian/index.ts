@@ -15,7 +15,7 @@ import {
 } from "./config";
 import { credentialsSchema, exchangeToken, getAtlassianJson, getResources } from "./oauth";
 import { parseGrant, resolveUpstream, validateResources } from "./grant";
-import { atlassianLeaseWrites } from "./leases";
+import { atlassianLeaseReads, atlassianLeaseWrites } from "./leases";
 import { describeAtlassianUsage } from "./usage";
 import { relayIdentity, relayStatePrefix } from "../relay";
 
@@ -220,7 +220,7 @@ export const atlassianProvider = {
     };
   },
   resolveUpstreamUrl: resolveUpstream,
-  leases: leaseRules(atlassianLeaseWrites),
+  leases: leaseRules(atlassianLeaseWrites, atlassianLeaseReads),
   buildUpstreamRequest({ credentials, request, signal }) {
     const headers = new Headers(request.headers);
     // Jira needs X-Atlassian-Token: no-check for multipart uploads; it only skips the cookie XSRF check.

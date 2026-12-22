@@ -2,10 +2,14 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@astryxdesign/core/Button";
 import { Banner } from "@astryxdesign/core/Banner";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Heading } from "@astryxdesign/core/Heading";
+import { Icon } from "@astryxdesign/core/Icon";
 import { Link } from "@astryxdesign/core/Link";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { Eye, Pencil, Trash2 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import type { getLease } from "@/server/connectors/core/leases";
 import { SLOT } from "@/server/connectors/core/lease-calls";
@@ -13,10 +17,22 @@ import { SLOT } from "@/server/connectors/core/lease-calls";
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const outcomes: Record<string, (expiresAt: string) => string> = {
   active: (expiresAt) =>
-    `You confirmed this lease. It expires on ${dateFormatter.format(new Date(expiresAt))}.`,
-  revoked: () => "This lease was revoked.",
-  expired: () => "This lease has expired. Request it again from the CLI.",
+    `You allowed this. It works until ${dateFormatter.format(new Date(expiresAt))}.`,
+  revoked: () => "This permission was stopped.",
+  expired: () => "This permission has expired. Request it again.",
 };
+/** The API's refusals in the words of this page; any other shows as the server wrote it. */
+const refusals: Record<string, string> = {
+  not_found: "There is no such request for the person signed in here.",
+  forbidden: "Only the person who requested this can decide on it.",
+  conflict: "This request was already decided.",
+  lease_request_expired: "This request has expired. Request it again.",
+};
+async function answer<T>(response: Response): Promise<T> {
+  const value = await response.json();
+  if (!response.ok) throw new Error(refusals[value.error] ?? value.error_description);
+  return value;
+}
 
 type Lease = Omit<Awaited<ReturnType<typeof getLease>>, "expiresAt"> & { expiresAt: string };
 
@@ -25,306 +41,377 @@ type Lease = Omit<Awaited<ReturnType<typeof getLease>>, "expiresAt"> & { expires
  * names and emoji: on the page each of them could hide a difference, as in a link.
  */
 const hidden = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
-/** A fixed value as JSON, with characters that would hide or reorder text written as escapes. */
-const fixedText = (value: unknown) =>
-  JSON.stringify(value).replace(hidden, (text) =>
-    text
-      .split("")
-      .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
-      .join(""),
-  );
-
-/** The parts of an object or list with their paths, spelled as `lists` spells them; none for a value. */
-const parts = (value: unknown, path: string): [string, unknown, string][] | undefined =>
-  typeof value !== "object" || value === null
-    ? undefined
-    : Array.isArray(value)
-      ? value.map((item) => ["", item, `${path}[]`])
-      : Object.entries(value).map(([key, item]) => [
-          `${fixedText(key)}: `,
-          item,
-          path ? `${path}.${key}` : key,
-        ]);
-
-/** The computed places of a template: `list` where one may hold a list, `value` elsewhere. */
-const places = (value: unknown, lists: readonly string[], path = ""): ("value" | "list")[] =>
-  typeof value === "string" && SLOT.test(value)
-    ? [lists.includes(path) ? "list" : "value"]
-    : (parts(value, path) ?? []).flatMap(([, item, at]) => places(item, lists, at));
-
-/** What a person reads over the templates: whether anything varies, and how. */
-function bodySentence(bodies: unknown[], lists: readonly string[]) {
-  const what = bodies.length > 1 ? "one of these contents" : "this content";
-  const found = bodies.flatMap((body) => places(body, lists));
-  if (!found.length) return `Sends exactly ${what}.`;
-  const list = found.includes("list");
-  return (
-    `Sends ${what}. Each place marked ${list ? "<computed> or <computed list>" : "<computed>"} is ` +
-    "filled in at every run, with any text, number or yes/no, where the field allows it. Everything else is sent exactly as shown." +
-    (list ? " A computed list holds any number of rows of such values." : "")
-  );
-}
-
 /**
- * A body template as indented JSON. A computed place is an unquoted marker in its own element with
- * a label for screen readers, so fixed text that reads `<computed>` still shows in quotes.
+ * A fixed value as JSON, with characters that would hide or reorder text written as escapes. A line
+ * break is only ever the indentation: JSON escapes those of the value.
  */
-function template(value: unknown, lists: readonly string[], path = "", indent = ""): ReactNode {
-  if (typeof value === "string" && SLOT.test(value)) {
-    const list = lists.includes(path);
-    return (
-      <Text
-        color="accent"
-        weight="semibold"
-        role="img"
-        aria-label={list ? "computed list at every run" : "computed at every run"}
-      >
-        {list ? "<computed list>" : "<computed>"}
-      </Text>
-    );
-  }
-  const entries = parts(value, path);
-  if (!entries) return fixedText(value);
-  const [open, close] = Array.isArray(value) ? "[]" : "{}";
-  if (!entries.length) return `${open}${close}`;
-  const inner = `${indent}  `;
-  return (
-    <>
-      {`${open}\n`}
-      {entries.map(([label, item, at], index) => (
-        <span key={index}>
-          {inner}
-          {label}
-          {template(item, lists, at, inner)}
-          {index < entries.length - 1 ? ",\n" : "\n"}
-        </span>
-      ))}
-      {`${indent}${close}`}
-    </>
+const fixedText = (value: unknown, indent?: number) =>
+  JSON.stringify(value, null, indent).replace(hidden, (text) =>
+    text === "\n"
+      ? text
+      : text
+          .split("")
+          .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+          .join(""),
   );
-}
 
 type Call = Lease["parts"][number]["calls"][number];
+type Labels = Readonly<Record<string, string>> | undefined;
+/** A `hidden` row holds formatting that the page leaves out. */
+type Row = { label: string; value: ReactNode; hidden?: boolean };
+type Description = NonNullable<Call["description"]>;
 
-/** The calls of one connection, each with what it does, its address, limit, options and body. */
-function CallList({ calls }: { calls: Call[] }) {
+/**
+ * The label of a known field or option. Any other shows its own name, quoted behind `noun`, so that
+ * a name the automation's file chose never reads as one of Weldall's labels.
+ */
+const labelOf = (labels: Labels, name: string, noun: "Field" | "Option") =>
+  labels && Object.hasOwn(labels, name) ? labels[name]! : `${noun} ${fixedText(name)}`;
+
+/** The entries in the order of the labels, those without one last: the database keeps no order. */
+const ordered = <T,>(entries: [string, T][], labels: Labels, path = "") => {
+  const known = Object.keys(labels ?? {});
+  const place = ([name]: [string, T]) => {
+    const index = known.findIndex((label) => label.startsWith(`${path}${name}`));
+    return index < 0 ? known.length : index;
+  };
+  return entries.sort((a, b) => place(a) - place(b));
+};
+
+/** A value set at each run: unquoted, so that fixed text of the same words cannot pass for it. */
+const Varies = ({ children }: { children: ReactNode }) => (
+  <Text color="accent" weight="semibold">
+    {children}
+  </Text>
+);
+
+/**
+ * Every value of a body with its path, spelled as `lists` and `labels` spell it. Values of a list
+ * with several entries carry the entry's number; a key with other characters than a name's is
+ * quoted, so that it cannot spell the path of another field. Only the exact values the entry lists as
+ * formatting are hidden, and never all there is of a field or a body: a document without text empties
+ * the field it is sent to.
+ */
+function bodyRows(value: unknown, description: Description, path = "", number = ""): Row[] {
+  const { lists, labels, formatting } = description;
+  const label = `${labelOf(labels, path, "Field")}${number && ` ${number}`}`;
+  if (!path && typeof value === "object" && value !== null && !Object.keys(value).length) return [];
+  if (typeof value === "object" && value !== null && Object.keys(value).length) {
+    const rows = Array.isArray(value)
+      ? value.flatMap((item, index) =>
+          bodyRows(
+            item,
+            description,
+            `${path}[]`,
+            value.length > 1 ? `${number && `${number}.`}${index + 1}` : number,
+          ),
+        )
+      : ordered(Object.entries(value), labels, path && `${path}.`).flatMap(([key, item]) => {
+          const name = /^[\w-]+$/.test(key) ? key : fixedText(key);
+          return bodyRows(item, description, path ? `${path}.${name}` : name, number);
+        });
+    if (!rows.every(({ hidden }) => hidden)) return rows;
+    if (!path) return rows.map((row) => ({ ...row, hidden: false }));
+    return labels && Object.hasOwn(labels, path) ? [{ label, value: fixedText(value) }] : rows;
+  }
+  return [
+    {
+      label,
+      hidden:
+        formatting && Object.hasOwn(formatting, path) ? formatting[path]!.includes(value) : false,
+      value:
+        typeof value === "string" && SLOT.test(value) ? (
+          <Varies>
+            {lists?.includes(path)
+              ? "any number of rows, written by the automation at each run"
+              : "written by the automation at each run"}
+          </Varies>
+        ) : (
+          fixedText(value)
+        ),
+    },
+  ];
+}
+
+const queryRows = (query: NonNullable<Call["queries"]>[number], labels: Labels): Row[] =>
+  ordered(Object.entries(query), labels).map(([name, value]) => ({
+    label: labelOf(labels, name, "Option"),
+    value:
+      value === null ? <Varies>any value or none, chosen at each run</Varies> : fixedText(value),
+  }));
+
+function Rows({ rows }: { rows: Row[] }) {
   return (
-    <ul className="flex flex-col gap-3 border-y border-[var(--color-border)] py-4">
-      {calls.map((call) => (
-        <li key={`${call.method} ${call.url}`} className="flex flex-col gap-1">
-          {/* What the call does comes first; its address is the proof below it. */}
-          {call.description?.about && <Text>{call.description.about}</Text>}
-          <Text color={call.description?.about ? "secondary" : "primary"} className="break-all">
-            {call.method} {call.url}
-          </Text>
-          <Text color="secondary">Up to {call.dailyLimit} calls per day</Text>
-          {call.queries?.map((query, index, queries) => (
-            <Fragment key={JSON.stringify(query)}>
-              {/* Several sets of options are alternatives, as several templates are. */}
-              {queries.length > 1 && <Text color="secondary">{index ? "or" : "Either"}</Text>}
-              {Object.keys(query).length ? (
-                <>
-                  <Text color="secondary">Options:</Text>
-                  {/* One marked item per option, quoted: a value cannot read as a second option. */}
-                  <ul className="m-0 list-disc pl-5">
-                    {Object.entries(query).map(([name, value]) => (
-                      <li
-                        key={name}
-                        className="whitespace-pre-wrap break-all text-sm text-[var(--color-text-secondary)]"
-                      >
-                        {value === null
-                          ? `${fixedText(name)}: any value, chosen at every run`
-                          : `${fixedText(name)} = ${fixedText(value)}`}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <Text color="secondary">Without options</Text>
-              )}
-            </Fragment>
-          ))}
-          {call.description?.link && (
-            <Text color="secondary" className="break-all">
-              <Link href={call.description.link} isExternalLink>
-                {call.description.link}
-              </Link>
-            </Text>
-          )}
-          {call.description?.any && call.url.includes("*") && (
-            <Text color="secondary">* stands for {call.description.any}.</Text>
-          )}
-          {call.bodies && (
-            <Text color="secondary">
-              {bodySentence(call.bodies, call.description?.lists ?? [])}
-            </Text>
-          )}
-          {call.bodies?.map((body, index, bodies) => (
-            <Fragment key={JSON.stringify(body)}>
-              {bodies.length > 1 && <Text color="secondary">{index ? "or" : "Either"}</Text>}
-              <pre className="m-0 overflow-auto whitespace-pre-wrap break-all text-sm">
-                {template(body, call.description?.lists ?? [])}
-              </pre>
-            </Fragment>
-          ))}
-        </li>
+    <MetadataList label={{ position: "start", width: "clamp(5.5rem, 32%, 10rem)" }}>
+      {rows.map(({ label, value }, index) => (
+        <MetadataListItem key={index} label={label} className="wrap-anywhere">
+          <span className="whitespace-pre-wrap wrap-anywhere">{value}</span>
+        </MetadataListItem>
       ))}
-    </ul>
+    </MetadataList>
   );
 }
 
-/** What the calls of one connection allow beyond what each call shows. */
-function CallNotes({ calls }: { calls: Call[] }) {
-  const free = calls.some((call) =>
-    call.queries?.some((query) => Object.values(query).includes(null)),
+/** Sets of rows of which each run uses one. */
+const Alternatives = ({ sets, empty }: { sets: Row[][]; empty: string | undefined }) =>
+  sets.map((rows, index) => (
+    <Fragment key={index}>
+      {sets.length > 1 && <Text weight="semibold">{index ? "or" : "Either"}</Text>}
+      {rows.length ? <Rows rows={rows} /> : empty && <Text color="secondary">{empty}</Text>}
+    </Fragment>
+  ));
+
+/** One call: what it does, where, with which values, who sees it and how often. */
+function CallItem({ call, name }: { call: Call; name: string | undefined }) {
+  const { action, about, any, link, labels, places } = call.description ?? {};
+  // A * that stands alone reads as its meaning; one that shows as part of a text needs a line.
+  const partial = !action || places?.some(({ value }) => value !== "*" && value.includes("*"));
+  const bodies = call.bodies?.map((body) => bodyRows(body, call.description ?? {}));
+  // The provider's answer, quoted but without fixedText: its escapes would break common emoji, the
+  // lookup refuses the other hidden characters, and nothing is enforced by the name.
+  const quotedName = name && JSON.stringify(name);
+  const where = (places ?? []).map(({ label, value, target }) => ({
+    label,
+    value: value.includes("*") ? (
+      <Varies>{value === "*" ? `${any}, chosen at each run` : value}</Varies>
+    ) : !target ? (
+      fixedText(value)
+    ) : link ? (
+      <Link href={link} isExternalLink>
+        {quotedName ?? `Open this ${label.toLowerCase()}`}
+      </Link>
+    ) : quotedName ? (
+      `${quotedName}, ID ${fixedText(value)}`
+    ) : (
+      `ID ${fixedText(value)}`
+    ),
+  }));
+  const unknownOption = call.queries?.some((query) =>
+    Object.keys(query).some((option) => !Object.hasOwn(labels ?? {}, option)),
   );
   return (
-    <>
-      {/* A read has an empty description, so this sentence stands for its *. */}
-      {calls.some((call) => call.url.includes("*") && !call.description?.any) && (
-        <Text as="p" color="secondary">
-          * stands for one part of the address, such as an ID: any one the automation computes.
+    <li className="flex gap-3">
+      <span className="pt-0.5">
+        <Icon
+          icon={call.method === "GET" ? Eye : call.method === "DELETE" ? Trash2 : Pencil}
+          color="secondary"
+          size="sm"
+        />
+      </span>
+      <div className="flex min-w-0 grow flex-col gap-2">
+        {action ? (
+          <Text weight="semibold">{action}</Text>
+        ) : (
+          <>
+            {/* A write gets here only when a release took it off the list; its runs are refused. */}
+            <Text weight="semibold">
+              {call.method === "GET"
+                ? "Read data at an address Weldall has no description for"
+                : "Weldall has no description for this call"}
+            </Text>
+            <Text className="wrap-anywhere">
+              {call.method} {call.url}
+            </Text>
+          </>
+        )}
+        {where.length > 0 && <Rows rows={where} />}
+        {partial && call.url.includes("*") && (
+          <Text color="secondary">
+            * stands for{" "}
+            {action
+              ? `${any} that fits`
+              : (any ?? "one part of the address, such as an ID: any one the automation computes")}
+            , chosen at each run.
+          </Text>
+        )}
+        <Alternatives
+          // A read's only set may be empty in silence: its sentence already says what it reads.
+          empty={
+            call.bodies
+              ? "No text or other content"
+              : call.queries && call.queries.length > 1
+                ? "No filter or other option"
+                : undefined
+          }
+          sets={
+            call.queries?.map((query) => queryRows(query, labels)) ??
+            bodies?.map((rows) => rows.filter(({ hidden }) => !hidden)) ??
+            []
+          }
+        />
+        {bodies?.flat().some(({ hidden }) => hidden) && (
+          <Text color="secondary">Formatting details are under Technical details.</Text>
+        )}
+        {unknownOption && (
+          <Text color="secondary">
+            Weldall does not know an option whose name is in quotes. The service may ignore it and
+            return more.
+          </Text>
+        )}
+        {about && <Text color="secondary">{about}</Text>}
+        <Text color="secondary">
+          {call.dailyLimit === 1 ? "Up to once a day" : `Up to ${call.dailyLimit} times a day`}
         </Text>
-      )}
-      {calls.some((call) => call.method === "GET") && (
-        <Text as="p" color="secondary">
-          A read call is held to its address and the options listed under it. The automation can
-          read exactly what these calls return{free ? "." : " and nothing next to it."}
-          {free && " An option listed with any value can carry any value or be left out."}
-        </Text>
-      )}
-    </>
+      </div>
+    </li>
   );
 }
 
-/** "no write calls", "1 write call", "3 write calls". */
-const count = (n: number, noun: string) =>
-  n === 0 ? `no ${noun}s` : `${n} ${noun}${n === 1 ? "" : "s"}`;
+/** What support and the author need: IDs, addresses and the stored templates as they are. */
+function Details({ lease, calls = [] }: { lease: Lease; calls?: Call[] }) {
+  return (
+    <Collapsible trigger={<Text color="secondary">Technical details</Text>} defaultIsOpen={false}>
+      <div className="mt-3 flex flex-col gap-3">
+        <Rows
+          rows={[
+            { label: "Automation ID", value: fixedText(lease.automationId) },
+            { label: "Lease ID", value: lease.id },
+          ]}
+        />
+        {calls.map((call, index) => (
+          <pre key={index} className="m-0 whitespace-pre-wrap wrap-anywhere text-sm">
+            {[`${call.method} ${call.url}`, ...(call.queries ?? call.bodies ?? [])]
+              .map((part) => (typeof part === "string" ? part : fixedText(part, 2)))
+              .join("\n")}
+          </pre>
+        ))}
+      </div>
+    </Collapsible>
+  );
+}
 
-/** Lets the owner confirm or decline exactly the calls Weldall stored for an automation. */
+/** "no writes", "1 write", "3 writes". */
+const count = (n: number, noun: string) => `${n || "no"} ${noun}${n === 1 ? "" : "s"}`;
+
+/** Lets the owner allow or refuse exactly the calls Weldall stored for an automation. */
 export function LeaseForm({ id }: { id: string }) {
   const url = `/api/connectors/leases/${encodeURIComponent(id)}`;
   const query = useQuery({
     queryKey: ["connection-lease", id],
     retry: false,
-    queryFn: async () => {
-      const response = await fetch(url, { cache: "no-store" });
-      const value = await response.json();
-      if (!response.ok) throw new Error(value.error_description);
-      return value as Lease;
-    },
+    queryFn: async () => answer<Lease>(await fetch(url, { cache: "no-store" })),
   });
+  // Names come from the provider and may be slow or missing: the page shows and works without them.
+  const names = useQuery({
+    queryKey: ["connection-lease-names", id],
+    retry: false,
+    enabled: query.data?.status === "pending",
+    queryFn: async () =>
+      answer<{ names: Record<string, string> }>(await fetch(`${url}/names`, { cache: "no-store" })),
+  }).data?.names;
   const decide = useMutation({
-    mutationFn: async (decision: "confirm" | "decline") => {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-weldall-csrf": "1" },
-        body: JSON.stringify({ decision }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error_description);
-      return result as { status: string };
-    },
+    mutationFn: async (decision: "confirm" | "decline") =>
+      answer<{ status: string }>(
+        await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-weldall-csrf": "1" },
+          body: JSON.stringify({ decision }),
+        }),
+      ),
   });
-  if (query.isPending) return <Text color="secondary">Loading connection lease…</Text>;
+  if (query.isPending) return <Text color="secondary">Loading…</Text>;
   if (query.error)
     return (
       <VStack gap={3} hAlign="stretch">
-        <Banner status="error" title="Lease unavailable" description={query.error.message} />
+        <Banner status="error" title="Request unavailable" description={query.error.message} />
         <Text as="p" color="secondary">
           <Link href="/login" isExternalLink>
             Sign in to Weldall
           </Link>{" "}
-          as the person who requested the lease, then reload this page.
+          as the person who requested this, then reload this page.
         </Text>
       </VStack>
     );
   const lease = query.data!;
   const status = decide.data?.status ?? lease.status;
-  const about = (
-    <VStack gap={1} hAlign="stretch">
-      <Text type="label">{lease.title}</Text>
-      <Text as="p" color="secondary" className="whitespace-pre-wrap break-all">
-        {fixedText(lease.automationId)} · {lease.id}
-      </Text>
-    </VStack>
+  // The author's words, in quotes that they cannot close.
+  const title = (
+    <Text as="p" className="wrap-anywhere">
+      {JSON.stringify(lease.title)}
+    </Text>
   );
   if (status !== "pending")
     return (
       <VStack gap={4} hAlign="stretch">
-        <Heading level={1}>Connection lease</Heading>
-        {about}
+        <Heading level={1}>Permission for an automation</Heading>
+        {title}
         <Text as="p">
           {status === "revoked" && !lease.confirmed
             ? "This request was declined."
             : outcomes[status]?.(lease.expiresAt)}
         </Text>
+        <Details lease={lease} />
       </VStack>
     );
-  const until = dateFormatter.format(new Date(lease.expiresAt));
   const group = lease.parts.length > 1;
   const calls = lease.parts.flatMap((part) => part.calls);
-  const reads = count(calls.filter((call) => call.method === "GET").length, "read call");
-  const writes = count(calls.filter((call) => call.method !== "GET").length, "write call");
+  const reads = calls.filter((call) => call.method === "GET").length;
   return (
     <VStack gap={5} hAlign="stretch">
       <VStack gap={2} hAlign="stretch">
-        <Heading level={1}>Confirm a connection lease</Heading>
-        {about}
-        {/* Weldall's own count: the title above is the automation author's words. */}
-        {group && (
-          <Text as="p">
-            This automation uses {lease.parts.length} of your connections for {reads} and {writes},
-            each up to the daily limit shown with it. Confirm allows all of them together; Decline
-            allows none of them.
-          </Text>
-        )}
+        <Heading level={1}>
+          {group
+            ? `Allow this automation to use ${lease.parts.length} of your connections?`
+            : `Allow this automation to use your ${lease.parts[0]!.connector} account?`}
+        </Heading>
+        {title}
       </VStack>
       {lease.parts.map((part, index) => (
-        <section
-          key={index}
-          className={group ? "border-t-2 border-[var(--color-border)] pt-6" : undefined}
-        >
-          <VStack gap={5} hAlign="stretch">
-            <VStack gap={2} hAlign="stretch">
-              {group && <Heading level={2}>{part.connector}</Heading>}
-              <Text as="p">
-                The automation may use your account {part.account} at {part.connector}, connection{" "}
-                {part.connection}, for these calls until {until}.
-              </Text>
-              {part.details.map(({ label, value }) => (
-                <Text key={label} as="p" color="secondary" className="break-all">
-                  {label}: {value}
-                </Text>
+        <section key={index} className="border-t border-[var(--color-border)] pt-5">
+          <VStack gap={4} hAlign="stretch">
+            {group && <Heading level={2}>{part.connector}</Heading>}
+            <Rows
+              rows={[
+                { label: "Account", value: part.account },
+                { label: "Connection", value: part.connection },
+                ...part.details,
+              ]}
+            />
+            <Text as="p">It will be able to:</Text>
+            <ul className="m-0 flex list-none flex-col gap-5 p-0">
+              {part.calls.map((call) => (
+                <CallItem key={`${call.method} ${call.url}`} call={call} name={names?.[call.url]} />
               ))}
-            </VStack>
-            <CallList calls={part.calls} />
-            <CallNotes calls={part.calls} />
+            </ul>
           </VStack>
         </section>
       ))}
-      <Text as="p" color="secondary">
-        If you confirmed this automation before, confirming again replaces those leases.
-      </Text>
+      <VStack gap={2} hAlign="stretch" className="border-t border-[var(--color-border)] pt-5">
+        {/* Weldall's own count, where the person decides. */}
+        {group && (
+          <Text as="p">
+            Allow covers all connections above together: {count(reads, "read")} and{" "}
+            {count(calls.length - reads, "write")}. Cancel allows none of them.
+          </Text>
+        )}
+        <Text as="p">
+          It can use {group ? "these connections" : "this connection"} for nothing else. Values in
+          quotes are fixed.
+        </Text>
+        <Text as="p">
+          Works until {dateFormatter.format(new Date(lease.expiresAt))}. You can stop it any time
+          with the Weldall CLI, or ask an administrator.
+        </Text>
+        <Text as="p">
+          If you allowed the automation {fixedText(lease.automationId)} before, this replaces that
+          permission.
+        </Text>
+      </VStack>
+      <Details lease={lease} calls={calls} />
       {decide.error && (
         <Banner status="error" title="Cannot continue" description={decide.error.message} />
-      )}
-      {group && (
-        <Text as="p">
-          {lease.parts.length} connections, {reads}, {writes}.
-        </Text>
       )}
       <HStack gap={2} hAlign="end">
         <Button
           type="button"
-          label="Decline"
+          label="Cancel"
           variant="secondary"
           isDisabled={decide.isPending}
           onClick={() => decide.mutate("decline")}
         />
         <Button
           type="button"
-          label="Confirm"
+          label="Allow"
           variant="primary"
           isLoading={decide.isPending}
           isDisabled={decide.isPending}

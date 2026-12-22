@@ -29,7 +29,7 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls; an automation that uses several connections names them all in one request (see [Several connections in one lease](#several-connections-in-one-lease)). Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page shows the automation id in quotes and names the account, the connector and the connection the lease uses. Administrators see active leases under **Connection leases** and can revoke them.
+The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls; an automation that uses several connections names them all in one request (see [Several connections in one lease](#several-connections-in-one-lease)). Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page says in plain language what the automation will be able to do (see [What the page shows](#what-the-page-shows)); **Allow** confirms the lease and **Cancel** declines it. Administrators see active leases under **Connection leases** and can revoke them.
 
 A lease is `pending`, `active`, `expired` or `revoked`. A declined request is `revoked`.
 
@@ -48,7 +48,19 @@ A read call (`GET`) names its queries in `queries`:
 
 A write call takes no query and no `queries`. It must be on the provider's list of writes ([Google](#writes-for-google), [Jira and Confluence](#writes-for-jira-and-confluence), [Microsoft 365](#writes-for-microsoft-365)), and its body must fit a template the person confirmed.
 
-The confirmation page lists the options under each read call, each a marked item with the name and a fixed value quoted; an option with `null` reads "any value, chosen at every run". Several entries in `queries` show as alternatives, with "Either" and "or".
+### What the page shows
+
+The page leads each call with a sentence such as "Read cells in Google Sheets" or "Post messages under your name in Google Chat". Sentences and labels are Weldall's own. What comes from the automation's file, such as the title, fixed values and the names of fields Weldall does not know, stands in quotes. Exceptions are a part of the address with a `*`, the address of a call without a sentence, and **Technical details**. A read at an address without a sentence says "Read data at an address Weldall has no description for" and shows method and address.
+
+Below the sentence stand the place, every option of a read or every value of a write, who sees a write and the daily limit:
+
+- A fixed value stands in quotes, with invisible characters written as escapes. A computed place reads "written by the automation at each run", a computed list "any number of rows, written by the automation at each run", an option with `null` "any value or none, chosen at each run". A known field or option has a label such as "To" or "Filter". Any other shows its own name in quotes, such as `Field "fields.customfield_10042"` or `Option "x"`. The page warns that the service may ignore an option Weldall does not know, and return more.
+- A `*` stands in words, such as "any event in this calendar, chosen at each run". Where it is only a part, such as `OPS-*`, or Weldall has no sentence for the address, it stays and a line below explains it. In a Microsoft 365 read it can also select a function, such as `search(q='x')` under a drive item.
+- Formatting that changes nothing for the person is left out, and the page says so: plain text as a mail's or message's `contentType`, `storage` for a Confluence page, `RAW` for a spreadsheet, and the frame of a Jira text of plain paragraphs. Any other value in these places, such as `html`, shows, and so does a field that formatting alone fills: a Jira text without words empties the field.
+- Several entries in `queries` or `bodies` show as alternatives, with "Either" and "or".
+- The names of a spreadsheet, a Chat space, a Confluence page and a Teams channel are looked up through the person's connection when the page opens. These lookups count toward the connection's request limit and stand in the audit log as the person's own calls. Where a name is missing, for example without the permission or when the lookup takes too long, the page shows a link such as "Open this space", for a Confluence page its ID. The lookup needs `chat.spaces.readonly` for a space, `read:page:confluence` for a page and `Channel.ReadBasic.All` for a channel; a spreadsheet needs no permission beyond the one to read or write it.
+
+The page also names the account and the connection, says until when the permission works, and that allowing replaces the person's earlier permission for the automation with the id it names. Method, address, the template as written, the automation id and the lease id stand under **Technical details**.
 
 ## Writes for Google
 
@@ -76,8 +88,6 @@ The body must be UTF-8 JSON. The proxy sends the checked value as compact JSON, 
 A Chat message holds no mention: a text that contains `<users/` (a person, or with `<users/all>` the whole space) or Google's tag form `<chat-user`, in any letter case, is refused. A template with a mention is refused when the lease is requested, a run's body with one answers `The body holds a mention.`
 
 At every run the list as it is today decides, also for leases already confirmed: each confirmed template must still keep its entry's rules, such as `RAW` or plain guest addresses, and a run's body the entry's own rule; a release that loosens an entry widens confirmed leases too. A write taken off the list answers `The lease allows a write that is no longer on the list.`, a template that no longer keeps its entry's rules `The confirmed template no longer fits the list.` Each of these refusals is `403` `lease_call_denied`.
-
-The confirmation page leads each Google write with who sees it, for a Chat message also that a message which mentions someone is refused. Then it shows the address, the daily limit, a link to the space or spreadsheet, what a `*` stands for, one sentence on what the body sends and each template with its computed places marked. When a Google read has a `*`, the page adds that `*` stands for one part of the address, such as an ID, that the automation computes.
 
 A request with a spreadsheet write and a Chat message looks like this. It is the `lease.json` that `lease-request` sends unchanged; Weldall answers with the lease's `id` and the `confirmUrl` the person opens.
 
@@ -184,8 +194,6 @@ Nothing else is on the list: not another person's mailbox or calendar (`/users/.
 
 A run's body fits a template exactly, so a mail goes to the recipients of one template, in its lists, order and spelling. A run that does not fit answers `The body does not fit the confirmed template.` A mail whose recipients change from run to run names each set as a template of its own. Body templates, how a run's body fits them, and that the list as it is today decides, are as described for Google above.
 
-The confirmation page leads each Microsoft 365 write with who gets it. Then it shows the address, the daily limit, a link that opens the channel or the chat in Teams, one sentence on what the body sends and each template with its computed places marked, recipients and guests as the file writes them. When a Microsoft 365 read has a `*`, the page adds that `*` stands for any one part of the address the automation computes: a collection's name, an ID or a function such as `search(q='x')` under a drive item, but never the parts named above.
-
 A request with a mail looks like this:
 
 ```json
@@ -221,7 +229,7 @@ A run may then send the mail with `"subject": "3 open invoices"` and the list of
 
 An automation that uses more than one connection, such as one that reads new Jira issues and posts them to a Google Chat space, requests one lease for all of them. Instead of `connector`, `connection` and `calls`, the request names `connections`: 1 to 10 entries, each with its `connector`, its `connection` where the person has several at that connector, and its `calls`. Weldall checks the entries in order, each as a request of its own would be checked, with the same codes, and counts calls from 1 within each entry; with several entries a refusal begins with the entry's connector, as in `Connection google: Call 1 (POST ...): ...`; one refusal refuses the whole request, and nothing is stored. A request that names a connector twice answers `400` `invalid_request` with `A request names each connector once.`, one with more than 10 entries `400` `invalid_request`. So a file can use one connection per connector, not two sites of the same connector. The form with `connector`, `connection` and `calls` at the top stays valid: it is a request with one entry.
 
-Weldall stores one lease per connection, and the leases of one request form a group. The answer's `id` is the group's, and the `confirmUrl` names it. `days` is cut to the smallest `maxDays` of the connectors involved. The confirmation page shows every connection with its account and calls and asks once: confirming allows all of them together, declining allows none. Revoking any lease of the group, by its own id or by the group's, revokes the whole group, also when an administrator revokes it. Confirming a group replaces the person's earlier leases for the same automation at every connector, also at one the group no longer uses.
+Weldall stores one lease per connection, and the leases of one request form a group. The answer's `id` is the group's, and the `confirmUrl` names it. `days` is cut to the smallest `maxDays` of the connectors involved. The confirmation page shows every connection with its account and calls and asks once: **Allow** covers all of them together, **Cancel** allows none. Revoking any lease of the group, by its own id or by the group's, revokes the whole group, also when an administrator revokes it. Confirming a group replaces the person's earlier leases for the same automation at every connector, also at one the group no longer uses.
 
 `weldall connections leases` lists one line per lease with its id, connector, title, status and expiry; with `--json` each lease also carries its `groupId`. `weldall connections lease-revoke` says that it revoked the lease and the leases requested together with it; the connections stay. The service's lease query lists one lease per connection, and a lease works only at its own connector's route. When a connection is deleted its lease goes with it, and the other leases of the group stay; the group's id still finds them.
 
