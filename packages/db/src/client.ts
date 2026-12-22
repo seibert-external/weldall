@@ -16,7 +16,7 @@ export function afterCommit(tx: Prisma.TransactionClient, callback: Callback): v
   const callbacks = afterCommitCallbacks.get(tx);
   if (callbacks) callbacks.push(callback);
   // Not in a transaction of this client: callers without one pass `db`.
-  else run(callback);
+  else callback();
 }
 
 function createClient(): PrismaClient {
@@ -32,17 +32,9 @@ function createClient(): PrismaClient {
       },
       ...options,
     ).then((result) => {
-      callbacks.forEach(run);
+      callbacks.forEach((callback) => callback());
       return result;
     });
   }) as PrismaClient["$transaction"];
   return client;
-}
-
-function run(callback: Callback): void {
-  try {
-    callback();
-  } catch {
-    // The data is committed: a failing callback must not turn the request into an error.
-  }
 }

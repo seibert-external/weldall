@@ -18,7 +18,7 @@ import {
   sharedEnabledSchema,
 } from "../connectors/core/shared-connections";
 import { isTrustedBrowserRequest } from "../auth/browser-request";
-import { requireAuditReader } from "../audit/access";
+import { canViewAudit } from "../audit/access";
 import { AUDIT_EVENT_TYPES, getAuditEvent, listAuditEvents } from "../audit/service";
 import {
   AdminDomainError,
@@ -34,6 +34,7 @@ import {
   getResource,
   getSkill,
   getUser,
+  isAdminEmail,
   listAssignments,
   listResources,
   listScopeOptions,
@@ -175,15 +176,23 @@ const adminProcedure = loggedProcedure.use(async ({ ctx, next }) => {
 });
 
 const auditProcedure = loggedProcedure.use(async ({ ctx, next }) => {
-  const userId = ctx.session?.user.id;
-  if (!userId) {
+  const user = ctx.session?.user;
+  if (!user) {
     throw new TRPCError({
       code: "UNAUTHORIZED",
       message: "Sign in is required.",
     });
   }
   assertBrowserRequest(ctx.request);
-  await mapDomainErrors(() => requireAuditReader(userId));
+  if (
+    !user.emailVerified ||
+    !((await isAdminEmail(user.email)) || (await canViewAudit(user.email)))
+  ) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Audit log access is required.",
+    });
+  }
   return next();
 });
 

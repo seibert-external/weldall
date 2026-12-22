@@ -1,4 +1,5 @@
-import { db, Prisma } from "@weldall/db";
+import type { AuditEvent } from "@prisma/client";
+import { afterCommit, db, Prisma } from "@weldall/db";
 import { z } from "zod";
 import { skillMcpDependenciesSchema } from "@weldall/sdk/mcp";
 import {
@@ -11,7 +12,6 @@ import {
 } from "../../lib/audit";
 import { requestIdentifiers } from "../observability/http";
 import { CLIENT_POLICY_FIELDS } from "../policy/client-policy";
-import { serializeAuditEvent, storeAuditEvent } from "./store";
 
 export { AUDIT_EVENT_TYPES } from "../../lib/audit";
 export type { AuditEventDto, AuditEventType } from "../../lib/audit";
@@ -473,6 +473,32 @@ export interface AuditEventInput {
   metadata: unknown;
 }
 
+/** Off by default: the lines carry the email addresses that the service log masks. */
+export function auditStdoutEnabled(value = process.env.WELDALL_AUDIT_STDOUT): boolean {
+  const normalized = value?.trim() ?? "";
+  if (normalized !== "" && normalized !== "true")
+    throw new Error(
+      `Invalid WELDALL_AUDIT_STDOUT ${JSON.stringify(value)}, only "true" is allowed`,
+    );
+  return normalized === "true";
+}
+
+/** Creates every audit record, so that none can miss its line on standard output. */
+export async function storeAuditEvent(
+  client: Prisma.TransactionClient,
+  data: Prisma.AuditEventUncheckedCreateInput,
+): Promise<void> {
+  const event = await client.auditEvent.create({ data });
+  if (!auditStdoutEnabled()) return;
+  const line = JSON.stringify({
+    event: "audit.recorded",
+    service: "weldall",
+    ...serializeAuditEvent(event),
+  });
+  // Not through the logger: it masks email addresses, and LOG_LEVEL could drop the line.
+  afterCommit(client, () => void process.stdout.write(`${line}\n`));
+}
+
 export interface AuditWriter {
   write(event: AuditEventInput, transaction?: Prisma.TransactionClient): Promise<void>;
 }
@@ -572,3 +598,14 @@ export async function getAuditEvent(id: string): Promise<AuditEventDto | null> {
 }
 
 export const auditRequestIdentifiers = requestIdentifiers;
+
+function serializeAuditEvent(event: AuditEvent): AuditEventDto {
+  return {
+    ...event,
+    eventType: event.eventType as AuditEventType,
+    occurredAt: event.occurredAt.toISOString(),
+    actorType: event.actorType as AuditActorType,
+    outcome: event.outcome as AuditOutcome,
+    reasonCode: event.reasonCode as AuditReasonCode | null,
+  };
+}
