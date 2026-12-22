@@ -43,7 +43,8 @@ export function describeAtlassianUsage(value: unknown): ConnectionUsage {
   }
   if (grant.products.includes("confluence")) {
     const base = `https://api.atlassian.com/ex/confluence/${grant.cloudId}`;
-    const granular = hasScopes("read:page:confluence") || hasScopes("read:space:confluence");
+    const granular =
+      grant.scopes.includes("read:page:confluence") || grant.scopes.includes("read:space:confluence");
     instructions.push(
       granular
         ? `Confluence API base: ${base}/wiki/api/v2/ (v2) or ${base}/wiki/rest/api/ (v1).`
