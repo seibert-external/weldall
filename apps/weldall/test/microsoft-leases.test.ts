@@ -620,4 +620,80 @@ describe("Microsoft 365 lease list", () => {
       ).toBe(misfit);
     });
   });
+
+  describe("SharePoint list entry, changed", () => {
+    const anyEntry = `${listItems}/*/fields`;
+    const entryAt = (id: string) => `${listItems}/${id}/fields`;
+    const change = { Status: "erledigt", Bemerkung: "${ .note }" };
+    const changed = { Status: "erledigt", Bemerkung: "am 22.12. erledigt" };
+    const sendTo = (call: StoredLeaseCall, url: string, body: unknown) =>
+      rules().authorizeRequest({
+        call,
+        method: call.method,
+        body: new TextEncoder().encode(JSON.stringify(body)),
+        upstreamUrl: new URL(url),
+      });
+    const address = "lease_call_denied 403: The address does not fit the confirmed call.";
+
+    it("passes a change of the named columns at a computed entry", () => {
+      const call = prepare("PATCH", anyEntry, [change]);
+      expect(forwarded(sendTo(call, entryAt("7"), changed))).toEqual(changed);
+      expect(forwarded(sendTo(call, entryAt("1234567890"), changed))).toEqual(changed);
+    });
+
+    it("says which entries and which list, and looks up the list's name", () => {
+      const call = prepare("PATCH", anyEntry, [change]);
+      expect(rules().describeCall(call)).toMatchObject({
+        action: "Change entries in a SharePoint list",
+        about:
+          "Only the fields shown here change, under your name; the entry's other fields stay as they are. Everyone who can see the list sees the change; alerts and flows on the list may notify people.",
+        any: "any entry in this list",
+        places: [
+          { label: "Site", value: spSiteId, target: false },
+          { label: "List", value: spList, target: true },
+          { label: "Entry", value: "*", target: false },
+        ],
+      });
+      expect(rules().lookupName(call)).toEqual({
+        url: `${graph}/sites/${spSite}/lists/${spList}`,
+        path: ["displayName"],
+      });
+    });
+
+    it.each(["0", "007", "7a", "12345678901"])("refuses the entry %s", (id) => {
+      expect(refusal(() => prepare("PATCH", entryAt(id), [change]))).toBe(notListed);
+      expect(
+        refusal(() => sendTo(prepare("PATCH", anyEntry, [change]), entryAt(id), changed)),
+      ).toBe(address);
+    });
+
+    it.each(["AssignedToLookupId", "assignedtolookupid", "AssignedToLookupID"])(
+      "holds the column %s fixed",
+      (column) => {
+        for (const value of ["${ .who }", ["${ .who }"]])
+          expect(refusal(() => prepare("PATCH", anyEntry, [{ ...change, [column]: value }]))).toBe(
+            computed(column),
+          );
+        expect(prepare("PATCH", anyEntry, [{ ...change, [column]: 12 }]).bodies).toHaveLength(1);
+      },
+    );
+
+    it("needs a body and holds a run to the confirmed columns", () => {
+      expect(refusal(() => prepare("PATCH", anyEntry))).toBe(
+        "lease_call_denied 403: the call needs a body.",
+      );
+      const call = prepare("PATCH", anyEntry, [change]);
+      for (const body of [{ Status: "erledigt" }, { ...changed, Titel: "x" }])
+        expect(refusal(() => sendTo(call, entryAt("7"), body))).toBe(misfit);
+    });
+
+    it("keeps the site and the list fixed and refuses deleting an entry", () => {
+      for (const url of [
+        `${graph}/sites/*/lists/${spList}/items/*/fields`,
+        `${graph}/sites/${spSite}/lists/*/items/*/fields`,
+      ])
+        expect(refusal(() => prepare("PATCH", url, [change]))).toBe(notListed);
+      expect(refusal(() => prepare("DELETE", `${listItems}/7`))).toBe(notListed);
+    });
+  });
 });

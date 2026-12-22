@@ -554,6 +554,18 @@ describe("page to allow an automation", () => {
     ]);
   });
 
+  it("shows a change of any SharePoint entry with the columns it sets", async () => {
+    const url = `${listItemsUrl}/*/fields`;
+    const call = microsoft("PATCH", url, [{ Status: "erledigt", Bemerkung: "${ .note }" }]);
+    show({ parts: [{ ...part, calls: [call] }] }, { [url]: "Aufgaben" });
+    inOrder(await open(), [
+      `Change entries in a SharePoint list\nSite\n"${spSiteId}"\nList\n"Aufgaben", ID "${spList}"\nEntry\nany entry in this list, chosen at each run\n`,
+      'Field "Status"\n"erledigt"\n',
+      'Field "Bemerkung"\nwritten by the automation at each run\n',
+      "Only the fields shown here change",
+    ]);
+  });
+
   it("says that a body is empty, alone and among alternatives", async () => {
     const empty = "No text or other content";
     showCalls(google("POST", chatUrl, [{}]));
