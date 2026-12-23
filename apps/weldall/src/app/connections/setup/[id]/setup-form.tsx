@@ -9,8 +9,6 @@ import { Link } from "@astryxdesign/core/Link";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Link2 } from "lucide-react";
-import { authClient } from "@/lib/auth-client";
-import { setupLoginPath } from "@/lib/login-return";
 import type { getAuthorizationAttempt } from "@/server/connectors/core/connections";
 import type { ScopeDescriptor } from "@/server/connectors/display";
 import { WeldallLogo } from "../../../_components/weldall-logo";
@@ -117,14 +115,6 @@ export function SetupForm({ id }: { id: string }) {
         cache: "no-store",
       });
       const value = await response.json();
-      if (response.status === 401) {
-        // Only without a session: one that may not log in would come straight back here.
-        const session = await authClient.getSession();
-        if (!session.error && !session.data) {
-          window.location.replace(setupLoginPath(id));
-          return new Promise<never>(() => {});
-        }
-      }
       if (!response.ok) throw new Error(value.error_description);
       return value as Awaited<ReturnType<typeof getAuthorizationAttempt>>;
     },

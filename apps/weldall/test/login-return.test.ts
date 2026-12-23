@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { setupLoginPath, signedInPath } from "../src/lib/login-return";
+import { signedInPath } from "../src/lib/login-return";
 import { safeReturnTo } from "../src/server/auth/login-service";
 
 const after = (search: string) => signedInPath(new URLSearchParams(search));
 
 describe("return after login", () => {
   it("leads from the login page back to the same connection setup", () => {
-    const login = setupLoginPath("cm4-a_1");
+    const login = "/login?setup=cm4-a_1";
     expect(safeReturnTo(login)).toBe(login);
     expect(after(login.split("?")[1]!)).toBe("/connections/setup/cm4-a_1");
   });
