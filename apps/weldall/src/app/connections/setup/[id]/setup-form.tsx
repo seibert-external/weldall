@@ -146,13 +146,13 @@ export function SetupForm({ id }: { id: string }) {
           <Link href="/login" isExternalLink>
             Sign in to Weldall
           </Link>{" "}
-          as the initiating CLI user, then reload this page.
+          as the person who started this connection, then reload this page.
         </Text>
       </VStack>
     );
   const attempt = query.data!;
   if (attempt.status !== "SETUP")
-    return <Text as="p">Authorization status: {attempt.status}. Return to the CLI.</Text>;
+    return <Text as="p">Authorization status: {attempt.status}. Return to where you started.</Text>;
   return (
     <>
       <ConnectionBrand providerType={attempt.connector.providerType} />
@@ -165,7 +165,7 @@ export function SetupForm({ id }: { id: string }) {
         <VStack gap={5} hAlign="stretch">
           <VStack gap={2} hAlign="stretch">
             <Text as="p" className="mt-4">
-              You are about to connect an account to {attempt.connector.name} in Weldall CLI.
+              You are about to connect an account to {attempt.connector.name} in Weldall.
             </Text>
           </VStack>
           {attempt.choices?.map((choice) => (

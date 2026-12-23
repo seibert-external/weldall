@@ -4,8 +4,20 @@ import Page from "../src/app/connections/setup/[id]/page";
 import { ScopeChoices, SetupForm } from "../src/app/connections/setup/[id]/setup-form";
 import type { ScopeDescriptor } from "../src/server/connectors/display";
 
-const mocks = vi.hoisted(() => ({ useQuery: vi.fn(), useMutation: vi.fn() }));
-vi.mock("@tanstack/react-query", () => mocks);
+const mocks = vi.hoisted(() => ({ useQuery: vi.fn(), useMutation: vi.fn(), getSession: vi.fn() }));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: mocks.useQuery,
+  useMutation: mocks.useMutation,
+}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
+}));
+vi.mock("../src/server/auth/auth", () => ({
+  auth: { api: { getSession: mocks.getSession } },
+}));
 
 const selectedScope = "mail:read";
 const scopeCatalog: ScopeDescriptor[] = [
@@ -50,6 +62,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.useQuery.mockReturnValue({ isPending: false, error: null, data: attempt });
   mocks.useMutation.mockReturnValue({ isPending: false, error: null, mutate: vi.fn() });
+  // Also a session that may not log in: the form then shows the server's refusal.
+  mocks.getSession.mockResolvedValue({ user: {} });
 });
 
 describe("connection setup presentation", () => {
@@ -65,9 +79,7 @@ describe("connection setup presentation", () => {
     expect(html.indexOf('alt="Weldall"')).toBeLessThan(html.indexOf("lucide-link-2"));
     expect(html.indexOf("lucide-link-2")).toBeLessThan(html.indexOf('alt="Google"'));
     expect(html.indexOf('alt="Weldall"')).toBeLessThan(html.indexOf("<form"));
-    expect(html).toContain(
-      "You are about to connect an account to Example service in Weldall CLI.",
-    );
+    expect(html).toContain("You are about to connect an account to Example service in Weldall.");
     expect(html).toContain("Continue");
     expect(html).toContain("Configure access");
     expect(html.indexOf("Configure access")).toBeLessThan(html.indexOf("Continue"));
@@ -173,6 +185,13 @@ describe("connection setup presentation", () => {
     expect(html).not.toContain("<form");
   });
 
+  it("goes to the login and back without a session", async () => {
+    mocks.getSession.mockResolvedValue(null);
+    await expect(Page({ params: Promise.resolve({ id: "attempt" }) })).rejects.toThrow(
+      "redirect /login?setup=attempt",
+    );
+  });
+
   it("keeps the sign-in recovery link in an unavailable setup", () => {
     mocks.useQuery.mockReturnValue({ isPending: false, error: new Error("Session required") });
     const html = renderToStaticMarkup(<SetupForm id="attempt" />);
@@ -181,14 +200,14 @@ describe("connection setup presentation", () => {
     expect(html).toContain('href="/login"');
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).toContain("as the initiating CLI user, then reload this page.");
+    expect(html).toContain("as the person who started this connection, then reload this page.");
     expect(html).not.toContain("<form");
   });
 
-  it("returns completed attempts to the CLI without showing scope controls", () => {
+  it("sends completed attempts back without showing scope controls", () => {
     mocks.useQuery.mockReturnValue({ data: { ...attempt, status: "SUCCEEDED" } });
     const html = renderToStaticMarkup(<SetupForm id="attempt" />);
-    expect(html).toContain("Authorization status: SUCCEEDED. Return to the CLI.");
+    expect(html).toContain("Authorization status: SUCCEEDED. Return to where you started.");
     expect(html).not.toContain("<form");
   });
 
