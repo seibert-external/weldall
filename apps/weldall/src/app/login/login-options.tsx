@@ -6,6 +6,7 @@ import { VStack } from "@astryxdesign/core/Stack";
 import { authClient } from "@/lib/auth-client";
 import { buttonForeground } from "@/server/auth/oidc-config";
 import { loginErrorMessage } from "@/lib/login-error-messages";
+import { signedInPath } from "@/lib/login-return";
 import { queueOperationSuccess } from "../_components/use-operation-toast";
 
 export function LoginOptions({
@@ -24,7 +25,7 @@ export function LoginOptions({
     }
     if (session.isPending || !session.data) return;
     if (!query.size) queueOperationSuccess("Logged in", "auth-login");
-    window.location.replace(query.size ? `/api/auth/oauth2/authorize?${query}` : "/");
+    window.location.replace(signedInPath(query));
   }, [session.data, session.isPending]);
   const signIn = async (providerId: string) => {
     if (pending) return;

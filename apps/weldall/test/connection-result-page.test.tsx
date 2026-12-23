@@ -14,7 +14,11 @@ describe("connection result page", () => {
   it.each([
     ["success", "Connection ready", "Your account is connected"],
     ["cancelled", "Authorization cancelled", "No connection was created"],
-    ["failed", "Authorization failed", "required cleanup"],
+    [
+      "failed",
+      "Authorization failed",
+      "Close this page and check where you started before trying again.",
+    ],
   ] as const)("renders the %s outcome", async (outcome, heading, message) => {
     const html = renderToStaticMarkup(
       await ConnectionResultPage({ params: Promise.resolve({ outcome }) }),
@@ -25,7 +29,8 @@ describe("connection result page", () => {
     expect(html).toContain(`<h1`);
     expect(html).toContain(heading);
     expect(html).toContain(message);
-    expect(html).toContain("You can close this tab after returning to the CLI.");
+    expect(html).toContain("where you started");
+    expect(html).not.toContain("CLI");
   });
 
   it("rejects unknown outcomes", async () => {
