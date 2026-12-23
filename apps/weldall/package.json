@@ -1,6 +1,6 @@
 {
   "name": "@weldall/weldall",
-  "version": "0.33.1",
+  "version": "0.34.0",
   "license": "BUSL-1.1",
   "private": true,
   "type": "module",
