@@ -14,7 +14,7 @@ describe("connection result page", () => {
   it.each([
     ["success", "Connection ready", "Your account is connected"],
     ["cancelled", "Authorization cancelled", "No connection was created"],
-    ["failed", "Authorization failed", "required cleanup"],
+    ["failed", "Authorization failed", "Close this page. The reason is shown where you started."],
   ] as const)("renders the %s outcome", async (outcome, heading, message) => {
     const html = renderToStaticMarkup(
       await ConnectionResultPage({ params: Promise.resolve({ outcome }) }),
