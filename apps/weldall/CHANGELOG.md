@@ -1,5 +1,11 @@
 # @weldall/weldall
 
+## 0.33.1
+
+### Patch Changes
+
+- 5e08e31: Connecting an account without a signed-in browser now leads to the login and back to the same setup page. The setup and result pages no longer tell people to return to the CLI, since apps open them too.
+
 ## 0.33.0
 
 ### Minor Changes
