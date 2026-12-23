@@ -181,6 +181,9 @@ export interface PreparedRequest {
 export interface PreparedResourceClient {
   resource: ResourceRegistryEntry;
   scopes: string[];
+  subject: string;
+  /** When the resource token expires, in milliseconds since the epoch. */
+  expiresAt: number;
   request(input: PreparedRequest): Promise<Response>;
 }
 
@@ -198,6 +201,8 @@ const resourceForTarget = (resources: ResourceRegistryEntry[], target: URL) => {
   const candidates = resolveResourceForTarget(resources, target);
   if (candidates.length === 0)
     throw new CliError(`No registered resource accepts ${target.toString()}`, {
+      // Without a resource there is nothing the scope could be granted for, as when it was removed.
+      code: "scope_not_granted",
       hint: "Use a URL documented by an available Weldall skill.",
     });
   if (candidates.length > 1)
@@ -218,13 +223,16 @@ const validateScopes = (resource: ResourceRegistryEntry, scopes: string[]) => {
           ? `The requested scope ${JSON.stringify(unsupportedScopes[0])} is not supported by ${resource.name}`
           : `The requested scopes ${unsupportedScopes.map((scope) => JSON.stringify(scope)).join(", ")} are not supported by ${resource.name}`,
       {
+        ...(requestedScopes.length ? { code: "scope_not_granted" as const } : {}),
         hint:
           `Supported scopes: ${resource.supportedScopes.join(", ") || "none"}. ` +
           `Granted scopes: ${resource.grantedScopes.join(", ") || "none"}.`,
       },
     );
   if (requestedScopes.some((scope) => !resource.grantedScopes.includes(scope)))
-    throw new CliError(`The requested scopes are not granted for ${resource.name}`);
+    throw new CliError(`The requested scopes are not granted for ${resource.name}`, {
+      code: "scope_not_granted",
+    });
   return requestedScopes;
 };
 
@@ -247,7 +255,9 @@ export async function prepareResourceClient(
     async (session) => {
       options.signal?.throwIfAborted();
       if (options.expectedSubject !== undefined && session.subject !== options.expectedSubject)
-        throw new CliError("The signed-in identity changed. Discover the resource again.");
+        throw new CliError("The signed-in identity changed. Discover the resource again.", {
+          code: "account_changed",
+        });
       const registryStartedAt = timingNow();
       const resource = resourceForTarget(await registry(config, session, options.signal), target);
       phaseTiming("registry", registryStartedAt);
@@ -287,6 +297,7 @@ export async function prepareResourceClient(
         }),
         "Weldall token exchange",
         CONFIG_REFRESH_HINT,
+        { invalid_grant: "signed_out", invalid_scope: "scope_not_granted" },
       );
       if (!isRecord(exchange)) throw new CliError("Weldall returned an invalid token exchange");
       const assertion = await validateIdJagResponse(
@@ -333,11 +344,14 @@ export async function prepareResourceClient(
       )
         throw new CliError("The resource server returned an invalid token response");
       const accessToken = downstream.access_token;
+      const expiresAt = Date.now() + downstream.expires_in * 1_000;
       phaseTiming("resource-token", resourceTokenStartedAt);
 
       return {
         resource,
         scopes: requestedScopes,
+        subject: session.subject,
+        expiresAt,
         request: async (input: PreparedRequest) => {
           const requestTarget = targetUrl(input.url);
           resourceForTarget([resource], requestTarget);

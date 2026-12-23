@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import lockfile from "proper-lockfile";
@@ -34,6 +34,13 @@ export async function withLock<T>(fn: () => Promise<T>, options: LockOptions = {
     await release();
   }
 }
+
+/**
+ * Differs once a command has taken a credential lock, as every sign-in and sign-out does: the lock
+ * is a folder made and removed in `~/.weldall`. Says so without asking the credential store.
+ */
+export const credentialLockMark = async (): Promise<number | undefined> =>
+  (await stat(join(homedir(), ".weldall")).catch(() => undefined))?.mtimeMs;
 
 export const withCredentialLock = <T>(issuer: string, fn: () => Promise<T>): Promise<T> =>
   withLock(fn, {

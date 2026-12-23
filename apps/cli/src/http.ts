@@ -1,5 +1,5 @@
 import { request } from "node:https";
-import { CliError } from "./errors.js";
+import { CliError, type SignInErrorCode } from "./errors.js";
 
 const timeoutError = () => new DOMException("The operation timed out", "TimeoutError");
 
@@ -206,7 +206,12 @@ const throwResponseError = async (
   {
     configurationHint,
     keepBody = false,
-  }: { configurationHint?: string | undefined; keepBody?: boolean } = {},
+    signInCodes = {},
+  }: {
+    configurationHint?: string | undefined;
+    keepBody?: boolean;
+    signInCodes?: Record<string, SignInErrorCode>;
+  } = {},
 ): Promise<never> => {
   const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
@@ -237,6 +242,7 @@ const throwResponseError = async (
     `${label} failed with HTTP ${response.status}${code ? ` (${code})` : ""}${detail && detail !== code ? `: ${detail.slice(0, MAX_ERROR_DETAIL_CHARS)}` : ""}`,
     {
       httpStatus: response.status,
+      ...(code && Object.hasOwn(signInCodes, code) ? { code: signInCodes[code]! } : {}),
       ...(configurationHint !== undefined && (response.status === 404 || response.status === 410)
         ? { hint: configurationHint }
         : {}),
@@ -257,8 +263,10 @@ export async function successfulResponse(
   response: Response,
   label: string,
   configurationHint?: string,
+  /** What an error code of this endpoint says about the sign-in, where it says anything. */
+  signInCodes: Record<string, SignInErrorCode> = {},
 ): Promise<unknown> {
-  if (!response.ok) return throwResponseError(response, label, { configurationHint });
+  if (!response.ok) return throwResponseError(response, label, { configurationHint, signInCodes });
   return responseValue(response);
 }
 

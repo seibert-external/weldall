@@ -45,6 +45,12 @@ const usable = (credentials: StoredCredentials, now: number): AccessSession | nu
     : null;
 };
 
+const notLoggedIn = (issuer: string) =>
+  new CliError(`You are not logged in to ${issuer}`, {
+    code: "signed_out",
+    hint: "Run `weldall login` first.",
+  });
+
 export class SessionManager {
   constructor(
     private readonly config: WeldallConfig,
@@ -54,6 +60,18 @@ export class SessionManager {
     private readonly refreshCredentials: RefreshCredentials = refresh,
     private readonly now: () => number = () => Math.floor(Date.now() / 1_000),
   ) {}
+
+  /** Throws when `subject` is no longer the one signed in on this machine. Asks no server. */
+  async assertSignedIn(subject: string): Promise<void> {
+    const read = () => this.store.get(this.config.issuer);
+    // As below, a miss counts only under the lock.
+    const credentials = (await read()) ?? (await this.lock(read));
+    if (!credentials) throw notLoggedIn(this.config.issuer);
+    // Missing for a moment while a refresh rotates the credentials.
+    const stored = credentials.version === 2 ? credentials.accessSession?.subject : undefined;
+    if (stored !== undefined && stored !== subject)
+      throw new CliError("Another account is signed in now", { code: "account_changed" });
+  }
 
   async getAccessSession(signal?: AbortSignal): Promise<AccessSession> {
     signal?.throwIfAborted();
@@ -75,10 +93,7 @@ export class SessionManager {
       signal?.throwIfAborted();
       const credentials = await this.store.get(this.config.issuer);
       signal?.throwIfAborted();
-      if (!credentials)
-        throw new CliError(`You are not logged in to ${this.config.issuer}`, {
-          hint: "Run `weldall login` first.",
-        });
+      if (!credentials) throw notLoggedIn(this.config.issuer);
       const followerSession = usable(credentials, this.now());
       if (followerSession) return followerSession;
 

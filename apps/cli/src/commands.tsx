@@ -446,7 +446,7 @@ export const scopesCommand = define({
   },
 });
 
-const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+export const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 const parseMethod = (value: string) => {
   const method = value.toUpperCase();

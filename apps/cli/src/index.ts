@@ -23,6 +23,7 @@ import { selectIssuer } from "./config.js";
 import { isIacMachineConfigured } from "./iac/client.js";
 import { iacCommandNames, iacSubCommands } from "./iac/commands.js";
 import { CliError, errorMessage } from "./errors.js";
+import { sessionCommand } from "./session-command.js";
 import { brandHeading, helpHeader, printError, terminalDocument } from "./output.js";
 import { appendixCache, type CliHeaderSnapshot } from "./storage/appendix.js";
 import { keychain, type StoredIdentity } from "./storage/keychain.js";
@@ -110,6 +111,7 @@ export async function runCli(argv = process.argv.slice(2)) {
         agents: agentsCommand,
         apps: appsCommand,
         request: requestCommand,
+        session: sessionCommand,
         config: configCommand,
         connections: connectionsCommand,
         mcp: mcpCommand,

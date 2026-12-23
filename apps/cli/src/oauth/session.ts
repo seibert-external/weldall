@@ -130,6 +130,7 @@ export async function tokenRequest(
     const description =
       typeof value.error_description === "string" ? value.error_description : undefined;
     throw new CliError(description ? `${error}: ${description}` : error, {
+      ...(error === "invalid_grant" ? { code: "signed_out" as const } : {}),
       ...(response.status === 404 || response.status === 410 ? { hint: CONFIG_REFRESH_HINT } : {}),
     });
   }

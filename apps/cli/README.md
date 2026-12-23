@@ -165,6 +165,20 @@ raw bytes. With `--output <path>`, the file is left untouched and a text body go
 Binary error bodies without `--output -` are not printed. The stderr error names the HTTP status and a
 bounded readable detail from the body.
 
+`weldall session --scope <scope> <base-url>` is for programs that send many requests: one process and
+one sign-in, with JSON lines on stdin and stdout. Repeat `--scope` for more than one. After
+`{"ready":true}` it takes `{"id":1,"method":"POST","path":"/items","json":{}}` and answers
+`{"id":1,"status":200,"body":{}}`. `path` is relative to the base URL; nothing outside it is requested.
+With `"stream":true` the answer is `{"id":1,"status":200}`, one `{"id":1,"line":"..."}` per line and
+`{"id":1,"end":true}`, while other requests go on. A response that breaks off ends with
+`{"id":1,"end":true,"error":"<code>"}` instead. `{"cancel":1}` stops a request; its code is
+`cancelled`. A request without an answer reports `{"id":1,"error":"<code>"}`.
+
+The token is renewed as needed. The command ends with status 1 and the last line
+`{"error":"signed_out"}`, `account_changed` or `scope_not_granted` when the person signs out or another
+account signs in on this machine (noticed within five seconds), or when a scope is withdrawn (noticed
+at the next renewal). Closing stdin cancels the requests still running and ends the command.
+
 Before token exchange, the CLI requires the exact origin and path segments to match one active Resource
 Registry prefix, then checks supported and granted scopes. It never follows redirects. Unregistered or
 ambiguous targets receive neither a token nor request data. Weldall then obtains the matching resource
