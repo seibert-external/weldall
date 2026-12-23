@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import type { JWK } from "jose";
 import { isSha256JwkThumbprint } from "./crypto.js";
 import { WeldallAuthError } from "./errors.js";
-import { hasVerifiedEmail } from "./identity.js";
+import { displayName, hasVerifiedEmail } from "./identity.js";
 import { signEs256, verifyEs256 } from "./jwt.js";
 import { parseScope } from "./scope.js";
 export async function issueAccessToken(input: {
   issuer: string;
   subject: string;
   email: string;
+  /** Display name of the person; left out of the token when it is not usable. */
+  name?: string | null;
   resource: string;
   clientId: string;
   scopes: string[];
@@ -26,12 +28,14 @@ export async function issueAccessToken(input: {
     !parseScope(scope)
   )
     throw new Error("invalid access-token issuance claims");
+  const name = displayName(input.name);
   return signEs256(
     {
       iss: input.issuer,
       sub: input.subject,
       email: input.email,
       email_verified: true,
+      ...(name ? { name } : {}),
       aud: input.resource,
       client_id: input.clientId,
       scope,

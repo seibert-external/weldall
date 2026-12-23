@@ -68,6 +68,8 @@ serve({ fetch: app.fetch, port: 8787 });
 
 A caller is either a user or a machine. Check `auth.identity.type` before reading caller-specific fields such as `email` or the machine's `clientId`.
 
+A user's `auth.identity.name` is the display name the person has at Weldall. Use it to show who did something, never to tell people apart: it is not unique and can change. It is missing when Weldall has no usable name or is older than the claim, so fall back to something else.
+
 Discovery happens on the first request that needs it. Call `await weldall.ready()` during startup if the service should fail early when Weldall cannot be reached.
 
 If the resource cannot connect to the Weldall issuer directly, set `discoveryProxyOrigin` to a trusted HTTPS reverse proxy:
