@@ -1,5 +1,16 @@
 # @weldall/weldall
 
+## 0.34.0
+
+### Minor Changes
+
+- 57bbb93: ID-JAGs carry the display name of the person in the optional `name` claim, next to the verified email address. Resources can show who an agent works for before that person has ever signed in to them in a browser. Resources with an older SDK ignore the claim.
+
+### Patch Changes
+
+- Updated dependencies [57bbb93]
+  - @weldall/sdk@0.22.0
+
 ## 0.33.1
 
 ### Patch Changes
