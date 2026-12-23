@@ -9,6 +9,8 @@ import { Link } from "@astryxdesign/core/Link";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Link2 } from "lucide-react";
+import { authClient } from "@/lib/auth-client";
+import { setupLoginPath } from "@/lib/login-return";
 import type { getAuthorizationAttempt } from "@/server/connectors/core/connections";
 import type { ScopeDescriptor } from "@/server/connectors/display";
 import { WeldallLogo } from "../../../_components/weldall-logo";
@@ -115,6 +117,14 @@ export function SetupForm({ id }: { id: string }) {
         cache: "no-store",
       });
       const value = await response.json();
+      if (response.status === 401) {
+        // Only without a session: one that may not log in would come straight back here.
+        const session = await authClient.getSession();
+        if (!session.error && !session.data) {
+          window.location.replace(setupLoginPath(id));
+          return new Promise<never>(() => {});
+        }
+      }
       if (!response.ok) throw new Error(value.error_description);
       return value as Awaited<ReturnType<typeof getAuthorizationAttempt>>;
     },
@@ -146,13 +156,13 @@ export function SetupForm({ id }: { id: string }) {
           <Link href="/login" isExternalLink>
             Sign in to Weldall
           </Link>{" "}
-          as the initiating CLI user, then reload this page.
+          as the person who started this connection, then reload this page.
         </Text>
       </VStack>
     );
   const attempt = query.data!;
   if (attempt.status !== "SETUP")
-    return <Text as="p">Authorization status: {attempt.status}. Return to the CLI.</Text>;
+    return <Text as="p">Authorization status: {attempt.status}. Return to where you started.</Text>;
   return (
     <>
       <ConnectionBrand providerType={attempt.connector.providerType} />
@@ -165,7 +175,7 @@ export function SetupForm({ id }: { id: string }) {
         <VStack gap={5} hAlign="stretch">
           <VStack gap={2} hAlign="stretch">
             <Text as="p" className="mt-4">
-              You are about to connect an account to {attempt.connector.name} in Weldall CLI.
+              You are about to connect an account to {attempt.connector.name} in Weldall.
             </Text>
           </VStack>
           {attempt.choices?.map((choice) => (

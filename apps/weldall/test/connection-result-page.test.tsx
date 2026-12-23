@@ -25,7 +25,8 @@ describe("connection result page", () => {
     expect(html).toContain(`<h1`);
     expect(html).toContain(heading);
     expect(html).toContain(message);
-    expect(html).toContain("You can close this tab after returning to the CLI.");
+    expect(html).toContain("where you started");
+    expect(html).not.toContain("CLI");
   });
 
   it("rejects unknown outcomes", async () => {

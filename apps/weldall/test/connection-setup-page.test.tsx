@@ -4,8 +4,12 @@ import Page from "../src/app/connections/setup/[id]/page";
 import { ScopeChoices, SetupForm } from "../src/app/connections/setup/[id]/setup-form";
 import type { ScopeDescriptor } from "../src/server/connectors/display";
 
-const mocks = vi.hoisted(() => ({ useQuery: vi.fn(), useMutation: vi.fn() }));
-vi.mock("@tanstack/react-query", () => mocks);
+const mocks = vi.hoisted(() => ({ useQuery: vi.fn(), useMutation: vi.fn(), getSession: vi.fn() }));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: mocks.useQuery,
+  useMutation: mocks.useMutation,
+}));
+vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: mocks.getSession } }));
 
 const selectedScope = "mail:read";
 const scopeCatalog: ScopeDescriptor[] = [
@@ -65,9 +69,7 @@ describe("connection setup presentation", () => {
     expect(html.indexOf('alt="Weldall"')).toBeLessThan(html.indexOf("lucide-link-2"));
     expect(html.indexOf("lucide-link-2")).toBeLessThan(html.indexOf('alt="Google"'));
     expect(html.indexOf('alt="Weldall"')).toBeLessThan(html.indexOf("<form"));
-    expect(html).toContain(
-      "You are about to connect an account to Example service in Weldall CLI.",
-    );
+    expect(html).toContain("You are about to connect an account to Example service in Weldall.");
     expect(html).toContain("Continue");
     expect(html).toContain("Configure access");
     expect(html.indexOf("Configure access")).toBeLessThan(html.indexOf("Continue"));
@@ -173,6 +175,40 @@ describe("connection setup presentation", () => {
     expect(html).not.toContain("<form");
   });
 
+  describe("when the server refuses the browser", () => {
+    const load = async (status: number, session: { data: unknown; error: unknown }) => {
+      const replace = vi.fn();
+      vi.stubGlobal("window", { location: { replace } });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(Response.json({ error_description: "Refused" }, { status })),
+      );
+      mocks.getSession.mockResolvedValue(session);
+      renderToStaticMarkup(<SetupForm id="attempt" />);
+      const run: Promise<unknown> = mocks.useQuery.mock.calls[0]![0].queryFn();
+      const outcome = await Promise.race([
+        run.catch((error: Error) => error.message),
+        new Promise((resolve) => setTimeout(() => resolve("waiting"), 20)),
+      ]);
+      return { outcome, target: replace.mock.calls[0]?.[0] };
+    };
+
+    it("goes to the login and back without a session", async () => {
+      expect(await load(401, { data: null, error: null })).toEqual({
+        outcome: "waiting",
+        target: "/login?setup=attempt",
+      });
+    });
+
+    it.each([
+      ["a session without login permission", 401, { data: { user: {} }, error: null }],
+      ["an unknown session", 401, { data: null, error: new Error("offline") }],
+      ["another person's session", 404, { data: { user: {} }, error: null }],
+    ])("stays with the error for %s", async (_name, status, session) => {
+      expect(await load(status, session)).toEqual({ outcome: "Refused", target: undefined });
+    });
+  });
+
   it("keeps the sign-in recovery link in an unavailable setup", () => {
     mocks.useQuery.mockReturnValue({ isPending: false, error: new Error("Session required") });
     const html = renderToStaticMarkup(<SetupForm id="attempt" />);
@@ -181,14 +217,14 @@ describe("connection setup presentation", () => {
     expect(html).toContain('href="/login"');
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).toContain("as the initiating CLI user, then reload this page.");
+    expect(html).toContain("as the person who started this connection, then reload this page.");
     expect(html).not.toContain("<form");
   });
 
-  it("returns completed attempts to the CLI without showing scope controls", () => {
+  it("sends completed attempts back without showing scope controls", () => {
     mocks.useQuery.mockReturnValue({ data: { ...attempt, status: "SUCCEEDED" } });
     const html = renderToStaticMarkup(<SetupForm id="attempt" />);
-    expect(html).toContain("Authorization status: SUCCEEDED. Return to the CLI.");
+    expect(html).toContain("Authorization status: SUCCEEDED. Return to where you started.");
     expect(html).not.toContain("<form");
   });
 

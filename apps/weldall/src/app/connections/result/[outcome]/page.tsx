@@ -12,19 +12,20 @@ export const metadata: Metadata = {
 const resultContent = {
   success: {
     title: "Connection ready",
-    message: "Your account is connected. Return to the CLI to see the granted permissions.",
+    message: "Your account is connected. You can close this page and continue where you started.",
     icon: "success",
     color: "success",
   },
   cancelled: {
     title: "Authorization cancelled",
-    message: "No connection was created. Return to the CLI when you are ready to try again.",
+    message: "No connection was created. You can close this page and try again where you started.",
     icon: "warning",
     color: "warning",
   },
   failed: {
     title: "Authorization failed",
-    message: "Return to the CLI to see why and any required cleanup before trying again.",
+    message:
+      "Close this page and check where you started for the reason and any required cleanup before trying again.",
     icon: "error",
     color: "error",
   },
@@ -41,7 +42,7 @@ export default async function ConnectionResultPage({
   return (
     <CompletionPanel
       title={content.title}
-      message={`${content.message} You can close this tab after returning to the CLI.`}
+      message={content.message}
       icon={content.icon}
       color={content.color}
     />
