@@ -21,6 +21,8 @@ export type IdJagClaims = JWTPayload & {
   sub: string;
   email: string;
   email_verified: true;
+  /** Display name of the person, only to be shown. Servers from before the claim leave it out. */
+  name?: string;
   aud: string;
   client_id: string;
   resource: string;
@@ -63,6 +65,11 @@ export type UserPrincipal = {
   subject: string;
   email: string;
   emailVerified: true;
+  /**
+   * Display name of the person at Weldall, only to be shown: it is not unique and
+   * can change. Missing when Weldall has none or is older than the claim.
+   */
+  name?: string;
 };
 export type MachinePrincipal = {
   type: "machine";

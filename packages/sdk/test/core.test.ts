@@ -761,6 +761,58 @@ describe("exchange and verification", () => {
     expect((await exchange(sdk(), Promise.resolve(jag))).response.status).toBe(400);
   });
 
+  const callerWithName = async (name: unknown) => {
+    const jag = await signEs256(
+      { ...decodeJwt(await assertion()), name },
+      { kid: "w1", privateJwk: weldallKey.privateJwk, typ: "oauth-id-jag+jwt" },
+    );
+    const instance = sdk();
+    const { response } = await exchange(instance, Promise.resolve(jag));
+    expect(response.status).toBe(200);
+    const { access_token: token } = (await response.json()) as { access_token: string };
+    const auth = await instance.verify(await protectedRequest(token), { scopes: ["read"] });
+    return { token: decodeJwt(token), identity: auth.identity };
+  };
+
+  it("hands the person's display name from the ID-JAG to the resource", async () => {
+    const { token, identity } = await callerWithName(" Zoe\u0308 O'Neil ");
+    expect(token.name).toBe("Zo\u00eb O'Neil");
+    expect(identity).toMatchObject({ type: "user", name: "Zo\u00eb O'Neil" });
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["empty", "  "],
+    ["not a string", { first: "Ada" }],
+    ["too long", "x".repeat(201)],
+    ["with a line break", "Ada\nBerg"],
+    ["with a direction override", "Ada\u202egreB"],
+  ])("accepts an ID-JAG whose name is %s, and hands on none", async (_case, name) => {
+    const { token, identity } = await callerWithName(name);
+    expect(token).not.toHaveProperty("name");
+    expect(identity).not.toHaveProperty("name");
+  });
+
+  it("issues tokens without a name that cannot be shown", async () => {
+    const issued = (name?: string | null) =>
+      issueSdkIdJag({
+        issuer: host,
+        subject: "user-1",
+        email: "user@example.com",
+        name,
+        audience: origin,
+        clientId,
+        resource,
+        scopes: ["read"],
+        jkt: deviceKey.jkt,
+        kid: "w1",
+        privateJwk: weldallKey.privateJwk,
+      });
+    expect(decodeJwt(await issued("Ada Berg")).name).toBe("Ada Berg");
+    for (const name of [undefined, null, "", "Ada\u0000"])
+      expect(decodeJwt(await issued(name))).not.toHaveProperty("name");
+  });
+
   it("atomically consumes ID-JAGs and enforces strict token forms", async () => {
     const instance = sdk();
     const jag = await assertion();

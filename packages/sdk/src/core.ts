@@ -5,7 +5,7 @@ import { isSha256JwkThumbprint } from "./crypto.js";
 import { WeldallDiscovery } from "./discovery.js";
 import { verifyStrictDpop } from "./dpop.js";
 import { WeldallAuthError, oauthErrorResponse } from "./errors.js";
-import { hasVerifiedEmail } from "./identity.js";
+import { displayName, hasVerifiedEmail } from "./identity.js";
 import { MACHINE_TOKEN_LIFETIME_SECONDS, MACHINE_TOKEN_TYP } from "./machine.js";
 import { parseScope } from "./scope.js";
 import { nativeMcpMetadataSchema } from "./mcp/native.js";
@@ -391,11 +391,13 @@ export function initWeldall(host: string, options: WeldallOptions) {
         message: "ID-JAG was already used",
       });
       const now = Math.floor(Date.now() / 1000);
+      const name = displayName(jag.name);
       const payload: JWTPayload = {
         iss: issuer,
         sub: jag.sub,
         email: jag.email,
         email_verified: true,
+        ...(name ? { name } : {}),
         aud: resource,
         client_id: clientId,
         scope: jag.scope,
@@ -573,6 +575,7 @@ export function initWeldall(host: string, options: WeldallOptions) {
         tokenId: payload.jti,
       };
     }
+    const name = displayName(payload.name);
     return {
       identityType: "user",
       identity: {
@@ -580,6 +583,7 @@ export function initWeldall(host: string, options: WeldallOptions) {
         subject: payload.sub,
         email: payload.email as string,
         emailVerified: true,
+        ...(name ? { name } : {}),
       },
       subject: payload.sub,
       email: payload.email as string,

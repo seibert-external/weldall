@@ -200,7 +200,11 @@ describe("Weldall token exchange", () => {
       publicJwk: issuerKey.publicJwk,
       allowedScopes: ["expenses:read"],
     });
-    expect(claims).toMatchObject({ sub: userId, cnf: { jkt: deviceKey.jkt } });
+    expect(claims).toMatchObject({
+      sub: userId,
+      name: "Token Exchange Test",
+      cnf: { jkt: deviceKey.jkt },
+    });
 
     const { db } = await import("@weldall/db");
     const auditEvent = await db.auditEvent.findFirstOrThrow({

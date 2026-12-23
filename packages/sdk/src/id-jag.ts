@@ -3,7 +3,7 @@ import type { JWK } from "jose";
 import { ID_JAG_DRAFT } from "./constants.js";
 import { isSha256JwkThumbprint } from "./crypto.js";
 import { WeldallAuthError } from "./errors.js";
-import { hasVerifiedEmail } from "./identity.js";
+import { displayName, hasVerifiedEmail } from "./identity.js";
 import { signEs256, verifyEs256 } from "./jwt.js";
 import { parseScope } from "./scope.js";
 import type { IdJagClaims } from "./types.js";
@@ -11,6 +11,8 @@ export async function issueIdJag(input: {
   issuer: string;
   subject: string;
   email: string;
+  /** Display name of the person; left out of the token when it is not usable. */
+  name?: string | null;
   audience: string;
   clientId: string;
   resource: string;
@@ -29,11 +31,13 @@ export async function issueIdJag(input: {
     !parseScope(scope)
   )
     throw new Error("invalid ID-JAG issuance claims");
+  const name = displayName(input.name);
   const claims: IdJagClaims = {
     iss: input.issuer,
     sub: input.subject,
     email: input.email,
     email_verified: true,
+    ...(name ? { name } : {}),
     aud: input.audience,
     client_id: input.clientId,
     resource: input.resource,
@@ -89,5 +93,7 @@ export async function verifyIdJag(
     throw new WeldallAuthError("invalid_grant", "invalid ID-JAG claims");
   if (scopes.some((scope) => !input.allowedScopes.includes(scope)))
     throw new WeldallAuthError("invalid_scope");
-  return p as IdJagClaims;
+  const { name, ...claims } = p;
+  const shown = displayName(name);
+  return { ...claims, ...(shown ? { name: shown } : {}) } as IdJagClaims;
 }

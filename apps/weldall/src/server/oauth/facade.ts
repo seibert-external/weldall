@@ -237,6 +237,7 @@ async function exchange(
     issuer: WELDALL_ISSUER,
     subject: user.id,
     email,
+    name: user.name,
     audience: policy.authorizationServer,
     clientId: policy.downstreamClientId,
     resource: policy.resourceIdentifier,
