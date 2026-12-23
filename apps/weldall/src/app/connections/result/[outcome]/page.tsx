@@ -24,7 +24,7 @@ const resultContent = {
   },
   failed: {
     title: "Authorization failed",
-    message: "Close this page. The reason is shown where you started.",
+    message: "Close this page and check where you started before trying again.",
     icon: "error",
     color: "error",
   },
