@@ -89,6 +89,19 @@ it("canonicalizes an Entra ID group provider identically to the server", async (
   );
 });
 
+it.each([true, false])("canonicalizes requireLoginPermission: %s like the server", async (on) => {
+  const value = { ...publicValues.loginProviders, requireLoginPermission: on };
+  await writeFile(
+    join(root, "weldall.yml"),
+    stringify({ ...base, loginProviders: { sso: value } }),
+  );
+  const loaded = await loadWorkspace(root);
+  const { sso } = (serverManifest(loaded.manifest, loaded.lock!) as any).loginProviders;
+  expect(sso).toEqual(loginProviderConfigSchema.parse(value));
+  // Off is left out, so manifests without the field keep their digest.
+  expect("requireLoginPermission" in sso).toBe(on);
+});
+
 it("distinguishes omitted capabilities from explicitly empty deletion sections", async () => {
   const old = await loadWorkspace(root);
   expect(serverManifest(old.manifest, old.lock!)).not.toHaveProperty("sharedConnections");

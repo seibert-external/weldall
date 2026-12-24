@@ -32,6 +32,7 @@ export const emptyForm = {
   tokenEndpointAuthMethod: "client_secret_basic",
   scopes: "openid profile email",
   domains: "",
+  requireLoginPermission: false,
   enabled: false,
   acknowledgeAuthority: false,
   acknowledgeLockout: false,
@@ -39,7 +40,7 @@ export const emptyForm = {
 export type FormValues = typeof emptyForm;
 export type TextFieldName = Exclude<
   keyof FormValues,
-  "enabled" | "acknowledgeAuthority" | "acknowledgeLockout"
+  "requireLoginPermission" | "enabled" | "acknowledgeAuthority" | "acknowledgeLockout"
 >;
 
 export function buildBody(draft: Draft, value: FormValues) {
@@ -61,6 +62,7 @@ export function buildBody(draft: Draft, value: FormValues) {
       tokenEndpointAuthMethod: value.tokenEndpointAuthMethod,
       scopes: parseScopes(value.scopes),
       allowedEmailDomains: parseDomains(value.domains),
+      requireLoginPermission: value.requireLoginPermission,
     },
   };
 }

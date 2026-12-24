@@ -28,6 +28,18 @@ vi.mock("@weldall/db", async (importOriginal) => ({
     },
   }),
 }));
+// Pages read the browser's cookies through Next, which has no request here.
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ cookie: cookieHeader() }) }));
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  redirect: (path: string) => {
+    throw new Error(`redirect ${path}`);
+  },
+}));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  after: () => undefined,
+}));
 const upstreamFetch = async (url: string) => {
   if (fixture.offline) throw new Error("fixture offline");
   if (url.endsWith("openid-configuration")) {
@@ -58,7 +70,7 @@ const upstreamFetch = async (url: string) => {
         .setProtectedHeader({ alg: "ES256", kid: "test" })
         .setIssuer(fixture.issuer)
         .setAudience("client")
-        .setSubject("alice")
+        .setSubject(String(fixture.claims.sub ?? "alice"))
         .setIssuedAt()
         .setExpirationTime("5m")
         .sign(fixture.privateKey),
@@ -1116,6 +1128,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       expect(await upgrade.loginProvider.findUniqueOrThrow({ where: { id: providerId } })).toEqual({
         ...login,
         environmentManaged: false,
+        requireLoginPermission: false,
       });
       expect(await upgrade.encryptedValue.findMany({ orderBy: { id: "asc" } })).toEqual(
         credentials,
@@ -2065,6 +2078,169 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
         environmentManaged: true,
       });
     });
+  });
+  describe("a login provider that requires weldall:login", () => {
+    const providerId = firstProviderId();
+    const bob = { sub: "bob", email: "bob@example.com" };
+    async function signIn(claims: Record<string, unknown>) {
+      const start = await (await request("/oidc/start", { providerId, returnTo: "/" })).json();
+      const url = new URL(start.url);
+      fixture.nonce = url.searchParams.get("nonce")!;
+      fixture.claims = claims;
+      const response = await request(
+        `/callback/${providerId}?state=${url.searchParams.get("state")}&code=test`,
+      );
+      return response.headers.get("location");
+    }
+    async function grantLogin(email: string) {
+      const scope = await fixture.prisma.scope.findUniqueOrThrow({
+        where: { key: LOGIN_SCOPE_KEY },
+      });
+      await fixture.prisma.emailScopeAssignment.create({
+        data: {
+          normalizedEmail: email,
+          createdBy: "test",
+          updatedBy: "test",
+          grants: { create: { scopeId: scope.id, createdBy: "test" } },
+        },
+      });
+    }
+    const revokeLogin = (email: string) =>
+      fixture.prisma.emailScopeGrant.deleteMany({
+        where: { assignment: { normalizedEmail: email }, scope: { key: LOGIN_SCOPE_KEY } },
+      });
+    /** What the browser's current cookies reach: "open", "/login" or a status per route. */
+    async function website() {
+      const page = async (load: Promise<{ default: (props: never) => Promise<unknown> }>) => {
+        try {
+          const props = {
+            params: Promise.resolve({ slug: "handbook" }),
+            searchParams: Promise.resolve({}),
+          };
+          await (await load).default(props as never);
+          return "open";
+        } catch (error) {
+          return (error as Error).message.replace("redirect ", "");
+        }
+      };
+      const get = (path: string) =>
+        new Request(`${origin}${path}`, { headers: { cookie: cookieHeader() } });
+      const primitives = await import("../src/app/api/directory/primitives/route");
+      const avatars = await import("../src/app/api/avatars/[userId]/route");
+      const { createContext } = await import("../src/server/trpc/context");
+      return {
+        skill: await page(import("../src/app/skill/[slug]/page")),
+        skills: await page(import("../src/app/skills/page")),
+        apps: await page(import("../src/app/apps/page")),
+        agents: await page(import("../src/app/agents/page")),
+        resources: await page(import("../src/app/resources/page")),
+        scopes: await page(import("../src/app/scopes/page")),
+        start: await page(import("../src/app/start/page")),
+        primitives: (await primitives.GET(get("/api/directory/primitives"))).status,
+        avatar: (
+          await avatars.GET(get("/api/avatars/none"), {
+            params: Promise.resolve({ userId: "none" }),
+          })
+        ).status,
+        trpc: Boolean((await createContext(get("/api/trpc"))).session),
+        session: Boolean(await (await request("/get-session")).json()),
+      };
+    }
+    const pages = (result: string) =>
+      Object.fromEntries(
+        ["skill", "skills", "apps", "agents", "resources", "scopes", "start"].map((name) => [
+          name,
+          result,
+        ]),
+      );
+    const open = { ...pages("open"), primitives: 200, avatar: 404, trpc: true, session: true };
+    const closed = {
+      ...pages("/login"),
+      primitives: 401,
+      avatar: 401,
+      trpc: false,
+      session: false,
+    };
+    const installed = (variables: Record<string, string>, run: () => Promise<void>) =>
+      freshInstallation(async () => {
+        await withInstallEnvironment({ ...installEnvironment, ...variables }, async () => {
+          expect(await completeInstallationFromEnvironment()).toBe("completed");
+        });
+        await fixture.prisma.skill.create({
+          data: {
+            slug: "handbook",
+            title: "Handbook",
+            content: "Internal",
+            createdBy: "test",
+            updatedBy: "test",
+          },
+        });
+        await run();
+      });
+
+    it("refuses people without it, admits people with it and closes their session when it is removed", async () => {
+      await installed({ WELDALL_INSTALL_OIDC_REQUIRE_LOGIN_PERMISSION: "true" }, async () => {
+        expect(await signIn(bob)).toContain("loginError=login_permission_required");
+        expect(await website()).toEqual(closed);
+        expect(await fixture.prisma.user.count({ where: { email: bob.email } })).toBe(0);
+        expect(
+          await fixture.prisma.auditEvent.findFirstOrThrow({
+            where: { eventType: "login.denied" },
+          }),
+        ).toMatchObject({
+          actorEmail: bob.email,
+          metadata: { errorCode: "login_permission_required" },
+        });
+
+        await grantLogin(bob.email);
+        expect(await signIn(bob)).toBe(`${origin}/`);
+        expect(await website()).toEqual(open);
+
+        await revokeLogin(bob.email);
+        expect(await website()).toEqual(closed);
+      });
+    }, 60_000);
+    it("never locks out the administrator; an environment-installed provider keeps the rule, others can change it", async () => {
+      await installed({ WELDALL_INSTALL_OIDC_REQUIRE_LOGIN_PERMISSION: "true" }, async () => {
+        await revokeLogin("alice@example.com");
+        expect(await signIn({})).toBe(`${origin}/`);
+        expect(await website()).toEqual(open);
+
+        const provider = await fixture.prisma.loginProvider.findUniqueOrThrow({
+          where: { id: providerId },
+        });
+        const { clientSecret: _, ...publicConfig } = config;
+        const save = async (requireLoginPermission: boolean) => {
+          const row = await fixture.prisma.loginProvider.findUniqueOrThrow({
+            where: { id: providerId },
+          });
+          const response = await request("/oidc/admin-save", {
+            providerId,
+            expectedVersion: row.version,
+            enabled: true,
+            acknowledgeAuthority: true,
+            config: {
+              ...publicConfig,
+              tokenEndpointAuthMethod: provider.tokenEndpointAuthMethod,
+              requireLoginPermission,
+            },
+          });
+          return response.json();
+        };
+        expect((await save(false)).error).toBe("environment_managed_provider");
+        await fixture.prisma.loginProvider.updateMany({ data: { environmentManaged: false } });
+        expect((await save(false)).provider.requireLoginPermission).toBe(false);
+        expect((await save(true)).provider.requireLoginPermission).toBe(true);
+      });
+    }, 60_000);
+    it("is off by default; turning it on also closes sessions that already exist", async () => {
+      await installed({}, async () => {
+        expect(await signIn(bob)).toBe(`${origin}/`);
+        expect(await website()).toEqual(open);
+        await fixture.prisma.loginProvider.updateMany({ data: { requireLoginPermission: true } });
+        expect(await website()).toEqual(closed);
+      });
+    }, 60_000);
   });
   it("environment installation runs once and ignores changed variables after completion", async () => {
     await freshInstallation(async () => {

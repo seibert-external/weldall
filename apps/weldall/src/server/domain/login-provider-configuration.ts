@@ -22,6 +22,7 @@ export function assertEnvironmentManagedUnchanged(
     discoveryUrl?: string | undefined;
     clientId: string;
     allowedEmailDomains: string[];
+    requireLoginPermission?: boolean | undefined;
   },
   clientSecret?: string,
 ) {
@@ -30,6 +31,7 @@ export function assertEnvironmentManagedUnchanged(
     (row.discoveryUrl !== (config.discoveryUrl ?? null) ||
       row.clientId !== config.clientId ||
       !isDeepStrictEqual(row.allowedEmailDomains, config.allowedEmailDomains) ||
+      row.requireLoginPermission !== Boolean(config.requireLoginPermission) ||
       clientSecret !== undefined)
   )
     throw new LoginError("environment_managed_provider");
@@ -111,6 +113,7 @@ export async function saveLoginProviderConfiguration(
   const data = {
     ...publicConfig,
     discoveryUrl: config.discoveryUrl ?? null,
+    requireLoginPermission: config.requireLoginPermission ?? false,
     encryptedClientSecret: prepared.encryptedClientSecret,
     validatedAt: prepared.validatedAt,
     updatedBy: actor.id,
