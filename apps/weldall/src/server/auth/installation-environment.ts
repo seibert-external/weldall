@@ -13,6 +13,7 @@ const variables = {
   clientId: "WELDALL_INSTALL_OIDC_CLIENT_ID",
   clientSecret: "WELDALL_INSTALL_OIDC_CLIENT_SECRET",
   allowedEmailDomains: "WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS",
+  requireLoginPermission: "WELDALL_INSTALL_OIDC_REQUIRE_LOGIN_PERMISSION",
 } as const;
 export const INSTALLATION_VARIABLES = Object.values(variables);
 
@@ -39,11 +40,16 @@ export function readInstallationEnvironment(
   const value = (name: string) => env[name]?.trim() ?? "";
   const adminEmail = emailSchema.safeParse(value(variables.adminEmail));
   const issuer = value(variables.issuer);
+  const requireLoginPermission = value(variables.requireLoginPermission);
   const fields = {
     issuer,
     clientId: value(variables.clientId),
     clientSecret: value(variables.clientSecret),
     allowedEmailDomains: parseDomains(value(variables.allowedEmailDomains)),
+    // Anything but true, false or empty stays a string and fails the schema: a typo must not open the site.
+    requireLoginPermission:
+      requireLoginPermission === "true" ||
+      (["", "false"].includes(requireLoginPermission) ? false : requireLoginPermission),
   };
   const config = providerConfigSchema.safeParse({
     ...fields,

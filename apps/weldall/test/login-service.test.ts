@@ -9,7 +9,7 @@ vi.mock("@weldall/db", () => ({
   db: {
     $queryRaw: mocks.claim,
     loginInstallation: { findUniqueOrThrow: mocks.installation },
-    loginProvider: { findUnique: mocks.provider },
+    loginProvider: { findUnique: mocks.provider, findMany: async () => [] },
   },
   ensureSystemScopes: vi.fn(),
   ADMIN_SCOPE_KEY: "weldall:administer",

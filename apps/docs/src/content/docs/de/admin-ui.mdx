@@ -125,6 +125,8 @@ Diese Seite listet alle Verbindungen: persönliche Verbindungen der Mitarbeitend
 
 Ein Login-Provider ist der OIDC-Identity-Provider, über den sich Mitarbeitende anmelden. **Add login provider** zeigt zuerst die Callback-URL, die du bei deinem Provider registrierst. [How to: Mit Microsoft Entra ID anmelden](../entra-id/) zeigt ein Beispiel Schritt für Schritt.
 
+Standardmäßig kann jede Person, die der Provider verifiziert, die Website öffnen und dort auch Skills mit Standard-Sichtbarkeit lesen, selbst ohne `weldall:login`. Mit **Only people with weldall:login** weist Weldall alle anderen bei der Anmeldung ab. Verliert jemand den Scope, endet auch die offene Sitzung auf der Website; bei Gruppenzuweisungen dauert das bis zu 30 Sekunden, nachdem das Verzeichnis die Änderung meldet. Ist das Verzeichnis nicht erreichbar, sind auch Personen abgemeldet, die den Scope nur über eine Gruppe haben. Administratoren kommen immer hinein.
+
 **Test login (new tab)** prüft die Werte, bevor du sie speicherst; erlaube dafür Pop-ups. Jedes Speichern eines aktivierten Providers verlangt deine Bestätigung, dass du ihm die Angabe von E-Mail-Identitäten anvertraust. Wer den letzten aktivierten Provider deaktiviert, muss das gesondert bestätigen, weil danach womöglich keine neue Anmeldung mehr gelingt. Der Issuer lässt sich nach dem Setzen nicht mehr ändern.
 
 ## Nur über IaC verfügbar

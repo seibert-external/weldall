@@ -44,6 +44,7 @@ export function loginProviderDto(
     tokenEndpointAuthMethod: row.tokenEndpointAuthMethod,
     scopes: row.scopes,
     allowedEmailDomains: row.allowedEmailDomains,
+    requireLoginPermission: row.requireLoginPermission,
     enabled: row.enabled,
     environmentManaged: row.environmentManaged,
     version: row.version,

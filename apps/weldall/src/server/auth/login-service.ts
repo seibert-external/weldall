@@ -7,6 +7,7 @@ import { WELDALL_ISSUER } from "../oauth/constants";
 import { emailSchema, LoginError, providerConfigSchema, type ProviderConfig } from "./oidc-config";
 import { digest, requireSetupToken, seal, unseal } from "./oidc-credentials";
 import type { VerifiedIdentity } from "./oidc-identity";
+import { mayUseWebsite } from "./login-policy";
 import { installationVariablesSet, readInstallationEnvironment } from "./installation-environment";
 import { authorizationUrl, discover, verifyCallback } from "./oidc-runtime";
 
@@ -57,6 +58,7 @@ export async function currentProvider(id: string) {
     tokenEndpointAuthMethod: row.tokenEndpointAuthMethod,
     scopes: row.scopes,
     allowedEmailDomains: row.allowedEmailDomains,
+    requireLoginPermission: row.requireLoginPermission,
   });
   return { row, config };
 }
@@ -466,5 +468,8 @@ export async function verifyAttempt(attempt: ConsumedAttempt, query: string) {
     if (identity.email !== attempt.payload.adminEmail)
       throw new LoginError("setup_email_mismatch", identity);
   }
+  // Before completion, so a refused person leaves no user or account behind.
+  if (attempt.mode === "login" && !(await mayUseWebsite(identity.email, identity.issuer)))
+    throw new LoginError("login_permission_required", identity);
   return identity;
 }

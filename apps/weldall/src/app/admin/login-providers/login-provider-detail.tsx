@@ -114,6 +114,7 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
       tokenEndpointAuthMethod: provider.tokenEndpointAuthMethod,
       scopes: provider.scopes.join(" "),
       domains: provider.allowedEmailDomains.join(", "),
+      requireLoginPermission: provider.requireLoginPermission,
       enabled: provider.enabled,
       acknowledgeAuthority: true,
       acknowledgeLockout: false,
@@ -321,8 +322,8 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
           )}
           {locked ? (
             <Text color="secondary">
-              Installed from the environment: issuer, discovery URL, client and allowed domains are
-              read-only.
+              Installed from the environment: issuer, discovery URL, client, allowed domains and the
+              login permission rule are read-only.
             </Text>
           ) : null}
         </div>
@@ -420,6 +421,23 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
                   "Comma-separated exact domains. Leave empty to trust all verified emails.",
                 isDisabled: locked,
               })}
+              <form.Field name="requireLoginPermission">
+                {(fieldApi) => (
+                  <Switch
+                    description="Everyone else is refused at sign-in, and open website sessions close when the scope is removed. Administrators always pass."
+                    isDisabled={locked}
+                    label="Only people with weldall:login"
+                    labelPosition="start"
+                    labelSpacing="spread"
+                    onChange={(value) => {
+                      invalidate();
+                      fieldApi.handleChange(value);
+                    }}
+                    value={fieldApi.state.value}
+                    width="100%"
+                  />
+                )}
+              </form.Field>
               <form.Field name="enabled">
                 {(fieldApi) => (
                   <Switch

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createAuthEndpoint, getSessionFromCtx } from "better-auth/api";
+import { createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { requireAdminUser } from "../admin/service";
 import { auditLogin } from "../audit/login";
 import { errorForLog, logger } from "../observability/logger";
@@ -16,6 +16,7 @@ import { WELDALL_ISSUER } from "../oauth/constants";
 import { LoginError, providerConfigSchema, emailSchema } from "./oidc-config";
 import { randomValue, setupConfigurationIssues } from "./oidc-credentials";
 import type { VerifiedIdentity } from "./oidc-identity";
+import { mayUseWebsite } from "./login-policy";
 import { testResultUrl } from "./login-test-result-url";
 import {
   callbackUrl,
@@ -66,6 +67,18 @@ export function trustedLoginMutation(request: Request): boolean {
 export function oidcLoginPlugin(): BetterAuthPlugin {
   return {
     id: "weldall-oidc",
+    hooks: {
+      after: [
+        {
+          // Every page and route reads its session here, so losing the permission closes them all.
+          matcher: (ctx) => ctx.path === "/get-session",
+          handler: createAuthMiddleware(async (ctx) => {
+            const session = ctx.context.returned as { user?: { email: string } } | null;
+            if (session?.user && !(await mayUseWebsite(session.user.email))) return ctx.json(null);
+          }),
+        },
+      ],
+    },
     endpoints: {
       oidcAdminList: createAuthEndpoint(
         "/oidc/admin-providers",
