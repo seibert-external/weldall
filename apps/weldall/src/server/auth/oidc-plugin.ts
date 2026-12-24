@@ -302,6 +302,9 @@ export function oidcLoginPlugin(): BetterAuthPlugin {
               if (attempt.mode === "provider-test") await assertTestAdmin();
               return ctx.redirect(testResultUrl(attempt.mode, attempt.payload.testId!, true));
             }
+            // Before completion, so a refused person leaves no user or account behind.
+            if (attempt.mode === "login" && !(await mayUseWebsite(identity.email, identity.issuer)))
+              throw new LoginError("login_permission_required");
             result = await completeVerifiedAttempt(attempt, identity);
           } catch (error) {
             const code = error instanceof LoginError ? error.code : "login_unavailable";

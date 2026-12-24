@@ -424,7 +424,7 @@ export function LoginProviderDetail({ providerId }: { providerId: string | null 
               <form.Field name="requireLoginPermission">
                 {(fieldApi) => (
                   <Switch
-                    description="Everyone else is refused at sign-in, and open website sessions close when the scope is removed. Administrators always pass."
+                    description="Everyone else is refused at sign-in, and open website sessions close when the scope is removed. Administrators do not need it."
                     isDisabled={locked}
                     label="Only people with weldall:login"
                     labelPosition="start"

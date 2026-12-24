@@ -125,7 +125,7 @@ This page lists every connection: personal connections that employees created, a
 
 A login provider is the OIDC identity provider employees sign in with. **Add login provider** shows the callback URL to register with your provider first. [How to: Sign in with Microsoft Entra ID](../entra-id/) walks through one example.
 
-By default, everyone the provider verifies can open the website, including skills with default visibility, even without `weldall:login`. Turn on **Only people with weldall:login** to refuse everyone else at sign-in. If someone loses the scope, their open website session closes too; for group assignments this takes up to 30 seconds after the directory reports the change. While the directory is unreachable, people who have the scope only through a group are signed out as well. Administrators always pass.
+By default, everyone the provider verifies can open the website, including skills with default visibility, even without `weldall:login`. Turn on **Only people with weldall:login** to refuse everyone else at sign-in. If someone loses the scope, their open website session closes too; for group assignments this takes up to 30 seconds after the directory reports the change. While the directory is unreachable, people who have the scope only through a group are signed out as well. Administrators do not need `weldall:login`.
 
 **Test login (new tab)** checks the values before you save them; allow pop-ups for it. Every save of an enabled provider requires you to confirm that you trust it to assert email identities. Disabling the last enabled provider requires an extra confirmation, because new sign-ins may become impossible. The issuer cannot change once set.
 
