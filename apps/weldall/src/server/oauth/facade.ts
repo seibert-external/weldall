@@ -151,6 +151,53 @@ async function validateBoundProof(
   });
 }
 
+/** Ends the device session behind a refresh token that was used twice. */
+async function rejectReuse(binding: OAuthDeviceRefreshBinding): Promise<never> {
+  await db.oAuthDeviceRefreshBinding.updateMany({
+    where: { familyId: binding.familyId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+  throw new WeldallAuthError(
+    "invalid_grant",
+    "refresh token reuse detected",
+    400,
+    [],
+    "replay_detected",
+  );
+}
+
+/**
+ * Better Auth answers a second use of a refresh token by deleting every refresh token the user holds
+ * for the client, on all devices. Claiming the binding first lets one request per token through.
+ */
+async function claimRotation(binding: OAuthDeviceRefreshBinding): Promise<void> {
+  const claimed = await db.oAuthDeviceRefreshBinding.updateMany({
+    where: { id: binding.id, rotatedAt: null, revokedAt: null },
+    data: { rotatedAt: new Date() },
+  });
+  if (claimed.count !== 1) await rejectReuse(binding);
+}
+
+/** Lets the client retry a failed refresh, unless the provider already rotated the token. */
+async function releaseRotation(binding: OAuthDeviceRefreshBinding): Promise<void> {
+  try {
+    const unrotated = await db.oauthRefreshToken.findFirst({
+      where: { token: binding.tokenHash, revoked: null, rotatedAt: null },
+      select: { id: true },
+    });
+    if (unrotated)
+      await db.oAuthDeviceRefreshBinding.updateMany({
+        where: { id: binding.id, replacementHash: null },
+        data: { rotatedAt: null },
+      });
+  } catch (error) {
+    logger.error(
+      { event: "oauth.refresh.release_failed", error: errorForLog(error) },
+      "Refresh token release failed",
+    );
+  }
+}
+
 async function exchange(
   request: Request,
   form: FormData,
@@ -198,17 +245,7 @@ async function exchange(
     audit.actorId = binding.userId;
     audit.actorType = "user";
     await validateBoundProof(request, binding);
-    await db.oAuthDeviceRefreshBinding.updateMany({
-      where: { familyId: binding.familyId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    throw new WeldallAuthError(
-      "invalid_grant",
-      "refresh token reuse detected",
-      400,
-      [],
-      "replay_detected",
-    );
+    await rejectReuse(binding);
   }
   if (
     !binding ||
@@ -400,6 +437,7 @@ export function tokenFacade(request: Request) {
 export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: AuditWriter) {
   let exchangeAudit: ExchangeAuditContext | undefined;
   let machineAudit: ReturnType<typeof machineAuditContext> | undefined;
+  let claimed: OAuthDeviceRefreshBinding | undefined;
   try {
     const { form, body } = await oauthForm(request);
     const grantTypeValue = form.get("grant_type");
@@ -430,20 +468,11 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
       previous = await findBinding(requiredString(form, "refresh_token"));
       if (!previous || previous.revokedAt || previous.expiresAt <= new Date())
         throw new WeldallAuthError("invalid_grant");
-      if (previous.rotatedAt) {
-        await db.oAuthDeviceRefreshBinding.updateMany({
-          where: { familyId: previous.familyId, revokedAt: null },
-          data: { revokedAt: new Date() },
-        });
-        throw new WeldallAuthError(
-          "invalid_grant",
-          "refresh token reuse detected",
-          400,
-          [],
-          "replay_detected",
-        );
-      }
+      // Only the device that owns the token may end its session, so check the proof first.
       verifiedJkt = (await validateBoundProof(request, previous)).jkt;
+      if (previous.rotatedAt) await rejectReuse(previous);
+      await claimRotation(previous);
+      claimed = previous;
     }
 
     const response = await callProvider(WELDALL_TOKEN_ENDPOINT, request, body);
@@ -457,6 +486,7 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
           where: { familyId: previous.familyId, revokedAt: null },
           data: { revokedAt: new Date() },
         });
+      else await releaseRotation(previous);
       return response;
     }
     if (!response.ok) return response;
@@ -547,6 +577,7 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
     }
     return response;
   } catch (error) {
+    if (claimed) await releaseRotation(claimed);
     if (exchangeAudit) await auditExchangeFailure(exchangeAudit, error, auditWriter);
     if (machineAudit) await auditMachineFailure(machineAudit, error, auditWriter);
     return loggedOauthErrorResponse(error);
