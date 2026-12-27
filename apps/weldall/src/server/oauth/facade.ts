@@ -400,6 +400,10 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
     if (grantType === "client_credentials" || grantType === WORKLOAD_FEDERATION_GRANT) {
       return await issueMachineToken(request, form, machineAudit!, auditWriter, replay);
     }
+    // Better Auth trims grant_type, so only the exact values may reach it: the token binding
+    // below depends on recognizing the same grant.
+    if (grantType !== "authorization_code" && grantType !== "refresh_token")
+      throw new WeldallAuthError("unsupported_grant_type");
 
     let previous: OAuthDeviceRefreshBinding | null = null;
     let verifiedJkt: string | undefined;
@@ -438,8 +442,7 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
         });
       return response;
     }
-    if (!response.ok || (grantType !== "authorization_code" && grantType !== "refresh_token"))
-      return response;
+    if (!response.ok) return response;
 
     const data = (await response.clone().json()) as {
       access_token?: string;
