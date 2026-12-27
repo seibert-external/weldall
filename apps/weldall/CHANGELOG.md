@@ -1,5 +1,13 @@
 # @weldall/weldall
 
+## 0.34.1
+
+### Patch Changes
+
+- ba204af: The token and revocation endpoints stop reading a form as soon as it exceeds 64 KB, also when the request declares no length.
+- fe42cf6: Refreshing a CLI session is more robust: a rotated refresh token ends the session only when the request proves possession of the device key, and two simultaneous refreshes no longer sign the user out on other devices.
+- b64ed63: The token endpoint accepts a `grant_type` only in its exact spelling. Values with surrounding whitespace now get `unsupported_grant_type`.
+
 ## 0.34.0
 
 ### Minor Changes
