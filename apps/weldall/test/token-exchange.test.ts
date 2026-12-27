@@ -1317,6 +1317,96 @@ describe("Weldall token exchange", () => {
     expect(authHandler).not.toHaveBeenCalled();
   });
 
+  describe.each([
+    ["token", WELDALL_TOKEN_ENDPOINT],
+    ["revocation", WELDALL_REVOCATION_ENDPOINT],
+  ])("form size at the %s endpoint", (name, endpoint) => {
+    const send = async (request: Request) => {
+      const { tokenFacade, revocationFacade } = await import("../src/server/oauth/facade.js");
+      return name === "token" ? tokenFacade(request) : revocationFacade(request);
+    };
+
+    it("stops reading a form without a declared length at the limit", async () => {
+      let sent = 0;
+      let cancelled = false;
+      const chunk = new TextEncoder().encode("a".repeat(16_000));
+      const response = await send(
+        new Request(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new ReadableStream<Uint8Array>({
+            pull(controller) {
+              // Ends eventually, so reading everything fails the assertions instead of hanging.
+              if (sent >= 3_200_000) return controller.close();
+              sent += chunk.byteLength;
+              controller.enqueue(chunk);
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          duplex: "half",
+        } as RequestInit),
+      );
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "invalid_request",
+        error_description: "form is too large",
+      });
+      expect(cancelled).toBe(true);
+      expect(sent).toBeLessThan(200_000);
+    });
+
+    it("rejects a form whose declared length is over the limit", async () => {
+      const response = await send(
+        new Request(endpoint, {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            "content-length": "64001",
+          },
+          body: "token=x",
+        }),
+      );
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error_description: "form is too large",
+      });
+    });
+  });
+
+  it("forwards the complete form to the provider when it arrives in chunks", async () => {
+    let forwarded: Request | undefined;
+    authHandler.mockImplementationOnce((async (request: Request) => {
+      forwarded = request;
+      return Response.json({ error: "invalid_grant" }, { status: 400 });
+    }) as never);
+    const form = new URLSearchParams({
+      grant_type: "authorization_code",
+      code: "c\u00f6de",
+      client_id: WELDALL_CLIENT_ID,
+    }).toString();
+    const { tokenFacade } = await import("../src/server/oauth/facade.js");
+    await tokenFacade(
+      new Request("http://internal:3000/api/auth/oauth2/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", dpop: "proof" },
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const byte of new TextEncoder().encode(form))
+              controller.enqueue(Uint8Array.of(byte));
+            controller.close();
+          },
+        }),
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(forwarded?.url).toBe(WELDALL_TOKEN_ENDPOINT);
+    expect(forwarded?.method).toBe("POST");
+    expect(forwarded?.headers.get("dpop")).toBe("proof");
+    await expect(forwarded?.text()).resolves.toBe(form);
+  });
+
   it("rejects duplicate revocation hints", async () => {
     const { revocationFacade } = await import("../src/server/oauth/facade.js");
     const body = new URLSearchParams({
