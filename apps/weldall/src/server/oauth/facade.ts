@@ -23,6 +23,8 @@ import type { AuditEventType, AuditReasonCode } from "../../lib/audit";
 import { auditLogin } from "../audit/login";
 import { auditRequestIdentifiers, prismaAuditWriter, type AuditWriter } from "../audit/service";
 import { auth } from "../auth/auth";
+import { readBoundedBody } from "../connectors/core/transport";
+import { ConnectorError } from "../connectors/errors";
 import { errorForLog, logger } from "../observability/logger";
 import { hasLoginScopeForUserId } from "../auth/login-policy";
 import { exchangePolicyRequiringSystemScopeFor } from "../policy/resources";
@@ -47,6 +49,7 @@ const confirmationJkt = (value: unknown): string | undefined => {
   return typeof jkt === "string" && jkt.length > 0 ? jkt : undefined;
 };
 const replay = postgresReplayStore;
+const MAX_FORM_BYTES = 64_000;
 interface ExchangeAuditContext {
   requestId: string;
   correlationId?: string;
@@ -89,7 +92,12 @@ function requiredString(form: FormData, name: string): string {
   return value;
 }
 
-async function oauthForm(request: Request): Promise<FormData> {
+interface OAuthForm {
+  form: FormData;
+  body: Uint8Array;
+}
+
+async function oauthForm(request: Request): Promise<OAuthForm> {
   if (request.method !== "POST") {
     throw new WeldallAuthError("invalid_request", "OAuth endpoint requires POST");
   }
@@ -98,21 +106,32 @@ async function oauthForm(request: Request): Promise<FormData> {
     throw new WeldallAuthError("invalid_request", "form content type required");
   }
   try {
-    const declaredLength = Number(request.headers.get("content-length"));
-    if (Number.isFinite(declaredLength) && declaredLength > 64_000)
-      throw new WeldallAuthError("invalid_request", "form is too large");
-    const raw = await request.clone().text();
-    if (new TextEncoder().encode(raw).byteLength > 64_000)
-      throw new WeldallAuthError("invalid_request", "form is too large");
-    const parameters = new URLSearchParams(raw);
+    // Read the request itself, not a clone: canceling one half of a cloned body waits for the other.
+    const body = await readBoundedBody({ response: request, maximum: MAX_FORM_BYTES });
     const form = new FormData();
-    for (const [name, value] of parameters) form.append(name, value);
-    return form;
+    for (const [name, value] of new URLSearchParams(new TextDecoder().decode(body)))
+      form.append(name, value);
+    return { form, body };
   } catch (error) {
-    if (error instanceof WeldallAuthError) throw error;
+    if (error instanceof ConnectorError && error.code === "too_large")
+      throw new WeldallAuthError("invalid_request", "form is too large");
     throw new WeldallAuthError("invalid_request", "invalid form body");
   }
 }
+
+/**
+ * Hands an already read form to Better Auth, which validates DPoP against request.url. Canonicalize
+ * the URL because Next.js may expose Caddy's internal upstream URL instead of the public endpoint.
+ */
+const callProvider = (url: string, request: Request, body: Uint8Array) =>
+  auth.handler(
+    new Request(url, {
+      method: "POST",
+      headers: request.headers,
+      body: Buffer.from(body),
+      signal: request.signal,
+    }),
+  );
 
 const findBinding = (token: string) =>
   db.oAuthDeviceRefreshBinding.findUnique({ where: { tokenHash: hash(token) } });
@@ -382,7 +401,7 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
   let exchangeAudit: ExchangeAuditContext | undefined;
   let machineAudit: ReturnType<typeof machineAuditContext> | undefined;
   try {
-    const form = await oauthForm(request);
+    const { form, body } = await oauthForm(request);
     const grantTypeValue = form.get("grant_type");
     if (grantTypeValue === TOKEN_EXCHANGE_GRANT) {
       exchangeAudit = createExchangeAuditContext(request, form);
@@ -427,9 +446,7 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
       verifiedJkt = (await validateBoundProof(request, previous)).jkt;
     }
 
-    // Better Auth validates DPoP against request.url. Canonicalize the URL because
-    // Next.js may expose Caddy's internal upstream URL instead of the public endpoint.
-    const response = await auth.handler(new Request(WELDALL_TOKEN_ENDPOINT, request));
+    const response = await callProvider(WELDALL_TOKEN_ENDPOINT, request, body);
     if (grantType === "refresh_token" && previous && !response.ok) {
       const providerError = (await response
         .clone()
@@ -538,7 +555,7 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
 
 export async function revocationFacade(request: Request) {
   try {
-    const form = await oauthForm(request);
+    const { form, body } = await oauthForm(request);
     rejectDuplicateParameters(form);
     const binding = await findBinding(requiredString(form, "token"));
     if (!binding || binding.revokedAt)
@@ -547,7 +564,7 @@ export async function revocationFacade(request: Request) {
         headers: { "cache-control": "no-store", pragma: "no-cache" },
       });
     await validateBoundProof(request, binding, WELDALL_REVOCATION_ENDPOINT);
-    const response = await auth.handler(new Request(WELDALL_REVOCATION_ENDPOINT, request));
+    const response = await callProvider(WELDALL_REVOCATION_ENDPOINT, request, body);
     if (response.ok)
       await db.oAuthDeviceRefreshBinding.updateMany({
         where: { familyId: binding.familyId },
