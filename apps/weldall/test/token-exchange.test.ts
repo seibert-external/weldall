@@ -1135,6 +1135,37 @@ describe("Weldall token exchange", () => {
     await expect(response.json()).resolves.toMatchObject({ error: "invalid_request" });
   });
 
+  it.each([
+    "authorization_code ",
+    " authorization_code",
+    "refresh_token ",
+    " refresh_token",
+    "\trefresh_token",
+    "refresh_token\n",
+    "\u00a0refresh_token",
+    "\ufeffrefresh_token",
+    "REFRESH_TOKEN",
+    "password",
+    "",
+  ])("answers unsupported_grant_type for %j without calling the provider", async (grantType) => {
+    authHandler.mockClear();
+    const { tokenFacade } = await import("../src/server/oauth/facade.js");
+    const response = await tokenFacade(
+      new Request(WELDALL_TOKEN_ENDPOINT, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: grantType,
+          refresh_token: refreshToken,
+          client_id: WELDALL_CLIENT_ID,
+        }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ error: "unsupported_grant_type" });
+    expect(authHandler).not.toHaveBeenCalled();
+  });
+
   it("rejects duplicate revocation hints", async () => {
     const { revocationFacade } = await import("../src/server/oauth/facade.js");
     const body = new URLSearchParams({
