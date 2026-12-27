@@ -4,6 +4,7 @@ import { db, ensureSystemScopes, LOGIN_SCOPE_KEY } from "@weldall/db";
 import { denyCliConsentWithoutLoginScope } from "../src/server/auth/consent.js";
 import {
   hasLoginScopeForEmail,
+  mayUseWebsite,
   requireLoginScopeForOAuthGrant,
 } from "../src/server/auth/login-policy.js";
 import { WELDALL_CLIENT_ID, WELDALL_ISSUER } from "../src/server/oauth/constants.js";
@@ -245,6 +246,49 @@ describe("weldall:login policy", () => {
       ).resolves.toBeNull();
     } finally {
       groupMembership = true;
+    }
+  });
+
+  it("closes the website after group membership removal when a login provider requires the scope", async () => {
+    const issuer = `https://${runId}.example.com`;
+    expect(await mayUseWebsite(deniedEmail, issuer)).toBe(true);
+    const provider = await db.loginProvider.create({
+      data: {
+        id: randomUUID(),
+        name: "Required",
+        buttonLabel: "Continue",
+        buttonColor: "#ffffff",
+        issuer,
+        clientId: "client",
+        tokenEndpointAuthMethod: "client_secret_basic",
+        scopes: ["openid", "email"],
+        requireLoginPermission: true,
+        createdBy: "login-policy-test",
+        updatedBy: "login-policy-test",
+      },
+    });
+    await db.account.create({
+      data: {
+        id: randomUUID(),
+        issuer,
+        providerAccountId: "group-user",
+        providerId: provider.id,
+        userId: groupUserId,
+      },
+    });
+    try {
+      expireCachedMemberships();
+      expect(await mayUseWebsite(groupEmail)).toBe(true);
+      // Neither linked to this issuer nor signing in through it.
+      expect(await mayUseWebsite(deniedEmail)).toBe(true);
+      expect(await mayUseWebsite(deniedEmail, issuer)).toBe(false);
+      groupMembership = false;
+      expireCachedMemberships();
+      expect(await mayUseWebsite(groupEmail)).toBe(false);
+    } finally {
+      groupMembership = true;
+      expireCachedMemberships();
+      await db.loginProvider.delete({ where: { id: provider.id } });
     }
   });
 

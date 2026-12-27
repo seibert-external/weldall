@@ -6,10 +6,16 @@ import { scopeKeySchema } from "../policy/scope-key";
 export const SECRET_PRIMITIVES_FEATURE = "iac-ui-secrets-v1";
 export const secretSections = ["sharedConnections", "groupProviders", "loginProviders"] as const;
 export const publicLoginConfigSchema = providerConfigSchema.omit({ clientSecret: true });
-export const loginProviderConfigSchema = publicLoginConfigSchema.extend({
-  id: z.uuid(),
-  enabled: z.boolean(),
-});
+export const loginProviderConfigSchema = publicLoginConfigSchema
+  .extend({
+    id: z.uuid(),
+    enabled: z.boolean(),
+  })
+  // Only when on: a default would change the manifest digest that older CLIs compute themselves.
+  .transform(({ requireLoginPermission, ...config }) => ({
+    ...config,
+    ...(requireLoginPermission ? { requireLoginPermission: true as const } : {}),
+  }));
 const groupProviderIdentity = {
   key: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,119}$/),
   name: z.string().trim().min(1).max(200),
@@ -110,6 +116,7 @@ export function publicLoginProvider(row: {
   tokenEndpointAuthMethod: string;
   scopes: string[];
   allowedEmailDomains: string[];
+  requireLoginPermission: boolean;
   enabled: boolean;
 }) {
   const {
@@ -124,6 +131,7 @@ export function publicLoginProvider(row: {
     tokenEndpointAuthMethod,
     scopes,
     allowedEmailDomains,
+    requireLoginPermission,
     enabled,
   } = row;
   return loginProviderConfigSchema.parse({
@@ -138,6 +146,7 @@ export function publicLoginProvider(row: {
     tokenEndpointAuthMethod,
     scopes,
     allowedEmailDomains,
+    requireLoginPermission,
     enabled,
   });
 }
@@ -164,8 +173,8 @@ export function publicSharedConnection(row: {
 }
 
 export function sameLoginAuthority(
-  a: z.output<typeof publicLoginConfigSchema>,
-  b: z.output<typeof publicLoginConfigSchema>,
+  a: z.output<typeof loginProviderConfigSchema>,
+  b: z.output<typeof loginProviderConfigSchema>,
 ) {
   return (
     a.issuer === b.issuer &&
@@ -173,6 +182,7 @@ export function sameLoginAuthority(
     a.clientId === b.clientId &&
     a.tokenEndpointAuthMethod === b.tokenEndpointAuthMethod &&
     JSON.stringify(a.scopes) === JSON.stringify(b.scopes) &&
-    JSON.stringify(a.allowedEmailDomains) === JSON.stringify(b.allowedEmailDomains)
+    JSON.stringify(a.allowedEmailDomains) === JSON.stringify(b.allowedEmailDomains) &&
+    a.requireLoginPermission === b.requireLoginPermission
   );
 }

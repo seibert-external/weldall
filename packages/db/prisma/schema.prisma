@@ -802,8 +802,10 @@ model LoginProvider {
   tokenEndpointAuthMethod String
   scopes                  String[]
   allowedEmailDomains     String[] @default([])
+  /// Only people with weldall:login (or administrators) may sign in and keep a browser session.
+  requireLoginPermission  Boolean  @default(false)
   enabled                 Boolean  @default(false)
-  /// Installed from WELDALL_INSTALL_*; issuer, discovery, client and domains stay as installed.
+  /// Installed from WELDALL_INSTALL_*; issuer, discovery, client, domains and login permission stay as installed.
   environmentManaged      Boolean  @default(false)
   version                 Int      @default(1)
   validatedAt             DateTime?

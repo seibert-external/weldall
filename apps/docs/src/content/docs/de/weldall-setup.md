@@ -55,13 +55,14 @@ Der Installer im Browser braucht beide: ohne sie bleibt er geschlossen.
 
 Optional, um ohne das Formular im Browser zu installieren ([Details](../installer/#ohne-browser-installieren)):
 
-| Variable                                     | Zweck                                                   |
-| -------------------------------------------- | ------------------------------------------------------- |
-| `WELDALL_INSTALL_ADMIN_EMAIL`                | E-Mail des ersten Administrators.                       |
-| `WELDALL_INSTALL_OIDC_ISSUER`                | Exakter HTTPS-Issuer des Identity Providers.            |
-| `WELDALL_INSTALL_OIDC_CLIENT_ID`             | Client-ID des OIDC-Clients.                             |
-| `WELDALL_INSTALL_OIDC_CLIENT_SECRET`         | Client Secret des OIDC-Clients.                         |
-| `WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS` | Optional. Exakte E-Mail-Domains, durch Kommas getrennt. |
+| Variable                                        | Zweck                                                                                 |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `WELDALL_INSTALL_ADMIN_EMAIL`                   | E-Mail des ersten Administrators.                                                     |
+| `WELDALL_INSTALL_OIDC_ISSUER`                   | Exakter HTTPS-Issuer des Identity Providers.                                          |
+| `WELDALL_INSTALL_OIDC_CLIENT_ID`                | Client-ID des OIDC-Clients.                                                           |
+| `WELDALL_INSTALL_OIDC_CLIENT_SECRET`            | Client Secret des OIDC-Clients.                                                       |
+| `WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS`    | Optional. Exakte E-Mail-Domains, durch Kommas getrennt.                               |
+| `WELDALL_INSTALL_OIDC_REQUIRE_LOGIN_PERMISSION` | Optional. `true` lässt nur Personen mit `weldall:login` herein. Standard ist `false`. |
 
 Setze alle vier Pflichtvariablen oder keine. Sie wirken nur auf einer noch nicht installierten Instanz.
 

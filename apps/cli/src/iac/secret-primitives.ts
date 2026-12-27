@@ -56,39 +56,46 @@ export const secretPrimitiveSchemas = {
       enabled: z.boolean(),
     }),
   ]),
-  loginProviders: z.strictObject({
-    id: z.uuid(),
-    name: z.string().trim().min(1).max(100),
-    buttonLabel: z.string().trim().min(1).max(80),
-    buttonColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-    sortOrder: z.number().int().min(-10000).max(10000).default(0),
-    issuer: httpsUrl.refine((value) => !new URL(value).search),
-    discoveryUrl: httpsUrl.optional(),
-    clientId: z.string().trim().min(1).max(512),
-    tokenEndpointAuthMethod: z.enum(["client_secret_basic", "client_secret_post"]),
-    scopes: z
-      .array(z.string().regex(/^[\x21\x23-\x5b\x5d-\x7e]{1,100}$/))
-      .min(2)
-      .max(20)
-      .default(["openid", "profile", "email"])
-      .refine(
-        (scopes) =>
-          scopes.includes("openid") &&
-          scopes.includes("email") &&
-          !scopes.includes("offline_access") &&
-          new Set(scopes).size === scopes.length,
-      ),
-    allowedEmailDomains: z
-      .array(
-        z
-          .string()
-          .trim()
-          .toLowerCase()
-          .max(253)
-          .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/),
-      )
-      .max(100)
-      .default([]),
-    enabled: z.boolean(),
-  }),
+  loginProviders: z
+    .strictObject({
+      id: z.uuid(),
+      name: z.string().trim().min(1).max(100),
+      buttonLabel: z.string().trim().min(1).max(80),
+      buttonColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+      sortOrder: z.number().int().min(-10000).max(10000).default(0),
+      issuer: httpsUrl.refine((value) => !new URL(value).search),
+      discoveryUrl: httpsUrl.optional(),
+      clientId: z.string().trim().min(1).max(512),
+      tokenEndpointAuthMethod: z.enum(["client_secret_basic", "client_secret_post"]),
+      scopes: z
+        .array(z.string().regex(/^[\x21\x23-\x5b\x5d-\x7e]{1,100}$/))
+        .min(2)
+        .max(20)
+        .default(["openid", "profile", "email"])
+        .refine(
+          (scopes) =>
+            scopes.includes("openid") &&
+            scopes.includes("email") &&
+            !scopes.includes("offline_access") &&
+            new Set(scopes).size === scopes.length,
+        ),
+      allowedEmailDomains: z
+        .array(
+          z
+            .string()
+            .trim()
+            .toLowerCase()
+            .max(253)
+            .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/),
+        )
+        .max(100)
+        .default([]),
+      requireLoginPermission: z.boolean().optional(),
+      enabled: z.boolean(),
+    })
+    // Only when on, as in the server's canonical form.
+    .transform(({ requireLoginPermission, ...config }) => ({
+      ...config,
+      ...(requireLoginPermission ? { requireLoginPermission: true as const } : {}),
+    })),
 };

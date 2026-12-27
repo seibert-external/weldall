@@ -69,6 +69,8 @@ export const providerConfigSchema = z
     tokenEndpointAuthMethod: z.enum(["client_secret_basic", "client_secret_post"]),
     scopes: oidcScopesSchema,
     allowedEmailDomains: z.array(domainSchema).max(100).default([]),
+    /** Only people with `weldall:login` may sign in; see `mayUseWebsite`. */
+    requireLoginPermission: z.boolean().default(false),
   })
   .strict();
 export type ProviderConfig = z.infer<typeof providerConfigSchema>;

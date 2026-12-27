@@ -46,8 +46,22 @@ describe("readInstallationEnvironment", () => {
         tokenEndpointAuthMethod: "client_secret_basic",
         scopes: ["openid", "profile", "email"],
         allowedEmailDomains: ["example.com", "example.org"],
+        requireLoginPermission: false,
       },
     });
+  });
+  it.each([
+    ["true", true],
+    ["false", false],
+    [" ", false],
+  ])("reads the login permission rule from %j", (value, expected) => {
+    const environment = { ...complete, WELDALL_INSTALL_OIDC_REQUIRE_LOGIN_PERMISSION: value };
+    expect(readInstallationEnvironment(environment)?.config.requireLoginPermission).toBe(expected);
+  });
+  it.each(["1", "yes", "TRUE"])("rejects %j as login permission rule", (value) => {
+    expect(
+      failure({ ...complete, WELDALL_INSTALL_OIDC_REQUIRE_LOGIN_PERMISSION: value }).variables,
+    ).toEqual(["WELDALL_INSTALL_OIDC_REQUIRE_LOGIN_PERMISSION"]);
   });
   it("names every missing or invalid variable and never its value", () => {
     const error = failure({

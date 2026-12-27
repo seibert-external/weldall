@@ -55,13 +55,14 @@ The browser installer needs both: without them it stays closed.
 
 Optional, to install without the browser form ([details](../installer/#install-without-a-browser)):
 
-| Variable                                     | Purpose                                        |
-| -------------------------------------------- | ---------------------------------------------- |
-| `WELDALL_INSTALL_ADMIN_EMAIL`                | Email of the first administrator.              |
-| `WELDALL_INSTALL_OIDC_ISSUER`                | Exact HTTPS issuer of the identity provider.   |
-| `WELDALL_INSTALL_OIDC_CLIENT_ID`             | Client ID of the OIDC client.                  |
-| `WELDALL_INSTALL_OIDC_CLIENT_SECRET`         | Client secret of the OIDC client.              |
-| `WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS` | Optional. Comma-separated exact email domains. |
+| Variable                                        | Purpose                                                                       |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| `WELDALL_INSTALL_ADMIN_EMAIL`                   | Email of the first administrator.                                             |
+| `WELDALL_INSTALL_OIDC_ISSUER`                   | Exact HTTPS issuer of the identity provider.                                  |
+| `WELDALL_INSTALL_OIDC_CLIENT_ID`                | Client ID of the OIDC client.                                                 |
+| `WELDALL_INSTALL_OIDC_CLIENT_SECRET`            | Client secret of the OIDC client.                                             |
+| `WELDALL_INSTALL_OIDC_ALLOWED_EMAIL_DOMAINS`    | Optional. Comma-separated exact email domains.                                |
+| `WELDALL_INSTALL_OIDC_REQUIRE_LOGIN_PERMISSION` | Optional. `true` admits only people with `weldall:login`. Default is `false`. |
 
 Set all four required variables or none. They act only on an instance that is not installed yet.
 

@@ -24,6 +24,7 @@ const values: FormValues = {
   tokenEndpointAuthMethod: "client_secret_post",
   scopes: "openid  profile  email",
   domains: "example.com, weldall.example.com",
+  requireLoginPermission: true,
   enabled: true,
   acknowledgeAuthority: true,
   acknowledgeLockout: false,
@@ -49,6 +50,7 @@ describe("login provider form wire contract", () => {
         tokenEndpointAuthMethod: "client_secret_post",
         scopes: ["openid", "profile", "email"],
         allowedEmailDomains: ["example.com", "weldall.example.com"],
+        requireLoginPermission: true,
       },
     });
   });

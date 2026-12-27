@@ -57,6 +57,7 @@ export async function currentProvider(id: string) {
     tokenEndpointAuthMethod: row.tokenEndpointAuthMethod,
     scopes: row.scopes,
     allowedEmailDomains: row.allowedEmailDomains,
+    requireLoginPermission: row.requireLoginPermission,
   });
   return { row, config };
 }
