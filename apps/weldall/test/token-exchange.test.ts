@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ID_JAG_TOKEN_TYPE,
   REFRESH_TOKEN_TYPE,
@@ -1102,6 +1102,157 @@ describe("Weldall token exchange", () => {
     await expect(response.json()).resolves.toMatchObject({ error: "invalid_grant" });
     const binding = await db.oAuthDeviceRefreshBinding.findFirstOrThrow({ where: { userId } });
     expect(binding.revokedAt).toBeInstanceOf(Date);
+  });
+
+  describe("refreshing a device session", () => {
+    const familyId = `refresh-${randomUUID()}`;
+    const hash = (token: string) => createHash("sha256").update(token, "ascii").digest("base64url");
+
+    const refreshWith = async (token: string, key: DpopKeyPair | null = deviceKey) => {
+      const { tokenFacade } = await import("../src/server/oauth/facade.js");
+      return tokenFacade(
+        new Request(WELDALL_TOKEN_ENDPOINT, {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            ...(key
+              ? {
+                  dpop: await createDpopProof({
+                    ...key,
+                    method: "POST",
+                    url: WELDALL_TOKEN_ENDPOINT,
+                  }),
+                }
+              : {}),
+          },
+          body: new URLSearchParams({
+            grant_type: "refresh_token",
+            refresh_token: token,
+            client_id: WELDALL_CLIENT_ID,
+          }),
+        }),
+      );
+    };
+    const createSession = async (binding: { rotatedAt?: Date } = {}) => {
+      const { db } = await import("@weldall/db");
+      const token = `refresh-${randomUUID()}`;
+      const expiresAt = new Date(Date.now() + 60_000);
+      await db.oauthRefreshToken.create({
+        data: {
+          id: `provider-${randomUUID()}`,
+          token: hash(token),
+          clientId: WELDALL_CLIENT_ID,
+          userId,
+          confirmation: JSON.stringify({ jkt: deviceKey.jkt }),
+          expiresAt,
+          scopes: ["openid", "offline_access", "weldall:scopes"],
+        },
+      });
+      await db.oAuthDeviceRefreshBinding.create({
+        data: {
+          tokenHash: hash(token),
+          familyId,
+          clientId: WELDALL_CLIENT_ID,
+          userId,
+          dpopJkt: deviceKey.jkt,
+          expiresAt,
+          ...binding,
+        },
+      });
+      return token;
+    };
+    const bindingOf = async (token: string) => {
+      const { db } = await import("@weldall/db");
+      return db.oAuthDeviceRefreshBinding.findUniqueOrThrow({ where: { tokenHash: hash(token) } });
+    };
+    const providerTokens = async () => {
+      const now = Math.floor(Date.now() / 1_000);
+      const { signWeldallJwt } = await import("../src/server/oauth/jwt.js");
+      return Response.json({
+        access_token: await signWeldallJwt({
+          iss: WELDALL_ISSUER,
+          sub: userId,
+          aud: WELDALL_RESOURCE,
+          client_id: WELDALL_CLIENT_ID,
+          scope: "openid offline_access weldall:scopes",
+          cnf: { jkt: deviceKey.jkt },
+          iat: now,
+          exp: now + 300,
+        }),
+        refresh_token: `refresh-${randomUUID()}`,
+        token_type: "DPoP",
+      });
+    };
+
+    beforeEach(() => {
+      authHandler.mockClear();
+    });
+    afterEach(async () => {
+      const { db } = await import("@weldall/db");
+      const bindings = await db.oAuthDeviceRefreshBinding.findMany({ where: { familyId } });
+      await db.oauthRefreshToken.deleteMany({
+        where: { token: { in: bindings.map(({ tokenHash }) => tokenHash) } },
+      });
+      await db.oAuthDeviceRefreshBinding.deleteMany({ where: { familyId } });
+    });
+
+    it.each(["no proof", "a proof from another key"])(
+      "keeps the session when a rotated token arrives with %s",
+      async (kind) => {
+        const rotated = await createSession({ rotatedAt: new Date() });
+        const current = await createSession();
+        const response = await refreshWith(
+          rotated,
+          kind === "no proof" ? null : await generateEs256KeyPair(),
+        );
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({ error: "invalid_dpop_proof" });
+        expect((await bindingOf(current)).revokedAt).toBeNull();
+      },
+    );
+
+    it("passes only one of two simultaneous refreshes to the provider", async () => {
+      const current = await createSession();
+      let release = () => {};
+      const secondAnswered = new Promise<void>((resolve) => (release = resolve));
+      authHandler.mockImplementation((async () => {
+        await secondAnswered;
+        return providerTokens();
+      }) as never);
+      try {
+        const first = refreshWith(current);
+        await vi.waitFor(() => expect(authHandler).toHaveBeenCalledTimes(1));
+        // Without the claim, the second request would wait in the provider as well.
+        const second = await Promise.race([
+          refreshWith(current),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000)),
+        ]);
+        release();
+        await first;
+        expect(second?.status).toBe(400);
+        await expect(second?.json()).resolves.toMatchObject({ error: "invalid_grant" });
+        expect(authHandler).toHaveBeenCalledTimes(1);
+      } finally {
+        release();
+        authHandler.mockReset();
+      }
+    });
+
+    it.each(["answers with an error", "throws"])(
+      "lets the client retry when the provider %s before rotating",
+      async (kind) => {
+        const current = await createSession();
+        if (kind === "throws") authHandler.mockRejectedValueOnce(new Error("provider down"));
+        else
+          authHandler.mockResolvedValueOnce(
+            Response.json({ error: "server_error" }, { status: 500 }) as never,
+          );
+        expect((await refreshWith(current)).status).toBe(500);
+        authHandler.mockResolvedValueOnce((await providerTokens()) as never);
+        expect((await refreshWith(current)).status).toBe(200);
+        expect((await bindingOf(current)).replacementHash).not.toBeNull();
+      },
+    );
   });
 
   it("makes revocation of unknown or already revoked tokens idempotent", async () => {
