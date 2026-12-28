@@ -94,6 +94,17 @@ describe("managed provider boundaries", () => {
       "https://www.googleapis.com/auth/adwords",
     ]);
   });
+  it("accepts a connection with every offered scope", () => {
+    const all = scopeCatalog.map(({ id }) => id);
+    const config = {
+      ...providerConfig,
+      allowedScopes: all.filter((id) => !requiredScopes.includes(id)),
+    };
+    expect(googleProvider.validateSetupInput({ config, value: { scopes: all } })).toEqual({
+      scopes: canonicalizeScopes(all),
+    });
+    expect(parseGoogleGrant({ scopes: all }).scopes).toEqual(canonicalizeScopes(all));
+  });
   it("canonicalizes exact sets without scope aliases or implication mappings", async () => {
     expect(
       googleProvider.validateSetupInput({
@@ -254,9 +265,12 @@ describe("managed provider boundaries", () => {
       "https://bigquery.googleapis.com",
       "https://sheets.googleapis.com",
       "https://docs.googleapis.com",
+      "https://slides.googleapis.com",
+      "https://forms.googleapis.com",
       "https://chat.googleapis.com",
       "https://googleads.googleapis.com",
       "https://tasks.googleapis.com",
+      "https://people.googleapis.com",
     ]) {
       const requestedUrl = parseCanonicalHttps(
         `${origin}/future/v99/accounts/someone@example.com/arbitrary?newKey=yes&newKey=no&q=hello%20world`,

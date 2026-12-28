@@ -9,9 +9,12 @@ const allowedOrigins = new Set([
   "https://bigquery.googleapis.com",
   "https://sheets.googleapis.com",
   "https://docs.googleapis.com",
+  "https://slides.googleapis.com",
+  "https://forms.googleapis.com",
   "https://chat.googleapis.com",
   "https://googleads.googleapis.com",
   "https://tasks.googleapis.com",
+  "https://people.googleapis.com",
 ]);
 /**
  * Authorizes only reviewed Google origins, without interpreting API paths or query parameters.
