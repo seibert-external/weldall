@@ -265,7 +265,6 @@ describe("managed provider boundaries", () => {
       "https://bigquery.googleapis.com",
       "https://sheets.googleapis.com",
       "https://docs.googleapis.com",
-      "https://slides.googleapis.com",
       "https://forms.googleapis.com",
       "https://chat.googleapis.com",
       "https://googleads.googleapis.com",
@@ -292,6 +291,23 @@ describe("managed provider boundaries", () => {
       expect(new Headers(init.headers).get("x-goog-api-key")).toBeNull();
       expect(new Headers(init.headers).get("x-new-api-header")).toBe("yes");
     }
+  });
+  it("opens Slides only to a connection with the Slides permission", () => {
+    const resolve = (...ids: string[]) => {
+      const scopes = canonicalizeScopes([
+        ...requiredScopes,
+        ...ids.map((id) => `https://www.googleapis.com/auth/${id}`),
+      ]);
+      const allowedScopes = scopes.filter((id) => !requiredScopes.includes(id));
+      return googleProvider.resolveUpstreamUrl({
+        config: { ...providerConfig, allowedScopes, defaultScopes: [] },
+        selection: { scopes },
+        grant: parseGoogleGrant({ scopes }),
+        requestedUrl: parseCanonicalHttps("https://slides.googleapis.com/v1/presentations/deck"),
+      });
+    };
+    expect(() => resolve("drive.readonly", "spreadsheets")).toThrow("Read and edit presentations");
+    expect(resolve("presentations").origin).toBe("https://slides.googleapis.com");
   });
   it("forwards the Google Ads developer token and manager account headers", () => {
     const requestedUrl = parseCanonicalHttps(

@@ -188,7 +188,7 @@ export const googleProvider = {
     });
     if (JSON.stringify(requested) !== JSON.stringify(parseGoogleGrant(grant).scopes))
       throw new ConnectorError("grant_mismatch", "Provider grant differs from the request.");
-    return resolveGoogleUpstreamUrl({ requestedUrl });
+    return resolveGoogleUpstreamUrl({ requestedUrl, scopes: requested });
   },
   leases: leaseRules(googleLeaseWrites, googleLeaseReads),
   /** Only the adapter adds provider authorization; caller billing and identity overrides are removed. */

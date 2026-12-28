@@ -23,11 +23,23 @@ const allowedOrigins = new Set([
  */
 export function resolveGoogleUpstreamUrl({
   requestedUrl,
+  scopes,
 }: {
   requestedUrl: URL;
+  scopes: readonly string[];
 }): ProviderUpstreamUrl {
   const url = parseCanonicalHttps(requestedUrl.href);
   if (!allowedOrigins.has(url.origin))
     throw new ConnectorError("invalid_target", "Provider origin is not supported.");
+  // Google documents Slides writes as open to drive.readonly and spreadsheets too, so a connection
+  // without the Slides permission stays out.
+  if (
+    url.origin === "https://slides.googleapis.com" &&
+    !scopes.includes("https://www.googleapis.com/auth/presentations")
+  )
+    throw new ConnectorError(
+      "invalid_target",
+      'Google Slides needs the permission "Read and edit presentations" on this connection.',
+    );
   return url as ProviderUpstreamUrl;
 }
