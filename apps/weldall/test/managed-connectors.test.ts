@@ -94,6 +94,17 @@ describe("managed provider boundaries", () => {
       "https://www.googleapis.com/auth/adwords",
     ]);
   });
+  it("accepts a connection with every offered scope", () => {
+    const all = scopeCatalog.map(({ id }) => id);
+    const config = {
+      ...providerConfig,
+      allowedScopes: all.filter((id) => !requiredScopes.includes(id)),
+    };
+    expect(googleProvider.validateSetupInput({ config, value: { scopes: all } })).toEqual({
+      scopes: canonicalizeScopes(all),
+    });
+    expect(parseGoogleGrant({ scopes: all }).scopes).toEqual(canonicalizeScopes(all));
+  });
   it("canonicalizes exact sets without scope aliases or implication mappings", async () => {
     expect(
       googleProvider.validateSetupInput({
@@ -254,9 +265,11 @@ describe("managed provider boundaries", () => {
       "https://bigquery.googleapis.com",
       "https://sheets.googleapis.com",
       "https://docs.googleapis.com",
+      "https://forms.googleapis.com",
       "https://chat.googleapis.com",
       "https://googleads.googleapis.com",
       "https://tasks.googleapis.com",
+      "https://people.googleapis.com",
     ]) {
       const requestedUrl = parseCanonicalHttps(
         `${origin}/future/v99/accounts/someone@example.com/arbitrary?newKey=yes&newKey=no&q=hello%20world`,
@@ -278,6 +291,23 @@ describe("managed provider boundaries", () => {
       expect(new Headers(init.headers).get("x-goog-api-key")).toBeNull();
       expect(new Headers(init.headers).get("x-new-api-header")).toBe("yes");
     }
+  });
+  it("opens Slides only to a connection with the Slides permission", () => {
+    const resolve = (...ids: string[]) => {
+      const scopes = canonicalizeScopes([
+        ...requiredScopes,
+        ...ids.map((id) => `https://www.googleapis.com/auth/${id}`),
+      ]);
+      const allowedScopes = scopes.filter((id) => !requiredScopes.includes(id));
+      return googleProvider.resolveUpstreamUrl({
+        config: { ...providerConfig, allowedScopes, defaultScopes: [] },
+        selection: { scopes },
+        grant: parseGoogleGrant({ scopes }),
+        requestedUrl: parseCanonicalHttps("https://slides.googleapis.com/v1/presentations/deck"),
+      });
+    };
+    expect(() => resolve("drive.readonly", "spreadsheets")).toThrow("Read and edit presentations");
+    expect(resolve("presentations").origin).toBe("https://slides.googleapis.com");
   });
   it("forwards the Google Ads developer token and manager account headers", () => {
     const requestedUrl = parseCanonicalHttps(

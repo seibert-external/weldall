@@ -283,7 +283,7 @@ Weldall first checks the queries of all read calls; a refusal there answers `400
 - `403` `upstream_denied`: the address is outside the Atlassian connection's site, products or API paths.
 - `403` `lease_call_denied`: the lease rules refuse the call.
 
-For Google, the check against the connection covers the origin and whether the connection's permissions still match the connector, not whether they cover the call. A call they do not cover passes when the lease is requested and is answered at run time by Google's own `403`, which carries no `x-weldall-error`.
+For Google, the check against the connection covers the origin and whether the connection's permissions still match the connector, not whether they cover the call. A call they do not cover passes when the lease is requested and is answered at run time by Google's own `403`, which carries no `x-weldall-error`. Google Slides is the exception: without the `presentations` permission, the request already gets `invalid_target`.
 
 For Microsoft 365, since each call is checked against the connection first, a call the connection could never make answers with the code the proxy would give at run time instead of `lease_call_denied`: a `DELETE`, `permanentDelete`, moving mail, sharing a calendar, forwarding without `Mail.Send` or `Calendars.ReadWrite`, and any write on a read-only connector answer `invalid_method`; an address outside Graph v1.0, a subscription or a batch answers `invalid_target`.
 

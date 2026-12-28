@@ -21,8 +21,10 @@ describe("Google connector IaC scope parity", () => {
         (branch: { required: string[] }) =>
           branch.required.length === 3 && branch.required.includes("defaultScopes"),
       );
-    for (const property of ["allowedScopes", "defaultScopes"])
+    for (const property of ["allowedScopes", "defaultScopes"]) {
       expect(provider.properties[property].items.enum).toEqual(offeredScopes);
+      expect(provider.properties[property].maxItems).toBeGreaterThanOrEqual(offeredScopes.length);
+    }
   });
 
   it.each([

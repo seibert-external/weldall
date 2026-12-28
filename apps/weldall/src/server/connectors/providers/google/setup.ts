@@ -114,6 +114,28 @@ export const scopeCatalog: ScopeDescriptor[] = [
     required: false,
   },
   {
+    id: `${google}presentations`,
+    label: "Read and edit presentations",
+    description: "Read, create and change all Google Slides presentations you can access.",
+    group: "Slides",
+    required: false,
+  },
+  {
+    id: `${google}forms.body`,
+    label: "Read and edit forms",
+    description:
+      "Read, create and change all Google Forms forms you can access, without their responses.",
+    group: "Forms",
+    required: false,
+  },
+  {
+    id: `${google}forms.responses.readonly`,
+    label: "Read form responses",
+    description: "Read all responses to the Google Forms forms you can access.",
+    group: "Forms",
+    required: false,
+  },
+  {
     id: `${google}chat.spaces.readonly`,
     label: "View your Chat spaces",
     description: "List and view the Google Chat spaces and conversations you are in.",
@@ -149,13 +171,28 @@ export const scopeCatalog: ScopeDescriptor[] = [
     group: "Tasks",
     required: false,
   },
+  {
+    id: `${google}contacts.readonly`,
+    label: "View your contacts",
+    description: "Read your Google Contacts.",
+    group: "Contacts",
+    required: false,
+  },
+  {
+    id: `${google}contacts`,
+    label: "Read and edit your contacts",
+    description: "Read, create, change and permanently delete your Google Contacts.",
+    group: "Contacts",
+    required: false,
+  },
 ];
 export const requiredScopes = scopeCatalog.filter((s) => s.required).map((s) => s.id);
 /** Canonicalizes scope sets without aliases or inferred permissions. */
 export const canonicalizeScopes = (scopes: readonly string[]) => [...new Set(scopes)].sort();
+// Covers every scope in the catalog, with headroom.
 export const scopeSetSchema = z
   .array(z.string().min(1).max(160))
-  .max(20)
+  .max(32)
   .transform(canonicalizeScopes);
 export const selectionSchema = z.object({ scopes: scopeSetSchema }).strict();
 export type GoogleSelection = z.infer<typeof selectionSchema>;

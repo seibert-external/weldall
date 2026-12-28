@@ -265,11 +265,16 @@ function validateGoogleConfiguration(value: unknown) {
       "drive.readonly",
       "spreadsheets",
       "documents",
+      "presentations",
+      "forms.body",
+      "forms.responses.readonly",
       "chat.spaces.readonly",
       "chat.messages.readonly",
       "chat.messages.create",
       "adwords",
       "tasks",
+      "contacts.readonly",
+      "contacts",
     ].map((scope) => `https://www.googleapis.com/auth/${scope}`),
   );
   const allowed = value.allowedScopes;
@@ -277,10 +282,10 @@ function validateGoogleConfiguration(value: unknown) {
   if (
     !Array.isArray(allowed) ||
     !allowed.length ||
-    allowed.length > 20 ||
+    allowed.length > 32 ||
     allowed.some((scope) => typeof scope !== "string" || !known.has(scope)) ||
     !Array.isArray(defaults) ||
-    defaults.length > 20 ||
+    defaults.length > 32 ||
     defaults.some((scope) => !allowed.includes(scope))
   )
     throw new CliError("Invalid Google provider scopes");

@@ -384,7 +384,7 @@
                   "allowedScopes": {
                     "type": "array",
                     "minItems": 1,
-                    "maxItems": 20,
+                    "maxItems": 32,
                     "items": {
                       "enum": [
                         "https://www.googleapis.com/auth/gmail.readonly",
@@ -400,17 +400,22 @@
                         "https://www.googleapis.com/auth/drive.readonly",
                         "https://www.googleapis.com/auth/spreadsheets",
                         "https://www.googleapis.com/auth/documents",
+                        "https://www.googleapis.com/auth/presentations",
+                        "https://www.googleapis.com/auth/forms.body",
+                        "https://www.googleapis.com/auth/forms.responses.readonly",
                         "https://www.googleapis.com/auth/chat.spaces.readonly",
                         "https://www.googleapis.com/auth/chat.messages.readonly",
                         "https://www.googleapis.com/auth/chat.messages.create",
                         "https://www.googleapis.com/auth/adwords",
-                        "https://www.googleapis.com/auth/tasks"
+                        "https://www.googleapis.com/auth/tasks",
+                        "https://www.googleapis.com/auth/contacts.readonly",
+                        "https://www.googleapis.com/auth/contacts"
                       ]
                     }
                   },
                   "defaultScopes": {
                     "type": "array",
-                    "maxItems": 20,
+                    "maxItems": 32,
                     "items": {
                       "enum": [
                         "https://www.googleapis.com/auth/gmail.readonly",
@@ -426,11 +431,16 @@
                         "https://www.googleapis.com/auth/drive.readonly",
                         "https://www.googleapis.com/auth/spreadsheets",
                         "https://www.googleapis.com/auth/documents",
+                        "https://www.googleapis.com/auth/presentations",
+                        "https://www.googleapis.com/auth/forms.body",
+                        "https://www.googleapis.com/auth/forms.responses.readonly",
                         "https://www.googleapis.com/auth/chat.spaces.readonly",
                         "https://www.googleapis.com/auth/chat.messages.readonly",
                         "https://www.googleapis.com/auth/chat.messages.create",
                         "https://www.googleapis.com/auth/adwords",
-                        "https://www.googleapis.com/auth/tasks"
+                        "https://www.googleapis.com/auth/tasks",
+                        "https://www.googleapis.com/auth/contacts.readonly",
+                        "https://www.googleapis.com/auth/contacts"
                       ]
                     },
                     "description": "Must be a subset of allowedScopes. Scope sets are deduplicated and sorted."

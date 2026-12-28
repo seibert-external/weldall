@@ -70,6 +70,17 @@ weldall request --connection my-google \
   'https://tasks.googleapis.com/tasks/v1/lists/<list-id>/tasks?showCompleted=false&showAssigned=true'
 ```
 
+Slides, Forms and Contacts have their own permissions. `presentations` reads and edits presentations. `forms.body` reads and edits forms, and `forms.responses.readonly` reads their responses. `contacts.readonly` reads the person's contacts, and `contacts` also creates, changes and permanently deletes them. Enable the Google Slides API, Google Forms API or People API in the Google Cloud project of the OAuth client. For example, read a presentation, the responses to a form and the person's contacts:
+
+```sh
+weldall request --connection my-google \
+  https://slides.googleapis.com/v1/presentations/<presentation-id>
+weldall request --connection my-google \
+  https://forms.googleapis.com/v1/forms/<form-id>/responses
+weldall request --connection my-google \
+  'https://people.googleapis.com/v1/people/me/connections?personFields=names,emailAddresses'
+```
+
 An automation can use a person's Google connection for the calls the person confirmed: reads, and writes from a fixed list. See [Connection leases](../connection-leases/#writes-for-google).
 
 To remove it, run `weldall connections disconnect my-google`. Weldall attempts to revoke access at Google and removes the stored connection. If revocation cannot be confirmed, the CLI asks you to finish in your Google account settings.
