@@ -686,6 +686,31 @@ describe("exchange and verification", () => {
     ).rejects.toMatchObject({ code: "invalid_dpop_proof", status: 401 });
   });
 
+  it("issues an ID-JAG for five minutes unless a shorter lifetime is asked for", async () => {
+    const lifetime = async (lifetimeSeconds?: number) => {
+      const { iat, exp } = decodeJwt(
+        await issueIdJag({
+          issuer: host,
+          subject: "user-1",
+          audience: origin,
+          clientId,
+          resource,
+          scopes: ["read"],
+          jkt: deviceKey.jkt,
+          kid: "w1",
+          privateJwk: weldallKey.privateJwk,
+          ...(lifetimeSeconds === undefined ? {} : { lifetimeSeconds }),
+        }),
+      );
+      return exp! - iat!;
+    };
+    await expect(lifetime()).resolves.toBe(300);
+    await expect(lifetime(300)).resolves.toBe(300);
+    await expect(lifetime(60)).resolves.toBe(60);
+    for (const invalid of [0, -60, 301, 1.5, Number.NaN])
+      await expect(lifetime(invalid)).rejects.toThrow("invalid ID-JAG issuance claims");
+  });
+
   it("pins ID-JAG audience, client, resource, and supported scopes", async () => {
     const invalidAssertions = [
       issueIdJag({
