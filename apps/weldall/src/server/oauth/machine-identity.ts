@@ -4,6 +4,7 @@ import {
   PRIVATE_KEY_JWT_ASSERTION_TYPE,
   WeldallAuthError,
   consumeReplay,
+  isSha256JwkThumbprint,
   verifyStrictDpop,
   type ReplayStore,
 } from "@weldall/sdk";
@@ -23,11 +24,17 @@ export interface MachineAuthContext {
 export interface MachineAssertionProfile {
   typ: string;
   audience: string;
+  /**
+   * The key that must sign the DPoP proof: the machine's own, or the one that the assertion names
+   * in `cnf`. A machine's own token always stays bound to the machine's key.
+   */
+  proofKey: "machine" | "assertion";
 }
 
 export const MACHINE_TOKEN_PROFILE: MachineAssertionProfile = {
   typ: "JWT",
   audience: WELDALL_TOKEN_ENDPOINT,
+  proofKey: "machine",
 };
 
 export interface AuthenticatedMachine {
@@ -146,13 +153,17 @@ export async function authenticateMachine({
   context.clientId = authenticatedClient.clientId;
   context.kid = authenticatedKey.kid;
 
+  const expectedJkt =
+    profile.proofKey === "machine"
+      ? authenticatedKey.thumbprint
+      : namedKey(claims, authenticatedKey.thumbprint);
   const proof = request.headers.get("dpop");
   if (!proof || proof.includes(",")) throw new WeldallAuthError("invalid_dpop_proof");
   const { jkt } = await verifyStrictDpop(proof, {
     method: "POST",
     url: WELDALL_TOKEN_ENDPOINT,
     replay,
-    expectedJkt: authenticatedKey.thumbprint,
+    expectedJkt,
   });
   await consumeReplay(
     replay,
@@ -168,6 +179,14 @@ export async function authenticateMachine({
     claims,
     proofJkt: jkt,
   };
+}
+
+/** The key that the assertion names in `cnf`. It must not be the machine's own. */
+function namedKey(claims: JWTPayload, machineJkt: string): string {
+  const jkt = (claims.cnf as { jkt?: unknown } | null | undefined)?.jkt;
+  if (!isSha256JwkThumbprint(jkt) || jkt === machineJkt)
+    throw new WeldallAuthError("invalid_request", "the assertion must name a key of its own");
+  return jkt;
 }
 
 /** The machine and its key as stored now, held until the transaction ends. */
