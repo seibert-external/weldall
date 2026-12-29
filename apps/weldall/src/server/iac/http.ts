@@ -60,7 +60,7 @@ async function executeIacRoute(
           message: known
             ? error.message
             : invalid
-              ? "The IaC request could not be processed"
+              ? ["The IaC request could not be processed", ...delegationProblems(error)].join(". ")
               : "An internal error prevented the IaC request from completing",
           ...(known ? error.details : {}),
           requestId,
@@ -72,4 +72,17 @@ async function executeIacRoute(
       },
     );
   }
+}
+
+/**
+ * What is wrong with the rights a manifest opens for agents. Only the server knows the rules for
+ * them, and the messages repeat no more than what the caller sent.
+ */
+function delegationProblems(error: unknown): string[] {
+  if (!(error instanceof ZodError)) return [];
+  return error.issues
+    .map(({ path, message }) => ({ path: path.slice(path.indexOf("resources")), message }))
+    .filter(({ path }) => path[0] === "resources" && path[2] === "delegation")
+    .slice(0, 10)
+    .map(({ path, message }) => `${path.join(".")}: ${message}`);
 }
