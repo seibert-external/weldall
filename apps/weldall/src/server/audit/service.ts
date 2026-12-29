@@ -9,6 +9,7 @@ import {
   type AuditOutcome,
   type AuditReasonCode,
 } from "../../lib/audit";
+import { delegationAuditMetadata, haltAuditMetadata } from "../delegations/audit-metadata";
 import { requestIdentifiers } from "../observability/http";
 import { CLIENT_POLICY_FIELDS } from "../policy/client-policy";
 import { serializeAuditEvent, storeAuditEvent } from "./store";
@@ -356,6 +357,11 @@ const metadataSchemas = {
   "id_jag.issued": idJagIssuedMetadata,
   "id_jag.denied": idJagDeniedMetadata,
   "id_jag.failed": idJagFailedMetadata,
+  "agent_delegation.granted": delegationAuditMetadata,
+  "agent_delegation.declined": delegationAuditMetadata,
+  "agent_delegation.ended": delegationAuditMetadata,
+  "agent_halt.set": haltAuditMetadata,
+  "agent_halt.lifted": haltAuditMetadata,
   "login.provider.saved": z
     .object({
       providerId: z.string().uuid(),

@@ -1305,6 +1305,8 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
           outcome: "success",
           metadata: {},
         },
+        // Columns from later migrations do not exist yet in this schema.
+        omit: { delegationId: true, runId: true },
       });
       deployMigrations(databaseUrl);
       expect(await upgrade.auditEvent.count()).toBe(1);

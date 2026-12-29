@@ -20,6 +20,7 @@ model User {
   completedLoginInstallations LoginInstallation[]
   connections                 Connection[]
   connectionAttempts          ConnectionAuthorization[]
+  agentDelegations            AgentDelegation[]
 }
 
 model Scope {
@@ -38,6 +39,8 @@ model Scope {
   allowedForMachines   MachineAllowedScope[]
   requiredByConnectors ConnectorRequiredScope[]
   usedByConnections    ConnectionUseScope[]
+  agentDelegations     AgentDelegationScope[]
+  agentHalts           AgentHalt[]
   iacBinding           IacObjectBinding?
 
   @@index([updatedAt])
@@ -186,6 +189,10 @@ model DownstreamResource {
   agentDiscoveryEnabled Boolean                  @default(false)
   appDiscoveryEnabled   Boolean                  @default(false)
   automationDiscoveryEnabled Boolean             @default(false)
+  /// Longest agent delegation that works here; null keeps the resource closed for agents.
+  delegationMaxDays     Int?
+  /// Client IDs of the machines whose agents may act here.
+  delegationServices    String[]                 @default([])
   version               Int                      @default(1)
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @updatedAt
@@ -195,6 +202,8 @@ model DownstreamResource {
   requestPrefixes       ResourceRequestPrefix[]
   discoveredCatalog     DiscoveredSkillCatalog?
   allowedForMachines    MachineAllowedResource[]
+  agentDelegations      AgentDelegationScope[]
+  agentHalts            AgentHalt[]
   iacBinding            IacObjectBinding?
 
   @@index([name])
@@ -371,10 +380,12 @@ model DiscoveredSkill {
 }
 
 model ResourceScope {
-  resourceId String
-  scopeId    String
-  resource   DownstreamResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  scope      Scope              @relation(fields: [scopeId], references: [id], onDelete: Restrict)
+  resourceId     String
+  scopeId        String
+  /// What the scope lets an agent do, for the person who allows it; null keeps it closed for agents.
+  delegationSays String?
+  resource       DownstreamResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  scope          Scope              @relation(fields: [scopeId], references: [id], onDelete: Restrict)
 
   @@id([resourceId, scopeId])
   @@index([scopeId])
@@ -408,6 +419,8 @@ model MachineClient {
   allowedScopes     MachineAllowedScope[]
   iacBinding        IacObjectBinding?
   connectionLeases  ConnectionLease[]
+  agentDelegations  AgentDelegation[]
+  agentHalts        AgentHalt[]
 
   @@index([enabled])
   @@index([updatedAt])
@@ -726,6 +739,89 @@ model ConnectionLeaseUsage {
   @@id([leaseId, callIndex, day])
 }
 
+enum AgentDelegationStatus {
+  OPEN
+  ACTIVE
+  ENDED
+}
+
+enum AgentDelegationEnd {
+  DECLINED
+  OWNER
+  ADMIN
+  SERVICE
+  REPLACED
+  ACCOUNT_DISABLED
+  IDENTITY_CHANGED
+}
+
+/// A person lets one agent, run by one machine, use the listed rights until `expiresAt`. The row
+/// never changes after the confirmation except to end. Expiry is the date, not a status.
+model AgentDelegation {
+  id              String                 @id
+  ownerId         String
+  owner           User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  machineClientId String
+  machineClient   MachineClient          @relation(fields: [machineClientId], references: [id], onDelete: Cascade)
+  agentId         String
+  title           String
+  /// Digest of the agent's instructions as the service states it; Weldall cannot check it.
+  definitionHash  String
+  /// `jti` of the signed request that opened this delegation.
+  requestJti      String
+  status          AgentDelegationStatus  @default(OPEN)
+  openUntil       DateTime
+  /// Fixed when the request is opened, so that the person confirms the date they were shown.
+  expiresAt       DateTime
+  confirmedAt     DateTime?
+  /// The owner's newest linked `Account` when they confirmed; without a relation, so that unlinking
+  /// an account leaves the record.
+  ownerAccountId  String?
+  endedAt         DateTime?
+  endedBy         AgentDelegationEnd?
+  createdAt       DateTime
+  scopes          AgentDelegationScope[]
+
+  @@unique([machineClientId, requestJti])
+  @@index([machineClientId, agentId, status])
+  @@index([ownerId, status])
+}
+
+/// References the resource and the scope, never ResourceScope: saving a resource recreates those rows.
+model AgentDelegationScope {
+  delegationId String
+  resourceId   String
+  scopeId      String
+  /// The sentence the person was shown.
+  says         String
+  delegation   AgentDelegation    @relation(fields: [delegationId], references: [id], onDelete: Cascade)
+  resource     DownstreamResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  scope        Scope              @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+
+  @@id([delegationId, resourceId, scopeId])
+  @@index([resourceId])
+  @@index([scopeId])
+}
+
+/// An administrator's stop of new agent tokens for one machine, one resource or one scope at a
+/// resource. Outside the manifest, so that no apply lifts it, and a row of its own, so that setting
+/// it never waits for the row locks of running issuances.
+model AgentHalt {
+  id              String              @id
+  machineClientId String?
+  machineClient   MachineClient?      @relation(fields: [machineClientId], references: [id], onDelete: Cascade)
+  resourceId      String?
+  resource        DownstreamResource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  /// Only together with `resourceId`.
+  scopeId         String?
+  scope           Scope?              @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+  createdAt       DateTime            @default(now())
+  createdBy       String
+
+  @@index([resourceId])
+  @@index([scopeId])
+}
+
 model ReplayMarker {
   key       String   @id
   expiresAt DateTime
@@ -766,6 +862,9 @@ model AuditEvent {
   reasonCode       String?
   subjectType      String?
   subjectId        String?
+  /// Both only for what an agent did or what happened to its delegation. No relations: records stay.
+  delegationId     String?
+  runId            String?
   metadata         Json
   createdAt        DateTime @default(now())
 
