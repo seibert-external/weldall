@@ -125,6 +125,8 @@ beforeAll(async () => {
       auditEvent("id_jag.issued", "user", carol, ago(4 * dayInMs), resourceA),
       auditEvent("id_jag.issued", "user", erin, ago(7 * dayInMs), resourceA),
       auditEvent("id_jag.issued", "user", frank, now, resourceB),
+      // Dave's agent worked for him while he was away: neither a person nor a machine was active.
+      auditEvent("id_jag.issued", "agent", dave, ago(hourInMs), resourceB),
       auditEvent("id_jag.denied", "anonymous", "anonymous", ago(hourInMs), resourceA),
       auditEvent("machine_token.issued", "machine", machineOne, ago(hourInMs)),
       auditEvent("machine_token.issued", "machine", machineOne, ago(2 * dayInMs)),
@@ -187,10 +189,10 @@ describe("usage statistics service", () => {
 
     expect(statistics.machines).toEqual({ count: 2 });
     // Denied exchanges are not resource usage. The ghost's exchange still counts, and the
-    // unregistered resource shows its identifier.
+    // unregistered resource shows its identifier. What Dave's agent uses is usage as well.
     expect(statistics.resources).toEqual([
       { resource: resourceA, name: "Statistics resource A", exchanges: 3 },
-      { resource: resourceB, name: resourceB, exchanges: 1 },
+      { resource: resourceB, name: resourceB, exchanges: 2 },
     ]);
     expect(statistics.skills).toEqual([
       { slug: skillSlug, title: "Statistics skill", retrievers: 2 },
@@ -208,8 +210,8 @@ describe("usage statistics service", () => {
     });
     expect(statistics.machines).toEqual({ count: 1 });
     expect(statistics.resources).toEqual([
+      { resource: resourceB, name: resourceB, exchanges: 2 },
       { resource: resourceA, name: "Statistics resource A", exchanges: 1 },
-      { resource: resourceB, name: resourceB, exchanges: 1 },
     ]);
     expect(statistics.skills).toEqual([
       { slug: skillSlug, title: "Statistics skill", retrievers: 1 },

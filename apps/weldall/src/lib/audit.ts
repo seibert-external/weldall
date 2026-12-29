@@ -53,7 +53,8 @@ export const AUDIT_EVENT_TYPES = [
 ] as const;
 
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
-export type AuditActorType = "user" | "oauth_client" | "machine" | "anonymous";
+/** `agent`: an agent acted for the person in `actorId`, who allowed it; `clientId` runs the agent. */
+export type AuditActorType = "user" | "agent" | "oauth_client" | "machine" | "anonymous";
 export type AuditOutcome = "success" | "denied" | "failed";
 export type AuditReasonCode =
   | "invalid_client"
@@ -81,5 +82,7 @@ export interface AuditEventDto {
   reasonCode: AuditReasonCode | null;
   subjectType: string | null;
   subjectId: string | null;
+  delegationId: string | null;
+  runId: string | null;
   metadata: unknown;
 }

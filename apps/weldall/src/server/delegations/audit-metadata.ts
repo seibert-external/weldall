@@ -6,13 +6,15 @@ import { z } from "zod";
 const clientId = z.string().min(1).max(128);
 const resource = z.string().min(1).max(2_000);
 const scope = z.string().min(1).max(160);
+const agentId = z.string().min(1).max(128);
+const definitionHash = z.string().regex(/^[a-f0-9]{64}$/);
 
 /** What was allowed, by identifiers only: the agent's title can reveal private matters. */
 export const delegationAuditMetadata = z
   .object({
     machineClientId: clientId,
-    agentId: z.string().min(1).max(128),
-    definitionHash: z.string().regex(/^[a-f0-9]{64}$/),
+    agentId,
+    definitionHash,
     rights: z.array(z.object({ resource, scopes: z.array(scope).max(100) }).strict()).max(100),
     expiresAt: z.string().datetime(),
     endedBy: z
@@ -27,6 +29,31 @@ export const delegationAuditMetadata = z
       ])
       .optional(),
     replacedBy: z.string().min(1).max(191).optional(),
+  })
+  .strict();
+
+/** Marks an ID-JAG event as an agent's; the delegation and the run are columns of the event. */
+export const idJagDelegationMetadata = z
+  .object({
+    agentId: agentId.nullable(),
+    /** The digest presented for this run. */
+    definitionHash: definitionHash.nullable(),
+    /** The person confirmed another digest. */
+    definitionChanged: z.literal(true).optional(),
+    reason: z
+      .enum([
+        "service_stopped",
+        "delegation_ended",
+        "confirmation_required",
+        "not_delegable",
+        "right_withdrawn",
+        "directory_unavailable",
+      ])
+      .optional(),
+    detail: z
+      .string()
+      .regex(/^[a-z_]{1,64}$/)
+      .optional(),
   })
   .strict();
 

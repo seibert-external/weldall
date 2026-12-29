@@ -9,7 +9,11 @@ import {
   type AuditOutcome,
   type AuditReasonCode,
 } from "../../lib/audit";
-import { delegationAuditMetadata, haltAuditMetadata } from "../delegations/audit-metadata";
+import {
+  delegationAuditMetadata,
+  haltAuditMetadata,
+  idJagDelegationMetadata,
+} from "../delegations/audit-metadata";
 import { requestIdentifiers } from "../observability/http";
 import { CLIENT_POLICY_FIELDS } from "../policy/client-policy";
 import { serializeAuditEvent, storeAuditEvent } from "./store";
@@ -36,6 +40,7 @@ const idJagRequestedMetadata = {
   audience: z.string().max(2_000).nullable(),
   resource: z.string().max(2_000).nullable(),
   requestedScopes: scopeArray,
+  delegation: idJagDelegationMetadata.optional(),
 };
 const idJagIssuedMetadata = z
   .object({
@@ -422,7 +427,7 @@ const metadataSchemas = {
 const auditInputSchema = z
   .object({
     eventType: z.enum(AUDIT_EVENT_TYPES),
-    actorType: z.enum(["user", "oauth_client", "machine", "anonymous"]),
+    actorType: z.enum(["user", "agent", "oauth_client", "machine", "anonymous"]),
     actorId: safeText,
     actorEmail: z.string().email().max(320).optional(),
     clientId: z.string().min(1).max(200).optional(),
@@ -445,6 +450,8 @@ const auditInputSchema = z
       .optional(),
     subjectType: z.string().min(1).max(100).optional(),
     subjectId: safeText.optional(),
+    delegationId: z.string().regex(identifierPattern).optional(),
+    runId: z.string().regex(identifierPattern).optional(),
     metadata: z.unknown(),
   })
   .strict()
@@ -476,6 +483,9 @@ export interface AuditEventInput {
   reasonCode?: AuditReasonCode;
   subjectType?: string;
   subjectId?: string;
+  /** Set on every event of an agent and of its delegation, so that one query finds them all. */
+  delegationId?: string;
+  runId?: string;
   metadata: unknown;
 }
 
@@ -501,6 +511,8 @@ export const prismaAuditWriter: AuditWriter = {
       ...(event.reasonCode ? { reasonCode: event.reasonCode } : {}),
       ...(event.subjectType ? { subjectType: event.subjectType } : {}),
       ...(event.subjectId ? { subjectId: event.subjectId } : {}),
+      ...(event.delegationId ? { delegationId: event.delegationId } : {}),
+      ...(event.runId ? { runId: event.runId } : {}),
       metadata: metadata as Prisma.InputJsonObject,
     });
   },
@@ -515,6 +527,7 @@ export async function listAuditEvents(input: {
   outcome?: AuditOutcome | undefined;
   email?: string | undefined;
   relatedUser?: { actorId: string; assignmentId?: string | undefined } | undefined;
+  delegationId?: string | undefined;
   sort: "occurredAt.asc" | "occurredAt.desc";
 }): Promise<{ items: AuditEventDto[]; total: number }> {
   const filters: Prisma.AuditEventWhereInput[] = [];
@@ -534,7 +547,7 @@ export async function listAuditEvents(input: {
   if (input.relatedUser) {
     filters.push({
       OR: [
-        { actorType: "user", actorId: input.relatedUser.actorId },
+        { actorType: { in: ["user", "agent"] }, actorId: input.relatedUser.actorId },
         ...(input.relatedUser.assignmentId
           ? [
               {
@@ -557,6 +570,7 @@ export async function listAuditEvents(input: {
       : {}),
     ...(input.eventType ? { eventType: input.eventType } : {}),
     ...(input.outcome ? { outcome: input.outcome } : {}),
+    ...(input.delegationId ? { delegationId: input.delegationId } : {}),
     ...(filters.length ? { AND: filters } : {}),
   };
   const direction = input.sort === "occurredAt.asc" ? "asc" : "desc";
