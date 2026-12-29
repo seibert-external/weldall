@@ -57,6 +57,9 @@ export const idJagDelegationMetadata = z
   })
   .strict();
 
+/** Why an agent got no token. Agent services act on these words, so they never change. */
+export type DelegationReason = NonNullable<z.infer<typeof idJagDelegationMetadata>["reason"]>;
+
 export const haltAuditMetadata = z.discriminatedUnion("target", [
   z.object({ target: z.literal("service"), machineClientId: clientId }).strict(),
   z.object({ target: z.literal("resource"), resource }).strict(),
