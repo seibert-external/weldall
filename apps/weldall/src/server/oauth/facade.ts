@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { db, LOGIN_SCOPE_KEY, type OAuthDeviceRefreshBinding } from "@weldall/db";
 import {
+  AGENT_DELEGATION_GRANT,
   ID_JAG_TOKEN_TYPE,
   WeldallAuthError,
   REFRESH_TOKEN_TYPE,
@@ -23,6 +24,12 @@ import { auditRequestIdentifiers, prismaAuditWriter, type AuditWriter } from "..
 import { auth } from "../auth/auth";
 import { readBoundedBody } from "../connectors/core/transport";
 import { ConnectorError } from "../connectors/errors";
+import {
+  auditDelegatedFailure,
+  delegatedAuditContext,
+  issueDelegatedIdJag,
+  type DelegatedAuditContext,
+} from "../delegations/issue";
 import { errorForLog, logger } from "../observability/logger";
 import { hasLoginScopeForUserId } from "../auth/login-policy";
 import { exchangePolicyRequiringSystemScopeFor } from "../policy/resources";
@@ -401,6 +408,7 @@ export function tokenFacade(request: Request) {
 export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: AuditWriter) {
   let exchangeAudit: ExchangeAuditContext | undefined;
   let machineAudit: ReturnType<typeof machineAuditContext> | undefined;
+  let delegatedAudit: DelegatedAuditContext | undefined;
   let claimed: OAuthDeviceRefreshBinding | undefined;
   try {
     const { form, body } = await oauthForm(request);
@@ -412,6 +420,8 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
       grantTypeValue === WORKLOAD_FEDERATION_GRANT
     ) {
       machineAudit = machineAuditContext(request, form);
+    } else if (grantTypeValue === AGENT_DELEGATION_GRANT) {
+      delegatedAudit = delegatedAuditContext(request);
     }
     rejectDuplicateParameters(form);
     const grantType = requiredString(form, "grant_type");
@@ -420,6 +430,9 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
     }
     if (grantType === "client_credentials" || grantType === WORKLOAD_FEDERATION_GRANT) {
       return await issueMachineToken(request, form, machineAudit!, auditWriter, replay);
+    }
+    if (grantType === AGENT_DELEGATION_GRANT) {
+      return await issueDelegatedIdJag(request, form, delegatedAudit!, auditWriter, replay);
     }
     // Better Auth trims grant_type, so only the exact values may reach it: the token binding
     // below depends on recognizing the same grant.
@@ -544,6 +557,7 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
     if (claimed) await releaseRotation(claimed);
     if (exchangeAudit) await auditExchangeFailure(exchangeAudit, error, auditWriter);
     if (machineAudit) await auditMachineFailure(machineAudit, error, auditWriter);
+    if (delegatedAudit) await auditDelegatedFailure(delegatedAudit, error, auditWriter);
     return loggedOauthErrorResponse(error);
   }
 }

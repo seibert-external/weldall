@@ -87,7 +87,8 @@ export async function createTestMachine(input: {
   };
 }
 
-async function facadeFetch(input: string | URL | Request, init?: RequestInit) {
+/** Sends token requests to the facade of this process. */
+export async function facadeFetch(input: string | URL | Request, init?: RequestInit) {
   const request = input instanceof Request ? input : new Request(input, init);
   const { tokenFacade } = await import("../src/server/oauth/facade.js");
   return tokenFacade(request);

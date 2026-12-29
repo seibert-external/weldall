@@ -7,6 +7,17 @@ import {
   type Prisma,
 } from "@weldall/db";
 import {
+  AGENT_DELEGATION_GRANT,
+  createDpopProof,
+  DELEGATION_ASSERTION_TYP,
+  generateEs256KeyPair,
+  PRIVATE_KEY_JWT_ASSERTION_TYPE,
+  type DpopKeyPair,
+} from "@weldall/sdk";
+import { importJWK, SignJWT } from "jose";
+import type { AuditWriter } from "../src/server/audit/service.js";
+import { WELDALL_ISSUER, WELDALL_TOKEN_ENDPOINT } from "../src/server/oauth/constants.js";
+import {
   createTestMachine,
   prepareMachineApiEnvironment,
   type TestMachine,
@@ -245,4 +256,103 @@ export async function whileChanged<T>(
       if (error !== rollback) throw error;
     });
   return result!.value;
+}
+
+export interface GrantInput {
+  service: TestMachine;
+  delegationId: string;
+  resource: string;
+  scopes: string[];
+  runId?: string;
+  runKey?: DpopKeyPair;
+  /** Replaces or, with undefined, removes claims of the assertion. */
+  claims?: Record<string, unknown>;
+  /** Replaces the `typ` of the assertion. */
+  typ?: string;
+  /** Signs the assertion instead of the machine's key. */
+  signedBy?: DpopKeyPair;
+}
+
+/** The client assertion that an agent service signs for one run. */
+export async function signGrantAssertion(input: GrantInput, runKey: DpopKeyPair) {
+  const now = Math.floor(Date.now() / 1_000);
+  const claims: Record<string, unknown> = {
+    iss: input.service.clientId,
+    sub: input.service.clientId,
+    aud: WELDALL_ISSUER,
+    iat: now,
+    exp: now + 60,
+    jti: randomUUID(),
+    cnf: { jkt: runKey.jkt },
+    weldall_delegation: input.delegationId,
+    weldall_run_id: input.runId ?? "run-42",
+    weldall_definition_hash: "a".repeat(64),
+    resource: input.resource,
+    scope: input.scopes.join(" "),
+    ...input.claims,
+  };
+  for (const [name, value] of Object.entries(claims)) if (value === undefined) delete claims[name];
+  return new SignJWT(claims)
+    .setProtectedHeader({
+      alg: "ES256",
+      typ: input.typ ?? DELEGATION_ASSERTION_TYP,
+      kid: "current",
+    })
+    .sign(await importJWK((input.signedBy ?? input.service.key).privateJwk, "ES256"));
+}
+
+/** A token request with an assertion, by default the one for agents. */
+export async function tokenRequest(input: {
+  clientId: string;
+  assertion: string;
+  proofKey: DpopKeyPair;
+  proof?: string;
+  form?: Record<string, string>;
+  headers?: Record<string, string>;
+}) {
+  const proof =
+    input.proof ??
+    (await createDpopProof({ ...input.proofKey, method: "POST", url: WELDALL_TOKEN_ENDPOINT }));
+  return new Request(WELDALL_TOKEN_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      dpop: proof,
+      ...input.headers,
+    },
+    body: new URLSearchParams({
+      grant_type: AGENT_DELEGATION_GRANT,
+      client_id: input.clientId,
+      client_assertion_type: PRIVATE_KEY_JWT_ASSERTION_TYPE,
+      client_assertion: input.assertion,
+      ...input.form,
+    }),
+  });
+}
+
+/** What an agent service gets for one run: the token, or the refusal as it sees it. */
+export async function requestGrant(input: GrantInput, auditWriter?: AuditWriter) {
+  const { tokenFacade, tokenFacadeWithAuditWriter } = await import("../src/server/oauth/facade.js");
+  const runKey = input.runKey ?? (await generateEs256KeyPair());
+  const request = await tokenRequest({
+    clientId: input.service.clientId,
+    assertion: await signGrantAssertion(input, runKey),
+    proofKey: runKey,
+  });
+  return readGrant(
+    await (auditWriter ? tokenFacadeWithAuditWriter(request, auditWriter) : tokenFacade(request)),
+  );
+}
+
+export async function readGrant(response: Response) {
+  const body = (await response.json()) as Record<string, unknown>;
+  return {
+    status: response.status,
+    reason: response.headers.get("x-weldall-error"),
+    retryAfter: response.headers.get("retry-after"),
+    error: body.error,
+    description: body.error_description,
+    idJag: body.access_token as string | undefined,
+    body,
+  };
 }
