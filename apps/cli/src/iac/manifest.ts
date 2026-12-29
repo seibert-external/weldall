@@ -331,6 +331,27 @@ function validateMicrosoftConfiguration(value: unknown) {
     throw new CliError("Invalid Microsoft provider scopes");
 }
 
+/**
+ * What agents may use at a resource. Only the shape: the server decides which rights can be opened
+ * and says why not.
+ */
+function validateDelegation(value: unknown) {
+  if (
+    !isRecord(value) ||
+    typeof value.maxDays !== "number" ||
+    !Array.isArray(value.agentServices) ||
+    !value.agentServices.every((service) => typeof service === "string") ||
+    !isRecord(value.scopes) ||
+    !Object.values(value.scopes).every(
+      (right) =>
+        isRecord(right) && typeof right.mode === "string" && typeof right.says === "string",
+    )
+  )
+    throw new CliError(
+      "Invalid resources.delegation: maxDays, agentServices and scopes with mode and says are required",
+    );
+}
+
 /** Validates one declarative primitive before the CLI canonicalizes or submits a manifest. */
 function validatePrimitive({
   section,
@@ -377,6 +398,7 @@ function validatePrimitive({
       "automationDiscoveryEnabled",
       "requestPrefixes",
       "scopes",
+      "delegation",
     ],
     skills: [
       "slug",
@@ -409,6 +431,7 @@ function validatePrimitive({
         "agentDiscoveryEnabled",
         "appDiscoveryEnabled",
         "automationDiscoveryEnabled",
+        "delegation",
         "publicKeys",
         "federationSubject",
         "meta",
@@ -526,6 +549,7 @@ function validatePrimitive({
       typeof object.automationDiscoveryEnabled !== "boolean"
     )
       throw new CliError(`${section}.automationDiscoveryEnabled must be boolean`);
+    if (object.delegation !== undefined) validateDelegation(object.delegation);
     if (
       canonicalHttpsUrl(
         validateText({ field: "resourceIdentifier", max: 2000 }),
@@ -772,11 +796,31 @@ export function canonicalServerManifest(manifest: Record<string, any>) {
     scopes: canonicalRecords("scopes", (value) => value),
     resources: canonicalRecords(
       "resources",
-      ({ agentDiscoveryEnabled, appDiscoveryEnabled, automationDiscoveryEnabled, ...value }) => ({
+      ({
+        agentDiscoveryEnabled,
+        appDiscoveryEnabled,
+        automationDiscoveryEnabled,
+        delegation,
+        ...value
+      }) => ({
         ...value,
         ...(agentDiscoveryEnabled ? { agentDiscoveryEnabled: true } : {}),
         ...(appDiscoveryEnabled ? { appDiscoveryEnabled: true } : {}),
         ...(automationDiscoveryEnabled ? { automationDiscoveryEnabled: true } : {}),
+        ...(delegation
+          ? {
+              delegation: {
+                ...delegation,
+                agentServices: canonicalSet(delegation.agentServices),
+                scopes: Object.fromEntries(
+                  Object.entries<Record<string, any>>(delegation.scopes).map(([scope, right]) => [
+                    scope,
+                    { ...right, says: right.says.trim() },
+                  ]),
+                ),
+              },
+            }
+          : {}),
         skillDiscoveryEnabled: value.skillDiscoveryEnabled ?? false,
         requestPrefixes: canonicalSet(value.requestPrefixes),
         scopes: canonicalSet(value.scopes),

@@ -37,22 +37,34 @@ const canonicalJson = (value: unknown): string => {
       .join(",")}}`;
   return JSON.stringify(value);
 };
+/** What needs an explicit approval in the plan: who can log in, or what agents may use. */
+const authorityChanges = (plan: any) => {
+  const actions = plan.actions.filter((item: any) => item.requiresAuthorityConfirmation);
+  return {
+    login: actions.some((item: any) => !item.opensForAgents?.length),
+    agents: actions.some((item: any) => item.opensForAgents?.length),
+  };
+};
 export const printPlan = (plan: any) => {
   for (const action of [...plan.actions]
     .filter((item: any) => item.action !== "noop")
     .sort((left: any, right: any) =>
       `${left.address}:${left.action}`.localeCompare(`${right.address}:${right.action}`),
-    ))
+    )) {
     printLine(`${action.action.padEnd(12)} ${action.address} (${action.identity})`);
+    if (action.opensForAgents?.length)
+      printLine(`${" ".repeat(12)} opens for agents: ${action.opensForAgents.join(", ")}`);
+  }
   for (const blocker of [...plan.blockers].sort((left: any, right: any) =>
     `${left.address ?? "workspace"}:${left.code ?? ""}`.localeCompare(
       `${right.address ?? "workspace"}:${right.code ?? ""}`,
     ),
   ))
     printLine(`blocked      ${blocker.address ?? "workspace"}: ${blocker.message}`);
-  if (plan.actions.some((item: any) => item.requiresAuthorityConfirmation))
+  const { login, agents } = authorityChanges(plan);
+  if (login || agents)
     printLine(
-      `Identity authority change: explicitly approve this plan with --acknowledge-authority ${plan.digest}`,
+      `${login ? `Identity authority change${agents ? " and rights for agents" : ""}` : "Rights for agents"}: explicitly approve this plan with --acknowledge-authority ${plan.digest}`,
     );
   if (!plan.actions.some((item: any) => item.action !== "noop")) printLine("No changes.");
 };
@@ -225,7 +237,7 @@ export const iacUpCommand = define({
       type: "string",
       toKebab: true,
       description:
-        "Explicitly approve login authority changes for this exact plan digest (not implied by --yes)",
+        "Explicitly approve login authority changes and rights for agents for this exact plan digest (not implied by --yes)",
     },
   },
   run: async (context) => {
@@ -238,12 +250,10 @@ export const iacUpCommand = define({
     const changes = plan.actions.filter((item: any) => item.action !== "noop");
     if (plan.blockers.length) throw new CliError("Plan is blocked");
     if (!changes.length) return;
-    if (
-      plan.actions.some((item: any) => item.requiresAuthorityConfirmation) &&
-      context.values.acknowledgeAuthority !== plan.digest
-    )
+    const { login, agents } = authorityChanges(plan);
+    if ((login || agents) && context.values.acknowledgeAuthority !== plan.digest)
       throw new CliError(
-        `Explicit identity authority approval required: --acknowledge-authority ${plan.digest}`,
+        `Explicit ${login ? "identity authority approval" : "approval of rights for agents"} required: --acknowledge-authority ${plan.digest}`,
       );
     if (!context.values.yes) {
       if (!process.stdin.isTTY || !process.stdout.isTTY)

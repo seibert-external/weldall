@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  AGENT_DELEGATION_FEATURE,
   createDpopProof,
   createMachineClientAssertion,
   WORKLOAD_FEDERATION_FEATURE,
@@ -130,6 +131,13 @@ export class IacClient {
       throw new CliError(
         "Upgrade the Weldall server before configuring machine federation subjects.",
       );
+    if (
+      Object.values(manifest.resources ?? {}).some(
+        (resource) => (resource as { delegation?: unknown }).delegation !== undefined,
+      ) &&
+      !discovery.weldall_iac.features?.includes(AGENT_DELEGATION_FEATURE)
+    )
+      throw new CliError("Upgrade the Weldall server before opening rights for agents.");
     if (
       secretSections.some((section) => manifest[section] !== undefined) &&
       !discovery.weldall_iac.features?.includes(SECRET_PRIMITIVES_FEATURE)
