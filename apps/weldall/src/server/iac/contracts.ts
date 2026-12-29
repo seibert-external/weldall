@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 import { parseCliLogoUrl } from "../branding";
 import { connectorConfig } from "../connectors/contracts";
+import { resourceDelegationSchema } from "../delegations/contracts";
 import { clientPolicySchema, defaultClientPolicySchema } from "../policy/client-policy";
 import { skillMcpDependenciesSchema } from "@weldall/sdk/mcp";
 import {
@@ -152,8 +153,19 @@ export const desiredStateSchema = z
               .max(IAC_LIMITS.relationItems)
               .transform(canonicalSet),
             scopes: stringSet,
+            /** What agents may use here; without it the resource is closed for them. */
+            delegation: resourceDelegationSchema.optional(),
           })
           .strict()
+          .superRefine(({ scopes, delegation }, context) => {
+            for (const scope of Object.keys(delegation?.scopes ?? {}))
+              if (!scopes.includes(scope))
+                context.addIssue({
+                  code: "custom",
+                  path: ["delegation", "scopes", scope],
+                  message: `${scope} is not a scope of this resource`,
+                });
+          })
           // The canonical form carries these fields only when they are on. A default would change
           // the digest of every manifest without them, and clients that predate agent, app or
           // automation discovery compute that digest themselves.
@@ -341,6 +353,8 @@ export interface IacAction {
   keyId?: string;
   keyThumbprint?: string;
   requiresAuthorityConfirmation?: boolean;
+  /** The scopes that agents can use from now on, or for longer, or at another service. */
+  opensForAgents?: string[];
 }
 export interface IacBlocker {
   code: string;

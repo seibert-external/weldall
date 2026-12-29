@@ -15,6 +15,7 @@ import {
 import type { ConnectorConfig } from "../connectors/contracts";
 import { buildConnectorState, tokenHoldingAttemptStatuses } from "../connectors/configuration";
 import { connectorScopeInclude } from "../connectors/access";
+import { delegationState, type ResourceDelegation } from "../delegations/contracts";
 import { getConnectorProvider } from "../connectors/registry";
 import {
   canonicalJson,
@@ -255,6 +256,20 @@ export function createPlan(manifest: DesiredState, current: PlanningState): IacP
     if (after?.enabled && (!before?.enabled || !sameLoginAuthority(before, after)))
       action.requiresAuthorityConfirmation = true;
   }
+  const delegationOf = (state: unknown) =>
+    (state as { delegation?: ResourceDelegation } | null | undefined)?.delegation;
+  for (const action of actions.filter(
+    (a) => a.kind === "resource" && a.action !== "noop" && a.action !== "delete",
+  )) {
+    const opened = opensForAgents(
+      // Only an update keeps the resource, and with it what was open before.
+      action.action === "update" ? delegationOf(byAddress.get(action.address)?.state) : undefined,
+      delegationOf(desired.find((o) => o.address === action.address)?.state),
+    );
+    if (!opened.length) continue;
+    action.requiresAuthorityConfirmation = true;
+    action.opensForAgents = opened;
+  }
   blockers.push(...mcpGraphBlockers(manifest, current.objects));
   const orderedActions = orderMcpActions(actions.sort(compareActions), desired, current.objects);
   const planWithoutDigest = {
@@ -268,6 +283,21 @@ export function createPlan(manifest: DesiredState, current: PlanningState): IacP
     ),
   };
   return { ...planWithoutDigest, digest: digest(planWithoutDigest) };
+}
+
+/** The scopes that agents can use after the change but could not before, or not this long or there. */
+function opensForAgents(
+  before: ResourceDelegation | undefined,
+  after: ResourceDelegation | undefined,
+): string[] {
+  if (!after) return [];
+  const widened =
+    !before ||
+    after.maxDays > before.maxDays ||
+    after.agentServices.some((service) => !before.agentServices.includes(service));
+  return Object.keys(after.scopes)
+    .filter((scope) => widened || !Object.hasOwn(before.scopes, scope))
+    .sort((left, right) => left.localeCompare(right));
 }
 
 function actionFor(
@@ -468,6 +498,7 @@ export async function loadPlanningState({
         ...(item.automationDiscoveryEnabled ? { automationDiscoveryEnabled: true as const } : {}),
         requestPrefixes: item.requestPrefixes.map((entry) => entry.urlPrefix).sort(),
         scopes: item.scopes.map((entry) => entry.scope.key).sort(),
+        ...delegationState(item),
       },
       ...bindingInfo(ownership(item.id)),
     })),

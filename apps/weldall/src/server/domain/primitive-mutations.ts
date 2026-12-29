@@ -1,5 +1,6 @@
 import { skillMcpDependenciesSchema } from "@weldall/sdk/mcp";
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { ADMIN_SCOPE_KEY, isMachineOnlySystemScope, Prisma } from "@weldall/db";
 import {
   assertPublicP256,
@@ -13,6 +14,11 @@ import {
 import { calculateJwkThumbprint, type JWK } from "jose";
 import { z } from "zod";
 import { prismaAuditWriter, type AuditEventType } from "../audit/service";
+import {
+  delegationState,
+  storedDelegation,
+  type ResourceDelegation,
+} from "../delegations/contracts";
 import {
   CLIENT_POLICY_FIELDS,
   canonicalPolicyJson,
@@ -416,6 +422,16 @@ export async function mutateResource(
   }
   if (current && !parsed.enabled) await assertNoNativeMcpDependents(tx, current.key);
   const scopes = await scopesByKeys(tx, parsed.scopeKeys);
+  const delegationBefore = current ? storedDelegation(current) : undefined;
+  const delegation = delegationAfter(input.delegation, delegationBefore, parsed.scopeKeys);
+  const delegationColumns = {
+    delegationMaxDays: delegation?.maxDays ?? null,
+    delegationServices: delegation?.agentServices ?? [],
+  };
+  const scopeLink = (scope: { id: string; key: string }) => ({
+    scopeId: scope.id,
+    delegationSays: delegation?.scopes[scope.key]?.says ?? null,
+  });
   await assertPrefixes(
     tx,
     parsed.requestPrefixes,
@@ -435,9 +451,10 @@ export async function mutateResource(
         agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
         appDiscoveryEnabled: parsed.appDiscoveryEnabled,
         automationDiscoveryEnabled: parsed.automationDiscoveryEnabled,
+        ...delegationColumns,
         createdBy: actor.id,
         updatedBy: actor.id,
-        scopes: { create: scopes.map((scope) => ({ scopeId: scope.id })) },
+        scopes: { create: scopes.map(scopeLink) },
         requestPrefixes: {
           create: parsed.requestPrefixes.map((urlPrefix) => ({ urlPrefix, createdBy: actor.id })),
         },
@@ -463,12 +480,17 @@ export async function mutateResource(
     current.appDiscoveryEnabled === parsed.appDiscoveryEnabled &&
     current.automationDiscoveryEnabled === parsed.automationDiscoveryEnabled &&
     same(current.scopes.map(({ scope }) => scope.key).sort(), parsed.scopeKeys) &&
-    same(current.requestPrefixes.map(({ urlPrefix }) => urlPrefix).sort(), parsed.requestPrefixes);
+    same(
+      current.requestPrefixes.map(({ urlPrefix }) => urlPrefix).sort(),
+      parsed.requestPrefixes,
+    ) &&
+    isDeepStrictEqual(delegationBefore, delegation);
   if (unchanged) return current;
+  // The new rows carry what agents may use; delegations refer to the resource and the scope.
   await tx.resourceScope.deleteMany({ where: { resourceId: current.id } });
   if (scopes.length)
     await tx.resourceScope.createMany({
-      data: scopes.map((scope) => ({ resourceId: current.id, scopeId: scope.id })),
+      data: scopes.map((scope) => ({ resourceId: current.id, ...scopeLink(scope) })),
     });
   await tx.resourceRequestPrefix.deleteMany({ where: { resourceId: current.id } });
   await tx.resourceRequestPrefix.createMany({
@@ -489,6 +511,7 @@ export async function mutateResource(
       agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
       appDiscoveryEnabled: parsed.appDiscoveryEnabled,
       automationDiscoveryEnabled: parsed.automationDiscoveryEnabled,
+      ...delegationColumns,
       version: { increment: 1 },
       updatedBy: actor.id,
     },
@@ -511,6 +534,24 @@ export async function mutateResource(
   });
   await resourceAudit(tx, actor, "resource_scopes.replaced", current, updated);
   return updated;
+}
+
+/** What is open for agents after the change: a right never outlives its scope at the resource. */
+function delegationAfter(
+  requested: ResourceDelegation | null | undefined,
+  before: ResourceDelegation | undefined,
+  scopeKeys: string[],
+): ResourceDelegation | undefined {
+  const delegation = requested === undefined ? before : requested;
+  if (!delegation) return undefined;
+  const rights = Object.entries(delegation.scopes);
+  const kept = rights.filter(([key]) => scopeKeys.includes(key));
+  if (requested && kept.length !== rights.length)
+    throw new PrimitiveMutationError(
+      "INVALID_SCOPE",
+      "Only scopes of the resource can be opened for agents.",
+    );
+  return kept.length ? { ...delegation, scopes: Object.fromEntries(kept) } : undefined;
 }
 
 async function assertNoNativeMcpDependents(tx: Prisma.TransactionClient, resourceKey: string) {
@@ -536,6 +577,8 @@ type ResourceMutableInput = {
   automationDiscoveryEnabled: boolean;
   scopeKeys: string[];
   requestPrefixes: string[];
+  /** What agents may use, set through IaC only: null closes everything, undefined keeps it. */
+  delegation?: ResourceDelegation | null | undefined;
 };
 
 export async function mutateEmailAssignment(
@@ -1338,6 +1381,7 @@ async function resourceAudit(
     agentDiscoveryEnabled: item.agentDiscoveryEnabled,
     appDiscoveryEnabled: item.appDiscoveryEnabled,
     automationDiscoveryEnabled: item.automationDiscoveryEnabled,
+    ...delegationState(item),
     ownerId: item.createdBy,
     version: item.version,
   });

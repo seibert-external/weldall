@@ -40,6 +40,7 @@ import {
 } from "../connectors/configuration";
 import { ConnectorError } from "../connectors/contracts";
 import { connectorScopeInclude } from "../connectors/access";
+import { delegationState, type ResourceDelegation } from "../delegations/contracts";
 import type { DefaultClientPolicy } from "../policy/client-policy";
 import { modelAccessProblem } from "../policy/model-access";
 import {
@@ -402,12 +403,22 @@ async function executeDesiredState({
           },
         });
       } else if (kind === "resource" && replacementScopes.size) {
-        const state = item.state as { scopes: string[] };
+        const state = item.state as { scopes: string[]; delegation?: ResourceDelegation };
+        const { delegation } = state;
         await reconcileObject({
           item,
           state: {
             ...(item.state as object),
             scopes: withoutReplacedScopes(state.scopes),
+            delegation: delegation && {
+              ...delegation,
+              scopes: Object.fromEntries(
+                withoutReplacedScopes(Object.keys(delegation.scopes)).map((key) => [
+                  key,
+                  delegation.scopes[key],
+                ]),
+              ),
+            },
           },
         });
       } else if (kind === "machine" && (replacementResources.size || replacementScopes.size)) {
@@ -734,6 +745,8 @@ async function upsertObject({
       automationDiscoveryEnabled: state.automationDiscoveryEnabled === true,
       scopeKeys: state.scopes,
       requestPrefixes: state.requestPrefixes,
+      // The manifest is the only place that opens rights for agents, so leaving them out closes them.
+      delegation: state.delegation ?? null,
     };
     return (
       await mutateResource(
@@ -1506,7 +1519,7 @@ function assertAuthorityConfirmation(plan: IacPlan, confirmation?: string) {
   if (plan.actions.some((a) => a.requiresAuthorityConfirmation) && confirmation !== plan.digest)
     throw new IacError(
       "AUTHORITY_CONFIRMATION_REQUIRED",
-      `Confirm identity authority for this exact plan with --acknowledge-authority ${plan.digest}; --yes is not sufficient.`,
+      `Confirm the login authority or the rights for agents in this exact plan with --acknowledge-authority ${plan.digest}; --yes is not sufficient.`,
       409,
     );
 }
@@ -1679,6 +1692,7 @@ async function findNatural({
                     ...(row.automationDiscoveryEnabled ? { automationDiscoveryEnabled: true } : {}),
                     requestPrefixes: row.requestPrefixes.map((item: any) => item.urlPrefix).sort(),
                     scopes: row.scopes.map((item: any) => item.scope.key).sort(),
+                    ...delegationState(row),
                   }
                 : kind === "machine"
                   ? {

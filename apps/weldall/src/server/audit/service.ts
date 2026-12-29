@@ -144,6 +144,18 @@ const resourceSnapshot = z
     appDiscoveryEnabled: z.boolean().optional(),
     // Absent in events written before automation discovery existed.
     automationDiscoveryEnabled: z.boolean().optional(),
+    // What agents may use there, absent while the resource is closed for them.
+    delegation: z
+      .object({
+        maxDays: z.number().int().positive(),
+        agentServices: stringArray,
+        scopes: z.record(
+          z.string().min(1).max(160),
+          z.object({ mode: z.literal("read"), says: z.string().min(1).max(160) }).strict(),
+        ),
+      })
+      .strict()
+      .optional(),
     ownerId: z.string().min(1).max(320),
     version: z.number().int().positive(),
   })
