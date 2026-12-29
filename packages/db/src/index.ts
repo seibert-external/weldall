@@ -22,6 +22,7 @@ export {
   SkillVisibility,
 } from "@prisma/client";
 export type {
+  MachineClientKey,
   OAuthDeviceRefreshBinding,
   Connector,
   ConnectorRegistration,
