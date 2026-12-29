@@ -22,7 +22,8 @@ export type StoredGroupProvider = Prisma.GroupProviderGetPayload<{
   select: typeof storedProviderSelect;
 }>;
 
-export type ProviderMembership = { ok: true; groupIds: string[] | null } | { ok: false };
+export type ProviderMembership =
+  { ok: true; groupIds: string[] | null; inactive?: true } | { ok: false };
 
 /**
  * The provider reports the account as inactive: disabled, or for Entra ID a guest or invited
@@ -39,9 +40,9 @@ export class InactiveDirectoryAccountError extends Error {
  * The person's group IDs at one provider (null when the provider does not know the email), or
  * `ok: false` after a logged failure. Callers decide what an unavailable provider means.
  *
- * With `inactiveAccountHasNoGroups`, an inactive account counts as a member of no group, and that
- * answer is kept for the membership cache time. Scope evaluation leaves it off: there an inactive
- * account stays an unavailable provider.
+ * With `inactiveAccountHasNoGroups`, an inactive account counts as a member of no group and is
+ * marked `inactive`; that answer is kept for the membership cache time. Scope evaluation for a
+ * person who is present leaves it off: there an inactive account stays an unavailable provider.
  */
 export async function providerMembershipFor(
   provider: StoredGroupProvider,
@@ -51,7 +52,7 @@ export async function providerMembershipFor(
   const key = membershipCacheKey(provider, normalizedEmail);
   const started = performance.now();
   if (options.inactiveAccountHasNoGroups && (inactiveAccounts.get(key) ?? 0) > started) {
-    return { ok: true, groupIds: null };
+    return { ok: true, groupIds: null, inactive: true };
   }
   try {
     return { ok: true, groupIds: await providerGroupsFor(provider, normalizedEmail) };
@@ -65,7 +66,7 @@ export async function providerMembershipFor(
     );
     if (options.inactiveAccountHasNoGroups && error instanceof InactiveDirectoryAccountError) {
       rememberInactiveAccount(key);
-      return { ok: true, groupIds: null };
+      return { ok: true, groupIds: null, inactive: true };
     }
     return { ok: false };
   }
