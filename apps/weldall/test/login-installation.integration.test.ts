@@ -1097,6 +1097,7 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
         leaseMaxDays: null,
         delegationMaxDays: null,
         delegationServices: [],
+        delegationExcept: [],
         personalDataReportedAt: null,
       });
       expect(await upgrade.groupProvider.findUniqueOrThrow({ where: { id: group.id } })).toEqual({
