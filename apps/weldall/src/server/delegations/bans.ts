@@ -6,6 +6,9 @@ const ACTIONS = { "mail.send": "Send mail" } as const;
 export type BanAction = keyof typeof ACTIONS;
 export const BAN_ACTIONS = Object.keys(ACTIONS) as BanAction[];
 
+/** How many bans one connector or resource can name. */
+export const MAX_BANS = 50;
+
 export const BAN_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "*"] as const;
 
 /** A named action, an address with its method, or a tool of an MCP server. */

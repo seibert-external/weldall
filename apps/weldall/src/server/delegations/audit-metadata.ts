@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { MAX_BANS } from "./bans";
 
-// Imports nothing but zod: ending a delegation also runs where the SDK is not built, for example
-// in the development seed.
+// Imports neither @weldall/sdk nor what needs it: ending a delegation also runs where the SDK is not
+// built, for example in the development seed.
 
 const clientId = z.string().min(1).max(128);
 const resource = z.string().min(1).max(2_000);
@@ -9,6 +10,12 @@ const scope = z.string().min(1).max(160);
 const connector = z.string().min(1).max(120);
 const agentId = z.string().min(1).max(128);
 const definitionHash = z.string().regex(/^[a-f0-9]{64}$/);
+
+/**
+ * What administrators forbade when the person opened the request, when they allowed it, and today.
+ * A record that is too long must never keep a delegation from ending.
+ */
+const MAX_RECORDED_BANS = 3 * MAX_BANS;
 
 /** What was allowed, by identifiers only: the agent's title can reveal private matters. */
 export const delegationAuditMetadata = z
@@ -24,7 +31,7 @@ export const delegationAuditMetadata = z
           .object({
             connector,
             connections: z.array(z.string().min(1).max(191)).max(100),
-            except: z.array(z.string().min(1).max(550)).max(100).optional(),
+            except: z.array(z.string().min(1).max(550)).max(MAX_RECORDED_BANS).optional(),
           })
           .strict(),
       )
