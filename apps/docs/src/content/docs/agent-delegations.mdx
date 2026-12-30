@@ -129,7 +129,7 @@ connectors:
 | `{ tool }`        | Connectors for MCP servers                 | Tools of this name, where `*` stands for any characters. They are missing from the agent's list of tools, too.                                                                                                   |
 | A scope           | Resources with `access: full`              | This scope stays closed.                                                                                                                                                                                         |
 
-An entry counts for every agent at this connector from the next call on, also for delegations that exist already. It never affects people, connection leases or machines that work for themselves. The person reads what is forbidden before they allow an agent, and Weldall refuses the call with `not_delegable`.
+An entry counts for every agent at this connector from the next call on, also for delegations that exist already. It never affects people, connection leases or machines that work for themselves. The person reads what is forbidden before they allow an agent, and Weldall refuses the call with `not_delegable`. The audit record names the entry that matched.
 
 Weldall also refuses the other spellings and addresses under which a provider offers the same thing. Where it cannot tell, it refuses more rather than less: once anything is forbidden at a connector, batch calls and calls that name another method or address in a header or a query are refused, too. A ban for one mailbox or for one person's own calendar counts for all of them. In Jira, a ban on certain issues refuses every issue that a call names by its number; issue keys keep working.
 
@@ -291,7 +291,7 @@ Content-Type: application/json
 <body for the provider>
 ```
 
-With the same three headers for delegation, run and definition hash, `GET /api/me/connectors` and `GET /api/me/connections` list what the agent can use right now, and nothing else.
+With the same three headers for delegation, run and definition hash, `GET /api/me/connectors` and `GET /api/me/connections` list what the person chose and the agent may use right now, and nothing else. A connection with the `status` `RECONNECT_REQUIRED` works again once the person has reconnected it.
 
 For **MCP servers**, pass `run` to the MCP client. It lists the tools that the agent may call and calls them:
 
@@ -304,7 +304,7 @@ const { tools } = await mcp.listTools(selection);
 const result = await mcp.callTool({ ...selection, name: "create_ticket", arguments: { title } });
 ```
 
-The call passes the same checks as one of the person, with what they may do at that moment, and shares [their request limit](../connectors/#request-limits) per connection. The provider sees the person's account. Weldall never repeats a call, and neither does the SDK: after a lost answer the provider may have done what it was asked. If a connection must be reconnected, only the person can do that.
+The call passes the same checks as one of the person, with what they may do at that moment, and shares [their request limit](../connectors/#request-limits) per connection. The provider sees the person's account. Weldall never repeats a call, and neither does the SDK: after a lost answer the provider may have done what it was asked.
 
 An agent cannot connect, reconnect, rename or delete connections, and it cannot request leases or delegations. If the person deletes a chosen connection, the agent loses it, and the delegation ends if nothing else is left. Reconnecting the same account changes nothing for the agent.
 

@@ -129,7 +129,7 @@ connectors:
 | `{ tool }`        | Connectors für MCP-Server                  | Tools mit diesem Namen, wobei `*` für beliebige Zeichen steht. Sie fehlen auch in der Tool-Liste des Agenten.                                                                                                                                   |
 | Ein Scope         | Ressourcen mit `access: full`              | Dieser Scope bleibt geschlossen.                                                                                                                                                                                                                |
 
-Ein Eintrag gilt ab dem nächsten Aufruf für jeden Agenten an diesem Connector, auch bei Delegationen, die es schon gibt. Personen, Verbindungsfreigaben und Machine Clients, die für sich selbst arbeiten, betrifft er nie. Die Person liest, was verboten ist, bevor sie einen Agenten erlaubt, und Weldall lehnt den Aufruf mit `not_delegable` ab.
+Ein Eintrag gilt ab dem nächsten Aufruf für jeden Agenten an diesem Connector, auch bei Delegationen, die es schon gibt. Personen, Verbindungsfreigaben und Machine Clients, die für sich selbst arbeiten, betrifft er nie. Die Person liest, was verboten ist, bevor sie einen Agenten erlaubt, und Weldall lehnt den Aufruf mit `not_delegable` ab. Das Audit-Log nennt den Eintrag, der gegriffen hat.
 
 Weldall lehnt auch die anderen Schreibweisen und Adressen ab, unter denen ein Provider dasselbe anbietet. Wo es das nicht erkennen kann, lehnt es eher zu viel ab als zu wenig: Sobald an einem Connector etwas verboten ist, sind auch Sammelaufrufe verboten und Aufrufe, die in einem Header oder einer Query eine andere Methode oder Adresse nennen. Ein Verbot für ein einzelnes Postfach oder den eigenen Kalender einer Person gilt für alle. In Jira trifft ein Verbot bestimmter Vorgänge jeden Vorgang, den ein Aufruf über seine Nummer nennt; mit dem Vorgangsschlüssel geht es weiterhin.
 
@@ -291,7 +291,7 @@ Content-Type: application/json
 <Body für den Provider>
 ```
 
-Mit denselben drei Headern für Delegation, Lauf und Definitions-Hash nennen `GET /api/me/connectors` und `GET /api/me/connections`, was der Agent gerade nutzen kann, und nichts anderes.
+Mit denselben drei Headern für Delegation, Lauf und Definitions-Hash nennen `GET /api/me/connectors` und `GET /api/me/connections`, was die Person gewählt hat und der Agent gerade nutzen darf, und nichts anderes. Eine Verbindung mit dem `status` `RECONNECT_REQUIRED` funktioniert wieder, sobald die Person sie erneuert hat.
 
 Für **MCP-Server** gibst du dem MCP-Client `run` mit. Er zeigt die Tools, die der Agent aufrufen darf, und ruft sie auf:
 
@@ -304,7 +304,7 @@ const { tools } = await mcp.listTools(selection);
 const result = await mcp.callTool({ ...selection, name: "create_ticket", arguments: { title } });
 ```
 
-Der Aufruf durchläuft dieselben Prüfungen wie einer der Person, mit dem, was sie in diesem Moment darf, und teilt sich je Verbindung [ihr Anfragelimit](../connectors/#anfragelimits). Der Provider sieht das Konto der Person. Weldall wiederholt keinen Aufruf, und das SDK auch nicht: Geht eine Antwort verloren, kann der Provider die Anfrage trotzdem ausgeführt haben. Muss eine Verbindung erneuert werden, kann das nur die Person.
+Der Aufruf durchläuft dieselben Prüfungen wie einer der Person, mit dem, was sie in diesem Moment darf, und teilt sich je Verbindung [ihr Anfragelimit](../connectors/#anfragelimits). Der Provider sieht das Konto der Person. Weldall wiederholt keinen Aufruf, und das SDK auch nicht: Geht eine Antwort verloren, kann der Provider die Anfrage trotzdem ausgeführt haben.
 
 Ein Agent kann Verbindungen weder anlegen, erneuern, umbenennen noch löschen, und er kann weder Verbindungsfreigaben noch Delegationen anfordern. Löscht die Person eine gewählte Verbindung, verliert der Agent sie, und die Delegation endet, wenn sonst nichts übrig ist. Erneuert sie die Verbindung mit demselben Konto, ändert sich für den Agenten nichts.
 
