@@ -3,6 +3,7 @@ import { randomState, randomNonce, randomPKCECodeVerifier } from "openid-client"
 import { db, ensureSystemScopes, ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY, type Prisma } from "@weldall/db";
 import { z } from "zod";
 import { storeAuditEvent } from "../audit/store";
+import { endDelegationsOfOwner } from "../delegations/end";
 import { WELDALL_ISSUER } from "../oauth/constants";
 import { emailSchema, LoginError, providerConfigSchema, type ProviderConfig } from "./oidc-config";
 import { digest, requireSetupToken, seal, unseal } from "./oidc-credentials";
@@ -272,6 +273,8 @@ async function assertCurrent(tx: Prisma.TransactionClient, attempt: ConsumedAtte
  * Matches accounts by issuer/subject and users by normalized email, creating missing records.
  * Rejects unverified local users and changed-email bindings; never merges or reassigns accounts.
  * Serializes linking across providers to prevent concurrent email/identity collisions.
+ * A further identity of a user may be another person who took over the address, so it ends the agent
+ * delegations of that user in the same transaction. If that fails, nobody signs in.
  */
 export async function linkIdentity(
   tx: Prisma.TransactionClient,
@@ -310,6 +313,7 @@ export async function linkIdentity(
       userId: user.id,
     },
   });
+  if (existing) await endDelegationsOfOwner(tx, { ownerId: user.id, endedBy: "IDENTITY_CHANGED" });
   return user;
 }
 /**
