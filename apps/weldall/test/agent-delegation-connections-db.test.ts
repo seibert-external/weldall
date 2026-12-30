@@ -226,6 +226,26 @@ describe("asking for connectors", () => {
     await db.connection.delete({ where: { id: connected.id } });
   });
 
+  it("says where the person can name a site to connect", async () => {
+    const wiki = await world.connector("wiki-sites", { agentServices: [service.clientId] });
+    await setConnector(wiki, {
+      providerType: "atlassian",
+      providerConfig: {
+        clientId: "test-client",
+        grantType: "resource",
+        products: ["jira"],
+        allowedScopes: ["read:jira-work"],
+        defaultScopes: [],
+      },
+    });
+    const { connectors, choices } = await open({ connectors: [google.key, wiki.key] });
+    expect(choices[wiki.key]).toEqual([]);
+    expect(connectors.map(({ connector: { key, sites } }) => ({ key, sites }))).toEqual([
+      { key: google.key, sites: undefined },
+      { key: wiki.key, sites: true },
+    ]);
+  });
+
   it("takes rights and connectors in one request", async () => {
     const { id } = await open({ rights: [{ resource: goals.identifier, scopes: [read] }] });
     await expect(allow(id, [work])).resolves.toMatchObject({
@@ -558,15 +578,24 @@ describe("deleting what an agent uses", () => {
     }
   });
 
-  it("goes on after the connection was reconnected", async () => {
-    const renewed = await fresh("renewed");
-    const id = await delegate([renewed]);
-    for (const status of ["RECONNECT_REQUIRED", "READY"] as const)
+  it("says which connection must be renewed and goes on after that", async () => {
+    const [renewed, untouched] = [await fresh("renewed"), await fresh("untouched")];
+    const id = await delegate([renewed, untouched]);
+    for (const status of ["RECONNECT_REQUIRED", "READY"] as const) {
       await db.connection.update({ where: { id: renewed.id }, data: { status } });
-    expect(await shown(id)).toMatchObject({
-      status: "ACTIVE",
-      connectors: [{ connections: [{ id: renewed.id }], lost: false }],
-    });
+      expect(await shown(id), status).toMatchObject({
+        status: "ACTIVE",
+        connectors: [
+          {
+            connections: [
+              { id: renewed.id, needsReconnect: status === "RECONNECT_REQUIRED" },
+              { id: untouched.id, needsReconnect: false },
+            ],
+            lost: false,
+          },
+        ],
+      });
+    }
   });
 
   it("ends with its connector, whose halt is lifted with a record", async () => {
