@@ -197,6 +197,8 @@ model DownstreamResource {
   delegationFull        Boolean                  @default(false)
   /// Scopes that narrow what others allow. An agent always gets those that its person holds.
   delegationNarrowedBy  String[]                 @default([])
+  /// Scopes that stay closed although the resource is open in full.
+  delegationExcept      String[]                 @default([])
   version               Int                      @default(1)
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @updatedAt
@@ -585,6 +587,8 @@ model Connector {
   delegationMaxDays        Int?
   /// Client IDs of the machines whose agents may use connections of people here.
   delegationServices       String[]                  @default([])
+  /// What no agent may do here, as in the manifest: named actions, addresses and tools.
+  delegationExcept         Json                      @default("[]")
   /// Atlassian only: when the accounts of its connections were last reported to Atlassian.
   personalDataReportedAt   DateTime?
   version                  Int                       @default(1)
@@ -820,6 +824,9 @@ model AgentDelegationScope {
   says         String
   /// What the person was told about the scope.
   mode         AgentRightMode
+  /// The limiting scopes of the resource at that time. They keep limiting the agent when the resource
+  /// drops them, because the person allowed no more than what they read.
+  narrowedBy   String[]           @default([])
   delegation   AgentDelegation    @relation(fields: [delegationId], references: [id], onDelete: Cascade)
   resource     DownstreamResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   scope        Scope              @relation(fields: [scopeId], references: [id], onDelete: Cascade)
@@ -837,6 +844,9 @@ model AgentDelegationConnection {
   delegationId String
   connectorId  String
   connectionId String?
+  /// What the connector forbade agents when the person read the request, and when they allowed it.
+  /// It stays forbidden for this delegation when an administrator allows it again.
+  except       Json            @default("[]")
   delegation   AgentDelegation @relation(fields: [delegationId], references: [id], onDelete: Cascade)
   connector    Connector       @relation(fields: [connectorId], references: [id], onDelete: Cascade)
   connection   Connection?     @relation(fields: [connectionId], references: [id], onDelete: SetNull)

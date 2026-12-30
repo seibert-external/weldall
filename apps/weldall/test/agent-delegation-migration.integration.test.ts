@@ -106,11 +106,17 @@ describe.skipIf(!server)("agent delegations migration (isolated real PostgreSQL)
       delegationServices: [],
       delegationFull: false,
       delegationNarrowedBy: [],
+      delegationExcept: [],
       scopes: [{ scopeId: "scope", delegationMode: null, delegationSays: null }],
     });
     await expect(
       upgrade.connector.findUniqueOrThrow({ where: { id: "connector" } }),
-    ).resolves.toMatchObject({ key: "google", delegationMaxDays: null, delegationServices: [] });
+    ).resolves.toMatchObject({
+      key: "google",
+      delegationMaxDays: null,
+      delegationServices: [],
+      delegationExcept: [],
+    });
     await expect(
       upgrade.auditEvent.findUniqueOrThrow({ where: { id: "event" } }),
     ).resolves.toMatchObject({ actorId: "usr_alice", delegationId: null, runId: null });

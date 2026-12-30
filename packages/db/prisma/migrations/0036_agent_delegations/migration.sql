@@ -14,11 +14,13 @@ ALTER TABLE "AuditEvent" ADD COLUMN     "delegationId" TEXT,
 ADD COLUMN     "runId" TEXT;
 
 -- AlterTable
-ALTER TABLE "Connector" ADD COLUMN     "delegationMaxDays" INTEGER,
+ALTER TABLE "Connector" ADD COLUMN     "delegationExcept" JSONB NOT NULL DEFAULT '[]',
+ADD COLUMN     "delegationMaxDays" INTEGER,
 ADD COLUMN     "delegationServices" TEXT[] DEFAULT ARRAY[]::TEXT[];
 
 -- AlterTable
-ALTER TABLE "DownstreamResource" ADD COLUMN     "delegationFull" BOOLEAN NOT NULL DEFAULT false,
+ALTER TABLE "DownstreamResource" ADD COLUMN     "delegationExcept" TEXT[] DEFAULT ARRAY[]::TEXT[],
+ADD COLUMN     "delegationFull" BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN     "delegationMaxDays" INTEGER,
 ADD COLUMN     "delegationNarrowedBy" TEXT[] DEFAULT ARRAY[]::TEXT[],
 ADD COLUMN     "delegationServices" TEXT[] DEFAULT ARRAY[]::TEXT[];
@@ -56,6 +58,7 @@ CREATE TABLE "AgentDelegationScope" (
     "scopeId" TEXT NOT NULL,
     "says" TEXT NOT NULL,
     "mode" "AgentRightMode" NOT NULL,
+    "narrowedBy" TEXT[] DEFAULT ARRAY[]::TEXT[],
 
     CONSTRAINT "AgentDelegationScope_pkey" PRIMARY KEY ("delegationId","resourceId","scopeId")
 );
@@ -66,6 +69,7 @@ CREATE TABLE "AgentDelegationConnection" (
     "delegationId" TEXT NOT NULL,
     "connectorId" TEXT NOT NULL,
     "connectionId" TEXT,
+    "except" JSONB NOT NULL DEFAULT '[]',
 
     CONSTRAINT "AgentDelegationConnection_pkey" PRIMARY KEY ("id")
 );
