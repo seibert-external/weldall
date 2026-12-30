@@ -22,6 +22,10 @@ catcher.seibert.localdev {
 	reverse_proxy catcher:3003
 }
 
+www.googleapis.com {
+	reverse_proxy catcher:3003
+}
+
 redirect.seibert.localdev {
 	redir https://catcher.seibert.localdev/captured 302
 }

@@ -575,16 +575,16 @@ test("denies CLI login without weldall:login while preserving browser authentica
   });
 });
 
-test("runs a delegated agent until the person ends it", async ({ page, request: apiRequest }) => {
-  test.setTimeout(600_000);
+const agentsUrl = "https://agent-runner.seibert.localdev/api/agents";
 
+/** Carol signs in with the CLI, and in the browser with it. Answers her Weldall user id. */
+const signInAgentOwner = async (page: Page, apiRequest: APIRequestContext) => {
   await prewarmWeldallRoutes(apiRequest, [
     "/.well-known/oauth-authorization-server",
     "/.well-known/oauth-protected-resource/api",
     "/consent",
     "/api/auth/oauth2/userinfo",
   ]);
-
   const login = startCli(["login"], 150_000);
   await openDevelopmentLogin(page, login, "carol@example.com");
   await page.getByRole("button", { name: "Approve" }).click();
@@ -592,10 +592,11 @@ test("runs a delegated agent until the person ends it", async ({ page, request: 
   expect(loginResult, loginResult.stderr).toMatchObject({ code: 0 });
   const whoami = await runCli("whoami", "--json");
   expect(whoami, whoami.stderr).toMatchObject({ code: 0 });
-  const { subject } = JSON.parse(whoami.stdout) as { subject: string };
+  return (JSON.parse(whoami.stdout) as { subject: string }).subject;
+};
 
-  // Carol hands an agent over to the service that runs it, which answers with a link for her.
-  const agentsUrl = "https://agent-runner.seibert.localdev/api/agents";
+/** Hands an agent over to the service that runs it, which answers with a link for its owner. */
+const pushAgent = async (agent: { id: string; title: string } & Record<string, unknown>) => {
   const pushed = await runCli(
     "request",
     "--method",
@@ -603,41 +604,74 @@ test("runs a delegated agent until the person ends it", async ({ page, request: 
     "--scope",
     "agents:push",
     "--json",
-    JSON.stringify({
-      id: "expense-watch",
-      title: "Expense watch",
-      resource: "https://expenses.seibert.localdev/api",
-      scopes: ["expenses:read"],
-      url: "https://expenses.seibert.localdev/api/expenses",
-    }),
+    JSON.stringify(agent),
     agentsUrl,
   );
   expect(pushed, pushed.stderr).toMatchObject({ code: 0 });
-  const { confirm } = JSON.parse(pushed.stdout) as { confirm: string };
-  const readAgent = async () => {
-    const result = await runCli("request", "--scope", "agents:push", `${agentsUrl}/expense-watch`);
-    expect(result, result.stderr).toMatchObject({ code: 0 });
-    return JSON.parse(result.stdout) as unknown;
-  };
+  return (JSON.parse(pushed.stdout) as { confirm: string }).confirm;
+};
+
+const readAgent = async (id: string) => {
+  const result = await runCli("request", "--scope", "agents:push", `${agentsUrl}/${id}`);
+  expect(result, result.stderr).toMatchObject({ code: 0 });
+  return JSON.parse(result.stdout) as unknown;
+};
+/** The runner runs every agent each two seconds. */
+const expectAgent = (id: string) =>
+  expect.poll(() => readAgent(id), { timeout: 60_000, intervals: [1_000] });
+
+const openAgentRequest = async (page: Page, confirm: string, title: string) => {
+  await page.goto(confirm);
+  await expect(
+    page.getByRole("heading", { name: "May this agent work in your name?" }),
+  ).toBeVisible();
+  await expect(page.getByText(title)).toBeVisible();
+};
+
+const endPermission = async (page: Page, title: string) => {
+  await page.goto("https://weldall.seibert.localdev/delegations");
+  await expect(page.getByRole("heading", { name: "Running in your name" })).toBeVisible();
+  const entry = page.getByRole("listitem").filter({ hasText: title });
+  await expect(entry).toBeVisible();
+  const endDialog = page.getByRole("alertdialog");
+  // The list comes from the server, so a click before React has hydrated it does nothing.
+  await expect(async () => {
+    await entry.getByRole("button", { name: "End", exact: true }).click();
+    await expect(endDialog).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(endDialog).toContainText("End this permission?");
+  await expect(endDialog).toContainText(title);
+  await endDialog.getByRole("button", { name: "End permission" }).click();
+  await expect(endDialog).toBeHidden();
+};
+
+test("runs a delegated agent until the person ends it", async ({ page, request: apiRequest }) => {
+  test.setTimeout(600_000);
+  const subject = await signInAgentOwner(page, apiRequest);
+
+  const confirm = await pushAgent({
+    id: "expense-watch",
+    title: "Expense watch",
+    resource: "https://expenses.seibert.localdev/api",
+    scopes: ["expenses:read"],
+    url: "https://expenses.seibert.localdev/api/expenses",
+  });
   // The runner looks for a delegation every two seconds, but it gets no token without one.
-  expect(await readAgent()).toEqual({
+  expect(await readAgent("expense-watch")).toEqual({
     agent: "expense-watch",
     title: "Expense watch",
     status: "waiting",
   });
 
-  await page.goto(confirm);
-  await expect(
-    page.getByRole("heading", { name: "May this agent work in your name?" }),
-  ).toBeVisible();
-  await expect(page.getByText("Expense watch")).toBeVisible();
+  await openAgentRequest(page, confirm, "Expense watch");
   await expect(page.getByText("Read your expenses")).toBeVisible();
+  await expect(page.getByText("With this permission it cannot change")).toBeVisible();
   await page.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(page.getByText(/You allowed this until /)).toBeVisible();
 
   // The first scenario saved the expenses resource in the administration UI, so this also proves
   // that its opening for agents survives a save. The service itself sees nobody but Carol.
-  await expect.poll(readAgent, { timeout: 60_000, intervals: [1_000] }).toMatchObject({
+  await expectAgent("expense-watch").toMatchObject({
     status: "active",
     lastRun: {
       outcome: "succeeded",
@@ -650,20 +684,96 @@ test("runs a delegated agent until the person ends it", async ({ page, request: 
     },
   });
 
-  await page.goto("https://weldall.seibert.localdev/delegations");
-  await expect(page.getByRole("heading", { name: "Running in your name" })).toBeVisible();
-  await expect(page.getByText("Expense watch")).toBeVisible();
-  const endDialog = page.getByRole("alertdialog");
-  // The list comes from the server, so a click before React has hydrated it does nothing.
-  await expect(async () => {
-    await page.getByRole("button", { name: "End", exact: true }).click();
-    await expect(endDialog).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 30_000 });
-  await expect(endDialog).toContainText("End this permission?");
-  await endDialog.getByRole("button", { name: "End permission" }).click();
-  await expect(endDialog).toBeHidden();
+  await endPermission(page, "Expense watch");
+  await expectAgent("expense-watch").toMatchObject({
+    status: "stopped",
+    reason: "delegation_ended",
+    lastRun: { outcome: "refused", reason: "delegation_ended" },
+  });
+});
 
-  await expect.poll(readAgent, { timeout: 60_000, intervals: [1_000] }).toMatchObject({
+test("runs an agent with full access through a connector", async ({
+  page,
+  request: apiRequest,
+}) => {
+  test.setTimeout(600_000);
+  await signInAgentOwner(page, apiRequest);
+
+  const calendar = "/calendar/v3/calendars/primary/events";
+  const event = {
+    summary: "Focus time",
+    start: { dateTime: "2027-01-11T09:00:00Z" },
+    end: { dateTime: "2027-01-11T10:00:00Z" },
+  };
+  /** Pushes an agent that uses Google, and allows it with the one of Carol's connections. */
+  const handOver = async (agent: { id: string; title: string }, call: object) => {
+    const confirm = await pushAgent({ ...agent, connector: "google-workspace", call });
+    expect(await readAgent(agent.id)).toMatchObject({ status: "waiting" });
+    await openAgentRequest(page, confirm, agent.title);
+    await expect(
+      page.getByText("This agent can change, send and delete in your name"),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Company Google Workspace" })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: "Send mail" })).toBeVisible();
+    // Carol has two connections there, and nobody chooses for her.
+    const allow = page.getByRole("button", { name: "Allow full access" });
+    await expect(allow).toBeDisabled();
+    await page.getByRole("checkbox", { name: /carol\.work@example\.com/ }).check();
+    await allow.click();
+    await expect(page.getByText(/You allowed this until /)).toBeVisible();
+  };
+  /** What reached the stand-in for Google. */
+  const callsTo = async (path: string) => {
+    const response = await apiRequest.get("https://catcher.seibert.localdev/_control/requests");
+    expect(response.ok()).toBe(true);
+    const requests = (await response.json()) as {
+      method: string;
+      url: string;
+      headers: Record<string, string>;
+      body: string;
+    }[];
+    return requests.filter(({ url }) => url.startsWith(path));
+  };
+
+  await handOver(
+    { id: "focus-time", title: "Focus time" },
+    { method: "POST", url: `https://www.googleapis.com${calendar}`, body: event },
+  );
+  await expectAgent("focus-time").toMatchObject({
+    status: "active",
+    lastRun: { outcome: "succeeded", result: { captured: true } },
+  });
+  const [created] = await callsTo(calendar);
+  expect(created).toMatchObject({
+    method: "POST",
+    headers: {
+      host: "www.googleapis.com",
+      // The connection that Carol chose. Google sees her, and nothing of the agent.
+      authorization: "Bearer development-access-dev-connection-carol-work",
+      "content-type": "application/json",
+    },
+  });
+  expect(JSON.parse(created!.body)).toEqual(event);
+  expect(Object.keys(created!.headers).filter((name) => /weldall|dpop/.test(name))).toEqual([]);
+
+  // Administrators forbid agents to send mail there, so this one never gets as far as Google.
+  await handOver(
+    { id: "mail-digest", title: "Mail digest" },
+    {
+      method: "POST",
+      url: "https://www.googleapis.com/gmail/v1/users/me/messages/send",
+      body: { raw: "U3ViamVjdDogRGlnZXN0DQoNCkhlbGxv" },
+    },
+  );
+  await expectAgent("mail-digest").toMatchObject({
+    status: "active",
+    lastRun: { outcome: "refused", reason: "not_delegable" },
+  });
+  expect(await callsTo("/gmail/")).toEqual([]);
+
+  await endPermission(page, "Mail digest");
+  await endPermission(page, "Focus time");
+  await expectAgent("focus-time").toMatchObject({
     status: "stopped",
     reason: "delegation_ended",
     lastRun: { outcome: "refused", reason: "delegation_ended" },

@@ -260,6 +260,8 @@ services:
           - catcher.seibert.localdev
           - redirect.seibert.localdev
           - dev-idp.seibert.localdev
+          # Stands in for Google, so that no call of a connector leaves the stack.
+          - www.googleapis.com
 
   trust:
     image: alpine:3.22

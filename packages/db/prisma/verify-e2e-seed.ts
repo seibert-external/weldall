@@ -50,6 +50,8 @@ const CLI_OAUTH_CLIENT_ID = "weldall-cli";
 /** The person who hands an agent over, and the service that runs it. */
 const AGENT_OWNER_EMAIL = "carol@example.com";
 const AGENT_SERVICE_CLIENT_ID = "agent-runner";
+const AGENT_CONNECTOR_KEY = "google-workspace";
+const AGENT_OWNER_CONNECTIONS = ["private", "work"];
 const AGENT_OWNER_SCOPE_KEYS = [
   LOGIN_SCOPE_KEY,
   DELEGATE_SCOPE_KEY,
@@ -102,6 +104,24 @@ const agentService = await db.machineClient.findUnique({
     enabled: true,
     keys: { where: { revokedAt: null }, select: { id: true } },
     allowedScopes: { select: { scope: { select: { key: true } } } },
+  },
+});
+const agentConnector = await db.connector.findUnique({
+  where: { key: AGENT_CONNECTOR_KEY },
+  select: {
+    enabled: true,
+    delegationMaxDays: true,
+    delegationServices: true,
+    delegationExcept: true,
+    connections: {
+      where: {
+        owner: { email: AGENT_OWNER_EMAIL, emailVerified: true },
+        status: "READY",
+        credentialId: { not: null },
+      },
+      select: { name: true },
+      orderBy: { name: "asc" },
+    },
   },
 });
 const weldallApiResource = await db.oauthResource.findUnique({
@@ -235,6 +255,22 @@ check(
       ["expenses:read"],
     ),
   () => `found: ${JSON.stringify(expensesResource)}`,
+);
+check(
+  `seed.dev must open ${AGENT_CONNECTOR_KEY} for ${AGENT_SERVICE_CLIENT_ID}, but forbid sending mail`,
+  agentConnector?.enabled === true &&
+    agentConnector.delegationMaxDays === 30 &&
+    isDeepStrictEqual(agentConnector.delegationServices, [AGENT_SERVICE_CLIENT_ID]) &&
+    isDeepStrictEqual(agentConnector.delegationExcept, ["mail.send"]),
+  () => `found: ${JSON.stringify(agentConnector)}`,
+);
+check(
+  `seed.dev must give ${AGENT_OWNER_EMAIL} several connections there to choose from`,
+  isDeepStrictEqual(
+    agentConnector?.connections.map(({ name }) => name),
+    AGENT_OWNER_CONNECTIONS,
+  ),
+  () => `found: ${JSON.stringify(agentConnector?.connections)}`,
 );
 
 if (failures.length > 0) {

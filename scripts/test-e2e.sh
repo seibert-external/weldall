@@ -64,14 +64,14 @@ if [[ ! -f "$junit_report" ]]; then
   printf 'E2E test report is missing.\n' >&2
   report_status=1
 else
-  # Coverage gate: the suite is exactly the four system scenarios and none of them
+  # Coverage gate: the suite is exactly the five system scenarios and none of them
   # may be skipped or lost. A run that is green only because assertions were
   # narrowed away produces the same exit code, so check the report shape.
   test_cases=$(grep -c "<testcase" "$junit_report" || true)
   skipped_cases=$(grep -c "<skipped" "$junit_report" || true)
   failed_cases=$(grep -c "<failure\\|<error" "$junit_report" || true)
-  if (( test_cases != 4 )); then
-    printf 'E2E coverage changed: expected 4 test cases in %s, found %d.\n' \
+  if (( test_cases != 5 )); then
+    printf 'E2E coverage changed: expected 5 test cases in %s, found %d.\n' \
       "$junit_report" "$test_cases" >&2
     report_status=1
   fi

@@ -69,6 +69,12 @@ const dependencies: Dependency[] = [
     contains: '"ok":true',
   },
   {
+    // The real address would answer without this: calls through a connector would leave the stack.
+    name: "stand-in for Google",
+    url: "https://www.googleapis.com/health",
+    contains: '"ok":true',
+  },
+  {
     name: "caddy redirect site",
     url: "https://redirect.seibert.localdev/redirect",
     // The suite asserts the CLI refuses this redirect; follow it and prove it lands

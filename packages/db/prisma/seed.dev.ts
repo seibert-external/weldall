@@ -35,6 +35,9 @@ const agentRunner = process.env.DEV_AGENT_RUNNER_SIGNING_PUBLIC_JWK
     }
   : null;
 
+/** Who hands agents over to it. Connections need the person before the first login. */
+const agentOwner = { email: "carol@example.com", name: "Carol E2E", emailVerified: true };
+
 try {
   const resourceDefinitions = [
     {
@@ -320,7 +323,7 @@ async function seedDevelopmentGrant(normalizedEmail: string, key: string) {
   });
 }
 
-/** Lets agents of the runner read expenses, and Carol hand agents over. */
+/** Lets agents of the runner read expenses and use Google Workspace, and Carol hand agents over. */
 async function seedDevelopmentAgentRunner(
   { publicJwk, kid }: NonNullable<typeof agentRunner>,
   expensesId: string,
@@ -361,8 +364,16 @@ async function seedDevelopmentAgentRunner(
     where: { resourceId: expensesId, scope: { key: "expenses:read" } },
     data: { delegationMode: "READ", delegationSays: "Read your expenses" },
   });
+  await db.connector.update({
+    where: { key: "google-workspace" },
+    data: {
+      delegationMaxDays: 30,
+      delegationServices: [service.clientId],
+      delegationExcept: ["mail.send"],
+    },
+  });
   for (const key of [LOGIN_SCOPE_KEY, DELEGATE_SCOPE_KEY, "agents:push", "expenses:read"])
-    await seedDevelopmentGrant("carol@example.com", key);
+    await seedDevelopmentGrant(agentOwner.email, key);
 }
 
 async function seedDevelopmentResourceSkill(
@@ -519,7 +530,34 @@ async function seedDevelopmentManagedConnectors() {
     connectors.set(definition.key, connector);
   }
 
+  const owner = agentRunner
+    ? await db.user.upsert({
+        where: { email: agentOwner.email },
+        create: { id: "development-agent-owner", ...agentOwner },
+        update: {},
+      })
+    : null;
+  const scopesOfAgentOwner = [
+    calendarEvents,
+    "https://www.googleapis.com/auth/userinfo.email",
+    "openid",
+  ];
+  /** Two, so that Carol has to choose one for her agent. */
+  const connectionsOfAgentOwner = (owner ? ["work", "private"] : []).map((name) => ({
+    id: `dev-connection-carol-${name}`,
+    ownerId: owner!.id,
+    connector: "google-workspace",
+    name,
+    accountId: `google-carol-${name}`,
+    accountName: `carol.${name}@example.com`,
+    selectedScopes: scopesOfAgentOwner,
+    grantedScopes: scopesOfAgentOwner,
+    status: "READY" as const,
+    requestCount: 0,
+    lastUsedAt: null,
+  }));
   const connectionDefinitions = [
+    ...connectionsOfAgentOwner,
     {
       id: "dev-connection-jane-workspace",
       ownerId: DEVELOPMENT_USERS[0]!.id,
@@ -624,7 +662,8 @@ async function seedDevelopmentManagedConnectors() {
       plaintext: JSON.stringify({
         accessToken: `development-access-${definition.id}`,
         refreshToken: `development-refresh-${definition.id}`,
-        expiresAt: Date.now() + 60 * 60 * 1000,
+        // No provider knows these tokens, so nothing may try to renew them during a day of work.
+        expiresAt: Date.now() + 24 * 60 * 60 * 1000,
         grantedScopes: definition.grantedScopes,
       }),
     });
