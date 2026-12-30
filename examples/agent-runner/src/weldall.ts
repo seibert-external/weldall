@@ -67,12 +67,14 @@ export function connectWeldall(issuer: string, machine: Machine) {
         resource: `${issuer}/api`,
         scopes: ["weldall:delegations"],
       });
-      const url = `${issuer}/api/machine/v1/agent-delegations?agentId=${encodeURIComponent(agent.id)}`;
+      // Other people may use the same agent id, and the list holds a limited number of delegations.
+      const filter = new URLSearchParams({ agentId: agent.id, personId: agent.owner });
+      const url = `${issuer}/api/machine/v1/agent-delegations?${filter}`;
       const { delegations } = delegationsSchema.parse(await getJson(url, accessToken, machine.key));
       return delegations.find(
         ({ status, person, definitionHash }) =>
           status === "ACTIVE" &&
-          // Another person may use the same agent id, and the agent may have changed since.
+          // Whoever allowed it must be the owner, and the agent may have changed since.
           person.id === agent.owner &&
           definitionHash === agent.definitionHash,
       )?.id;

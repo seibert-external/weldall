@@ -123,11 +123,12 @@ export async function createWorld() {
     .get("/api/machine/v1/agent-delegations", (c) => {
       weldall.lookups += 1;
       if (c.req.header("authorization") !== "DPoP machine-token") return c.json({}, 401);
-      return c.json({
-        delegations: weldall.delegations.filter(
-          ({ agentId }) => agentId === c.req.query("agentId"),
-        ),
-      });
+      const { agentId, personId } = c.req.query();
+      const found = weldall.delegations.filter(
+        (delegation) =>
+          delegation.agentId === agentId && (!personId || delegation.person.id === personId),
+      );
+      return c.json({ delegations: found.slice(0, 200), truncated: found.length > 200 });
     });
 
   // A connected service as it is today. It knows nothing about agents.

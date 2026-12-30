@@ -211,6 +211,16 @@ describe("running an agent", () => {
     await expect(state()).resolves.toMatchObject({ status: "active" });
   });
 
+  it("finds the delegation of the owner however many others use the same agent id", async () => {
+    const allowed = await pushAndAllow();
+    const ofBob = { ...allowed, person: { id: "bob" } };
+    world.weldall.delegations.unshift(
+      ...Array.from({ length: 200 }, (_, index) => ({ ...ofBob, id: `of-bob-${index}` })),
+    );
+    await world.runner.runDue(now);
+    await expect(state()).resolves.toMatchObject({ status: "active" });
+  });
+
   it.each(["delegation_ended", "confirmation_required"])(
     "stops after %s and goes on with the next delegation",
     async (reason) => {
