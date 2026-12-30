@@ -237,6 +237,277 @@ describe("connectors for agents in the manifest", () => {
   });
 });
 
+describe("what a manifest forbids agents", () => {
+  const tenant = "6f0c2a4e-0000-4000-8000-000000000001";
+  const providers = {
+    google: {
+      clientId: "id.apps.googleusercontent.com",
+      allowedScopes: ["https://www.googleapis.com/auth/gmail.send"],
+      defaultScopes: [],
+    },
+    microsoft: { tenantId: tenant, clientId: tenant, allowedScopes: ["Mail.Send"] },
+    atlassian: {
+      clientId: "id",
+      products: ["jira"],
+      allowedScopes: ["read:jira-work"],
+      defaultScopes: [],
+      grantType: "resource",
+    },
+    mcp: { url: "https://mcp.example.com/mcp", scopes: [] },
+  };
+  type ConnectorType = keyof typeof providers;
+  const state = (type: ConnectorType, delegation?: unknown) =>
+    parseDesiredState({
+      apiVersion: "weldall.dev/v1",
+      workspace,
+      connectors: {
+        tool: {
+          key: "tool",
+          name: "Tool",
+          type,
+          enabled: true,
+          envelopeProvider: "LOCAL_ENV",
+          requiredScopes: [],
+          provider: providers[type],
+          ...(delegation === undefined ? {} : { delegation }),
+        },
+      },
+    });
+  const forbid = (type: ConnectorType, ...except: unknown[]) =>
+    state(type, { ...full, except }).connectors.tool!.delegation!.except;
+  const problem = (run: () => unknown): string => {
+    try {
+      run();
+    } catch (error) {
+      return (error as { issues: { path: unknown[]; message: string }[] }).issues
+        .map(({ path, message }) => `${path.join(".")}: ${message}`)
+        .join("\n");
+    }
+    return "";
+  };
+  const files = "https://www.googleapis.com/drive/v3/files/*";
+
+  it("is sorted and without duplicates, and changes no other manifest", () => {
+    expect(
+      forbid(
+        "google",
+        { url: files, method: "DELETE" },
+        "mail.send",
+        { method: "*", url: "https://sheets.googleapis.com/**" },
+        "mail.send",
+        { method: "DELETE", url: files },
+      ),
+    ).toEqual([
+      { method: "*", url: "https://sheets.googleapis.com/**" },
+      { method: "DELETE", url: files },
+      "mail.send",
+    ]);
+    expect(forbid("microsoft", "mail.send")).toEqual(["mail.send"]);
+    expect(forbid("mcp", { tool: "delete_*" }, { tool: "*" })).toEqual([
+      { tool: "*" },
+      { tool: "delete_*" },
+    ]);
+    const address = {
+      method: "POST",
+      url: "https://api.atlassian.com/ex/jira/*/rest/api/3/issue/HR-*/**",
+    };
+    expect(forbid("atlassian", address)).toEqual([address]);
+    // Computed before the block knew what is forbidden.
+    expect(digest(state("mcp", full))).toBe(
+      "2073f6c3effcfcdcadb5c08063e2af098c6f4356fde79b9c6052fa7a4674a817",
+    );
+    expect(state("mcp", full).connectors.tool!.delegation).not.toHaveProperty("except");
+  });
+
+  it.each<[string, ConnectorType, unknown, string]>([
+    ["an unknown action", "google", "mail.read", "no action"],
+    ["an action the connector does not have", "atlassian", "mail.send", "Forbid an address"],
+    ["an action where there are only tools", "mcp", "mail.send", "Forbid tools"],
+    ["a tool where there are only addresses", "google", { tool: "send_mail" }, "no tools"],
+    ["an address where there are only tools", "mcp", { method: "*", url: files }, "no addresses"],
+    [
+      "an address of somebody else",
+      "google",
+      { method: "GET", url: "https://www.example.com/drive/**" },
+      "starts with",
+    ],
+    [
+      "another version of Graph",
+      "microsoft",
+      { method: "GET", url: "https://graph.microsoft.com/beta/me/messages" },
+      "https://graph.microsoft.com/v1.0/",
+    ],
+    ["no method", "google", { url: files }, "method"],
+    ["a method in small letters", "google", { method: "delete", url: files }, "method"],
+    ["a method that is none", "google", { method: "HEAD", url: files }, "method"],
+    ["a query", "google", { method: "GET", url: `${files}?alt=media` }, "without a query"],
+    ["an empty query", "google", { method: "GET", url: `${files}?` }, "without a query"],
+    [
+      "an address without https",
+      "google",
+      { method: "GET", url: "http://www.googleapis.com/a" },
+      "https",
+    ],
+    [
+      "a spelling the provider would change",
+      "google",
+      { method: "GET", url: "https://WWW.googleapis.com/a" },
+      "https",
+    ],
+    [
+      "** in the middle",
+      "google",
+      { method: "GET", url: "https://www.googleapis.com/drive/**/a" },
+      "last part",
+    ],
+    [
+      "** as a piece of a part",
+      "google",
+      { method: "GET", url: "https://www.googleapis.com/drive/a**" },
+      "last part",
+    ],
+    [
+      "a long address",
+      "google",
+      { method: "GET", url: `https://www.googleapis.com/${"a".repeat(500)}` },
+      "500",
+    ],
+    ["a tool with a space", "mcp", { tool: "delete issue" }, "tool"],
+    ["an empty tool", "mcp", { tool: "" }, "tool"],
+    ["two kinds in one", "mcp", { tool: "a", url: files }, "{ tool }"],
+    ["something else", "mcp", 7, "{ tool }"],
+    ["nothing", "mcp", null, "{ tool }"],
+  ])("refuses %s and says why", (_name, type, ban, message) => {
+    expect(problem(() => forbid(type, ban))).toContain("connectors.tool.delegation.except.0: ");
+    expect(problem(() => forbid(type, ban))).toContain(message);
+  });
+
+  it("holds 1 to 50 entries", () => {
+    const tools = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ tool: `tool_${index}` }));
+    expect(() => forbid("mcp")).toThrow();
+    expect(forbid("mcp", ...tools(50))).toHaveLength(50);
+    expect(() => forbid("mcp", ...tools(51))).toThrow();
+  });
+
+  it("keeps scopes of a resource closed, only next to full access", () => {
+    const closed = (except: unknown, block: object = full) =>
+      manifest({ ...block, except }).resources.goals!.delegation;
+    expect(closed(["goals:write", "goals:list", "goals:write"])).toEqual({
+      ...full,
+      except: ["goals:list", "goals:write"],
+    });
+    expect(problem(() => closed(["goals:list"], open))).toContain("next to access: full");
+    expect(problem(() => closed(["goals:export"]))).toContain("not a scope of this resource");
+    for (const except of [[], [{ tool: "a" }], ["mail send"], "goals:list"])
+      expect(() => closed(except), JSON.stringify(except)).toThrow();
+  });
+
+  it("is never mistaken for an opening", () => {
+    const planned = (
+      type: ConnectorType,
+      before: unknown[] | undefined,
+      after: unknown[] | undefined,
+      changed: object = {},
+    ) => {
+      const block = (except?: unknown[]) => ({ ...full, ...(except ? { except } : {}) });
+      return createPlan(state(type, { ...block(after), ...changed }), {
+        revision: 1,
+        objects: [
+          {
+            address: "connector.tool",
+            kind: "connector",
+            id: "connector",
+            identity: "tool",
+            version: 3,
+            ownerWorkspaceId: workspace.id,
+            state: state(type, block(before)).connectors.tool,
+          },
+        ],
+      }).actions[0]!;
+    };
+    const lifted = (...words: string[]) => ({
+      action: "update",
+      requiresAuthorityConfirmation: true,
+      opensForAgents: words.map((text) => `${text} (no longer forbidden)`),
+    });
+    const remove = { method: "DELETE", url: files };
+    // More is forbidden, or the same.
+    for (const [before, after] of [
+      [undefined, ["mail.send"]],
+      [["mail.send"], ["mail.send", remove]],
+      [[remove], [{ method: "*", url: files }]],
+      [[remove], [{ method: "DELETE", url: "https://www.googleapis.com/drive/v3/**" }]],
+      [
+        [{ method: "GET", url: "https://www.googleapis.com/drive/v3/files/a*" }],
+        [{ method: "GET", url: files }],
+      ],
+    ] as const) {
+      const action = planned("google", before as unknown[], after as unknown as unknown[]);
+      expect(action.action).toBe("update");
+      expect(action).not.toHaveProperty("opensForAgents");
+      expect(action).not.toHaveProperty("requiresAuthorityConfirmation");
+    }
+    expect(planned("google", ["mail.send"], ["mail.send"]).action).toBe("noop");
+    // Less is.
+    expect(planned("google", ["mail.send", remove], undefined)).toMatchObject(
+      lifted("DELETE www.googleapis.com/drive/v3/files/*", "Send mail"),
+    );
+    for (const less of [
+      { method: "PATCH", url: files },
+      { method: "DELETE", url: "https://www.googleapis.com/drive/v3/files/a" },
+      { method: "DELETE", url: "https://www.googleapis.com/drive/v3/files/*/permissions/**" },
+    ])
+      expect(planned("google", [remove], [less]), JSON.stringify(less)).toMatchObject(
+        lifted("DELETE www.googleapis.com/drive/v3/files/*"),
+      );
+    expect(
+      planned(
+        "google",
+        [{ method: "*", url: "https://www.googleapis.com/drive/v3/files/**" }],
+        [{ method: "*", url: files }],
+      ),
+    ).toMatchObject(lifted("Every call to www.googleapis.com/drive/v3/files/**"));
+    expect(planned("mcp", [{ tool: "delete_*" }], [{ tool: "*delete*" }])).not.toHaveProperty(
+      "opensForAgents",
+    );
+    expect(planned("mcp", [{ tool: "delete_*" }], [{ tool: "delete_issue" }])).toMatchObject(
+      lifted("Tool delete_*"),
+    );
+    expect(planned("google", ["mail.send"], undefined, { maxDays: 91 })).toMatchObject({
+      opensForAgents: ["full access", "Send mail (no longer forbidden)"],
+    });
+  });
+
+  it("opens a scope of a resource with an approval once it is no longer excepted", () => {
+    const planned = (before: object, after: object) =>
+      createPlan(manifest(after), {
+        revision: 1,
+        objects: [
+          {
+            address: "resource.goals",
+            kind: "resource",
+            id: "resource",
+            identity: "goals",
+            version: 3,
+            ownerWorkspaceId: workspace.id,
+            state: manifest(before).resources.goals!,
+          },
+        ],
+      }).actions.find(({ address }) => address === "resource.goals")!;
+    const excepted = { ...full, except: ["goals:write"] };
+    expect(planned(excepted, full)).toMatchObject({
+      requiresAuthorityConfirmation: true,
+      opensForAgents: ["goals:write (full)"],
+    });
+    expect(planned(full, excepted).action).toBe("update");
+    expect(planned(full, excepted)).not.toHaveProperty("opensForAgents");
+    expect(planned({ ...excepted, maxDays: 30 }, excepted)).toMatchObject({
+      opensForAgents: ["goals:list (full)", "goals:read (full)"],
+    });
+  });
+});
+
 describe("what a scope says about itself", () => {
   it.each([
     ["goals:read.write", "write"],
@@ -272,6 +543,7 @@ describe("stored rights for agents", () => {
     delegationServices: ["b", "a"],
     delegationFull: false,
     delegationNarrowedBy: ["goals:own-team", "goals:elsewhere"],
+    delegationExcept: [] as string[],
     scopes: [
       scope("goals:read", "READ", says),
       scope("goals:write", "FULL"),
@@ -289,6 +561,12 @@ describe("stored rights for agents", () => {
     });
     expect(storedDelegation(row({ delegationFull: true }))).toEqual({ ...common, access: "full" });
     expect(storedDelegation(row({ delegationNarrowedBy: [] }))).not.toHaveProperty("narrowedBy");
+    const delegationExcept = ["goals:write", "goals:read", "goals:elsewhere"];
+    expect(storedDelegation(row({ delegationFull: true, delegationExcept }))).toEqual({
+      ...common,
+      access: "full",
+      except: ["goals:read", "goals:write"],
+    });
   });
 
   it("lists the open scopes with what people read about them", () => {
@@ -312,6 +590,13 @@ describe("stored rights for agents", () => {
     );
   });
 
+  it("leaves out what is excepted from full access", () => {
+    const keys = openScopes(
+      row({ delegationFull: true, delegationExcept: ["goals:write", "goals:elsewhere"] }),
+    ).map(({ key }) => key);
+    expect(keys).toEqual(["goals:read", "goals:own-team"]);
+  });
+
   it("reads anything incomplete as closed", () => {
     for (const closed of [
       row({ scopes: [scope("goals:read", null, says)] }),
@@ -325,10 +610,27 @@ describe("stored rights for agents", () => {
 
   it("reads connectors the same way", () => {
     expect(
-      connectorDelegationState({ delegationMaxDays: 30, delegationServices: ["b", "a"] }),
+      connectorDelegationState({
+        delegationMaxDays: 30,
+        delegationServices: ["b", "a"],
+        delegationExcept: [],
+      }),
     ).toEqual({ delegation: { access: "full", maxDays: 30, agentServices: ["a", "b"] } });
     expect(
-      connectorDelegationState({ delegationMaxDays: null, delegationServices: ["a"] }),
+      connectorDelegationState({
+        delegationMaxDays: 30,
+        delegationServices: ["a"],
+        delegationExcept: ["mail.send"],
+      }),
+    ).toEqual({
+      delegation: { access: "full", maxDays: 30, agentServices: ["a"], except: ["mail.send"] },
+    });
+    expect(
+      connectorDelegationState({
+        delegationMaxDays: null,
+        delegationServices: ["a"],
+        delegationExcept: ["mail.send"],
+      }),
     ).toEqual({});
   });
 });

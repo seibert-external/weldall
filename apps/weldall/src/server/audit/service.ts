@@ -151,6 +151,7 @@ const resourceSnapshot = z
         agentServices: stringArray,
         narrowedBy: scopeArray.optional(),
         access: z.literal("full").optional(),
+        except: scopeArray.optional(),
         scopes: z
           .record(
             z.string().min(1).max(160),
@@ -353,7 +354,12 @@ const connectorMetadata = z
     expiresAt: z.string().datetime().optional(),
     replacedBy: z.string().max(191).optional(),
     openedForAgents: z
-      .object({ maxDays: z.number().int().positive(), agentServices: stringArray })
+      .object({
+        maxDays: z.number().int().positive(),
+        agentServices: stringArray,
+        /** What stays forbidden there, in words. */
+        except: stringArray.optional(),
+      })
       .strict()
       .nullable()
       .optional(),

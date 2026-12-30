@@ -147,6 +147,7 @@ export async function delegationFilterOptions(): Promise<{
         delegationServices: true,
         delegationFull: true,
         delegationNarrowedBy: true,
+        delegationExcept: true,
         scopes: { include: { scope: { select: { key: true, description: true } } } },
         agentDelegations: { distinct: ["scopeId"], select: { scope: { select: { key: true } } } },
       },

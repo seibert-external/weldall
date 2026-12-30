@@ -426,6 +426,43 @@ describe("rights for agents from the manifest to the database", () => {
     });
   });
 
+  it("keeps a scope closed that is excepted, also when the UI takes it away and puts it back", async () => {
+    const { key, manifest, stored } = workspaceFor("except");
+    const excepted = { ...full, except: [list] };
+    const plan = await apply(manifest(excepted), true);
+    expect(plan.actions).toContainEqual(
+      expect.objectContaining({ opensForAgents: [`${read} (full)`] }),
+    );
+    await expect(stored()).resolves.toMatchObject({ delegationExcept: [list] });
+    await expect(changes(manifest(excepted))).resolves.toEqual([]);
+
+    const delegation = async () => storedDelegation(await stored());
+    await saveInUi(key, { scopes: [read] });
+    await expect(delegation()).resolves.toEqual(full);
+    await saveInUi(key, { scopes: [read, list] });
+    await expect(delegation()).resolves.toEqual(excepted);
+
+    await expect(apply(manifest(full))).rejects.toMatchObject({
+      code: "AUTHORITY_CONFIRMATION_REQUIRED",
+    });
+    const opening = await apply(manifest(full), true);
+    expect(opening.actions).toContainEqual(
+      expect.objectContaining({ opensForAgents: [`${list} (full)`] }),
+    );
+    await expect(delegation()).resolves.toEqual(full);
+    // Closing needs no approval.
+    await apply(manifest(excepted));
+    await apply(manifest());
+    await expect(stored()).resolves.toMatchObject({ delegationExcept: [] });
+    const events = await db.auditEvent.findMany({
+      where: { eventType: "resource_scopes.replaced", requestId: `${prefix}-apply-${test}` },
+      orderBy: { occurredAt: "asc" },
+    });
+    expect(events.at(-1)!.metadata).toMatchObject({
+      before: { delegation: { access: "full", except: [list] } },
+    });
+  });
+
   it("opens single scopes in full, with the description where a sentence is missing", async () => {
     const { manifest, stored } = workspaceFor("modes");
     const both = { ...open, scopes: { ...open.scopes, [list]: { mode: "full" } } };
@@ -522,6 +559,64 @@ describe("rights for agents from the manifest to the database", () => {
         openedForAgents: { maxDays: 90, agentServices: [service] },
       },
       { operation: "connector.saved", openedForAgents: null },
+    ]);
+  });
+
+  it("forbids agents something at a connector and allows it again only with an approval", async () => {
+    const { workspace, key } = workspaceFor("bans");
+    const remove = { method: "DELETE", url: "https://www.googleapis.com/drive/v3/files/*" };
+    const manifest = (except?: unknown[]) =>
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace,
+        connectors: {
+          google: {
+            key,
+            name: "Google",
+            type: "google",
+            enabled: false,
+            envelopeProvider: "LOCAL_ENV",
+            requiredScopes: [],
+            provider: {
+              clientId: "id.apps.googleusercontent.com",
+              allowedScopes: ["https://www.googleapis.com/auth/gmail.send"],
+              defaultScopes: [],
+            },
+            delegation: { ...full, ...(except ? { except } : {}) },
+          },
+        },
+      });
+    const stored = async () =>
+      (await db.connector.findUniqueOrThrow({ where: { key } })).delegationExcept;
+    await apply(manifest(), true);
+    await expect(stored()).resolves.toEqual([]);
+    // To forbid something needs no approval, not even in another order.
+    await apply(manifest([remove, "mail.send"]));
+    await expect(stored()).resolves.toEqual([remove, "mail.send"]);
+    await expect(changes(manifest(["mail.send", remove]))).resolves.toEqual([]);
+
+    await expect(apply(manifest([remove]))).rejects.toMatchObject({
+      code: "AUTHORITY_CONFIRMATION_REQUIRED",
+    });
+    const plan = await apply(manifest([remove]), true);
+    expect(plan.actions).toContainEqual(
+      expect.objectContaining({ opensForAgents: ["Send mail (no longer forbidden)"] }),
+    );
+    await expect(stored()).resolves.toEqual([remove]);
+    const { id } = await db.connector.findUniqueOrThrow({ where: { key } });
+    const events = await db.auditEvent.findMany({
+      where: { subjectId: id, eventType: "connector.configuration" },
+      orderBy: { occurredAt: "asc" },
+    });
+    expect(
+      events.flatMap(({ metadata }) => {
+        const { openedForAgents } = metadata as { openedForAgents?: { except?: string[] } };
+        return openedForAgents ? [openedForAgents.except] : [];
+      }),
+    ).toEqual([
+      undefined,
+      ["DELETE www.googleapis.com/drive/v3/files/*", "Send mail"],
+      ["DELETE www.googleapis.com/drive/v3/files/*"],
     ]);
   });
 

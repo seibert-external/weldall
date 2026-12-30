@@ -394,6 +394,49 @@
                   "type": "string",
                   "pattern": "^[A-Za-z0-9._:-]{1,128}$"
                 }
+              },
+              "except": {
+                "description": "What no agent may do here, also under delegations that exist already. Nothing is forbidden without it.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "oneOf": [
+                    {
+                      "description": "An action that the provider defines. mail.send exists for the types google and microsoft.",
+                      "enum": ["mail.send"]
+                    },
+                    {
+                      "description": "An address, for connectors with HTTP calls. * stands for characters within one part, /** at the end for everything below.",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["method", "url"],
+                      "properties": {
+                        "method": {
+                          "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "*"]
+                        },
+                        "url": {
+                          "type": "string",
+                          "pattern": "^https://[^?#\\s]+$",
+                          "maxLength": 500
+                        }
+                      }
+                    },
+                    {
+                      "description": "A tool, for connectors with MCP. * stands for any characters.",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["tool"],
+                      "properties": {
+                        "tool": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_.*-]{1,64}$"
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             }
           },
@@ -1575,6 +1618,7 @@
             "additionalProperties": false,
             "required": ["maxDays", "agentServices"],
             "oneOf": [{ "required": ["access"] }, { "required": ["scopes"] }],
+            "dependentRequired": { "except": ["access"] },
             "properties": {
               "access": {
                 "description": "Opens every scope of the resource, also those that write, except Weldall's own.",
@@ -1601,6 +1645,18 @@
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 100,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$",
+                  "maxLength": 160
+                }
+              },
+              "except": {
+                "description": "Scopes of the resource that stay closed. Only next to access: full.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
                 "uniqueItems": true,
                 "items": {
                   "type": "string",

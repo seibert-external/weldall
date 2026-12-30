@@ -248,6 +248,7 @@ describe("admin tRPC middleware", () => {
         leaseMaxDays: 90,
         delegationMaxDays: 90,
         delegationServices: ["agent-runner"],
+        delegationExcept: ["mail.send"],
         createdBy: adminUserId,
         updatedBy: adminUserId,
       },
@@ -278,6 +279,7 @@ describe("admin tRPC middleware", () => {
         leaseMaxDays: 90,
         delegationMaxDays: 90,
         delegationServices: ["agent-runner"],
+        delegationExcept: ["mail.send"],
       });
     } finally {
       await db.connector.deleteMany({ where: { id: connector.id } });

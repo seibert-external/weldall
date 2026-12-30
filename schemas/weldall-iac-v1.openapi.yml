@@ -193,7 +193,7 @@ components:
           keyThumbprint: { type: string, maxLength: 100 },
           requiresAuthorityConfirmation: { type: boolean },
           opensForAgents:
-            { type: array, maxItems: 100, items: { type: string, minLength: 1, maxLength: 170 } },
+            { type: array, maxItems: 100, items: { type: string, minLength: 1, maxLength: 550 } },
         }
     Blocker:
       type: object

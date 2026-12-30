@@ -122,6 +122,10 @@ describe("IaC HTTP boundary", () => {
     await expect(plan({}, { delegation: { access: "read" } })).resolves.toContain(
       "connectors.jira.delegation.access: ",
     );
+    const opened = { access: "full", maxDays: 90, agentServices: ["agent-runner"] };
+    await expect(plan({}, { delegation: { ...opened, except: ["mail.send"] } })).resolves.toContain(
+      "connectors.jira.delegation.except.0: mail.send cannot be forbidden at connectors of the type mcp.",
+    );
     await expect(plan({}, { enabled: "yes" })).resolves.toBe(
       "The IaC request could not be processed",
     );

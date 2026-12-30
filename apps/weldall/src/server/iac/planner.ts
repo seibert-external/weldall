@@ -15,9 +15,11 @@ import {
 import type { ConnectorConfig } from "../connectors/contracts";
 import { buildConnectorState, tokenHoldingAttemptStatuses } from "../connectors/configuration";
 import { connectorScopeInclude } from "../connectors/access";
+import { banWords } from "../delegations/bans";
 import {
   delegationState,
   isWeldallScope,
+  liftedBans,
   type ConnectorDelegation,
   type ResourceDelegation,
 } from "../delegations/contracts";
@@ -269,12 +271,11 @@ export function createPlan(manifest: DesiredState, current: PlanningState): IacP
     const opened =
       action.kind === "resource"
         ? rightsOpened((before ?? {}) as OpenableResource, after as OpenableResource)
-        : action.kind === "connector" &&
-            widens(
+        : action.kind === "connector"
+          ? accessOpened(
               (before as ConnectorConfig | undefined)?.delegation,
               (after as ConnectorConfig).delegation,
             )
-          ? ["full access"]
           : [];
     if (!opened.length) continue;
     action.requiresAuthorityConfirmation = true;
@@ -308,6 +309,20 @@ function widens(
   );
 }
 
+/** What agents can do at a connector after the change but could not before. */
+function accessOpened(
+  before: ConnectorDelegation | undefined,
+  after: ConnectorDelegation | undefined,
+): string[] {
+  if (!after) return [];
+  return [
+    ...(widens(before, after) ? ["full access"] : []),
+    ...liftedBans(before?.except, after.except).map(
+      (ban) => `${banWords(ban)} (no longer forbidden)`,
+    ),
+  ];
+}
+
 interface OpenableResource {
   scopes?: string[];
   delegation?: ResourceDelegation;
@@ -317,7 +332,9 @@ interface OpenableResource {
 const openModes = ({ scopes = [], delegation }: OpenableResource): Map<string, "read" | "full"> =>
   new Map(
     delegation?.access
-      ? scopes.filter((scope) => !isWeldallScope(scope)).map((scope) => [scope, "full"])
+      ? scopes
+          .filter((scope) => !isWeldallScope(scope) && !delegation.except?.includes(scope))
+          .map((scope) => [scope, "full"])
       : Object.entries(delegation?.scopes ?? {}).map(([scope, { mode }]) => [scope, mode]),
   );
 

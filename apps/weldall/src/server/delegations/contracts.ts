@@ -1,10 +1,14 @@
 import type { AgentRightMode } from "@prisma/client";
 import { z } from "zod";
-import { HIDDEN_TEXT } from "../connectors/core/lease-calls";
+import { HIDDEN_TEXT, matchesSegment } from "../connectors/core/lease-calls";
+import { parseCanonicalHttps } from "../connectors/core/transport";
 import { scopeKeySchema } from "../policy/scope-key";
+import { BAN_ACTIONS, BAN_METHODS, canonicalBans, storedBans, type AgentBan } from "./bans";
 
 export const MAX_DELEGATION_DAYS = 365;
 const MAX_SCOPES = 100;
+const MAX_BANS = 50;
+const MAX_BAN_URL = 500;
 
 const byName = (left: string, right: string) => left.localeCompare(right);
 const asSet = <T extends string>(values: T[]): T[] => [...new Set(values)].sort(byName);
@@ -30,13 +34,70 @@ const opening = {
     .transform(asSet),
 };
 
+const isOneOf = <T extends string>(values: readonly T[], value: unknown): value is T =>
+  values.some((known) => known === value);
+
+/** What is wrong with an address in a ban, whatever the provider. Two spellings would be two bans. */
+function addressProblem(method: unknown, url: unknown): string | undefined {
+  if (!isOneOf(BAN_METHODS, method)) return `The method is one of ${BAN_METHODS.join(", ")}`;
+  if (typeof url !== "string" || url.length > MAX_BAN_URL)
+    return `The url is an address of at most ${MAX_BAN_URL} characters`;
+  if (url.includes("?")) return "Write the address without a query. The ban covers every query";
+  try {
+    if (parseCanonicalHttps(url).href !== url) throw new Error("Not canonical.");
+  } catch {
+    return "Write the address in full, with https and the host in small letters";
+  }
+  const parts = url.split("/");
+  if (
+    parts.some((part, index) => part.includes("**") && (part !== "**" || index < parts.length - 1))
+  )
+    return "** stands only for everything below, as the last part of the address";
+  return undefined;
+}
+
+/** What is wrong with an entry of `except`, as far as that is the same at every connector. */
+function banProblem(entry: unknown): string | undefined {
+  if (typeof entry === "string")
+    return isOneOf(BAN_ACTIONS, entry)
+      ? undefined
+      : `There is no action of this name. Known is ${BAN_ACTIONS.join(", ")}`;
+  const { method, url, tool, ...more } = (entry ?? {}) as Record<string, unknown>;
+  const isTool = tool !== undefined && method === undefined && url === undefined;
+  if ((!isTool && (tool !== undefined || url === undefined)) || Object.keys(more).length)
+    return "Forbid an action by its name, an address as { method, url }, or a tool as { tool }";
+  if (!isTool) return addressProblem(method, url);
+  return typeof tool === "string" && /^[A-Za-z0-9_.*-]{1,64}$/.test(tool)
+    ? undefined
+    : "The name of a tool has 1 to 64 letters, digits, dots, hyphens, underscores and *";
+}
+
 /**
  * Opens a connector for agents. `access: full` must be written out, although it is the only value:
- * an agent can do everything there that its person can do with their connection.
+ * an agent can do everything there that its person can do with their connection, but for what
+ * `except` forbids.
  */
 export const connectorDelegationSchema = z
-  .object({ access: z.literal("full"), ...opening })
-  .strict();
+  .object({
+    access: z.literal("full"),
+    ...opening,
+    except: z
+      .array(z.unknown())
+      .min(1)
+      .max(MAX_BANS)
+      .superRefine((entries, context) =>
+        entries.forEach((entry, index) => {
+          const message = banProblem(entry);
+          // Later checks rely on the shape, so they must not see this entry.
+          if (message)
+            context.addIssue({ code: "custom", path: [index], message, continue: false });
+        }),
+      )
+      .transform((entries) => canonicalBans(entries as AgentBan[]))
+      .optional(),
+  })
+  .strict()
+  .transform(({ except, ...opened }) => ({ ...opened, ...(except ? { except } : {}) }));
 
 export type ConnectorDelegation = z.output<typeof connectorDelegationSchema>;
 
@@ -56,7 +117,15 @@ export type ResourceDelegation = {
   agentServices: string[];
   /** Scopes that narrow what others allow: an agent always gets those that its person holds. */
   narrowedBy?: string[];
-} & ({ access: "full"; scopes?: never } | { access?: never; scopes: Record<string, OpenScope> });
+} & (
+  | {
+      access: "full";
+      /** Scopes that stay closed. */
+      except?: string[];
+      scopes?: never;
+    }
+  | { access?: never; except?: never; scopes: Record<string, OpenScope> }
+);
 
 // One object for both forms: a union would answer every mistake with "Invalid input".
 export const resourceDelegationSchema = z
@@ -64,6 +133,7 @@ export const resourceDelegationSchema = z
     access: z.literal("full").optional(),
     ...opening,
     narrowedBy: z.array(scopeKeySchema).min(1).max(MAX_SCOPES).transform(asSet).optional(),
+    except: z.array(scopeKeySchema).min(1).max(MAX_BANS).transform(asSet).optional(),
     scopes: z
       .record(
         z.string(),
@@ -85,11 +155,13 @@ export const resourceDelegationSchema = z
       .optional(),
   })
   .strict()
-  .superRefine(({ access, scopes, narrowedBy }, context) => {
+  .superRefine(({ access, scopes, narrowedBy, except }, context) => {
     const refuse = (path: string[], message: string) =>
       context.addIssue({ code: "custom", path, message });
     if ((access === undefined) === (scopes === undefined))
       refuse([], "Give either access: full or single scopes");
+    if (except && !access)
+      refuse(["except"], "except stands only next to access: full. Leave out the scope instead");
     for (const [path, keys] of [
       ["scopes", Object.keys(scopes ?? {})],
       ["narrowedBy", narrowedBy ?? []],
@@ -105,11 +177,11 @@ export const resourceDelegationSchema = z
         );
     }
   })
-  .transform(({ access, scopes = {}, narrowedBy, ...opened }): ResourceDelegation => ({
+  .transform(({ access, scopes = {}, narrowedBy, except, ...opened }): ResourceDelegation => ({
     ...opened,
     ...(narrowedBy ? { narrowedBy } : {}),
     ...(access
-      ? { access }
+      ? { access, ...(except ? { except } : {}) }
       : {
           scopes: Object.fromEntries(
             Object.entries(scopes).map(([key, { mode, says }]) => [
@@ -126,6 +198,7 @@ interface OpenResourceRow {
   delegationServices: string[];
   delegationFull: boolean;
   delegationNarrowedBy: string[];
+  delegationExcept: string[];
   scopes: {
     delegationMode: AgentRightMode | null;
     delegationSays: string | null;
@@ -147,16 +220,23 @@ export const limitingScopes = (
     scopes.some(({ scope }) => scope.key === key),
   );
 
+/** A field to spread for a set that the manifest leaves out when it is empty. */
+const nonEmpty = <K extends string>(name: K, keys: string[]) =>
+  (keys.length ? { [name]: keys } : {}) as { [name in K]?: string[] };
+
 /** What is open at a stored resource, in the form of the manifest; undefined when it is closed. */
 export function storedDelegation(row: OpenResourceRow): ResourceDelegation | undefined {
   if (row.delegationMaxDays === null) return undefined;
-  const narrowedBy = limitingScopes(row);
   const opened = {
     maxDays: row.delegationMaxDays,
     agentServices: [...row.delegationServices].sort(byName),
-    ...(narrowedBy.length ? { narrowedBy } : {}),
+    ...nonEmpty("narrowedBy", limitingScopes(row)),
   };
-  if (row.delegationFull) return { ...opened, access: "full" };
+  if (row.delegationFull) {
+    const listed = row.scopes.map(({ scope }) => scope.key);
+    const except = asSet(row.delegationExcept).filter((key) => listed.includes(key));
+    return { ...opened, access: "full", ...nonEmpty("except", except) };
+  }
   const scopes = Object.fromEntries(
     row.scopes.flatMap(({ delegationMode, delegationSays: says, scope }) =>
       delegationMode === null
@@ -185,25 +265,51 @@ export function delegationState(row: OpenResourceRow): { delegation?: ResourceDe
 export function connectorDelegationState(row: {
   delegationMaxDays: number | null;
   delegationServices: string[];
+  delegationExcept: unknown;
 }): { delegation?: ConnectorDelegation } {
   if (row.delegationMaxDays === null) return {};
+  const except = canonicalBans(storedBans(row.delegationExcept));
   return {
     delegation: {
       access: "full",
       maxDays: row.delegationMaxDays,
       agentServices: [...row.delegationServices].sort(byName),
+      ...(except.length ? { except } : {}),
     },
   };
 }
+
+/** Whether all that `ban` forbids stays forbidden by `other`. */
+function covers(other: AgentBan, ban: AgentBan): boolean {
+  if (typeof other === "string" || typeof ban === "string") return other === ban;
+  if ("tool" in other || "tool" in ban)
+    // Whatever stands for a `*` of the narrower name, the `*` of the wider one takes it as well.
+    return "tool" in other && "tool" in ban && matchesSegment(other.tool, ban.tool, 0);
+  if (other.method !== "*" && other.method !== ban.method) return false;
+  const [wide, narrow] = [other.url.split("/"), ban.url.split("/")];
+  const below = wide.at(-1) === "**" && wide.pop();
+  if (below ? narrow.length < wide.length : narrow.length !== wide.length) return false;
+  return wide.every(
+    (part, index) => (below || narrow[index] !== "**") && matchesSegment(part, narrow[index]!, 0),
+  );
+}
+
+/** The bans that are gone or narrower: agents can do there again what these forbade. */
+export const liftedBans = (
+  before: readonly AgentBan[] = [],
+  after: readonly AgentBan[] = [],
+): AgentBan[] => before.filter((ban) => !after.some((other) => covers(other, ban)));
 
 /** What stays open when only these scopes are left at the resource; undefined when nothing does. */
 export function withScopesLeft(
   { narrowedBy = [], ...delegation }: ResourceDelegation,
   isLeft: (scopeKey: string) => boolean,
 ): ResourceDelegation | undefined {
-  const limits = narrowedBy.filter(isLeft);
-  const kept = limits.length ? { narrowedBy: limits } : {};
-  if (delegation.access) return { ...delegation, ...kept };
+  const kept = nonEmpty("narrowedBy", narrowedBy.filter(isLeft));
+  if (delegation.access) {
+    const { except = [], ...opened } = delegation;
+    return { ...opened, ...kept, ...nonEmpty("except", except.filter(isLeft)) };
+  }
   const scopes = Object.entries(delegation.scopes).filter(([key]) => isLeft(key));
   return scopes.length ? { ...delegation, ...kept, scopes: Object.fromEntries(scopes) } : undefined;
 }
@@ -224,6 +330,7 @@ export function openScopes(
   return row.scopes.flatMap(({ scopeId: id, delegationMode, delegationSays, scope }) => {
     const mode = row.delegationFull ? "FULL" : delegationMode;
     if (!mode || isWeldallScope(scope.key)) return [];
+    if (row.delegationFull && row.delegationExcept.includes(scope.key)) return [];
     const says = (!row.delegationFull && delegationSays) || scope.description;
     return [{ id, key: scope.key, mode, says }];
   });

@@ -8,6 +8,7 @@ import {
   type ConnectorActor,
   type ConnectorConfig,
 } from "./contracts";
+import { banWords } from "../delegations/bans";
 import { connectorDelegationState } from "../delegations/contracts";
 import { keepLimit } from "../delegations/end";
 import { releaseFromAgents } from "../delegations/halts";
@@ -223,6 +224,7 @@ export async function saveConnectorConfiguration({
     leaseMaxDays: leases?.maxDays ?? null,
     delegationMaxDays: delegation?.maxDays ?? null,
     delegationServices: delegation?.agentServices ?? [],
+    delegationExcept: delegation?.except ?? [],
   };
   const row = current
     ? await tx.connector.update({
@@ -272,7 +274,11 @@ export async function saveConnectorConfiguration({
       ? {
           details: {
             openedForAgents: delegation
-              ? { maxDays: delegation.maxDays, agentServices: delegation.agentServices }
+              ? {
+                  maxDays: delegation.maxDays,
+                  agentServices: delegation.agentServices,
+                  ...(delegation.except ? { except: delegation.except.map(banWords) } : {}),
+                }
               : null,
           },
         }

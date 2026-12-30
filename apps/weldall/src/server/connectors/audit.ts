@@ -50,7 +50,7 @@ export interface ConnectorAuditDetails {
   expiresAt?: string;
   replacedBy?: string;
   /** How agents may use the connector from now on, null when it was closed for them. */
-  openedForAgents?: { maxDays: number; agentServices: string[] } | null;
+  openedForAgents?: { maxDays: number; agentServices: string[]; except?: string[] } | null;
 }
 
 interface WriteConnectorAuditLogInput {

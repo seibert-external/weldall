@@ -16,6 +16,8 @@ import {
 import { z } from "zod";
 import { parseCliLogoUrl } from "../branding";
 import { connectorConfig } from "../connectors/contracts";
+import { banProblem } from "../connectors/core/agent-bans";
+import { getConnectorProvider } from "../connectors/registry";
 import { resourceDelegationSchema } from "../delegations/contracts";
 import { clientPolicySchema, defaultClientPolicySchema } from "../policy/client-policy";
 import { skillMcpDependenciesSchema } from "@weldall/sdk/mcp";
@@ -122,7 +124,22 @@ export const desiredStateSchema = z
       })
       .strict()
       .optional(),
-    connectors: z.record(addressKey, connectorConfig).default({}),
+    connectors: z
+      .record(
+        addressKey,
+        connectorConfig.superRefine(({ type, delegation }, context) =>
+          delegation?.except?.forEach((ban, index) => {
+            const message = banProblem(getConnectorProvider(type), ban);
+            if (message)
+              context.addIssue({
+                code: "custom",
+                path: ["delegation", "except", index],
+                message,
+              });
+          }),
+        ),
+      )
+      .default({}),
     sharedConnections: z.record(addressKey, sharedConnectionConfigSchema).optional(),
     groupProviders: z.record(addressKey, groupProviderConfigSchema).optional(),
     loginProviders: z.record(addressKey, loginProviderConfigSchema).optional(),
@@ -161,6 +178,7 @@ export const desiredStateSchema = z
             for (const [field, keys] of [
               ["scopes", Object.keys(delegation?.scopes ?? {})],
               ["narrowedBy", delegation?.narrowedBy ?? []],
+              ["except", delegation?.except ?? []],
             ] as const)
               for (const scope of keys.filter((key) => !scopes.includes(key)))
                 context.addIssue({

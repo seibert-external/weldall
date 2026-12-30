@@ -23,6 +23,24 @@ export interface BanRules {
   carriesCalls(url: URL): boolean;
 }
 
+/** Why a connector of this type cannot forbid this, and what to write instead. */
+export function banProblem(
+  { type, bans: rules }: Pick<ConnectorProvider, "type" | "bans">,
+  ban: AgentBan,
+): string | undefined {
+  const at = `at connectors of the type ${type}`;
+  const instead = rules
+    ? "Forbid an address, as { method, url }"
+    : 'Forbid tools, for example { tool: "send_*" }';
+  if (typeof ban === "string")
+    return rules?.actions[ban] ? undefined : `${ban} cannot be forbidden ${at}. ${instead}`;
+  if ("tool" in ban) return rules ? `There are no tools ${at}. ${instead}` : undefined;
+  if (!rules) return `There are no addresses ${at}. ${instead}`;
+  return rules.bases.some((base) => ban.url.startsWith(base) && ban.url !== base)
+    ? undefined
+    : `An address ${at} starts with ${rules.bases.join(" or ")}`;
+}
+
 /** Stands in the audit for the ban when a call was refused because it can hide another one. */
 export const HIDDEN_CALL = "Calls that can hide others";
 
