@@ -18,6 +18,17 @@ const definition = {
   url: `${GOALS}/api/goals?year=2026`,
 };
 
+const invitation = {
+  id: "weekly-invitation",
+  title: "Weekly invitation",
+  connector: "google",
+  call: {
+    method: "POST",
+    url: "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+    body: { summary: "Goals of the week" },
+  },
+};
+
 let world: Awaited<ReturnType<typeof createWorld>>;
 let logged: string[];
 let now: number;
@@ -38,8 +49,9 @@ afterEach(() => {
 });
 
 /** Alice hands the agent over; answers the signed request inside the link. */
-async function push(change: Partial<typeof definition> = {}) {
-  const response = await world.call("alice", "/api/agents", { ...definition, ...change });
+const push = (change: Partial<typeof definition> = {}) => pushAgent({ ...definition, ...change });
+async function pushAgent(agent: object) {
+  const response = await world.call("alice", "/api/agents", agent);
   expect(response.status, await response.clone().text()).toBe(201);
   const { confirm } = (await response.json()) as { confirm: string };
   const { payload } = await jwtVerify<{ agent: { definition_hash: string } }>(
@@ -50,11 +62,11 @@ async function push(change: Partial<typeof definition> = {}) {
 }
 
 /** What Weldall knows once Alice clicked "Allow". */
-async function pushAndAllow() {
-  const { claims } = await push();
+async function pushAndAllow(agent: { id: string } = definition) {
+  const { claims } = await pushAgent(agent);
   const delegation: Delegation = {
     id: "6f0c2a4e",
-    agentId: definition.id,
+    agentId: agent.id,
     status: "ACTIVE",
     person: { id: "alice" },
     definitionHash: claims.agent.definition_hash,
@@ -67,11 +79,10 @@ const nextInterval = async () => {
   now += RUN_EVERY_SECONDS * 1_000;
   await world.runner.runDue(now);
 };
-const state = async () =>
-  (await (await world.call("alice", `/api/agents/${definition.id}`)).json()) as Record<
-    string,
-    unknown
-  > & { lastRun?: Record<string, unknown> };
+const state = async ({ id }: { id: string } = definition) =>
+  (await (await world.call("alice", `/api/agents/${id}`)).json()) as Record<string, unknown> & {
+    lastRun?: Record<string, unknown>;
+  };
 
 describe("handing an agent over", () => {
   it("answers a link that asks this person for exactly these rights", async () => {
@@ -311,5 +322,129 @@ describe("running an agent", () => {
     expect(text).not.toContain(definition.title);
     expect(text).not.toContain("Ship it");
     expect(text).not.toContain(world.machineKey.privateJwk.d);
+  });
+});
+
+describe("an agent that uses a connector", () => {
+  const connections = [
+    { id: "connection-jira", connectorKey: "jira" },
+    { id: "connection-work", connectorKey: "google" },
+  ];
+
+  it("asks for the connector, and for no right at a service", async () => {
+    const { claims } = await pushAgent(invitation);
+    expect(claims).toMatchObject({ sub: "alice", connectors: ["google"], days: 30 });
+    expect(claims).not.toHaveProperty("rights");
+  });
+
+  it("writes through a connector", async () => {
+    const delegation = await pushAndAllow(invitation);
+    world.weldall.connections = connections;
+    await world.runner.runDue(now);
+    await nextInterval();
+    await expect(state(invitation)).resolves.toMatchObject({
+      status: "active",
+      lastRun: { outcome: "succeeded", result: { id: "event-1" } },
+    });
+
+    // No token for a service: every call goes to Weldall with the token of the machine.
+    expect(world.weldall.grants).toEqual([]);
+    const { calls } = world.weldall;
+    expect(calls).toHaveLength(2);
+    for (const { headers, ...call } of calls) {
+      expect(call).toEqual({
+        connector: "google",
+        method: "POST",
+        body: JSON.stringify(invitation.call.body),
+      });
+      expect(Object.fromEntries(headers)).toMatchObject({
+        "content-type": "application/json",
+        "x-weldall-connection": "connection-work",
+        "x-weldall-upstream-url": invitation.call.url,
+        "x-weldall-delegation": delegation.id,
+        "x-weldall-definition-hash": delegation.definitionHash,
+      });
+    }
+    const runs = calls.map(({ headers }) => headers.get("x-weldall-run"));
+    expect(new Set(runs).size).toBe(2);
+    await expect(state(invitation)).resolves.toMatchObject({ lastRun: { id: runs[1] } });
+  });
+
+  it("sends no body where it has none", async () => {
+    const { body: _body, ...call } = { ...invitation.call, method: "GET" };
+    await pushAndAllow({ ...invitation, call } as typeof invitation);
+    world.weldall.connections = connections;
+    await world.runner.runDue(now);
+    expect(world.weldall.calls).toMatchObject([{ method: "GET", body: "" }]);
+    expect(world.weldall.calls[0]!.headers.has("content-type")).toBe(false);
+  });
+
+  it("changes the definition hash with everything that a run sends", async () => {
+    const hash = async (change: object) =>
+      (await pushAgent({ ...invitation, ...change })).claims.agent.definition_hash;
+    const { call } = invitation;
+    const hashes = [
+      await hash({}),
+      await hash({ connector: "google-2" }),
+      await hash({ call: { ...call, method: "PUT" } }),
+      await hash({ call: { ...call, url: `${call.url}?sendUpdates=all` } }),
+      await hash({ call: { ...call, body: { summary: "Something else" } } }),
+    ];
+    expect(new Set(hashes).size).toBe(hashes.length);
+    expect(await hash({ title: "Another title" })).toBe(hashes[0]);
+  });
+
+  it("refuses an agent that is neither the one kind nor the other", async () => {
+    const { call } = invitation;
+    for (const change of [
+      { call: undefined },
+      { connector: "Not a key" },
+      { call: { ...call, method: "CONNECT" } },
+      { call: { ...call, url: "http://www.googleapis.com/" } },
+      { resource: definition.resource, scopes: definition.scopes, url: definition.url },
+    ])
+      expect(
+        (await world.call("alice", "/api/agents", { ...invitation, ...change })).status,
+        JSON.stringify(change),
+      ).toBe(400);
+  });
+
+  it.each(["delegation_ended", "not_delegable"])(
+    "treats the refusal %s like one for a service",
+    async (reason) => {
+      await pushAndAllow(invitation);
+      world.weldall.connections = connections;
+      world.weldall.refusal = { reason, status: 403 };
+      await world.runner.runDue(now);
+      expect(world.weldall.calls).toEqual([]);
+      await expect(state(invitation)).resolves.toMatchObject({
+        status: reason === "delegation_ended" ? "stopped" : "active",
+        lastRun: { outcome: "refused", reason },
+      });
+    },
+  );
+
+  it("does not repeat a call that the provider refused, before the next interval", async () => {
+    await pushAndAllow(invitation);
+    world.weldall.connections = connections;
+    world.weldall.provider = { status: 500, body: { error: "private details" } };
+    await world.runner.runDue(now);
+    await world.runner.runDue(now + 1_000);
+    expect(world.weldall.calls).toHaveLength(1);
+    await expect(state(invitation)).resolves.toMatchObject({ lastRun: { outcome: "failed" } });
+    expect(logged.join("\n")).not.toContain("private details");
+  });
+
+  it("waits while no connection for it works", async () => {
+    await pushAndAllow(invitation);
+    world.weldall.connections = [connections[0]!];
+    await world.runner.runDue(now);
+    await expect(state(invitation)).resolves.toMatchObject({
+      status: "active",
+      lastRun: { outcome: "failed" },
+    });
+    world.weldall.connections = connections;
+    await nextInterval();
+    await expect(state(invitation)).resolves.toMatchObject({ lastRun: { outcome: "succeeded" } });
   });
 });

@@ -2,7 +2,7 @@ import { generateEs256KeyPair, inMemory } from "@weldall/sdk";
 import { initWeldall, type WeldallVariables } from "@weldall/sdk/hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { definitionSchema } from "./agent.js";
+import { parseDefinition } from "./agent.js";
 import { createRunner } from "./runner.js";
 import type { Machine } from "./weldall.js";
 
@@ -40,7 +40,7 @@ export async function createAgentRunner(config: AgentRunnerConfig) {
     c.header("cache-control", "no-store");
   });
   app.post("/api/agents", bodyLimit({ maxSize: 16 * 1_024 }), async (c) => {
-    const definition = definitionSchema.safeParse(await c.req.json().catch(() => null));
+    const definition = parseDefinition(await c.req.json().catch(() => null));
     if (!definition.success)
       return c.json(
         {

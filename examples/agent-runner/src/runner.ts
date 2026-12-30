@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { DelegationRefusedError, WeldallAuthError } from "@weldall/sdk";
 import { definitionHash, type AgentDefinition } from "./agent.js";
-import { connectWeldall, ResourceError, type Machine } from "./weldall.js";
+import { connectWeldall, ServiceError, type Machine } from "./weldall.js";
 
 const MAX_AGENTS_PER_PERSON = 10;
 const DEFAULT_RETRY_SECONDS = 30;
 
-export interface Agent extends AgentDefinition {
+export type Agent = AgentDefinition & {
   /** Weldall user id of the person who handed the agent over. It only ever acts for them. */
   owner: string;
   definitionHash: string;
@@ -15,11 +15,11 @@ export interface Agent extends AgentDefinition {
   stopped?: string;
   lastRun?: Run;
   nextRunAt: number;
-}
+};
 
 type Run = { id: string; at: string } & (
   | { outcome: "succeeded"; result: unknown }
-  /** Weldall gave no token and said why. */
+  /** Weldall gave no token or let no call through, and said why. */
   | { outcome: "refused"; reason: string }
   | { outcome: "failed" }
 );
@@ -74,7 +74,7 @@ export function createRunner(config: {
     try {
       agent.delegationId ??= await weldall.findDelegation(agent);
       if (!agent.delegationId) return;
-      const result = await weldall.readAsOwner(agent, agent.delegationId, id);
+      const result = await weldall.run(agent, agent.delegationId, id);
       agent.lastRun = { ...record, outcome: "succeeded", result };
       delete agent.stopped;
     } catch (error) {
@@ -116,6 +116,6 @@ export type Runner = ReturnType<typeof createRunner>;
 /** What an operator may read. Messages of other errors can contain addresses. */
 function describeFailure(error: unknown): string {
   if (error instanceof WeldallAuthError) return error.code;
-  if (error instanceof ResourceError) return error.message;
+  if (error instanceof ServiceError) return error.message;
   return error instanceof Error ? error.name : "unknown error";
 }

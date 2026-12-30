@@ -69,6 +69,36 @@ export async function createWorld() {
     /** The claims of every signed grant request, and the key of its proof. */
     grants: [] as { claims: Record<string, unknown>; jkt: string }[],
     lookups: 0,
+    /** What the owner chose for the agent, as `GET /api/me/connections` lists it. */
+    connections: [] as { id: string; connectorKey: string }[],
+    /** Every call through a connector: how the provider and Weldall see it. */
+    calls: [] as { connector: string; method: string; body: string; headers: Headers }[],
+    /** What the provider answers. */
+    provider: { status: 200, body: { id: "event-1" } as unknown },
+  };
+  const refused = () => {
+    const { reason, status, retryAfter } = weldall.refusal!;
+    return new Response(JSON.stringify({ error: "invalid_grant" }), {
+      status,
+      headers: {
+        "x-weldall-error": reason,
+        ...(retryAfter ? { "retry-after": String(retryAfter) } : {}),
+      },
+    });
+  };
+  /** As Weldall does it: the machine token with a proof of the machine's key for this very call. */
+  const isAgentCall = async (request: Request) => {
+    const { jkt } = await verifyStrictDpop(request.headers.get("dpop")!, {
+      method: request.method,
+      url: request.url,
+      accessToken: "machine-token",
+      replay: "disabled",
+    });
+    return (
+      request.headers.get("authorization") === "DPoP machine-token" &&
+      jkt === machineKey.jkt &&
+      weldall.delegations.some(({ id }) => id === request.headers.get("x-weldall-delegation"))
+    );
   };
   const goalsClient = { origin: GOALS, clientId: "weldall-cli-at-goals" };
   const weldallApp = new Hono()
@@ -96,16 +126,7 @@ export async function createWorld() {
         replay: "disabled",
       });
       weldall.grants.push({ claims, jkt });
-      if (weldall.refusal) {
-        const { reason, status, retryAfter } = weldall.refusal;
-        return new Response(JSON.stringify({ error: "invalid_grant" }), {
-          status,
-          headers: {
-            "x-weldall-error": reason,
-            ...(retryAfter ? { "retry-after": String(retryAfter) } : {}),
-          },
-        });
-      }
+      if (weldall.refusal) return refused();
       const delegation = weldall.delegations.find(({ id }) => id === claims.weldall_delegation)!;
       return c.json({
         access_token: await idJag(
@@ -129,6 +150,31 @@ export async function createWorld() {
           delegation.agentId === agentId && (!personId || delegation.person.id === personId),
       );
       return c.json({ delegations: found.slice(0, 200), truncated: found.length > 200 });
+    })
+    .get("/api/me/connections", async (c) => {
+      if (!(await isAgentCall(c.req.raw))) return c.json({}, 401);
+      return c.json(
+        weldall.connections.map((connection) => ({
+          name: "work",
+          accountName: "alice@example.com",
+          capabilities: ["http"],
+          status: "READY",
+          ...connection,
+        })),
+      );
+    })
+    .all("/connectors/:key", async (c) => {
+      if (!(await isAgentCall(c.req.raw))) return c.json({}, 401);
+      if (weldall.refusal) return refused();
+      const { method, headers } = c.req.raw;
+      weldall.calls.push({
+        connector: c.req.param("key"),
+        method,
+        body: await c.req.text(),
+        headers,
+      });
+      const { status, body } = weldall.provider;
+      return new Response(JSON.stringify(body), { status });
     });
 
   // A connected service as it is today. It knows nothing about agents.
