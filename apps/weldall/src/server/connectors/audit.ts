@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type { Prisma } from "@weldall/db";
 import { ConnectorError } from "./errors";
 import { prismaAuditWriter } from "../audit/service";
+import { recordedRefusal } from "../delegations/errors";
 import type { ConnectorActor } from "./contracts";
 
 /** Domain-separated keyed fingerprints support correlation without persisting provider URLs. */
@@ -31,6 +32,7 @@ export function fingerprintConnectorRequest({
 }
 
 export interface ConnectorAuditDetails {
+  connectorKey?: string;
   connectorId?: string;
   accountId?: string;
   durationMs?: number;
@@ -61,6 +63,25 @@ interface WriteConnectorAuditLogInput {
   operation: string;
   outcome?: "success" | "failed" | "denied";
   details?: ConnectorAuditDetails;
+  /** The error that refused an agent. */
+  refusal?: unknown;
+}
+
+/** What marks a record as an agent's: its service, its delegation, and the run with its instructions. */
+export function recordedAgent({ delegation, clientId }: ConnectorActor, refusal?: unknown) {
+  if (!delegation) return { event: {}, metadata: {} };
+  const { id, runId, agentId, definitionHash, definitionChanged } = delegation;
+  return {
+    event: { ...(clientId ? { clientId } : {}), delegationId: id, runId },
+    metadata: {
+      delegation: {
+        agentId,
+        definitionHash,
+        ...(definitionChanged ? { definitionChanged } : {}),
+        ...recordedRefusal(refusal),
+      },
+    },
+  };
 }
 
 /**
@@ -75,13 +96,16 @@ export function writeConnectorAuditLog({
   operation,
   outcome = "success",
   details = {},
+  refusal,
 }: WriteConnectorAuditLogInput) {
+  const agent = recordedAgent(actor, refusal);
   return prismaAuditWriter.write(
     {
       eventType: `connector.${event}`,
       actorType: actor.type ?? "user",
       actorId: actor.id,
       ...(actor.email ? { actorEmail: actor.email } : {}),
+      ...agent.event,
       requestId: actor.requestId,
       ...(actor.correlationId ? { correlationId: actor.correlationId } : {}),
       subjectType:
@@ -95,7 +119,7 @@ export function writeConnectorAuditLog({
       subjectId,
       outcome,
       ...(outcome !== "success" ? { reasonCode: "invalid_request" as const } : {}),
-      metadata: { operation, ...details },
+      metadata: { operation, ...details, ...agent.metadata },
     },
     tx,
   );

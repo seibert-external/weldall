@@ -220,6 +220,8 @@ export async function createDelegationWorld(name: string) {
     connector: TestConnector;
     name?: string;
     data?: Partial<Prisma.ConnectionUncheckedCreateInput>;
+    /** Replaces parts of the stored credentials, such as `expiresAt`. */
+    credentials?: object;
   }): Promise<TestConnection> {
     const { persistSecretEnvelope, prepareSecretEnvelope } =
       await import("../src/server/connectors/encryption.js");
@@ -232,7 +234,7 @@ export async function createDelegationWorld(name: string) {
       envelope: await prepareSecretEnvelope({
         provider: "LOCAL_ENV",
         context: `connection:${id}:credentials`,
-        plaintext: JSON.stringify(credentials(accessToken)),
+        plaintext: JSON.stringify({ ...credentials(accessToken), ...input.credentials }),
       }),
     });
     credentialIds.push(credential.id);

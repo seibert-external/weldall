@@ -1,7 +1,10 @@
 import { db } from "@weldall/db";
 import { WeldallAuthError } from "@weldall/sdk";
+import { mcpConnectorKeySchema } from "@weldall/sdk/mcp";
+import { DelegationError } from "../../delegations/errors";
 import { ConnectorError, type AuthorizedConnectorActor } from "../contracts";
 import { logger } from "../../observability/logger";
+import type { ProviderUpstreamUrl } from "../provider";
 import {
   fingerprintConnectorRequest,
   writeConnectorAuditLog,
@@ -40,7 +43,9 @@ export async function executeConnectionRequest({
     throw new ConnectorError("invalid_method", "Invalid request method.");
   const started = Date.now();
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
-  let connectionId = actor.lease?.connectionId ?? "unknown";
+  let connectionId =
+    actor.lease?.connectionId ??
+    (actor.delegation?.connectionIds.includes(selector) ? selector : "unknown");
   let details: ConnectorAuditDetails = {
     method: request.method,
     ...(actor.lease && {
@@ -49,10 +54,15 @@ export async function executeConnectionRequest({
       leaseId: actor.lease.id,
       automationId: actor.lease.automationId,
     }),
+    ...(actor.delegation && {
+      connectorKey: mcpConnectorKeySchema.safeParse(connectorKey).data ?? "unknown",
+    }),
   };
+  /** Where the call goes, as preflight reads it and then as it is sent. */
+  let upstreamUrl: ProviderUpstreamUrl;
   try {
     // A leased call always uses the lease's connection; x-weldall-connection is not read.
-    if (actor.lease) actor = await liveConnectorActor(actor);
+    if (actor.lease || actor.delegation) actor = await liveConnectorActor(actor);
     const requestedUrl = parseCanonicalHttps(request.headers.get("x-weldall-upstream-url") ?? "");
     details.requestFingerprint = fingerprintConnectorRequest({
       method: request.method,
@@ -64,10 +74,12 @@ export async function executeConnectionRequest({
       connectorKey,
       signal,
       sameRequest: true,
+      // Every header as it came: one that is not passed on may still show what was meant.
+      call: () => ({ method: request.method, url: upstreamUrl, headers: request.headers }),
       preflight(row, provider) {
         connectionId = row.id;
         details = { ...details, provider: provider.type };
-        const upstreamUrl = provider.resolveUpstreamUrl({
+        upstreamUrl = provider.resolveUpstreamUrl({
           requestedUrl,
           method: request.method,
           config: row.connector.providerConfig,
@@ -85,7 +97,7 @@ export async function executeConnectionRequest({
         return leaseCallIndex;
       },
       async run({ row, provider, credentials, grant, leaseCallIndex, assertCurrent }) {
-        const upstreamUrl = provider.resolveUpstreamUrl({
+        upstreamUrl = provider.resolveUpstreamUrl({
           requestedUrl,
           method: request.method,
           config: row.connector.providerConfig,
@@ -183,8 +195,10 @@ export async function executeConnectionRequest({
       },
     });
   } catch (error) {
-    const errorCode =
-      error instanceof ConnectorError || error instanceof WeldallAuthError
+    const refusesAgent = error instanceof DelegationError;
+    const errorCode = refusesAgent
+      ? error.delegationReason
+      : error instanceof ConnectorError || error instanceof WeldallAuthError
         ? error.code
         : "connector_unavailable";
     // A leased call names every refusal: the automations service decides by these codes.
@@ -197,6 +211,7 @@ export async function executeConnectionRequest({
       operation: "proxy.request",
       outcome:
         leaseError?.startsWith("lease_") ||
+        (refusesAgent && error.status < 500) ||
         (error instanceof ConnectorError && [403, 404].includes(error.status))
           ? "denied"
           : "failed",
@@ -206,6 +221,7 @@ export async function executeConnectionRequest({
         errorCode,
         durationMs: Date.now() - started,
       },
+      refusal: error,
     });
     throw error;
   }

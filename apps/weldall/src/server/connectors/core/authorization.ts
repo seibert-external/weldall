@@ -1,13 +1,17 @@
 import { db, Prisma } from "@weldall/db";
+import type { AgentBan } from "../../delegations/bans";
+import { ForbiddenToAgents } from "../../delegations/errors";
 import { ConnectorError, type AuthorizedConnectorActor } from "../contracts";
 import { assertConnectorAccess } from "../access";
 import { runConnectorTransaction } from "../configuration";
 import { getConnectorProvider } from "../registry";
 import type { ConnectorProvider, ProviderGrant } from "../provider";
+import { findBan, type AgentCall } from "./agent-bans";
 import { accessCredentials } from "./connections";
 import { prepareConnectionAccess, resolveUsableConnection } from "./connection-access";
 
-type Row = Awaited<ReturnType<typeof resolveUsableConnection>>["row"];
+type Access = Awaited<ReturnType<typeof resolveUsableConnection>>;
+type Row = Access["row"];
 export interface AuthorizedConnectionUse {
   row: Row;
   credentials: object;
@@ -16,6 +20,8 @@ export interface AuthorizedConnectionUse {
   authorizationSource: "owner" | "scope";
   credentialManagerId: string;
   actor: AuthorizedConnectorActor;
+  /** What administrators forbid agents there. Empty for everyone else. */
+  bans: readonly AgentBan[];
   /** For a leased actor, the index of the lease call that preflight matched. */
   leaseCallIndex?: number;
   signal: AbortSignal;
@@ -34,6 +40,11 @@ export async function authorizeConnectionUse<T>(input: {
    * the connection with this request's membership and keeps the grant checked here.
    */
   sameRequest?: boolean;
+  /**
+   * What is about to happen at the provider, for the bans on agents. Asked for after preflight and
+   * again before each dispatch, so it names the address or tool that is really sent.
+   */
+  call?: () => AgentCall;
   /** For a leased actor, returns the index of the lease call the request matched. */
   preflight?: (row: Row, provider: ConnectorProvider) => void | number | Promise<void | number>;
   run: (context: AuthorizedConnectionUse) => Promise<T>;
@@ -52,7 +63,7 @@ export async function authorizeConnectionUse<T>(input: {
     db.$transaction((tx) => resolve(tx, selector), {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
     });
-  const { row: initial, authorizationSource } = await readCurrent(input.selector);
+  const { row: initial, authorizationSource, bans } = await readCurrent(input.selector);
   const provider = getConnectorProvider(initial.connector.providerType);
   const authorize = (row: Row, allowRefreshing = false) => {
     assertConnectorAccess({ connector: row.connector, actor });
@@ -80,8 +91,13 @@ export async function authorizeConnectionUse<T>(input: {
       value: row.providerSelection,
     });
   };
+  const assertNotForbidden = (current: readonly AgentBan[]) => {
+    const ban = current.length && input.call ? findBan(provider, current, input.call()) : null;
+    if (ban !== null) throw new ForbiddenToAgents(ban);
+  };
   authorize(initial, true);
   const leaseCallIndex = (await input.preflight?.(initial, provider)) ?? undefined;
+  assertNotForbidden(bans);
   signal.throwIfAborted();
   await runConnectorTransaction(async (tx) => {
     const { row } = await resolve(tx, initial.id);
@@ -138,9 +154,10 @@ export async function authorizeConnectionUse<T>(input: {
       });
     throw error;
   }
-  const check = (current: Row, dispatchSignal = signal) => {
+  const check = ({ row: current, bans }: Access, dispatchSignal = signal) => {
     dispatchSignal.throwIfAborted();
     authorize(current);
+    assertNotForbidden(bans);
     if (current.version !== row.version || current.connector.version !== row.connector.version)
       throw new ConnectorError(
         "conflict",
@@ -149,7 +166,7 @@ export async function authorizeConnectionUse<T>(input: {
       );
   };
   await runConnectorTransaction(async (tx) => {
-    check((await resolve(tx, initial.id)).row);
+    check(await resolve(tx, initial.id));
     await tx.connection.update({
       where: { id: row.id, version: row.version },
       data: {
@@ -164,6 +181,7 @@ export async function authorizeConnectionUse<T>(input: {
     credentials,
     grant,
     provider,
+    bans,
     authorizationSource,
     credentialManagerId: row.ownerId,
     actor,
@@ -171,10 +189,10 @@ export async function authorizeConnectionUse<T>(input: {
     signal,
     assertCurrent: async (dispatchSignal = signal) => {
       if (input.sameRequest) {
-        check((await readCurrent(row.id)).row, dispatchSignal);
+        check(await readCurrent(row.id), dispatchSignal);
         return;
       }
-      check((await resolveUsableConnection({ selector: row.id, actor })).row, dispatchSignal);
+      check(await resolveUsableConnection({ selector: row.id, actor }), dispatchSignal);
       await provider.ensureGrantCurrent({
         config: row.connector.providerConfig,
         selection: row.providerSelection,

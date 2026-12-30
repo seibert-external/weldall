@@ -1,7 +1,7 @@
 import { decodeProtectedHeader } from "jose";
 import { authenticateWeldallMachineApiRequest } from "../oauth/machine-api";
 import { scopeKeySchema } from "../policy/scope-key";
-import { MACHINE_TOKEN_TYP, WeldallAuthError } from "@weldall/sdk";
+import { DELEGATION_HEADER, MACHINE_TOKEN_TYP, WeldallAuthError } from "@weldall/sdk";
 import { AUTOMATIONS_SCOPE_KEY, db } from "@weldall/db";
 import { z } from "zod";
 import { auth } from "../auth/auth";
@@ -15,6 +15,7 @@ import { ConnectorError, type AuthorizedConnectorActor } from "./contracts";
 import { readBoundedBody } from "./core/transport";
 import { connectionDenied } from "./core/connection-access";
 import type { StoredLeaseCall } from "./core/lease-calls";
+import { authenticateDelegatedActor } from "../delegations/connector-calls";
 import { DelegationError, RETRY_AFTER_SECONDS } from "../delegations/errors";
 
 export const privateHeaders = {
@@ -86,12 +87,18 @@ export async function authenticateConnectorLeaseActor({
     },
   };
 }
-/** Token type selects a verifier, never a fallback after failed authentication. */
+/** Whoever names a delegation is an agent service, whatever token comes with it. */
+export const namesDelegation = (request: Request) => request.headers.has(DELEGATION_HEADER);
+/**
+ * The named delegation or else the token type selects a verifier, never a fallback after failed
+ * authentication.
+ */
 export async function authenticateConnectorRuntimeActor({
   request,
 }: {
   request: Request;
 }): Promise<AuthorizedConnectorActor> {
+  if (namesDelegation(request)) return authenticateDelegatedActor(request);
   const authorization = request.headers.get("authorization");
   let machine = false;
   try {

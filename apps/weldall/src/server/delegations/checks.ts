@@ -214,6 +214,25 @@ export interface OpenConnector {
   except: AgentBan[];
 }
 
+type StoredConnector = Prisma.ConnectorGetPayload<{ include: typeof connectorScopeInclude }>;
+
+function assertOpenConnector(
+  connector: StoredConnector | undefined,
+  machine: { clientId: string },
+): OpenConnector {
+  if (!connector?.enabled || !connector.delegationMaxDays) throw refused("closed");
+  if (!connector.delegationServices.includes(machine.clientId))
+    throw refused("service_not_allowed");
+  return {
+    id: connector.id,
+    key: connector.key,
+    name: connector.name,
+    maxDays: connector.delegationMaxDays,
+    requiredScopes: getConnectorRequiredScopeKeys(connector),
+    except: storedBans(connector.delegationExcept),
+  };
+}
+
 /** Check 3 for connectors: administrators open each of them today, and to this service. */
 export async function assertOpenConnectors(
   client: Tx,
@@ -224,20 +243,47 @@ export async function assertOpenConnectors(
     where: { key: { in: [...input.connectors] } },
     include: connectorScopeInclude,
   });
-  return input.connectors.map((key) => {
-    const connector = connectors.find((row) => row.key === key);
-    if (!connector?.enabled || !connector.delegationMaxDays) throw refused("closed");
-    if (!connector.delegationServices.includes(input.machine.clientId))
-      throw refused("service_not_allowed");
-    return {
-      id: connector.id,
-      key,
-      name: connector.name,
-      maxDays: connector.delegationMaxDays,
-      requiredScopes: getConnectorRequiredScopeKeys(connector),
-      except: storedBans(connector.delegationExcept),
-    };
-  });
+  return input.connectors.map((key) =>
+    assertOpenConnector(
+      connectors.find((row) => row.key === key),
+      input.machine,
+    ),
+  );
+}
+
+/**
+ * Checks 1 and 3 for each connector on its own, by its id, so that one which is halted or closed
+ * does not stop the others. Null: agents of this service may use it now.
+ */
+export async function refusalsAtConnectors(
+  client: Tx,
+  input: { connectorIds: readonly string[]; machine: { clientId: string } },
+): Promise<Map<string, DelegationError | null>> {
+  const ids = [...new Set(input.connectorIds)];
+  if (!ids.length) return new Map();
+  const [halts, connectors] = await Promise.all([
+    client.agentHalt.findMany({
+      where: { connectorId: { in: ids } },
+      select: { connectorId: true },
+    }),
+    client.connector.findMany({ where: { id: { in: ids } }, include: connectorScopeInclude }),
+  ]);
+  return new Map(
+    ids.map((id) => {
+      if (halts.some(({ connectorId }) => connectorId === id))
+        return [id, new DelegationError("service_stopped", "halted_connector")];
+      try {
+        assertOpenConnector(
+          connectors.find((row) => row.id === id),
+          input.machine,
+        );
+        return [id, null];
+      } catch (error) {
+        if (error instanceof DelegationError) return [id, error];
+        throw error;
+      }
+    }),
+  );
 }
 
 /** What a person must hold to have any agent act for them. */
@@ -302,6 +348,15 @@ export async function replaceRememberedDirectory(tx: Tx, from: string, to: strin
     });
 }
 
+export function assertNothingMissing(missing: readonly string[]): void {
+  if (missing.length)
+    throw new DelegationError(
+      "right_withdrawn",
+      "missing",
+      `The person does not hold ${missing.join(", ")} at the moment.`,
+    );
+}
+
 /**
  * Check 4: the person holds every scope now. "Nobody can tell" is not "no". Returns all that they
  * hold, and which of the `narrowing` scopes: an agent never sees more than its person.
@@ -322,12 +377,7 @@ export async function assertPersonHolds(
   if (uncertain) throw new DelegationError("directory_unavailable", "unreachable");
   if (current?.email !== person.email)
     throw new DelegationError("directory_unavailable", "address_changed");
-  if (missing.length)
-    throw new DelegationError(
-      "right_withdrawn",
-      "missing",
-      `The person does not hold ${missing.join(", ")} at the moment.`,
-    );
+  assertNothingMissing(missing);
   if (!current.emailVerified) throw new DelegationError("right_withdrawn", "unverified");
   const held = new Set<string>(scopeKeys);
   return { scopeKeys, narrowing: narrowing.filter((key) => held.has(key)) };
