@@ -94,8 +94,8 @@ export function DelegationsTable() {
       {
         id: "person",
         header: "Person",
-        size: 200,
-        minSize: 160,
+        size: 175,
+        minSize: 140,
         cell: ({ row }) => (
           <OverflowFade title={row.original.person.email}>{row.original.person.email}</OverflowFade>
         ),
@@ -103,7 +103,7 @@ export function DelegationsTable() {
       {
         id: "service",
         header: "Agent service",
-        size: 140,
+        size: 125,
         minSize: 110,
         cell: ({ row }) => (
           <OverflowFade title={row.original.service.clientId}>
@@ -114,7 +114,7 @@ export function DelegationsTable() {
       {
         accessorKey: "agentId",
         header: "Agent ID",
-        size: 140,
+        size: 125,
         minSize: 110,
         cell: ({ getValue }) => (
           <OverflowFade title={getValue<string>()}>
@@ -125,8 +125,8 @@ export function DelegationsTable() {
       {
         id: "rights",
         header: "Services and rights",
-        size: 230,
-        minSize: 180,
+        size: 195,
+        minSize: 160,
         cell: ({ row }) => (
           <div className="grid gap-1">
             {row.original.connectors.map(({ key, name, except }) => (
@@ -145,7 +145,7 @@ export function DelegationsTable() {
       {
         id: "status",
         header: "Status",
-        size: 200,
+        size: 185,
         minSize: 130,
         cell: ({ row: { original: delegation } }) => (
           <div className="grid justify-items-start gap-1">
@@ -165,23 +165,30 @@ export function DelegationsTable() {
         ),
       },
       {
-        id: "confirmed",
-        header: "Confirmed",
-        size: 115,
-        minSize: 100,
-        cell: ({ row }) => <DateCell value={row.original.confirmedAt} />,
-      },
-      {
+        // One column for both dates: with two, the buttons are out of sight on a usual screen.
         id: "expires",
         header: "Expires",
-        size: 115,
-        minSize: 100,
-        cell: ({ row }) => <DateCell value={row.original.expiresAt} />,
+        size: 130,
+        minSize: 110,
+        cell: ({ row: { original: delegation } }) => (
+          <div className="grid gap-1">
+            <DateText value={delegation.expiresAt} />
+            <Text color="secondary">
+              {delegation.confirmedAt ? (
+                <>
+                  Confirmed <DateText value={delegation.confirmedAt} />
+                </>
+              ) : (
+                "Never confirmed"
+              )}
+            </Text>
+          </div>
+        ),
       },
       {
         id: "actions",
         header: "",
-        size: 170,
+        size: 145,
         enableResizing: false,
         cell: ({ row }) => (
           <div className="flex justify-end gap-2">
@@ -375,13 +382,9 @@ function badgeOf({ status, endedBy }: AdminDelegation): { label: string; variant
   return { label: endedBy ? endings[endedBy] : "Ended", variant: "neutral" };
 }
 
-function DateCell({ value }: { value: string | null }) {
-  return value ? (
-    <time className="whitespace-nowrap">{dateFormatter.format(new Date(value))}</time>
-  ) : (
-    <Text color="secondary">Never</Text>
-  );
-}
+const DateText = ({ value }: { value: string }) => (
+  <time className="whitespace-nowrap">{dateFormatter.format(new Date(value))}</time>
+);
 
 /** Calls through connectors ask Weldall each time; tokens for services stay valid for minutes. */
 function whenEnded({ person, rights, connectors }: AdminDelegation): string {

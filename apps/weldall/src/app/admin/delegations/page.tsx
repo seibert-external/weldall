@@ -5,8 +5,8 @@ import { OpenForAgentsCard } from "./open-card";
 export default function AgentDelegationsPage() {
   return (
     <>
-      <DelegationsTable />
       <OpenForAgentsCard />
+      <DelegationsTable />
       <HaltsCard />
     </>
   );

@@ -186,6 +186,17 @@ describe("administration of agent delegations", () => {
     expect(text).not.toMatch(/\n(Allow|Confirm|Extend)\n/);
   });
 
+  it("starts with what is open, and fits all columns on a usual screen", () => {
+    const html = page();
+    const headings = ["Open for agents", "Agent delegation filters", "Halts"];
+    const places = headings.map((heading) => html.indexOf(heading));
+    expect(places).toEqual([...places].sort((left, right) => left - right));
+    expect(Math.min(...places)).toBeGreaterThan(-1);
+    // 1440 pixels leave 1085 for the table. Beyond them, nobody sees the button that ends one.
+    const width = Number(/<table[^>]*style="[^"]*width:(\d+)px"[^>]*>/.exec(html)![1]);
+    expect(width).toBeLessThanOrEqual(1_085);
+  });
+
   it.each<[Partial<AdminDelegation>, string]>([
     [{ status: "OPEN", confirmedAt: null }, "Not answered yet"],
     [{ status: "ENDED", endedBy: "EXPIRED" }, "Expired"],
