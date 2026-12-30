@@ -23,18 +23,26 @@ const asSet = <T extends string>(values: T[]): T[] => [...new Set(values)].sort(
 export const isWeldallScope = (scopeKey: string): boolean => scopeKey.startsWith("weldall:");
 
 const WRITING = new Set("write create edit update delete remove send".split(" "));
-/** Words that also name things, as in `merge-requests:read`. They count only as the last word. */
+/**
+ * Words that also name things, as in `merge-requests:read`. They count as the last word, and as the
+ * first one of the action or all that stands before the colon, unless the action is to read.
+ */
 const ACTIONS = new Set(
   "add admin approve cancel impersonate invite manage merge modify post publish sign transfer upload vote".split(
     " ",
   ),
 );
+const READING = new Set("export get list read search view".split(" "));
 
 /** The word in the name of a scope that says that it changes something, or null. */
 export function saysItWrites(scopeKey: string): string | null {
-  const words = scopeKey.toLowerCase().split(/[:._-]/);
-  const last = words.at(-1)!;
-  return words.find((word) => WRITING.has(word)) ?? (ACTIONS.has(last) ? last : null);
+  const [subject, ...action] = scopeKey.toLowerCase().split(":");
+  const words = action.flatMap((part) => part.split(/[._-]/));
+  const written = [...subject!.split(/[._-]/), ...words].find((word) => WRITING.has(word));
+  if (written) return written;
+  const [first = "", last = ""] = [words[0], words.at(-1)];
+  const isReading = READING.has(first) || READING.has(last);
+  return [last, ...(isReading ? [] : [first, subject!])].find((word) => ACTIONS.has(word)) ?? null;
 }
 
 const opening = {

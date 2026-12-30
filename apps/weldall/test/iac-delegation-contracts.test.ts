@@ -537,6 +537,15 @@ describe("what a scope says about itself", () => {
     ["users:invite", "invite"],
     ["users:impersonate", "impersonate"],
     ["polls:vote", "vote"],
+    // The verb first, or something after it.
+    ["manage:users", "manage"],
+    ["approve:contracts", "approve"],
+    ["Publish:wiki", "publish"],
+    ["admin:org", "admin"],
+    ["contracts:approve_all", "approve"],
+    ["contracts:approve.own", "approve"],
+    ["wiki:publish-any", "publish"],
+    ["tickets:manage.own", "manage"],
   ])("reads that %s changes something", (scope, word) => {
     expect(saysItWrites(scope)).toBe(word);
   });
@@ -551,6 +560,12 @@ describe("what a scope says about itself", () => {
     "sign-in-logs:read",
     "blog.post:view",
     "add-ons:list",
+    "admin:read",
+    "admin:users.read",
+    "admin:read_all",
+    "transfer:view",
+    "invoices:list-cancelled",
+    "sign-in-logs:export",
   ])("reads nothing into %s", (scope) => {
     expect(saysItWrites(scope)).toBeNull();
   });
