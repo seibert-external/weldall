@@ -2,6 +2,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import type { ReactNode } from "react";
 import { WeldallLogo } from "./weldall-logo";
 
 export function CompletionPanel({
@@ -9,11 +10,14 @@ export function CompletionPanel({
   message,
   icon,
   color,
+  children,
 }: {
   title: string;
   message: string;
   icon: "success" | "warning" | "error";
   color: "success" | "warning" | "error";
+  /** What the person can do next. */
+  children?: ReactNode;
 }) {
   return (
     <div className="login-shell">
@@ -29,6 +33,7 @@ export function CompletionPanel({
               {message}
             </Text>
           </VStack>
+          {children}
         </VStack>
       </main>
     </div>
