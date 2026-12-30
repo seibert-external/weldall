@@ -919,7 +919,15 @@ describe("the account of the person in further directories", () => {
       200,
       "ACTIVE",
     ],
+    // Entra ID leaves the type of old accounts empty.
+    ["an account without a type", { userType: null }, 200, "ACTIVE"],
     ["a disabled member", { accountEnabled: false }, 400, "ACCOUNT_DISABLED"],
+    [
+      "a disabled account without a type",
+      { userType: null, accountEnabled: false },
+      400,
+      "ACCOUNT_DISABLED",
+    ],
   ])("does not take one tenant's view of %s for the account", (_name, user, status, state) =>
     withDirectory({ adapterType: "entra-id" }, async (providerId) => {
       const { createGroupAssignments } = await import("../src/server/group-providers/service.js");

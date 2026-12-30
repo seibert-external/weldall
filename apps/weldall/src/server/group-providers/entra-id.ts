@@ -252,11 +252,15 @@ function mapGroup(group: z.infer<typeof graphGroupSchema>): GroupProviderGroup {
 function mapUser(user: z.infer<typeof graphUserSchema>): GroupProviderUserSummary {
   // Entra sign-in refuses B2B accounts, and invited accounts can carry userType Member, so
   // both checks are needed for groups to grant nothing that sign-in would refuse.
-  const external = user.userType !== "Member" || user.creationType === "Invitation";
+  const guest = user.userType === "Guest" || user.creationType === "Invitation";
+  const member = user.userType === "Member" && !guest;
+  // Entra leaves the userType of old accounts empty. They do not count as members, but a disabled
+  // one is no guest either: somebody disabled the account.
+  const external = guest || (!member && user.accountEnabled !== false);
   return {
     id: user.id,
     email: normalizeEmail(user.mail),
-    active: user.accountEnabled === true && !external,
+    active: user.accountEnabled === true && member,
     ...(external ? { external } : {}),
   };
 }
