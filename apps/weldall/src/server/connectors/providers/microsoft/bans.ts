@@ -67,21 +67,21 @@ const SHORTER: readonly (readonly [RegExp, string])[] = (
     ["^shares/[^/]+/list(?=/|$)", "sites/?/lists/?"],
     ["^shares/[^/]+/site(?=/|$)", "sites/?"],
     ["^.*/filesfolder(?=/|$)", "drives/?/items/?"],
+    ["/(?:items/[^/]+|root)(?:/children/[^/]+)*/children/(?!\\*\\*)([^/]+)", "/items/$1"],
+    [`(^|/)(${inDrive})/(?:root|special/(?!\\*\\*)[^/]+)(?=/|$)`, "$1$2/items/?"],
+    [`(^|/)(${inDrive})/(?:bundles|following)/(?!\\*\\*)([^/]+)`, "$1$2/items/$3"],
     // A file, its entry in the list of the library, and back.
     ["(?:/listitem/driveitem|/driveitem/listitem)+(?=/|$)", ""],
     [`(^|/)(${inDrive})/list/items/[^/]+/driveitem(?=/|$)`, "$1$2/items/?"],
     [`(^|/)(${inDrive})(?:/list/drive)+(?=/|$)`, "$1$2"],
     [`(^|/)(lists/[^/]+)(?:/${inDrive}/list)+(?=/|$)`, "$1$2"],
-    [`(^|/)(lists/[^/]+)/${inDrive}/(?:items/[^/]+|root)/listitem(?=/|$)`, "$1$2/items/?"],
-    [`(^|/)(${inDrive})/(?:items/[^/]+|root)/listitem(?=/|$)`, "$1$2/list/items/?"],
+    [`(^|/)(lists/[^/]+)/${inDrive}/items/[^/]+/listitem(?=/|$)`, "$1$2/items/?"],
+    [`(^|/)(${inDrive})/items/[^/]+/listitem(?=/|$)`, "$1$2/list/items/?"],
     ["^(sites/[^/]+)/lists/[^/]+/items/[^/]+/driveitem(?=/|$)", "$1/drive/items/?"],
     // From anywhere else, such as an activity, nobody can tell where they are.
     ["^.*/driveitem(?=/|$)", "drives/?/items/?"],
     ["^.*/listitem(?=/|$)", "sites/?/lists/?/items/?"],
     ["(^|/)mailfolders/(?:[^/]+/childfolders/)+(?!\\*\\*)", "$1mailfolders/"],
-    ["/(?:items/[^/]+|root)(?:/children/[^/]+)*/children/(?!\\*\\*)([^/]+)", "/items/$1"],
-    [`(^|/)(${inDrive})/(?:root|special/(?!\\*\\*)[^/]+)(?=/|$)`, "$1$2/items/?"],
-    [`(^|/)(${inDrive})/(?:bundles|following)/(?!\\*\\*)([^/]+)`, "$1$2/items/$3"],
     ["/itemat/[^/]+", "/?"],
     // An invitation names its event, and an event the calendar that it is in.
     ["^users/\\?/(?:mailfolders/[^/]+/)?messages/[^/]+/event(?=/|$)", "users/?/events/?"],
@@ -113,6 +113,9 @@ const owners = ["", "users/?/", "groups/?/", "sites/?/", "sites/?/lists/?/"];
 const ownDrive = ["drive$1", "users/?/drive$1", "users/?/drives/?$1"];
 const onlineMeetings = ["users/?/onlinemeetings$1", "communications/onlinemeetings$1"];
 const calendarGroups = ["", "calendargroups/?/"];
+/** A file and its entry in the list of its library are one thing, as a whole and in these parts. */
+const OF_BOTH =
+  "((?:/(?:activities|analytics|createlink|getactivitiesbyinterval|permissions|versions)(?:/.*)?)?)";
 
 /**
  * Where else Graph knows what stands at an address, in steps that build on each other. Its reference
@@ -133,6 +136,8 @@ const SAME_THING: readonly (readonly [RegExp, readonly string[]])[][] = [
     [/^(?:.*\/)?drives?\/(?:.*\/)?items\/[^/]+\/listitem(\/.*)?$/, ["sites/?/lists/?/items/?$1"]],
     [/^(?:.*\/)?(?:drive|drives\/[^/]+)\/list(\/.*)?$/, ["sites/?/lists/?$1"]],
     [/^(sites\/[^/]+)\/lists\/[^/]+\/items\/[^/]+(\/.*)?$/, ["$1/drive/items/?/listitem$2"]],
+    [new RegExp(`^(sites/[^/]+)/lists/[^/]+/items/[^/]+${OF_BOTH}$`), ["$1/drive/items/?$2"]],
+    [new RegExp(`^((?:.*/)?${inDrive})/list/items/[^/]+${OF_BOTH}$`), ["$1/items/?$2"]],
     [/^(sites\/[^/]+)\/lists\/[^/]+(\/.*)?$/, ["$1/drive/list$2"]],
     [/^(.*\/)primarychannel(\/.*)?$/, ["$1channels/?$2"]],
     [/^(.*\/)channels\/[^/]+(\/.*)?$/, ["$1primarychannel$2"]],
@@ -193,6 +198,11 @@ const SAME_THING: readonly (readonly [RegExp, readonly string[]])[][] = [
       ),
     ],
   ],
+  [
+    // Back to the entry only here, where a file in someone's own drive has not become one of a site.
+    [new RegExp(`^((?:.*/)?${inDrive})/items/[^/]+${OF_BOTH}$`), ["$1/list/items/?$2"]],
+    [new RegExp(`^(sites/[^/]+)/drive/items/[^/]+${OF_BOTH}$`), ["$1/lists/?/items/?$2"]],
+  ],
   [[/^sites\/(.*)$/, ["groups/?/sites/$1", "users/?/followedsites/$1"]]],
 ];
 
@@ -207,6 +217,8 @@ function everyAddress(path: string): string[][] {
   return [...found].map(partsOf);
 }
 
+const ENTRY_ANYWHERE = /^sites\/\?\/lists\/\?\/(?=items\/\?)/;
+
 /** In a ban, `*` at the start can stand for the person, and also for the tenant before the resource. */
 function readBan(url: URL): string[][] {
   const path = plainPath(url);
@@ -214,10 +226,17 @@ function readBan(url: URL): string[][] {
   const ways = [path];
   if (first.includes("*") && first !== "**" && matchesSegment(first, "me", 0))
     ways.push(["users/?", ...rest].join("/"), ...(first === "*" ? [rest.join("/")] : []));
-  return ways
-    .map((way) => withoutNamespace(way)[0]!)
-    .flatMap((way) => [way, shortened(way)])
-    .map(partsOf);
+  return (
+    ways
+      .map((way) => withoutNamespace(way)[0]!)
+      .flatMap((way) => [way, shortened(way)])
+      // Behind a link there can also be an entry of someone's own drive.
+      .flatMap((way) => [
+        way,
+        ...(ENTRY_ANYWHERE.test(way) ? [way.replace(ENTRY_ANYWHERE, "drives/?/list/")] : []),
+      ])
+      .map(partsOf)
+  );
 }
 
 /** The parts of an option of a query between these signs, unless they stand in brackets or quotes. */

@@ -9,10 +9,11 @@ const inOther = (names: Names, from: 0 | 1, rest: string): string[] =>
     const name = pair[from];
     const other = pair[from === 0 ? 1 : 0];
     if (rest !== name && (!name || !rest.startsWith(`${name}/`))) return [];
-    // A property has a key in one version and a number in the other.
-    return [
-      `${other}${rest.slice(name.length).replace(/^\/.*/, name.startsWith("propert") ? "/?" : "$&")}`,
-    ];
+    // A property has a key in one version and a number in the other. v1 creates and finds one at its
+    // key, v2 without it.
+    return name.startsWith("propert")
+      ? [other, `${other}/?`]
+      : [`${other}${rest.slice(name.length)}`];
   });
 
 /** Confluence v1 has one collection for all that v2 keeps apart. Both use the same ids. */
@@ -59,6 +60,9 @@ const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("/
 function inConfluence(path: string): string[] {
   const [, collection = "", id, rest = ""] =
     /^(?:rest\/api|api\/v)\/([^/]+)(?:\/([^/]+)(?:\/(.*))?)?$/.exec(path) ?? [];
+  // v1 creates a property at its key or without one.
+  const [property] = /^rest\/api\/(content|space)\/[^/]+\/property(?=\/|$)/.exec(path) ?? [];
+  const properties = property ? [property, `${property}/?`] : [];
   if (path.startsWith("api/v/")) {
     if (CONTENT.includes(collection))
       return id
@@ -85,6 +89,7 @@ function inConfluence(path: string): string[] {
     }
     const [, attachment] = /^child\/attachment\/(.+)$/.exec(rest) ?? [];
     return [
+      ...properties,
       ...CONTENT.flatMap((type) =>
         id
           ? inOther(IN_CONTENT, 0, rest).map((more) => join("api/v", type, id, more))
@@ -96,7 +101,7 @@ function inConfluence(path: string): string[] {
   }
   if (collection === "space")
     return id
-      ? inOther(IN_SPACE, 0, rest).map((more) => join("api/v/spaces/?", more))
+      ? [...properties, ...inOther(IN_SPACE, 0, rest).map((more) => join("api/v/spaces/?", more))]
       : ["api/v/spaces"];
   if (collection === "inlinetasks" && id)
     return [id === "search" ? "api/v/tasks" : join("api/v/tasks", id, rest)];

@@ -613,12 +613,38 @@ describe("a `*` in a forbidden address", () => {
         http(google, every(`https://${banned}`), method, `https://${called}`),
         `${banned} <- ${called}`,
       ).not.toBeNull();
+    // It can also stand for the prefix of uploads and downloads, which leads to the same call.
+    const files = "drive/v3/files";
+    const send = (person: string) => `gmail/v1/users/${person}/messages/send`;
+    for (const [banned, method, ...addresses] of [
+      [`www.googleapis.com/*/${files}`, "POST", files, `upload/${files}`],
+      [`www.googleapis.com/*/*/${files}`, "POST", files, `resumable/upload/${files}`],
+      [`www.googleapis.com/up*/${files}`, "POST", files, `resumable/upload/${files}`],
+      [`www.googleapis.com/upload/*/${files}`, "POST", files, `resumable/upload/${files}`],
+      ["www.googleapis.com/*/drive/*/files", "POST", files, `resumable/upload/${files}`],
+      ["www.googleapis.com/*/drive/**", "GET", `${files}/1`, `download/${files}/1`],
+      ["www.googleapis.com/*/*/v3/files", "POST", files, `resumable/upload/${files}`],
+      [`gmail.googleapis.com/*/${send("*")}`, "POST", send("me"), `upload/${send("a@b.example")}`],
+    ] as const)
+      for (const address of addresses)
+        for (const origin of ["www", "gmail"])
+          expect(
+            http(
+              google,
+              every(`https://${banned}`),
+              method,
+              `https://${origin}.googleapis.com/${address}`,
+            ),
+            `${banned} <- ${origin} ${address}`,
+          ).not.toBeNull();
     // And for nothing beyond the API that the address names.
     for (const [banned, called] of [
       ["sheets.googleapis.com/*/**", "gmail.googleapis.com/gmail/v1/users/me/messages"],
       ["gmail.googleapis.com/*/**", "www.googleapis.com/drive/v3/files"],
       ["www.googleapis.com/cal*/**", "www.googleapis.com/drive/v3/files"],
       ["docs.googleapis.com/*/documents/*", "sheets.googleapis.com/v4/spreadsheets/1"],
+      ["www.googleapis.com/*/drive/v3/files", "www.googleapis.com/calendar/v3/files"],
+      ["www.googleapis.com/x*/drive/v3/files", "www.googleapis.com/drive/v3/files"],
     ] as const)
       expect(
         http(google, every(`https://${banned}`), "GET", `https://${called}`),
@@ -808,6 +834,36 @@ describe("addresses that the reference of Microsoft Graph lists together", () =>
     path: string,
   ): AgentBan[] => [{ method, url: `${graph}/${path}` }];
 
+  /** One file by itself and by its entry in the list of its library, anywhere and in the own drive. */
+  const inLibrary = [
+    "drives/*/items/*",
+    "drives/*/root",
+    "drives/*/list/items/*",
+    "drives/*/items/*/listItem",
+    "drives/*/list/items/*/driveItem",
+    "sites/*/drive/items/*",
+    "sites/*/lists/*/items/*",
+    "sites/*/lists/*/items/*/driveItem",
+    "sites/*/lists/*/items/*/driveItem/listItem",
+    "shares/*/driveItem",
+    "shares/*/listItem",
+    "shares/*/list/items/*",
+    "shares/*/site/lists/*/items/*",
+    "groups/*/drive/items/*",
+    "teams/*/channels/*/filesFolder/listItem",
+  ];
+  const inOwnDrive = [
+    "me/drive/items/*",
+    "me/drive/root",
+    "me/drive/list/items/*",
+    "me/drive/items/*/listItem",
+    "me/drive/root/children/*/listItem",
+    "users/a@example.com/drive/items/*",
+    "drives/*/items/*",
+    "drives/*/list/items/*",
+    "shares/*/driveItem",
+    "shares/*/listItem",
+  ];
   /** Each line is one thing, by all its addresses: a ban on any of them covers the others. */
   const same: [method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", ...addresses: string[]][] = [
     // calendar-get.md, calendar-update.md, calendar-delete.md
@@ -929,6 +985,25 @@ describe("addresses that the reference of Microsoft Graph lists together", () =>
       "me/drive/items/*/permissions/*",
       "shares/*/permission",
     ],
+    // driveitem-createlink.md, listitem-createlink.md, listitemversion-restore.md, itemanalytics-get.md,
+    // listitem-delete.md: what Graph offers at a file and at its entry in a list alike
+    ...(
+      [
+        ["POST", "/createLink"],
+        ["POST", "/permissions"],
+        ["GET", "/permissions"],
+        ["PATCH", "/permissions/*"],
+        ["GET", "/versions"],
+        ["POST", "/versions/*/restoreVersion"],
+        ["GET", "/analytics/allTime"],
+        ["DELETE", ""],
+      ] as const
+    ).flatMap(([method, rest]) =>
+      [inLibrary, inOwnDrive].map((addresses): (typeof same)[number] => [
+        method,
+        ...addresses.map((at) => `${at}${rest}`),
+      ]),
+    ),
   ];
 
   it.each(same)("%s %s", (method, ...addresses) => {
@@ -959,7 +1034,11 @@ describe("addresses that the reference of Microsoft Graph lists together", () =>
         called,
       ).not.toBeNull();
     // The own OneDrive is not one of the sites that people mean.
-    expect(http(microsoft, bans("*", "sites/**"), "GET", `${graph}/me/drive/items/1`)).toBeNull();
+    for (const called of ["me/drive/items/1", "me/drive/items/1/createLink", "me/drive/root"])
+      expect(
+        http(microsoft, bans("*", "sites/**"), "GET", `${graph}/${called}`),
+        called,
+      ).toBeNull();
   });
 
   it("believes the calendar, site and list that an address names", () => {
@@ -973,6 +1052,12 @@ describe("addresses that the reference of Microsoft Graph lists together", () =>
       ["PUT", "sites/s,1,2/drive/items/*/content", "sites/s,1,3/lists/1/items/2/driveItem/content"],
       ["PUT", "me/drive/items/*/content", "groups/1/drive/list/items/2/driveItem/content"],
       ["GET", "shares/*/site", "shares/u!x/driveItem"],
+      ["POST", "me/drive/items/*/createLink", "sites/s,1,2/lists/3/items/4/createLink"],
+      ["POST", "sites/s,1,2/lists/*/items/*/createLink", "sites/s,1,3/drive/items/4/createLink"],
+      // An entry has more than a file, and a file more than an entry.
+      ["POST", "drives/*/items/*/createLink", "sites/s,1,2/lists/3/items"],
+      ["PATCH", "drives/*/items/*/*", "sites/s,1,2/lists/3/items/4/fields"],
+      ["GET", "sites/*/lists/*/items/**", "drives/1/items/2/content"],
     ] as const)
       expect(
         http(microsoft, bans(method, banned), method, `${graph}/${called}`),
@@ -1173,6 +1258,11 @@ describe("a forbidden address at Confluence", () => {
     ["GET", "rest/api/content/*", "api/v2/pages/*"],
     ["GET", "rest/api/content/*/label", "api/v2/pages/*/labels"],
     ["GET", "rest/api/content/*/property/*", "api/v2/pages/*/properties/*"],
+    // v1 creates and finds a property at its key, v2 without one.
+    ["POST", "rest/api/content/*/property/*", "api/v2/pages/*/properties"],
+    ["POST", "rest/api/content/*/property", "api/v2/attachments/*/properties"],
+    ["GET", "rest/api/content/*/property/*", "api/v2/blogposts/*/properties"],
+    ["POST", "rest/api/space/*/property/*", "api/v2/spaces/*/properties"],
     ["GET", "rest/api/content/*/version/*", "api/v2/blogposts/*/versions/*"],
     ["GET", "rest/api/content/*/child/page", "api/v2/pages/*/children"],
     ["GET", "rest/api/content/*/child/attachment", "api/v2/pages/*/attachments"],
@@ -1208,8 +1298,18 @@ describe("a forbidden address at Confluence", () => {
     expect(forbids("api/v2/pages/**", "rest/api/content/1/label")).toBe(true);
   });
 
+  it("covers a property in v1 with and without its key", () => {
+    for (const at of ["rest/api/content/1/property", "rest/api/space/HR/property"]) {
+      expect(forbids(at, `${at}/key`, "POST"), at).toBe(true);
+      expect(forbids(`${at}/*`, at, "POST"), at).toBe(true);
+      expect(forbids(`${at}/*`, at.replace("property", "label"), "POST"), at).toBe(false);
+    }
+  });
+
   it("leaves everything else open", () => {
     for (const [method, banned, called] of [
+      ["POST", "api/v2/pages/*/properties", "rest/api/content/1/label"],
+      ["POST", "api/v2/pages/*/properties", "rest/api/space/HR/property/key"],
       // v1 has no version in its addresses: these are different collections.
       ["GET", "rest/api/audit", "rest/api/search?cql=type%3Dpage"],
       ["GET", "rest/api/audit", "rest/api/content"],
@@ -1255,6 +1355,7 @@ describe("a ban that is replaced", () => {
       `https://sheets.googleapis.com/${version}/spreadsheets/secret/**`;
     expect(lifted(google, sheet("v4"), sheet("*"))).toBe(false);
     expect(lifted(google, sheet("v3"), sheet("v4"))).toBe(false);
+    expect(lifted(google, sheet("*"), sheet("v4"))).toBe(false);
     expect(lifted(google, sheet("v4"), "https://sheets.googleapis.com/v4/spreadsheets/1/**")).toBe(
       true,
     );

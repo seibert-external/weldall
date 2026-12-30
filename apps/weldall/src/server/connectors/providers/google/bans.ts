@@ -14,10 +14,12 @@ const API_OF = new Map([
 /** Everything a connector offers that is not Gmail. A new API stays closed under `mail.send`. */
 const OTHER_APIS = new Set([...API_OF.values(), "bigquery", "calendar", "drive", "tasks"]);
 
+const PREFIXES = ["resumable", "upload", "download"];
+
 /** The path without the prefixes for uploads and downloads, which lead to the same calls. */
 function callParts(url: URL): string[] {
   const parts = pathParts(url);
-  const first = parts.findIndex((part) => !/^(resumable|upload|download)$/.test(part));
+  const first = parts.findIndex((part) => !PREFIXES.includes(part));
   return first < 0 ? [] : parts.slice(first);
 }
 
@@ -64,17 +66,32 @@ const readAddress = (url: URL) => readParts(labelOf(url), callParts(url));
 /** Origins that serve a single API, whose addresses begin with its version. */
 const UNNAMED = new Set(API_OF.values());
 
-/** In a ban, `*` as the first part can stand for the version or for the name of the API. */
+/** Whether the name of an API and then its version stand here, as far as `*` lets one tell. */
+const namesApi = ([api, version]: string[]) =>
+  api !== undefined &&
+  version !== undefined &&
+  ["gmail", ...OTHER_APIS].some((known) => matchesSegment(api, known, 0)) &&
+  (VERSION.test(version) || version.includes("*"));
+
+/** In a ban, `*` as the first part can stand for the version, the name of the API or a prefix. */
 function readBan(url: URL): string[][] {
   const label = labelOf(url);
-  const [first, ...rest] = callParts(url);
-  if (!first?.includes("*") || first === "**" || VERSION.test(first)) return [readAddress(url)[0]!];
-  // All origins but www already say which API it is.
-  const api = label !== "www" && matchesSegment(first, label, 0) ? label : first;
-  const canBeVersion = UNNAMED.has(label) || /^[v\d*]+$/.test(first);
-  return [...(canBeVersion ? ["v1"] : []), ...(UNNAMED.has(label) ? [] : [api])].map(
-    (start) => readParts(label, [start, ...rest])[0]!,
-  );
+  const parts = callParts(url);
+  const isPrefix = (part: string) => PREFIXES.some((prefix) => matchesSegment(part, prefix, 0));
+  const withoutPrefixes = [1, 2]
+    .filter((count) => parts.slice(0, count).every(isPrefix))
+    .map((count) => parts.slice(count))
+    .filter(namesApi);
+  return [parts, ...withoutPrefixes].flatMap(([first, ...rest]) => {
+    if (!first?.includes("*") || first === "**" || VERSION.test(first))
+      return [readParts(label, first === undefined ? [] : [first, ...rest])[0]!];
+    // All origins but www already say which API it is.
+    const api = label !== "www" && matchesSegment(first, label, 0) ? label : first;
+    const canBeVersion = UNNAMED.has(label) || /^[v\d*]+$/.test(first);
+    return [...(canBeVersion ? ["v1"] : []), ...(UNNAMED.has(label) ? [] : [api])].map(
+      (start) => readParts(label, [start, ...rest])[0]!,
+    );
+  });
 }
 
 /** Drive v2 changes with PUT what v3 changes with PATCH. */
