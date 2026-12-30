@@ -111,7 +111,11 @@ const connectionsSchema = z.array(
 );
 export type DelegatedConnection = z.infer<typeof connectionsSchema>[number];
 
-/** The connections that the person chose for the agent and that work right now. */
+/**
+ * The connections that the person chose for the agent, without those whose connector administrators
+ * closed or halted, and without those that the person may not use any more. One whose `status` is
+ * `RECONNECT_REQUIRED` works again once the person has reconnected it.
+ */
 export async function listDelegatedConnections(
   input: DelegatedCaller,
 ): Promise<DelegatedConnection[]> {
