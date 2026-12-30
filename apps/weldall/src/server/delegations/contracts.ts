@@ -3,11 +3,17 @@ import { z } from "zod";
 import { HIDDEN_TEXT } from "../connectors/core/lease-calls";
 import { parseCanonicalHttps } from "../connectors/core/transport";
 import { scopeKeySchema } from "../policy/scope-key";
-import { BAN_ACTIONS, BAN_METHODS, canonicalBans, storedBans, type AgentBan } from "./bans";
+import {
+  BAN_ACTIONS,
+  BAN_METHODS,
+  canonicalBans,
+  MAX_BANS,
+  storedBans,
+  type AgentBan,
+} from "./bans";
 
 export const MAX_DELEGATION_DAYS = 365;
 const MAX_SCOPES = 100;
-const MAX_BANS = 50;
 const MAX_BAN_URL = 500;
 
 const byName = (left: string, right: string) => left.localeCompare(right);
@@ -17,11 +23,18 @@ const asSet = <T extends string>(values: T[]): T[] => [...new Set(values)].sort(
 export const isWeldallScope = (scopeKey: string): boolean => scopeKey.startsWith("weldall:");
 
 const WRITING = new Set("write create edit update delete remove send".split(" "));
+/** Words that also name things, as in `merge-requests:read`. They count only as the last word. */
+const ACTIONS = new Set(
+  "add admin approve cancel impersonate invite manage merge modify post publish sign transfer upload vote".split(
+    " ",
+  ),
+);
 
 /** The word in the name of a scope that says that it changes something, or null. */
 export function saysItWrites(scopeKey: string): string | null {
   const words = scopeKey.toLowerCase().split(/[:._-]/);
-  return words.find((word) => WRITING.has(word)) ?? null;
+  const last = words.at(-1)!;
+  return words.find((word) => WRITING.has(word)) ?? (ACTIONS.has(last) ? last : null);
 }
 
 const opening = {

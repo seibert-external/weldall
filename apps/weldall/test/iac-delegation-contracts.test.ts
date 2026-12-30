@@ -184,11 +184,11 @@ describe("rights for agents in the manifest", () => {
     "vault:api-token",
     "docs:publish",
     "users:impersonate",
-  ])("opens %s", (scope) => {
-    for (const mode of ["read", "full"])
-      expect(() =>
-        manifest({ ...open, scopes: { [scope]: { mode } } }, { scopes: [scope] }),
-      ).not.toThrow();
+  ])("opens %s, whatever a person decides with it", (scope) => {
+    expect(() =>
+      manifest({ ...open, scopes: { [scope]: { mode: "full" } } }, { scopes: [scope] }),
+    ).not.toThrow();
+    expect(() => manifest(full, { scopes: [scope] })).not.toThrow();
   });
 });
 
@@ -526,16 +526,34 @@ describe("what a scope says about itself", () => {
     ["goals:create", "create"],
     ["mail:Send", "send"],
     ["goals:delete_all", "delete"],
+    ["contracts:approve", "approve"],
+    ["contracts:sign", "sign"],
+    ["wiki:publish", "publish"],
+    ["users:admin", "admin"],
+    ["tickets:manage", "manage"],
+    ["files:upload", "upload"],
+    ["pay:transfer", "transfer"],
+    ["invoices:cancel", "cancel"],
+    ["users:invite", "invite"],
+    ["users:impersonate", "impersonate"],
+    ["polls:vote", "vote"],
   ])("reads that %s changes something", (scope, word) => {
     expect(saysItWrites(scope)).toBe(word);
   });
 
-  it.each(["goals:read", "sender-statistics:view", "contracts:sign", "vault:api-key"])(
-    "reads nothing into %s",
-    (scope) => {
-      expect(saysItWrites(scope)).toBeNull();
-    },
-  );
+  // A word that also names a thing counts only where a scope names its action.
+  it.each([
+    "goals:read",
+    "sender-statistics:view",
+    "vault:api-key",
+    "users.admin:read",
+    "merge-requests:read",
+    "sign-in-logs:read",
+    "blog.post:view",
+    "add-ons:list",
+  ])("reads nothing into %s", (scope) => {
+    expect(saysItWrites(scope)).toBeNull();
+  });
 
   it("knows Weldall's own scopes, also future ones", () => {
     expect(isWeldallScope("weldall:anything-new")).toBe(true);
