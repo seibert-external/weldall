@@ -138,7 +138,7 @@ export async function listDelegatedConnections(
 export async function connectorFetch(
   input: DelegatedCaller & {
     connectorKey: string;
-    /** Id or name of the connection. */
+    /** Id of the connection. An own one of the person also goes by its name, a shared one by its key. */
     connection: string;
     /** Address at the provider. */
     url: string;
