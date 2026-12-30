@@ -111,6 +111,11 @@ import {
   deleteConnection,
 } from "../connectors/core/connections";
 import { listLeasesForAdmin, revokeLease } from "../connectors/core/leases";
+import {
+  delegationFilterOptions,
+  endDelegationAsAdmin,
+  listDelegationsForAdmin,
+} from "../delegations/admin";
 import { haltTargetSchema, liftHalt, listHalts, setHalt } from "../delegations/halts";
 
 const trpc = initTRPC.context<TrpcContext>().create();
@@ -358,6 +363,27 @@ export const appRouter = trpc.router({
         ),
     }),
     delegations: trpc.router({
+      list: adminProcedure
+        .input(
+          z
+            .object({
+              page: pageInput.page,
+              pageSize: pageInput.pageSize,
+              person: z.string().max(320).optional(),
+              service: z.string().max(128).optional(),
+              resource: z.string().max(191).optional(),
+              scope: z.string().max(160).optional(),
+              status: z.enum(["OPEN", "ACTIVE", "ENDED"]).optional(),
+            })
+            .strict(),
+        )
+        .query(({ input }) => listDelegationsForAdmin(input)),
+      filterOptions: adminProcedure.query(() => delegationFilterOptions()),
+      end: adminProcedure
+        .input(z.object({ id: z.string().min(1).max(191) }).strict())
+        .mutation(({ input, ctx }) =>
+          mapDomainErrors(() => endDelegationAsAdmin(ctx.adminActor, input.id)),
+        ),
       halts: adminProcedure.query(() => listHalts()),
       halt: adminProcedure
         .input(haltTargetSchema)
@@ -425,6 +451,7 @@ export const appRouter = trpc.router({
               outcome: z.enum(["success", "denied", "failed"]).optional(),
               email: z.string().max(320).optional(),
               userId: z.string().min(1).max(191).optional(),
+              delegationId: z.string().min(1).max(191).optional(),
               sort: z.enum(["occurredAt.asc", "occurredAt.desc"]).default("occurredAt.desc"),
             })
             .strict()
