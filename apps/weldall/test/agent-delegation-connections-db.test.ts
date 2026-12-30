@@ -1,7 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { db } from "@weldall/db";
 import { createDelegationRequest } from "@weldall/sdk";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { connectorScopeInclude } from "../src/server/connectors/access.js";
+import {
+  buildConnectorState,
+  deleteConnectorConfiguration,
+  runConnectorTransaction,
+  saveConnectorConfiguration,
+} from "../src/server/connectors/configuration.js";
+import {
+  deleteConnection,
+  disconnectConnection,
+} from "../src/server/connectors/core/connections.js";
 import {
   decideDelegation,
   getDelegationForMachine,
@@ -348,6 +359,143 @@ describe("choosing connections", () => {
       { chosenBefore: false },
       { chosenBefore: false },
     ]);
+  });
+});
+
+describe("deleting what an agent uses", () => {
+  const admin = () => ({ type: "user" as const, id: world.adminId, requestId: randomUUID() });
+  const fresh = (name: string, connector = google, owner = alice) =>
+    world.connection({ owner, connector, name: `${name}-${randomUUID().slice(0, 8)}` });
+  const delegate = (
+    connections: { id: string | null; connectorId: string }[],
+    more: Partial<Parameters<DelegationWorld["delegation"]>[0]> = {},
+  ) => world.delegation({ owner: alice, service, connections, ...more });
+  const shown = async (id: string) =>
+    (await listDelegationsForOwner(alice.id)).find((view) => view.id === id)!;
+  const ends = async (id: string) =>
+    (await world.history(id)).map(({ eventType, actorId, metadata }) => ({
+      eventType,
+      actorId,
+      ...(metadata as { endedBy: string; connectors: unknown }),
+    }));
+
+  it("ends with its last connection and keeps its other parts", async () => {
+    const [first, second] = [await fresh("first"), await fresh("second")];
+    const only = await delegate([first]);
+    const both = await delegate([first, second]);
+    const rights = await delegate([first], { rights: [{ resource: goals, scopes: [read] }] });
+    const over = await delegate([first], { data: { expiresAt: new Date() } });
+
+    await deleteConnection({ actor: admin(), id: first.id });
+    expect(await shown(only)).toMatchObject({ status: "ENDED", endedBy: "ADMIN" });
+    expect(await ends(only)).toMatchObject([
+      {
+        eventType: "agent_delegation.ended",
+        actorId: world.adminId,
+        endedBy: "ADMIN",
+        // Written before the connection went.
+        connectors: [{ connector: google.key, connections: [first.id] }],
+      },
+    ]);
+    // The person sees what is missing.
+    expect(await shown(both)).toMatchObject({
+      status: "ACTIVE",
+      connectors: [{ connections: [{ id: second.id }], lost: true }],
+    });
+    expect(await shown(rights)).toMatchObject({
+      status: "ACTIVE",
+      connectors: [{ connections: [], lost: true }],
+    });
+    expect([await ends(both), await ends(rights), await ends(over)]).toEqual([[], [], []]);
+    // What is lost counts for nothing when the next one goes.
+    await deleteConnection({ actor: admin(), id: second.id });
+    expect(await shown(both)).toMatchObject({ status: "ENDED", endedBy: "ADMIN" });
+  });
+
+  it("is ended by the person who disconnects their account", async () => {
+    vi.stubGlobal("fetch", async () => new Response("{}"));
+    try {
+      const mine = await fresh("mine");
+      const id = await delegate([mine]);
+      await disconnectConnection({ actor: as(alice), selector: mine.id });
+      expect(await shown(id)).toMatchObject({ status: "ENDED", endedBy: "OWNER" });
+      expect(await ends(id)).toMatchObject([{ actorId: alice.id, endedBy: "OWNER" }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("goes on after the connection was reconnected", async () => {
+    const renewed = await fresh("renewed");
+    const id = await delegate([renewed]);
+    for (const status of ["RECONNECT_REQUIRED", "READY"] as const)
+      await db.connection.update({ where: { id: renewed.id }, data: { status } });
+    expect(await shown(id)).toMatchObject({
+      status: "ACTIVE",
+      connectors: [{ connections: [{ id: renewed.id }], lost: false }],
+    });
+  });
+
+  it("ends with its connector, whose halt is lifted with a record", async () => {
+    const wiki = await world.connector("wiki", { agentServices: [service.clientId], maxDays: 60 });
+    const mine = await fresh("wiki", wiki);
+    const only = await delegate([mine]);
+    const open = await delegate([{ id: null, connectorId: wiki.id }], {
+      data: { status: "OPEN", confirmedAt: null, ownerAccountId: null },
+    });
+    const mixed = await delegate([mine], {
+      rights: [{ resource: goals, scopes: [read] }],
+      data: { expiresAt: new Date(Date.now() + 90 * DAY) },
+    });
+    await halt(world.adminId, { connectorId: wiki.id });
+    await runConnectorTransaction(async (tx) => {
+      const { id, version } = await tx.connector.findUniqueOrThrow({ where: { id: wiki.id } });
+      await deleteConnectorConfiguration({ tx, id, version, actor: admin() });
+    });
+    for (const id of [only, open])
+      expect(await shown(id)).toMatchObject({
+        status: "ENDED",
+        endedBy: "ADMIN",
+        connectors: [],
+      });
+    const rest = await shown(mixed);
+    expect(rest).toMatchObject({ status: "ACTIVE", connectors: [], rights: [{}] });
+    // Its limit stays with what it was part of.
+    expect((new Date(rest.expiresAt).getTime() - Date.now()) / DAY).toBeLessThan(60.01);
+    await expect(
+      db.auditEvent.findFirst({
+        where: { actorId: world.adminId, eventType: "agent_halt.lifted" },
+        orderBy: { occurredAt: "desc" },
+      }),
+    ).resolves.toMatchObject({ metadata: { target: "connector", connector: wiki.key } });
+  });
+
+  it("keeps the limit of a connector that is closed", async () => {
+    const wiki = await world.connector("closing", {
+      agentServices: [service.clientId],
+      maxDays: 10,
+    });
+    const id = await delegate([await fresh("closing", wiki)]);
+    const row = await db.connector.findUniqueOrThrow({
+      where: { id: wiki.id },
+      include: connectorScopeInclude,
+    });
+    const { delegation, ...value } = buildConnectorState(row);
+    expect(delegation).toMatchObject({ access: "full", maxDays: 10 });
+    await runConnectorTransaction((tx) =>
+      saveConnectorConfiguration({
+        tx,
+        id: wiki.id,
+        expectedVersion: row.version,
+        actor: admin(),
+        value,
+      }),
+    );
+    const until = async () => (new Date((await shown(id)).expiresAt).getTime() - Date.now()) / DAY;
+    expect(await until()).toBeLessThan(10.01);
+    // Nothing runs longer because it is opened again with a higher limit.
+    await setConnector(wiki, { delegationMaxDays: 365 });
+    expect(await until()).toBeLessThan(10.01);
   });
 });
 

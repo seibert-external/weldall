@@ -319,6 +319,8 @@ async function executeDesiredState({
       } else {
         if (existing.machineClientId && item.kind === "machine")
           putHaltsBack = await takeHaltsOff(tx, { machineClientId: existing.machineClientId });
+        if (existing.connectorId && item.kind === "connector")
+          putHaltsBack = await takeHaltsOff(tx, { connectorId: existing.connectorId });
         await deleteBoundObject({ tx, binding: existing, actor: mutationActor(actor) });
         await tx.iacObjectBinding.delete({ where: { id: existing.id } });
         bindings.splice(bindings.indexOf(existing), 1);
@@ -333,7 +335,9 @@ async function executeDesiredState({
       actor,
       preparedLogins,
     });
-    await putHaltsBack?.({ machineClientId: objectId });
+    await putHaltsBack?.(
+      item.kind === "connector" ? { connectorId: objectId } : { machineClientId: objectId },
+    );
     if (replaceGroupProvider && existing?.groupProviderId)
       await replaceRememberedDirectory(tx, existing.groupProviderId, objectId);
     const target = {

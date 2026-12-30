@@ -25,14 +25,16 @@ const kinds: { value: HaltTarget["target"]; label: string }[] = [
 ];
 
 /** What a halt stops, as a part of a sentence. */
-const nameOf = ({ service, resource, scope }: HaltView) =>
+const nameOf = ({ service, connector, resource, scope }: HaltView) =>
   service
     ? `all agents at ${service.name}`
-    : scope
-      ? `${scope} at ${resource?.name}`
-      : `all rights at ${resource?.name}`;
+    : connector
+      ? `the connector ${connector.name}`
+      : scope
+        ? `${scope} at ${resource?.name}`
+        : `all rights at ${resource?.name}`;
 const capitalized = (halt: HaltView) =>
-  halt.scope ? nameOf(halt) : nameOf(halt).replace("all", "All");
+  halt.scope ? nameOf(halt) : nameOf(halt).replace(/^[a-z]/, (letter) => letter.toUpperCase());
 
 /** What administrators stopped, with the dialog that stops more. */
 export function HaltsCard() {
@@ -117,7 +119,7 @@ export function haltTargetOf(
   { service, resource, scope }: Choice,
 ): HaltTarget | null {
   if (target === "service") return service ? { target, service } : null;
-  if (!resource) return null;
+  if (target === "connector" || !resource) return null;
   if (target === "resource") return { target, resource };
   return scope ? { target, resource, scope } : null;
 }

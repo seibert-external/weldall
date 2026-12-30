@@ -4,11 +4,17 @@ import { z } from "zod";
 import type { AdminActor } from "../admin/service";
 import { prismaAuditWriter } from "../audit/service";
 import { ConnectorError } from "../connectors/errors";
-import type { DelegationActor, DelegationPart } from "./end";
+import {
+  endDelegationsWithout,
+  endingActor,
+  type DelegationActor,
+  type DelegationPart,
+} from "./end";
 
-/** What an administrator can stop: an agent service, a resource, or one right at a resource. */
+/** What an administrator can stop: an agent service, a connector, a resource, or one right there. */
 export const haltTargetSchema = z.discriminatedUnion("target", [
   z.object({ target: z.literal("service"), service: z.string().min(1).max(128) }).strict(),
+  z.object({ target: z.literal("connector"), connector: z.string().min(1).max(191) }).strict(),
   z.object({ target: z.literal("resource"), resource: z.string().min(1).max(191) }).strict(),
   z
     .object({
@@ -24,6 +30,7 @@ export interface HaltView {
   id: string;
   target: HaltTarget["target"];
   service: { clientId: string; name: string } | null;
+  connector: { key: string; name: string } | null;
   resource: { key: string; name: string } | null;
   scope: string | null;
   createdAt: string;
@@ -33,13 +40,14 @@ export interface HaltView {
 
 const haltInclude = {
   machineClient: { select: { clientId: true, name: true } },
+  connector: { select: { key: true, name: true } },
   resource: { select: { key: true, name: true, resourceIdentifier: true } },
   scope: { select: { key: true } },
 } satisfies Prisma.AgentHaltInclude;
 type HaltRow = Prisma.AgentHaltGetPayload<{ include: typeof haltInclude }>;
 
-const targetOf = ({ resource, scope }: HaltRow) =>
-  scope ? "right" : resource ? "resource" : "service";
+const targetOf = ({ connector, resource, scope }: HaltRow) =>
+  connector ? "connector" : scope ? "right" : resource ? "resource" : "service";
 
 /** Everything that is halted now, the newest first. */
 export async function listHalts(): Promise<HaltView[]> {
@@ -56,6 +64,7 @@ export async function listHalts(): Promise<HaltView[]> {
     id: row.id,
     target: targetOf(row),
     service: row.machineClient,
+    connector: row.connector,
     resource: row.resource && { key: row.resource.key, name: row.resource.name },
     scope: row.scope?.key ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -64,8 +73,9 @@ export async function listHalts(): Promise<HaltView[]> {
 }
 
 /**
- * Stops new tokens and new permissions for a target; delegations stay as they are. It takes no
- * lock that a running issuance holds, so it does not wait for any. Halting twice changes nothing.
+ * Stops new tokens, calls through connectors and new permissions for a target; delegations stay as
+ * they are. It takes no lock that a running issuance holds, so it does not wait for any. Halting
+ * twice changes nothing.
  */
 export async function setHalt(actor: AdminActor, target: HaltTarget): Promise<void> {
   await db.$transaction(async (tx) => {
@@ -90,10 +100,21 @@ export async function liftHalt(actor: AdminActor, id: string): Promise<void> {
 }
 
 /**
- * Lifts the halts of a machine, a resource or a scope that is about to be deleted. The database
- * refuses the deletion otherwise, so no halt goes without a record.
+ * Records what agents lose when a machine, a resource, a scope or a connector is about to be
+ * deleted: delegations that have nothing else, and halts.
  */
-export async function liftHaltsOf(
+export async function releaseFromAgents(
+  tx: Prisma.TransactionClient,
+  part: DelegationPart,
+  actor: Parameters<typeof endingActor>[0],
+): Promise<void> {
+  const by = endingActor(actor);
+  await endDelegationsWithout(tx, part, by);
+  await liftHaltsOf(tx, part, by);
+}
+
+/** The database refuses the deletion under a halt, so that none goes without a record. */
+async function liftHaltsOf(
   tx: Prisma.TransactionClient,
   part: DelegationPart,
   actor: HaltActor,
@@ -103,9 +124,9 @@ export async function liftHaltsOf(
 }
 
 /**
- * Takes the halts off a machine, a resource or a scope that a manifest replaces, and returns how to
- * put the same ones on what takes its place. Both happen in the transaction of the apply, so nobody
- * sees the target without them.
+ * Takes the halts off a machine, a resource, a scope or a connector that a manifest replaces, and
+ * returns how to put the same ones on what takes its place. Both happen in the transaction of the
+ * apply, so nobody sees the target without them.
  */
 export async function takeHaltsOff(
   tx: Prisma.TransactionClient,
@@ -131,7 +152,9 @@ type HaltActor = Pick<DelegationActor, "type" | "id" | "requestId" | "correlatio
 async function idsOf(
   tx: Prisma.TransactionClient,
   target: HaltTarget,
-): Promise<{ machineClientId: string } | { resourceId: string; scopeId?: string }> {
+): Promise<
+  { machineClientId: string } | { connectorId: string } | { resourceId: string; scopeId?: string }
+> {
   const found = <T>(row: T | null, what: string): T => {
     if (!row) throw new ConnectorError("not_found", `There is no such ${what}.`, 404);
     return row;
@@ -141,6 +164,11 @@ async function idsOf(
     const where = { clientId: target.service };
     const machine = await tx.machineClient.findUnique({ where, select });
     return { machineClientId: found(machine, "agent service").id };
+  }
+  if (target.target === "connector") {
+    const where = { key: target.connector };
+    const connector = await tx.connector.findUnique({ where, select });
+    return { connectorId: found(connector, "connector").id };
   }
   const where = { key: target.resource };
   const resource = await tx.downstreamResource.findUnique({ where, select });
@@ -172,6 +200,7 @@ async function writeHaltEvent(
       metadata: {
         target: targetOf(row),
         ...(row.machineClient ? { machineClientId: row.machineClient.clientId } : {}),
+        ...(row.connector ? { connector: row.connector.key } : {}),
         ...(row.resource ? { resource: row.resource.resourceIdentifier } : {}),
         ...(row.scope ? { scope: row.scope.key } : {}),
       },

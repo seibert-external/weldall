@@ -10,6 +10,7 @@ import {
 } from "./contracts";
 import { connectorDelegationState } from "../delegations/contracts";
 import { keepLimit } from "../delegations/end";
+import { releaseFromAgents } from "../delegations/halts";
 import { connectorProviders, getConnectorProvider } from "./registry";
 import { connectorCapabilities } from "./provider";
 import { encrypt } from "./encryption";
@@ -353,6 +354,7 @@ export async function deleteConnectorConfiguration({
       "Remove skill MCP dependencies before deleting this connector.",
       409,
     );
+  await releaseFromAgents(tx, { connectorId: id }, actor);
   await deleteConnectionState({ tx, target: { connectorId: id }, actor });
   await tx.connector.delete({ where: { id, version } });
   await writeConnectorAuditLog({

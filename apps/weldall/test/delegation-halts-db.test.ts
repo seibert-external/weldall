@@ -4,7 +4,11 @@ import { createDelegationRequest, generateEs256KeyPair } from "@weldall/sdk";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_SCOPE_KEY } from "../src/server/admin/service";
 import { listHalts, type HaltTarget } from "../src/server/delegations/halts";
-import { decideDelegation, openDelegation } from "../src/server/delegations/lifecycle";
+import {
+  decideDelegation,
+  listDelegationsForOwner,
+  openDelegation,
+} from "../src/server/delegations/lifecycle";
 import { parseDesiredState } from "../src/server/iac/contracts";
 import { applyIac, planIac } from "../src/server/iac/service";
 import { WELDALL_ISSUER } from "../src/server/oauth/constants";
@@ -82,11 +86,12 @@ const issue = async (resource: TestResource, scopes: string[], id = delegationId
   });
   return reason ?? status;
 };
-const targets = (): Record<HaltTarget["target"], HaltTarget> => ({
-  service: { target: "service", service: service.clientId },
-  resource: { target: "resource", resource: goals.key },
-  right: { target: "right", resource: goals.key, scope: read },
-});
+const targets = () =>
+  ({
+    service: { target: "service", service: service.clientId },
+    resource: { target: "resource", resource: goals.key },
+    right: { target: "right", resource: goals.key, scope: read },
+  }) satisfies Partial<Record<HaltTarget["target"], HaltTarget>>;
 const own = async () => (await listHalts()).filter(({ createdBy }) => createdBy === admin.email);
 const events = async () =>
   (
@@ -117,7 +122,7 @@ const asAlice = () => ({
 });
 
 describe("halts", () => {
-  it.each<[HaltTarget["target"], (string | number)[]]>([
+  it.each<[keyof ReturnType<typeof targets>, (string | number)[]]>([
     ["service", ["service_stopped", "service_stopped", "service_stopped"]],
     ["resource", ["service_stopped", "service_stopped", 200]],
     ["right", ["service_stopped", 200, 200]],
@@ -167,6 +172,47 @@ describe("halts", () => {
     expect(answer.status).toBe(200);
   });
 
+  it("halts a connector", async () => {
+    const google = await world.connector("google", { agentServices: [service.clientId] });
+    const connection = await world.connection({ owner: alice, connector: google });
+    const id = await world.delegation({
+      owner: alice,
+      service,
+      rights: [{ resource: goals, scopes: [read] }],
+      connections: [connection],
+    });
+    const only = await world.delegation({ owner: alice, service, connections: [connection] });
+    const halted = async () => {
+      const views = await listDelegationsForOwner(alice.id);
+      return [id, only].map((each) => views.find((view) => view.id === each)!.halted);
+    };
+    expect(await halted()).toEqual([null, null]);
+    const target = { target: "connector", connector: google.key } as const;
+    await caller().halt(target);
+    await caller().halt(target);
+    expect(await own()).toMatchObject([
+      {
+        target: "connector",
+        connector: { key: google.key, name: "Connector google" },
+        service: null,
+        resource: null,
+        scope: null,
+      },
+    ]);
+    expect(await halted()).toEqual(["part", "all"]);
+    // Tokens for connected services go on.
+    expect(await issue(goals, [read], id)).toBe(200);
+    expect((await events()).at(-1)).toMatchObject({
+      eventType: "agent_halt.set",
+      metadata: { target: "connector", connector: google.key },
+    });
+    await expect(
+      caller().halt({ target: "connector", connector: "nothing" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await caller().lift({ id: (await own())[0]!.id });
+    expect(await halted()).toEqual([null, null]);
+  });
+
   it("shows what is halted, by whom and since when", async () => {
     const before = Date.now();
     for (const target of Object.values(targets())) await caller().halt(target);
@@ -182,6 +228,7 @@ describe("halts", () => {
         ...shown,
         target: "right",
         service: null,
+        connector: null,
         resource: { key: goals.key, name: "Service goals" },
         scope: read,
       },
@@ -189,6 +236,7 @@ describe("halts", () => {
         ...shown,
         target: "resource",
         service: null,
+        connector: null,
         resource: { key: goals.key, name: "Service goals" },
         scope: null,
       },
@@ -196,6 +244,7 @@ describe("halts", () => {
         ...shown,
         target: "service",
         service: { clientId: service.clientId, name: `Test machine ${service.clientId}` },
+        connector: null,
         resource: null,
         scope: null,
       },
@@ -287,6 +336,7 @@ describe("halts and the manifest", () => {
     identifier: string;
     clientId: string;
     name: string;
+    connector: string;
   }
 
   async function withWorkspace(
@@ -307,13 +357,14 @@ describe("halts and the manifest", () => {
       identifier: `https://${id}.example.com/api`,
       clientId: `${world.prefix}-${id}`,
       name: "Goals",
+      connector: `${world.prefix}-${id}-jira`,
     };
     const workspace = { id, name: names.key, issuer: WELDALL_ISSUER };
     let applied: Record<keyof Names, string | null> = names;
     const machineKey = await generateEs256KeyPair();
     const apply = async (parts: { [part in keyof Names]?: string | null }) => {
       applied = { ...applied, ...parts };
-      const { scope, key, identifier, clientId, name } = applied;
+      const { scope, key, identifier, clientId, name, connector } = applied;
       const manifest = parseDesiredState({
         apiVersion: "weldall.dev/v1",
         workspace,
@@ -333,6 +384,24 @@ describe("halts and the manifest", () => {
                   maxDays: 90,
                   agentServices: [service.clientId],
                   scopes: { [scope!]: { mode: "read", says: "Read goals and activities" } },
+                },
+              },
+            }
+          : {},
+        connectors: connector
+          ? {
+              jira: {
+                key: connector,
+                name: "Jira",
+                type: "mcp",
+                enabled: true,
+                envelopeProvider: "LOCAL_ENV",
+                requiredScopes: [],
+                provider: { url: "https://mcp.example.com/mcp", scopes: [] },
+                delegation: {
+                  access: "full",
+                  maxDays: 90,
+                  agentServices: [service.clientId],
                 },
               },
             }
@@ -497,12 +566,36 @@ describe("halts and the manifest", () => {
       expect(await lifted()).toEqual([]);
     }));
 
+  it("halts a connector and moves with its replacement", () =>
+    withWorkspace(async ({ names, apply }) => {
+      await caller().halt({ target: "connector", connector: names.connector });
+      const halts = await kept();
+      const { id } = await db.connector.findUniqueOrThrow({ where: { key: names.connector } });
+      const waiting = await world.delegation({
+        owner: alice,
+        service,
+        connections: [{ id: null, connectorId: id }],
+        data: { status: "OPEN", confirmedAt: null, ownerAccountId: null },
+      });
+      const connector = `${names.connector}-new`;
+      expect(await apply({ connector })).toEqual(["replace connector.jira"]);
+      expect(await kept()).toEqual(halts);
+      expect(await own()).toMatchObject([{ target: "connector", connector: { key: connector } }]);
+      expect(await lifted()).toEqual([]);
+      // The request was for the connector that is gone.
+      expect((await world.history(waiting)).map(({ metadata }) => metadata)).toMatchObject([
+        { endedBy: "ADMIN", connectors: [{ connector: names.connector, connections: [] }] },
+      ]);
+    }));
+
   it("lifts a halt with a record when what it stops is deleted", async () => {
     await withWorkspace(async ({ names, apply }) => {
       await caller().halt({ target: "service", service: names.clientId });
       await caller().halt({ target: "resource", resource: names.key });
+      await caller().halt({ target: "connector", connector: names.connector });
       const ids = (await own()).map(({ id }) => id).sort();
-      expect(await apply({ key: null, clientId: null })).toEqual([
+      expect(await apply({ key: null, clientId: null, connector: null })).toEqual([
+        "delete connector.jira",
         "delete machine.runner",
         "delete resource.managed",
       ]);
@@ -519,6 +612,7 @@ describe("halts and the manifest", () => {
         expect.arrayContaining([
           { target: "service", machineClientId: names.clientId },
           { target: "resource", resource: names.identifier },
+          { target: "connector", connector: names.connector },
         ]),
       );
     });

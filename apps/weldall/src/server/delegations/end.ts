@@ -18,6 +18,24 @@ export interface DelegationActor {
   correlationId?: string;
 }
 
+/** Whoever changes something that delegations depend on, the way their records name them. */
+export function endingActor(actor: {
+  type?: string;
+  id: string;
+  email?: string | null | undefined;
+  requestId: string;
+  correlationId?: string;
+}): DelegationActor {
+  const { id, email, requestId, correlationId } = actor;
+  return {
+    ...(actor.type === "machine" ? { type: "machine", clientId: id } : { type: "user" }),
+    id,
+    ...(email ? { email } : {}),
+    requestId,
+    ...(correlationId ? { correlationId } : {}),
+  };
+}
+
 /** What the audit records about a delegation, because it outlives the row, and what limits it. */
 export const recordedDelegation = {
   machineClient: { select: { clientId: true, name: true } },
@@ -190,30 +208,77 @@ async function endRunning(
   return running.length;
 }
 
-/** A machine, a resource or a scope, by its id. */
+/** A machine, a resource, a scope or a connector, by its id. */
 export type DelegationPart =
-  { machineClientId: string } | { resourceId: string } | { scopeId: string };
+  | { machineClientId: string }
+  | { resourceId: string }
+  | { scopeId: string }
+  | { connectorId: string };
+type DeletedPart = DelegationPart | { connectionIds: string[] };
+
+/** Whether an agent could still use something once this is deleted. */
+function hasPartsLeft(
+  { status, scopes, connections }: RecordedDelegation,
+  deleted: DeletedPart,
+): boolean {
+  if ("machineClientId" in deleted) return false;
+  return (
+    scopes.some(
+      ({ resourceId, scopeId }) =>
+        !("resourceId" in deleted && deleted.resourceId === resourceId) &&
+        !("scopeId" in deleted && deleted.scopeId === scopeId),
+    ) ||
+    connections.some(
+      ({ connectorId, connectionId }) =>
+        // Nobody has chosen yet while the request is open. Later, a row without one lost it.
+        (connectionId ? true : status === "OPEN") &&
+        !("connectorId" in deleted && deleted.connectorId === connectorId) &&
+        !("connectionIds" in deleted && deleted.connectionIds.includes(connectionId ?? "")),
+    )
+  );
+}
 
 /**
- * Ends the delegations that have no right left once this machine, resource or scope is deleted, and
- * keeps the limits of the others. Call it before the deletion: the rows go or become empty with it,
- * and without a record the history would show a permission that never ended.
+ * Ends the delegations that have nothing left once this machine, resource, scope, connector or these
+ * connections are deleted, and keeps the limits of the others. Call it before the deletion: the rows
+ * go or become empty with it, and without a record the history would show a permission that never
+ * ended.
  */
 export async function endDelegationsWithout(
   tx: Prisma.TransactionClient,
-  part: DelegationPart,
+  part: DeletedPart,
   actor: DelegationActor,
+  endedBy: "ADMIN" | "OWNER" = "ADMIN",
 ): Promise<number> {
+  const touched: Prisma.AgentDelegationWhereInput =
+    "machineClientId" in part
+      ? part
+      : "connectionIds" in part
+        ? { connections: { some: { connectionId: { in: part.connectionIds } } } }
+        : "connectorId" in part
+          ? { connections: { some: part } }
+          : { scopes: { some: part } };
   const rows = await tx.agentDelegation.findMany({
-    where: {
-      status: { not: "ENDED" },
-      ...("machineClientId" in part ? part : { scopes: { some: part, every: part } }),
-    },
+    where: { ...touched, status: { not: "ENDED" } },
     include: recordedDelegation,
     orderBy: { id: "asc" },
   });
-  const ended = await endRunning(tx, { rows, actor, endedBy: "ADMIN", now: new Date() });
-  if ("machineClientId" in part) return ended;
+  const ended = await endRunning(tx, {
+    rows: rows.filter((row) => !hasPartsLeft(row, part)),
+    actor,
+    endedBy,
+    now: new Date(),
+  });
+  // A connection sets no limit of its own, and the row of its connector stays.
+  if ("machineClientId" in part || "connectionIds" in part) return ended;
+  if ("connectorId" in part) {
+    const { delegationMaxDays } = await tx.connector.findUniqueOrThrow({
+      where: { id: part.connectorId },
+      select: { delegationMaxDays: true },
+    });
+    await keepLimit(tx, delegationMaxDays, touched);
+    return ended;
+  }
   const resources = await tx.downstreamResource.findMany({
     where: { agentDelegations: { some: part } },
     select: { id: true, delegationMaxDays: true },

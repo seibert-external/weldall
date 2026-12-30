@@ -29,6 +29,7 @@ import {
   getConnectorRequiredScopeKeys,
   connectorScopeInclude,
 } from "../access";
+import { endDelegationsWithout, endingActor } from "../../delegations/end";
 import { effectiveScopesRequiringSystemScopeFor } from "../../policy/resources";
 import { deleteConnectionState } from "./deletion";
 import {
@@ -1460,6 +1461,7 @@ async function disconnectAndDelete({
     )
       throw new ConnectorError("conflict", "Connection setup changed; retry Disconnect.", 409);
     await tx.connectionAuthorization.deleteMany({ where: { connectionId: claim.row.id } });
+    await endDelegationsWithout(tx, { connectionIds: [claim.row.id] }, endingActor(actor), "OWNER");
     await tx.connection.delete({ where: { id: claim.row.id, version: claim.version } });
     const valueIds = [
       claim.row.credentialId,

@@ -20,8 +20,8 @@ import {
   withScopesLeft,
   type ResourceDelegation,
 } from "../delegations/contracts";
-import { endDelegationsWithout, keepLimit, type DelegationPart } from "../delegations/end";
-import { liftHaltsOf } from "../delegations/halts";
+import { keepLimit } from "../delegations/end";
+import { releaseFromAgents } from "../delegations/halts";
 import {
   CLIENT_POLICY_FIELDS,
   canonicalPolicyJson,
@@ -1050,20 +1050,6 @@ export async function deleteMachine(
   await tx.machineClient.delete({ where: { id: current.id } });
   await machineAudit(tx, actor, "machine_client.deleted", current);
   return { id: current.id };
-}
-
-/** Records what agents lose with a deletion: delegations without any other right, and halts. */
-async function releaseFromAgents(
-  tx: Prisma.TransactionClient,
-  part: DelegationPart,
-  { email, source: _source, ...actor }: MutationActor,
-): Promise<void> {
-  await endDelegationsWithout(tx, part, {
-    ...actor,
-    ...(email ? { email } : {}),
-    ...(actor.type === "machine" ? { clientId: actor.id } : {}),
-  });
-  await liftHaltsOf(tx, part, { ...actor, ...(email ? { email } : {}) });
 }
 
 function parseSkill(input: SkillMutableInput & { slug?: string }, create: boolean) {

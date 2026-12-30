@@ -70,6 +70,7 @@ export type DelegationReason = NonNullable<z.infer<typeof idJagDelegationMetadat
 
 export const haltAuditMetadata = z.discriminatedUnion("target", [
   z.object({ target: z.literal("service"), machineClientId: clientId }).strict(),
+  z.object({ target: z.literal("connector"), connector }).strict(),
   z.object({ target: z.literal("resource"), resource }).strict(),
   z.object({ target: z.literal("right"), resource, scope }).strict(),
 ]);
