@@ -13,7 +13,10 @@ import {
   serverManifest,
   writeLock,
 } from "../src/iac/manifest.js";
-import { resourceDelegationSchema } from "../../weldall/src/server/delegations/contracts.js";
+import {
+  connectorDelegationSchema,
+  resourceDelegationSchema,
+} from "../../weldall/src/server/delegations/contracts.js";
 
 const says = "Read goals and activities of colleagues";
 const delegation = {
@@ -30,6 +33,16 @@ const goals = {
   enabled: true,
   requestPrefixes: ["https://goals.example.com/api"],
   scopes: ["goals:read"],
+};
+const full = { access: "full", maxDays: 90, agentServices: ["agent-runner"] };
+const jira = {
+  key: "jira",
+  name: "Jira",
+  type: "mcp",
+  enabled: true,
+  envelopeProvider: "LOCAL_ENV",
+  requiredScopes: ["goals:read"],
+  provider: { url: "https://mcp.example.com/mcp", scopes: [] },
 };
 const base = {
   apiVersion: "weldall.dev/v1" as const,
@@ -55,12 +68,14 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function workspace(block?: unknown) {
+/** A manifest with these blocks at the resource and, if it has one, at the connector. */
+async function workspace(block?: unknown, connector?: { delegation?: unknown }) {
   await writeFile(
     join(root, "weldall.yml"),
     stringify({
       ...base,
       resources: { goals: { ...goals, ...(block === undefined ? {} : { delegation: block }) } },
+      ...(connector ? { connectors: { jira: { ...jira, ...connector } } } : {}),
     }),
   );
   await writeLock(root, newLock(base));
@@ -87,6 +102,39 @@ describe("rights for agents in the manifest", () => {
     );
   });
 
+  it("keeps the digest of manifests without a block", async () => {
+    // Computed before the CLI knew the block for connectors.
+    const { manifest } = await workspace(undefined, {});
+    expect(canonicalManifestDigest(manifest)).toBe(
+      "2b62320c3d6d20736eb72fad645df6a49f23c916cce941f882c0a7fb04d16cb0",
+    );
+  });
+
+  it("sends the short form, its limiting scopes and full access as the server keeps them", async () => {
+    const { manifest, lock } = await workspace(
+      { ...full, narrowedBy: ["goals:region", "goals:own-team", "goals:region"] },
+      { delegation: { ...full, agentServices: ["b", "a", "b"] } },
+    );
+    const { resources, connectors } = serverManifest(manifest, lock!);
+    expect(resources.goals.delegation).toEqual({
+      ...full,
+      narrowedBy: ["goals:own-team", "goals:region"],
+    });
+    expect(connectors!.jira.delegation).toEqual({ ...full, agentServices: ["a", "b"] });
+    expect(resourceDelegationSchema.parse(resources.goals.delegation)).toEqual(
+      resources.goals.delegation,
+    );
+    expect(connectorDelegationSchema.parse(connectors!.jira.delegation)).toEqual(
+      connectors!.jira.delegation,
+    );
+
+    const scopes = { "goals:read": { mode: "full" } };
+    const single = await workspace({ ...delegation, scopes });
+    const sent = serverManifest(single.manifest, single.lock!).resources.goals.delegation;
+    expect(sent).toEqual({ ...delegation, scopes });
+    expect(resourceDelegationSchema.parse(sent)).toEqual(sent);
+  });
+
   it("refuses a block of the wrong shape and leaves the rules to the server", async () => {
     for (const invalid of [
       null,
@@ -97,18 +145,28 @@ describe("rights for agents in the manifest", () => {
       { ...delegation, agentServices: [1] },
       { ...delegation, scopes: ["goals:read"] },
       { ...delegation, scopes: { "goals:read": says } },
-      { ...delegation, scopes: { "goals:read": { mode: "read" } } },
+      { ...delegation, scopes: { "goals:read": { says } } },
+      { ...delegation, scopes: { "goals:read": { mode: "read", says: 1 } } },
+      { ...delegation, scopes: undefined },
+      { ...delegation, access: "full" },
+      { ...full, access: true },
+      { ...full, narrowedBy: "goals:region" },
     ])
       await expect(workspace(invalid), JSON.stringify(invalid)).rejects.toThrow(
         "Invalid resources.delegation",
       );
+    for (const invalid of [null, { ...full, access: undefined }, { ...full, maxDays: "90" }])
+      await expect(
+        workspace(undefined, { delegation: invalid }),
+        JSON.stringify(invalid),
+      ).rejects.toThrow("Invalid connectors.delegation");
     // The server names the reason, and later servers may allow more.
     const { manifest, lock } = await workspace({
       ...delegation,
-      scopes: { "goals:read": { mode: "write", says, narrowedBy: ["goals:region"] } },
+      scopes: { "goals:read": { mode: "ask", says, since: "2027-01-01" } },
     });
     expect(serverManifest(manifest, lock!).resources.goals.delegation.scopes).toEqual({
-      "goals:read": { mode: "write", says, narrowedBy: ["goals:region"] },
+      "goals:read": { mode: "ask", says, since: "2027-01-01" },
     });
   });
 
@@ -120,10 +178,15 @@ describe("rights for agents in the manifest", () => {
       ),
     );
     const { delegation: block } = schema.properties.resources.additionalProperties.properties;
-    expect(block.required).toEqual(Object.keys(delegation));
+    expect(block.required).toEqual(["maxDays", "agentServices"]);
+    expect(block.oneOf).toEqual([{ required: ["access"] }, { required: ["scopes"] }]);
     expect(block.additionalProperties).toBe(false);
-    expect(block.properties.scopes.additionalProperties.required).toEqual(["mode", "says"]);
+    expect(block.properties.scopes.additionalProperties.required).toEqual(["mode"]);
     expect(schema.properties.resources.additionalProperties.required).not.toContain("delegation");
+    const { delegation: opened } = schema.properties.connectors.additionalProperties.properties;
+    expect(opened.required).toEqual(Object.keys(full));
+    expect(opened.additionalProperties).toBe(false);
+    expect(schema.properties.connectors.additionalProperties.required).not.toContain("delegation");
   });
 });
 
@@ -157,6 +220,21 @@ describe("servers with and without agents", () => {
       /Upgrade the Weldall server.*agents/,
     );
     expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it("asks for an upgrade before it opens a connector", async () => {
+    const { manifest, lock } = await workspace(undefined, { delegation: full });
+    discovery(["mcp", "mcp-server-v1"]);
+    await expect(IacClient.connect(manifest, lock)).rejects.toThrow(
+      "Upgrade the Weldall server before opening rights for agents.",
+    );
+    discovery(["mcp", "mcp-server-v1", AGENT_DELEGATION_FEATURE]);
+    await expect(IacClient.connect(manifest, lock)).resolves.toBeInstanceOf(IacClient);
+    const closed = await workspace(undefined, {});
+    discovery(["mcp", "mcp-server-v1"]);
+    await expect(IacClient.connect(closed.manifest, closed.lock)).resolves.toBeInstanceOf(
+      IacClient,
+    );
   });
 
   it("works with an older server as long as the manifest opens nothing", async () => {

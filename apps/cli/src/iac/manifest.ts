@@ -332,23 +332,31 @@ function validateMicrosoftConfiguration(value: unknown) {
 }
 
 /**
- * What agents may use at a resource. Only the shape: the server decides which rights can be opened
- * and says why not.
+ * What agents may use at a connector or a resource. Only the shape: the server decides what can be
+ * opened and says why not.
  */
-function validateDelegation(value: unknown) {
+function validateDelegation(section: "connectors" | "resources", value: unknown) {
+  const isTextList = (list: unknown) =>
+    Array.isArray(list) && list.every((item) => typeof item === "string");
+  const isRight = (right: unknown) =>
+    isRecord(right) &&
+    typeof right.mode === "string" &&
+    (right.says === undefined || typeof right.says === "string");
+  const isOpen = (delegation: Record<string, unknown>) =>
+    section === "resources" && delegation.access === undefined
+      ? isRecord(delegation.scopes) && Object.values(delegation.scopes).every(isRight)
+      : typeof delegation.access === "string" && delegation.scopes === undefined;
   if (
     !isRecord(value) ||
     typeof value.maxDays !== "number" ||
-    !Array.isArray(value.agentServices) ||
-    !value.agentServices.every((service) => typeof service === "string") ||
-    !isRecord(value.scopes) ||
-    !Object.values(value.scopes).every(
-      (right) =>
-        isRecord(right) && typeof right.mode === "string" && typeof right.says === "string",
-    )
+    !isTextList(value.agentServices) ||
+    (value.narrowedBy !== undefined && !isTextList(value.narrowedBy)) ||
+    !isOpen(value)
   )
     throw new CliError(
-      "Invalid resources.delegation: maxDays, agentServices and scopes with mode and says are required",
+      `Invalid ${section}.delegation: maxDays, agentServices and access: full${
+        section === "resources" ? " or scopes with a mode" : ""
+      } are required`,
     );
 }
 
@@ -382,6 +390,7 @@ function validatePrimitive({
       "envelopeProvider",
       "requiredScopes",
       "leases",
+      "delegation",
       "provider",
     ],
     scopes: ["key", "description"],
@@ -507,6 +516,7 @@ function validatePrimitive({
       )
     )
       throw new CliError("Invalid connectors.leases");
+    if (object.delegation !== undefined) validateDelegation("connectors", object.delegation);
     if (object.type === "atlassian") validateAtlassianConfiguration(object.provider);
     else if (object.type === "atlassian-mcp") {
       if (!atlassianMcpConfigSchema.safeParse(object.provider).success)
@@ -549,7 +559,7 @@ function validatePrimitive({
       typeof object.automationDiscoveryEnabled !== "boolean"
     )
       throw new CliError(`${section}.automationDiscoveryEnabled must be boolean`);
-    if (object.delegation !== undefined) validateDelegation(object.delegation);
+    if (object.delegation !== undefined) validateDelegation("resources", object.delegation);
     if (
       canonicalHttpsUrl(
         validateText({ field: "resourceIdentifier", max: 2000 }),
@@ -744,6 +754,27 @@ export function serverManifest(manifest: Manifest, lock: Lockfile) {
 export function canonicalServerManifest(manifest: Record<string, any>) {
   const canonicalSet = (values: unknown) =>
     [...new Set((values as string[]) ?? [])].sort((left, right) => left.localeCompare(right));
+  /** As the server keeps it: sets sorted, sentences trimmed, and nothing added. */
+  const canonicalDelegation = (delegation: any) =>
+    delegation
+      ? {
+          delegation: {
+            ...delegation,
+            agentServices: canonicalSet(delegation.agentServices),
+            ...(delegation.narrowedBy ? { narrowedBy: canonicalSet(delegation.narrowedBy) } : {}),
+            ...(delegation.scopes
+              ? {
+                  scopes: Object.fromEntries(
+                    Object.entries<Record<string, any>>(delegation.scopes).map(([scope, right]) => [
+                      scope,
+                      { ...right, ...(right.says ? { says: right.says.trim() } : {}) },
+                    ]),
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {};
   const canonicalRecords = (section: string, transform: (value: any) => any) =>
     Object.fromEntries(
       Object.entries(manifest[section] ?? {})
@@ -767,8 +798,9 @@ export function canonicalServerManifest(manifest: Record<string, any>) {
     // Older IaC v1 servers reject unknown fields, even an empty connector section.
     ...(Object.keys(manifest.connectors ?? {}).length
       ? {
-          connectors: canonicalRecords("connectors", (value) => ({
+          connectors: canonicalRecords("connectors", ({ delegation, ...value }) => ({
             ...value,
+            ...canonicalDelegation(delegation),
             requiredScopes: canonicalSet(value.requiredScopes),
             provider:
               value.type === "mcp"
@@ -807,20 +839,7 @@ export function canonicalServerManifest(manifest: Record<string, any>) {
         ...(agentDiscoveryEnabled ? { agentDiscoveryEnabled: true } : {}),
         ...(appDiscoveryEnabled ? { appDiscoveryEnabled: true } : {}),
         ...(automationDiscoveryEnabled ? { automationDiscoveryEnabled: true } : {}),
-        ...(delegation
-          ? {
-              delegation: {
-                ...delegation,
-                agentServices: canonicalSet(delegation.agentServices),
-                scopes: Object.fromEntries(
-                  Object.entries<Record<string, any>>(delegation.scopes).map(([scope, right]) => [
-                    scope,
-                    { ...right, says: right.says.trim() },
-                  ]),
-                ),
-              },
-            }
-          : {}),
+        ...canonicalDelegation(delegation),
         skillDiscoveryEnabled: value.skillDiscoveryEnabled ?? false,
         requestPrefixes: canonicalSet(value.requestPrefixes),
         scopes: canonicalSet(value.scopes),

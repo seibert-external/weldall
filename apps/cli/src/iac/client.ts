@@ -132,8 +132,10 @@ export class IacClient {
         "Upgrade the Weldall server before configuring machine federation subjects.",
       );
     if (
-      Object.values(manifest.resources ?? {}).some(
-        (resource) => (resource as { delegation?: unknown }).delegation !== undefined,
+      [manifest.resources, manifest.connectors].some((section) =>
+        Object.values(section ?? {}).some(
+          (object) => (object as { delegation?: unknown }).delegation !== undefined,
+        ),
       ) &&
       !discovery.weldall_iac.features?.includes(AGENT_DELEGATION_FEATURE)
     )
