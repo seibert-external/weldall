@@ -5,6 +5,8 @@ description: Den Automations-Dienst die Verbindung einer Person für die Aufrufe
 
 Eine Automation läuft nach Zeitplan, während niemand am Rechner sitzt. Eine Verbindungsfreigabe lässt den Automations-Dienst die Verbindung einer Person für eine Automationsdatei nutzen: nur für die Aufrufe, die die Person bestätigt hat, je bis zu einem Tageslimit und bis die Freigabe abläuft. Das Provider-Token bleibt auf dem Server; der Dienst ruft den Proxy von Weldall auf. Der Automations-Dienst führt Automationsdateien außerhalb von Weldall nach Zeitplan aus und meldet sich als der eine Maschinen-Client mit `weldall:automations` an.
 
+Eine Freigabe ist für eine Automation, deren Aufrufe feststehen, wenn die Person sie erlaubt. Ein Agent, der selbst entscheidet, was er aufruft, braucht eine [Delegation](../agent-delegations/). Sie gibt ihm alles, was die Person mit der Verbindung kann.
+
 Freigaben gibt es für Microsoft-365-, Google- und Jira-und-Confluence-Connectors (Atlassian Cloud). Eine Anfrage für einen Connector eines anderen Typs bekommt `leases_disabled`.
 
 ## Freigaben einschalten

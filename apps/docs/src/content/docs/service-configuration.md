@@ -89,4 +89,4 @@ Remove the user's effective `contracts:read` permission and check again. Weldall
 
 The SDK reports each caller as a user or a machine. `identityType === "user"` means that the request runs in the name of this person. It does not mean that the person is present: their agent sends requests through the CLI, and with an [agent delegation](../agent-delegations/) also while they are away.
 
-A service cannot tell these cases apart and needs no change for them. Do not treat a request as the person's own confirmation, for example of a payment. Agents that act without the person can use only the scopes that an administrator opened for them, and only for reading. If your service must stay closed to them, tell your administrators.
+A service cannot tell these cases apart and needs no change for them. Do not treat a request as the person's own confirmation, for example of a payment. Agents that act without the person can use only the scopes that an administrator opened for them and the person allowed. These can include scopes that write. If your service or single scopes must stay closed to them, tell your administrators, and tell them which scopes narrow what others allow.

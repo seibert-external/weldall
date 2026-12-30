@@ -147,9 +147,14 @@ Mit `appDiscoveryEnabled: true` liest Weldall bei jeder Katalogaktualisierung di
 
 Mit `automationDiscoveryEnabled: true` liest Weldall bei jeder Katalogaktualisierung die gültigen Automationsdateien aus dem Repository der Resource vom `weldall_automations_endpoint` aus den Resource-Metadaten. Ohne das Feld ist der Schalter aus; er wird nur per IaC gesetzt, und Speichern der Resource in der Administration behält ihn bei. Eine Person sieht eine Automation nur, solange sie einen ihrer Scopes hält; Besitzer zu sein reicht nicht, und Weldalls System-Scopes öffnen nie eine. Eine Automation mit einem ungültigen Feld, etwa ohne Zeitplan, lässt Weldall aus und zählt sie. Weldall liest den Endpoint mit einer signierten Assertion (`typ` `weldall-automations+jwt`, `purpose` `automations:read`). Ein Weldall-Server, der Automation Discovery noch nicht kennt, lehnt ein Manifest ab, das den Schalter einschaltet.
 
-`delegation` öffnet Scopes der Ressource für Agenten, die arbeiten, während die Person nicht da ist. Ohne den Block kann kein Agent die Ressource auf diese Weise nutzen:
+`delegation` öffnet eine Ressource oder einen Connector für Agenten, die arbeiten, während die Person nicht da ist. Ohne den Block kann kein Agent sie auf diese Weise nutzen:
 
 ```yaml
+connectors:
+  google:
+    # ...
+    delegation: { access: full, except: [mail.send], maxDays: 90, agentServices: [agent-runner] }
+
 resources:
   expenses:
     # ...
@@ -158,9 +163,10 @@ resources:
       agentServices: [agent-runner]
       scopes:
         expenses:read: { mode: read, says: "Read your expenses" }
+        expenses:create: { mode: full, says: "Hand in expenses for you" }
 ```
 
-[Delegationen für Agenten](../agent-delegations/#2-rechte-im-manifest-öffnen) erklärt die Felder und was vorher zu prüfen ist. Ein Plan, der einen Scope öffnet, einen Agent-Dienst hinzufügt oder `maxDays` erhöht, braucht eine [ausdrückliche Bestätigung](#identity-administration-und-bestätigung). Schließen braucht sie nie. Kündigt ein Weldall-Server die Funktion `agent-delegation-v1` nicht an, fordert die CLI zum Upgrade auf.
+`access: full` öffnet an einer Ressource jeden Scope, den sie nennt. [Delegationen für Agenten](../agent-delegations/#2-dienste-im-manifest-öffnen) erklärt die Felder und was vorher zu prüfen ist. Eine [ausdrückliche Bestätigung](#identity-administration-und-bestätigung) braucht ein Plan, wenn er einen Connector oder einen Scope öffnet, einen Scope von `read` auf `full` ändert, einen Agent-Dienst hinzufügt, `maxDays` erhöht oder einen Eintrag von `except` oder `narrowedBy` entfernt oder enger fasst. Schließen und Verbieten brauchen sie nie. Kündigt ein Weldall-Server die Funktion `agent-delegation-v1` nicht an, fordert die CLI zum Upgrade auf.
 
 Ins Manifest gehören nur öffentliche Machine-Schlüssel. Das optionale Feld `federationSubject` aktiviert [Workload-Identität für externe Dienste](../machine-authentication/#workload-identität-für-externe-dienste). Fehlt das Feld, bleibt der Wert erhalten; `null` stoppt neue Ausgaben und gibt den Namen frei. Entfernt externe Berechtigungen, bevor ihr einen Namen wiederverwendet.
 
@@ -360,7 +366,7 @@ Pläne prüfen Credential-Präsenz und bekannte Voraussetzungen, nicht die Upstr
 
 ### Identity-Administration und Bestätigung
 
-`weldall:iac` erlaubt öffentliche Login-/Group-Policy-Änderungen, kein Lesen/Provisionieren von Secrets. Login-Aktivierung, Authority-Änderungen aktiver Provider und [Rechte für Agenten](../agent-delegations/#2-rechte-im-manifest-öffnen) benötigen die Bestätigung dieses konkreten Plans. `weldall plan` zeigt, was ein Plan für Agenten öffnet:
+`weldall:iac` erlaubt öffentliche Login-/Group-Policy-Änderungen, kein Lesen/Provisionieren von Secrets. Login-Aktivierung, Authority-Änderungen aktiver Provider und [das Öffnen von Diensten für Agenten](../agent-delegations/#2-dienste-im-manifest-öffnen) benötigen die Bestätigung dieses konkreten Plans. `weldall plan` zeigt, was ein Plan für Agenten öffnet:
 
 ```sh
 weldall plan --json

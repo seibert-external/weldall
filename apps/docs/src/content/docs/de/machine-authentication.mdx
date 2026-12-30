@@ -305,7 +305,7 @@ app.get("/api/expenses", weldall.protect({ scopes: ["expenses-b:read"] }), (cont
 
 Machine Tokens enthalten keine E-Mail-Adresse, und ein Machine Client kann mit ihnen nicht im Namen eines Benutzers auftreten. Ein Machine Client mit `weldall:automations` nutzt die Verbindung einer Person nur über eine [Verbindungsfreigabe](../connection-leases/), die die Person bestätigt hat.
 
-Ein Machine Client mit `weldall:delegations` führt Agenten aus. Hat eine Person einen davon mit einer [Delegation](../agent-delegations/) erlaubt, erhält er zusätzlich zu seinen eigenen Tokens einen kurzlebigen ID-JAG dieser Person. Die Ziel-API sieht dann die Person als Aufrufer, nicht den Machine Client.
+Ein Machine Client mit `weldall:delegations` führt Agenten aus. Hat eine Person einen davon mit einer [Delegation](../agent-delegations/) erlaubt, kann er außerdem Connectors und MCP-Tools mit den Verbindungen aufrufen, die diese Person gewählt hat, und erhält für angebundene Dienste einen kurzlebigen ID-JAG der Person. Der Provider oder die Ziel-API sieht dann die Person als Aufrufer, nicht den Machine Client.
 
 ## Schlüssel rotieren oder Zugriff entziehen
 

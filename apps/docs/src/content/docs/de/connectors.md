@@ -199,6 +199,10 @@ Administratoren schalten diese Funktionen nicht eigens frei. Die Person braucht 
 
 :::
 
+## Agenten, die ohne die Person arbeiten
+
+Für Agenten, die ohne ihre Person laufen, ist ein Connector geschlossen, bis ein Administrator ihn mit einem Block `delegation` im Manifest öffnet. Dann kann eine Person einem einzelnen Agenten eine oder mehrere ihrer Verbindungen erlauben. Der Agent kann dort alles tun, was die Person kann, außer dem, was Administratoren verbieten. [Delegationen für Agenten](../agent-delegations/) beschreibt, wie du einen Connector öffnest, was die Person sieht und wie ein Dienst, der Agenten ausführt, ihn aufruft.
+
 ## Anfragelimits
 
 Weldall erlaubt **60 Anfragen pro Verbindung innerhalb eines 60-Sekunden-Zeitfensters**. Ist das Limit erreicht, antwortet Weldall mit HTTP `429`, bevor OpenBao oder der Provider kontaktiert werden. Anfragen, die diese Prüfung passieren, zählen auch dann, wenn sie später fehlschlagen. Das ist ein Limit von Weldall; die API-Limits des Providers gelten zusätzlich. Die `429` von Weldall trägt `Retry-After` in Sekunden, und jede Fehlerantwort von Weldall nennt ihren Code in `x-weldall-error`, den eine Antwort des Providers nie trägt.

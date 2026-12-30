@@ -5,6 +5,8 @@ description: Let the automations service use a person's connection for the calls
 
 An automation runs on a schedule while nobody is at the keyboard. A connection lease lets the automations service use one person's connection for one automation file: only the calls the person confirmed, up to a daily limit each, until the lease expires. The provider token stays on the server; the service calls the Weldall proxy. The automations service runs automation files on a schedule outside Weldall and signs in as the one machine client that holds `weldall:automations`.
 
+A lease is for an automation whose calls are fixed when the person allows it. An agent that decides by itself what to call needs an [agent delegation](../agent-delegations/), which gives it everything the person can do with the connection.
+
 Leases are available for Microsoft 365, Google, and Jira and Confluence (Atlassian Cloud) connectors. A request for a connector of another type answers `leases_disabled`.
 
 ## Turn leases on
