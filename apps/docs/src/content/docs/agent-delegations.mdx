@@ -135,11 +135,12 @@ An entry counts for every agent at this connector from the next call on, also fo
 
 Weldall also refuses the other spellings and addresses under which a provider offers the same thing. Where it cannot tell, it refuses more rather than less: once anything is forbidden at a connector, batch calls and calls that name another method or address in a header or a query are refused, too. A ban for one mailbox or for one person's own calendar counts for all of them. In Jira, a ban on certain issues refuses every issue that a call names by its number; issue keys keep working.
 
-Three things an entry does not cover:
+Four things an entry does not cover:
 
 - **Mail that a provider sends by itself**, such as invitations, cancellations and notices about shared files. It can carry text of the agent to any address. If that must not happen, also forbid the addresses for events and shares.
 - **The same effect through another kind of call.** Weldall looks at method and address, never at the content. A ban on reading a BigQuery table does not stop a query that names the table, and a ban on changing Jira issues one by one does not stop a bulk change.
 - **Other ids of the same thing**, where the provider has them and Weldall does not know them. Forbid an area with `*` or `/**` rather than a single place.
+- **Reading MCP resources.** An entry with `tool` names tools only. What an MCP server offers as a resource, an agent can still read.
 
 ### 3. Allow people to delegate
 
