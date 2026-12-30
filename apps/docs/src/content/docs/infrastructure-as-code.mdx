@@ -147,6 +147,21 @@ machines:
 
 `automationDiscoveryEnabled: true` lets Weldall read the valid automation files of the resource's repository on every catalog refresh, from the `weldall_automations_endpoint` named in the resource metadata. Without the field the switch is off; it is set only through IaC, and saving the resource in the administration UI keeps it. A person sees an automation only while holding one of its scopes; being its owner is not enough, and Weldall's system scopes never open one. An automation with an invalid field, such as a missing schedule, is left out and counted. Weldall reads the endpoint with a signed assertion (`typ` `weldall-automations+jwt`, `purpose` `automations:read`). A Weldall server that predates automation discovery refuses a manifest that switches it on.
 
+`delegation` opens scopes of the resource for agents that work while their owner is away. Without the block no agent can use the resource that way:
+
+```yaml
+resources:
+  expenses:
+    # ...
+    delegation:
+      maxDays: 90
+      agentServices: [agent-runner]
+      scopes:
+        expenses:read: { mode: read, says: "Read your expenses" }
+```
+
+[Agent delegations](../agent-delegations/#2-open-rights-in-the-manifest) explains the fields and what to check first. A plan that opens a scope, adds an agent service or raises `maxDays` needs [explicit approval](#identity-administration-and-approval). Closing never does. The CLI asks you to upgrade a Weldall server that does not announce the feature `agent-delegation-v1`.
+
 Only public machine keys belong in the manifest. Set optional `federationSubject` to a unique readable name to enable [workload identity for external services](../machine-authentication/#workload-identity-for-external-services). Omit to preserve; set `null` to stop issuing assertions and release the name. Remove external bindings before reusing a subject.
 
 Managed connectors can also be declared in YAML. The manifest carries only public policy; OAuth client secrets are entered in the administration UI and are never accepted by the CLI. `envelopeProvider` is immutable after creation. Google connectors list exact Google OAuth scopes and may set [`redirectUri` and `allowedEmailDomains`](../connectors/#set-up-google). Atlassian Cloud connectors must use resource-level grants, at least one allowed Jira or Confluence product scope, and may set [`allowedCloudIds`, `redirectUri` and `allowedEmailDomains`](../connectors/#set-up-atlassian-cloud); without `allowedCloudIds` any site is accepted. Microsoft connectors need the tenant ID and client ID as lowercase GUIDs and list Microsoft Graph permissions. MCP server connectors (`type: mcp`) need the HTTPS endpoint `url` and the OAuth `scopes` (may be empty), and take an optional public `clientId` together with the `authorizationServer` issuer URL that issued it; without them Weldall uses dynamic client registration. They require a server that advertises the discovery feature `mcp-server-v1`. Changing their `url`, `clientId` or `authorizationServer` through a manifest clears a stored client secret, which must then be entered again in the administration UI. The same applies to the `clientId`, `redirectUri` and `allowedEmailDomains` of a Google or Atlassian connector.
@@ -345,7 +360,7 @@ Plans check credential presence and known prerequisites, not upstream token vali
 
 ### Identity administration and approval
 
-`weldall:iac` permits public login/group policy changes, not reading or provisioning secrets. Login activation and authority changes to active providers require approval of that specific plan:
+`weldall:iac` permits public login/group policy changes, not reading or provisioning secrets. Login activation, authority changes to active providers and [rights for agents](../agent-delegations/#2-open-rights-in-the-manifest) require approval of that specific plan. `weldall plan` prints what a plan opens for agents:
 
 ```sh
 weldall plan --json

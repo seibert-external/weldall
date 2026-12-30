@@ -82,7 +82,7 @@ def contracts(auth=Depends(weldall.require_auth({"scopes": ["contracts:read"]}))
     }
 ```
 
-`register_routes()` stellt die Endpunkte bereit, über die Weldall den Dienst erkennt, Signaturschlüssel und Skills abruft und Berechtigungsnachweise gegen Zugangstokens eintauscht. FastAPI führt die Prüfung mit `require_auth()` aus, bevor es die Funktion zum Auflisten der Verträge aufruft. Diese erhält die geprüfte Identität als `auth`. Wie du diese Identität den Benutzerkonten deiner Anwendung zuordnest, legst du selbst fest.
+`register_routes()` stellt die Endpunkte bereit, über die Weldall den Dienst erkennt, Signaturschlüssel und Skills abruft und Berechtigungsnachweise gegen Zugangstokens eintauscht. FastAPI führt die Prüfung mit `require_auth()` aus, bevor es die Funktion zum Auflisten der Verträge aufruft. Diese erhält die geprüfte Identität als `auth`. Wie du diese Identität den Benutzerkonten deiner Anwendung zuordnest, legst du selbst fest. Die Identität sagt, in wessen Namen der Request läuft, nicht dass die Person anwesend ist; siehe [Was die Identität aussagt](../#was-die-identität-aussagt).
 
 Python-Optionen heißen etwa `public_origin` und `supported_scopes`. Skill-Felder wie `requiredScopes` behalten die Schreibweise des Übertragungsformats.
 

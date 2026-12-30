@@ -147,6 +147,21 @@ Mit `appDiscoveryEnabled: true` liest Weldall bei jeder Katalogaktualisierung di
 
 Mit `automationDiscoveryEnabled: true` liest Weldall bei jeder Katalogaktualisierung die gültigen Automationsdateien aus dem Repository der Resource vom `weldall_automations_endpoint` aus den Resource-Metadaten. Ohne das Feld ist der Schalter aus; er wird nur per IaC gesetzt, und Speichern der Resource in der Administration behält ihn bei. Eine Person sieht eine Automation nur, solange sie einen ihrer Scopes hält; Besitzer zu sein reicht nicht, und Weldalls System-Scopes öffnen nie eine. Eine Automation mit einem ungültigen Feld, etwa ohne Zeitplan, lässt Weldall aus und zählt sie. Weldall liest den Endpoint mit einer signierten Assertion (`typ` `weldall-automations+jwt`, `purpose` `automations:read`). Ein Weldall-Server, der Automation Discovery noch nicht kennt, lehnt ein Manifest ab, das den Schalter einschaltet.
 
+`delegation` öffnet Scopes der Ressource für Agenten, die arbeiten, während die Person nicht da ist. Ohne den Block kann kein Agent die Ressource auf diese Weise nutzen:
+
+```yaml
+resources:
+  expenses:
+    # ...
+    delegation:
+      maxDays: 90
+      agentServices: [agent-runner]
+      scopes:
+        expenses:read: { mode: read, says: "Read your expenses" }
+```
+
+[Delegationen für Agenten](../agent-delegations/#2-rechte-im-manifest-öffnen) erklärt die Felder und was vorher zu prüfen ist. Ein Plan, der einen Scope öffnet, einen Agent-Dienst hinzufügt oder `maxDays` erhöht, braucht eine [ausdrückliche Bestätigung](#identity-administration-und-bestätigung). Schließen braucht sie nie. Kündigt ein Weldall-Server die Funktion `agent-delegation-v1` nicht an, fordert die CLI zum Upgrade auf.
+
 Ins Manifest gehören nur öffentliche Machine-Schlüssel. Das optionale Feld `federationSubject` aktiviert [Workload-Identität für externe Dienste](../machine-authentication/#workload-identität-für-externe-dienste). Fehlt das Feld, bleibt der Wert erhalten; `null` stoppt neue Ausgaben und gibt den Namen frei. Entfernt externe Berechtigungen, bevor ihr einen Namen wiederverwendet.
 
 Managed Connectors können ebenfalls in YAML beschrieben werden. Das Manifest enthält nur öffentliche Policy; OAuth-Client-Secrets werden in der Admin-Oberfläche eingetragen und von der CLI nie akzeptiert. `envelopeProvider` ist nach der Erstellung unveränderlich. Google-Connectors listen exakte Google-OAuth-Scopes und können [`redirectUri` und `allowedEmailDomains`](../connectors/#google-einrichten) setzen. Atlassian-Cloud-Connectors müssen ressourcenbezogene Grants, mindestens einen erlaubten Jira- oder Confluence-Product-Scope verwenden und können [`allowedCloudIds`, `redirectUri` und `allowedEmailDomains`](../connectors/#atlassian-cloud-einrichten) setzen; ohne `allowedCloudIds` ist jede Site erlaubt. Microsoft-Connectors brauchen Tenant-ID und Client-ID als kleingeschriebene GUIDs und listen Microsoft-Graph-Berechtigungen. MCP-Server-Connectors (`type: mcp`) brauchen den HTTPS-Endpunkt `url` und die OAuth-`scopes` (dürfen leer sein) und nehmen optional eine öffentliche `clientId` zusammen mit der Issuer-URL `authorizationServer`, die sie ausgestellt hat. Ohne beide nutzt Weldall dynamische Client-Registrierung. Sie benötigen einen Server, der das Discovery-Feature `mcp-server-v1` meldet. Wer ihre `url`, `clientId` oder ihren `authorizationServer` über ein Manifest ändert, löscht ein gespeichertes Client-Secret; es muss danach in der Admin-Oberfläche erneut eingetragen werden. Dasselbe gilt für `clientId`, `redirectUri` und `allowedEmailDomains` eines Google- oder Atlassian-Connectors.
@@ -345,7 +360,7 @@ Pläne prüfen Credential-Präsenz und bekannte Voraussetzungen, nicht die Upstr
 
 ### Identity-Administration und Bestätigung
 
-`weldall:iac` erlaubt öffentliche Login-/Group-Policy-Änderungen, kein Lesen/Provisionieren von Secrets. Login-Aktivierung und Authority-Änderungen aktiver Provider benötigen die Bestätigung dieses konkreten Plans:
+`weldall:iac` erlaubt öffentliche Login-/Group-Policy-Änderungen, kein Lesen/Provisionieren von Secrets. Login-Aktivierung, Authority-Änderungen aktiver Provider und [Rechte für Agenten](../agent-delegations/#2-rechte-im-manifest-öffnen) benötigen die Bestätigung dieses konkreten Plans. `weldall plan` zeigt, was ein Plan für Agenten öffnet:
 
 ```sh
 weldall plan --json

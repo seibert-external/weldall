@@ -67,6 +67,29 @@ Ob und wofür ein Mitarbeiter berechtigt ist, entscheidet der Authorization Serv
 
 Weldall protokolliert **erteilte und abgelehnte Zugriffe**. Administratoren können nachvollziehen, wer welchen Zugriff auf welche Ressource angefordert hat – und können Berechtigungen zentral anpassen.
 
+## Agenten, die ohne die Person handeln
+
+Mit einer [Delegation](../agent-delegations/) arbeitet ein Agent auch, während die Person nicht da ist. Den ID-JAG fordert dann ein Dienst an, der Agenten ausführt, mit seinem eigenen Maschinenschlüssel statt mit dem Geräteschlüssel der CLI. Damit ruhen die Garantien oben auf etwas anderem: Tokens und Laufschlüssel liegen beim Agent-Dienst, und ob der Agent selbst sie sehen kann, hängt von diesem Dienst ab.
+
+Weldall begrenzt, was passieren kann:
+
+- Eine Delegation gilt nur für die Scopes, die die Person für diesen Agenten bestätigt und ein Administrator für Agenten geöffnet hat. Beides prüft Weldall für jeden einzelnen ID-JAG, ebenso ob die Person die Scopes hat.
+- Eine Delegation endet nach höchstens 90 Tagen. Die Person, ein Administrator und der Agent-Dienst können sie vorher beenden.
+- Der ID-JAG gilt höchstens 60 Sekunden, lässt sich einmal einlösen und ist an einen Schlüssel gebunden, der für diesen Lauf erzeugt wurde. Delegation, Lauf, Rechte und Schlüssel stehen in dem Teil, den die Maschine signiert. Eine Anfrage für eine Delegation öffnet deshalb keine andere.
+- Die Assertion nennt als einzigen Empfänger den Issuer von Weldall. Eine Assertion für einen anderen Server ist bei Weldall nutzlos.
+- Ohne Audit-Eintrag gibt es kein Token.
+
+Das verhindert Weldall nicht:
+
+- **Ein übernommener Agent-Dienst** kann alle seine aktiven Delegationen nutzen. Den Schaden begrenzen die Scopes, das Enddatum, ein Halt und die Aufzeichnung jedes ausgestellten ID-JAG. Ein Halt stoppt neue Tokens sofort.
+- **Angebundene Dienste können Agenten weder erkennen noch ablehnen.** Für sie sieht der Request eines Agenten aus wie einer der Person. Welche Dienste Agenten erreichen, entscheidet allein, was Administratoren öffnen.
+- **Lauf-ID und Definition Hash sind Angaben des Agent-Dienstes.** Weldall hält sie fest, kann sie aber nicht prüfen. Dasselbe gilt für den Titel, den die Person liest.
+- **Ein Klick beweist keinen Menschen.** Um einen Agenten zu erlauben, genügt ein angemeldeter Browser. Ein Programm, das diesen Browser steuert, etwa ein anderer Agent, könnte ihn auch erlauben.
+- **Tokens überdauern das Ende kurz.** Beenden und Anhalten wirken sofort auf neue Tokens. Bereits ausgestellte gelten noch höchstens rund 11 Minuten.
+- **Ein deaktiviertes Verzeichniskonto fällt nicht immer sofort auf.** Weldall behält die Antwort eines Group Providers 30 Sekunden und fragt nur Provider mit Gruppenzuweisungen. Meldet kein Provider das Konto als inaktiv, läuft die Delegation bis zu ihrem Enddatum oder bis jemand sie beendet.
+- **Eine Adresse mit neuem Inhaber** beendet alle Delegationen, sobald sich das neue Konto zum ersten Mal anmeldet. Browser-Sitzungen, die für die Adresse schon offen sind, schließt Weldall nicht. Vergib eine Adresse nicht neu, solange ihr früherer Inhaber noch angemeldet sein kann.
+- **Agent und Person teilen sich Limits**, die ein Dienst je Person anwendet.
+
 ## Verwendete OAuth-Spezifikationen
 
 | Spezifikation                                                                                                                                   | Zweck                                                                                                   |

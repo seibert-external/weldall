@@ -66,7 +66,7 @@ serve({ fetch: app.fetch, port: 8787 });
 
 `registerRoutes` mounts the metadata, key, token, and optional skill endpoints. `protect` validates the request before the handler runs. Inside the handler, `getAuth` returns the subject, granted scopes, token ID, client ID, and caller identity.
 
-A caller is either a user or a machine. Check `auth.identity.type` before reading caller-specific fields such as `email` or the machine's `clientId`.
+A caller is either a user or a machine. Check `auth.identity.type` before reading caller-specific fields such as `email` or the machine's `clientId`. A user is the person in whose name the request runs. That does not mean they are present: an agent they allowed can send it while they are away. Never read a request as the person's own confirmation.
 
 A user's `auth.identity.name` is the display name the person has at Weldall. Use it to show who did something, never to tell people apart: it is not unique and can change. It is missing when Weldall has no usable name or is older than the claim, so fall back to something else.
 
@@ -420,7 +420,7 @@ const token = await requestMachineToken({
 
 The receiving service uses its normal `initWeldall`, `verify`, or framework adapter setup. Machine tokens are accepted automatically. Route access still comes from `scopes` and `anyScopes`; inspect `auth.identity.type` only when the handler needs to treat users and machines differently.
 
-The SDK verifies the token profile, issuer, audience, subject, client, lifetime, scopes, key binding, and DPoP proof. Machine identities do not contain user email addresses and cannot impersonate users.
+The SDK verifies the token profile, issuer, audience, subject, client, lifetime, scopes, key binding, and DPoP proof. Machine identities do not contain user email addresses and cannot impersonate users. A machine that runs agents can, in addition, get an ID-JAG of a person who allowed one of them (see [Run agents in a person's name](#run-agents-in-a-persons-name)); the service then sees a user.
 
 Store private keys in deployment secrets, KMS, Vault, or another credential system. Do not put them in Weldall, manifests, repositories, errors, or logs. To rotate a key, register the new public key, deploy the matching private key, and revoke the old key after the rollout.
 
@@ -467,6 +467,51 @@ await mcp.callTool({ ...target, name: "TOOL_NAME", arguments: {} });
 Use a stable shared connection key and discovered tool names/arguments. Also available: `listConnectors`, `listConnections`, `listResources` and `readResource({ connectorKey, connection, uri })`. The MCP API is also exported from `@weldall/sdk/mcp`.
 
 All methods accept `signal`, use fresh DPoP proofs and validate bounded contracts: discovery 20 seconds, operations 30 seconds, requests/definitions 1 MiB, results 10 MiB. No automatic retries, including timeouts/401s: writes may already have executed. `WeldallMcpError` exposes sanitized code/status, not upstream bodies. Tokens/keys stay in memory; authorization is checked live. Machines cannot start OAuth or provision secrets.
+
+### Run agents in a person's name
+
+A machine with `weldall:delegations` runs agents that people allowed, also while those people are away. When a person hands an agent over, sign a request and give them the link:
+
+```ts
+import { createDelegationRequest } from "@weldall/sdk";
+
+const { confirmUrl } = await createDelegationRequest({
+  issuer: "https://weldall.example.com",
+  clientId: "agent-runner",
+  kid: process.env.MACHINE_SIGNING_KID!,
+  privateJwk: key.privateJwk,
+  subject: auth.subject, // the person who handed the agent over
+  agent: { id: "monday-report", title: "Monday report", definitionHash },
+  rights: [{ resource: "https://goals.example.com/api", scopes: ["goals:read"] }],
+  days: 90,
+});
+```
+
+For each run, request an ID-JAG with a key made for this run and redeem it at the resource like any other:
+
+```ts
+import { DelegatedGrantError, generateEs256KeyPair, requestDelegatedIdJag } from "@weldall/sdk";
+
+try {
+  const { idJag } = await requestDelegatedIdJag({
+    issuer: "https://weldall.example.com",
+    clientId: "agent-runner",
+    kid: process.env.MACHINE_SIGNING_KID!,
+    key, // machine key
+    runKey: await generateEs256KeyPair(),
+    delegationId,
+    runId,
+    definitionHash,
+    resource: "https://goals.example.com/api",
+    scopes: ["goals:read"],
+  });
+} catch (error) {
+  // delegationReason says whether to stop the agent, skip this run or wait for retryAfter seconds.
+  if (!(error instanceof DelegatedGrantError)) throw error;
+}
+```
+
+The [documentation](https://docs.weldall.ai/agent-delegations/) covers the setup, the state of delegations and the reasons for refusal. [`examples/agent-runner`](https://github.com/seibert-external/weldall/tree/main/examples/agent-runner) is a complete small service.
 
 ## Publishing skills
 

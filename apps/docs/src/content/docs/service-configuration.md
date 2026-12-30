@@ -84,3 +84,9 @@ weldall request \
 The service returns the contract list and the identity for which Weldall authorized the request.
 
 Remove the user's effective `contracts:read` permission and check again. Weldall hides the skill and stops issuing new authorization for that scope. An already-issued access token can remain valid until it expires. See [Security](../oauth-security/) for token lifetimes and revocation behavior.
+
+## What the identity tells you
+
+The SDK reports each caller as a user or a machine. `identityType === "user"` means that the request runs in the name of this person. It does not mean that the person is present: their agent sends requests through the CLI, and with an [agent delegation](../agent-delegations/) also while they are away.
+
+A service cannot tell these cases apart and needs no change for them. Do not treat a request as the person's own confirmation, for example of a payment. Agents that act without the person can use only the scopes that an administrator opened for them, and only for reading. If your service must stay closed to them, tell your administrators.
