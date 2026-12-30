@@ -118,6 +118,13 @@ describe("connecting an account from the browser", () => {
     expect(await attempts()).toEqual([]);
   });
 
+  it("starts at a connector whose scope the person holds", async () => {
+    const carol = await world.person("carol", [mail]);
+    signIn(carol);
+    expect(await start({ connector: restricted.key })).toMatchObject({ status: 200 });
+    await db.connectionAuthorization.deleteMany({ where: { ownerId: carol.id } });
+  });
+
   it("starts nothing at a connector that an administrator switched off", async () => {
     const { id, key } = await world.connector("off", { agentServices: [] });
     await db.connector.update({ where: { id }, data: { enabled: false } });

@@ -164,6 +164,7 @@ describe("page to allow an agent", () => {
       "Allow",
     ]);
     expect(await read()).toMatch(/\nDecline\nAllow\n/);
+    expect((await read()).match(/With this permission it cannot change/g)).toHaveLength(1);
     // The warning is for what an agent can change: nobody should learn to skip it.
     expect(await read()).not.toMatch(
       /Full access|full access|without asking you again|send and delete/,
