@@ -1,16 +1,27 @@
 import { randomUUID } from "node:crypto";
-import type { AgentDelegation } from "@prisma/client";
+import type { AgentDelegation, AgentRightMode } from "@prisma/client";
 import { db, Prisma } from "@weldall/db";
+import type { ConnectorCapability } from "@weldall/sdk";
+import { listAccessibleConnections } from "../connectors/core/connections";
 import { ConnectorError } from "../connectors/errors";
+import { connectorCapabilities } from "../connectors/provider";
+import { connectorProviders } from "../connectors/registry";
+import type { ScopeKey } from "../policy/scope-key";
 import {
   askDirectories,
   assertAgentService,
+  assertOpenConnectors,
   assertOpenRights,
   assertPersonHolds,
   confirmedModes,
   newestAccount,
+  type OpenConnector,
+  type OpenTarget,
+  type RequestedParts,
 } from "./checks";
+import { limitingScopes } from "./contracts";
 import {
+  delegatedConnections,
   delegatedRights,
   endDelegationRow,
   recordedDelegation,
@@ -41,7 +52,20 @@ export interface DelegationView extends DelegationStatus {
   service: { clientId: string; name: string };
   rights: {
     resource: { key: string; name: string; identifier: string };
-    scopes: { key: string; says: string }[];
+    scopes: { key: string; says: string; mode: AgentRightMode }[];
+    /** What narrows access there; whatever of it limits the person limits the agent as well. */
+    limits: string[];
+  }[];
+  connectors: {
+    connector: {
+      key: string;
+      name: string;
+      capabilities: ConnectorCapability[];
+    };
+    /** What the person chose, in alphabetical order; empty until they answer. */
+    connections: { id: string; name: string; accountName: string; shared: boolean }[];
+    /** The person had chosen a connection that was deleted since. */
+    lost: boolean;
   }[];
   openUntil: string;
   expiresAt: string;
@@ -55,6 +79,25 @@ export interface DelegationView extends DelegationStatus {
   canReturn: boolean;
 }
 
+/** A connection that the person can choose for the agent. */
+export interface ConnectionChoice {
+  id: string;
+  name: string;
+  accountName: string;
+  /** Others use it, too, and what happens there appears under its account. */
+  shared: boolean;
+  needsReconnect: boolean;
+  /** What the provider granted, in the words of the connector. */
+  covers: string[];
+  /** The agent may use it already, by the delegation that this request replaces. */
+  chosenBefore: boolean;
+}
+
+/** A request that the person opened, with what they can choose at each connector, by its key. */
+export interface OpenedDelegation extends DelegationView {
+  choices: Record<string, ConnectionChoice[]>;
+}
+
 /** A delegation as the machine API answers it to the service that runs the agent. */
 export interface MachineDelegation extends DelegationStatus {
   id: string;
@@ -62,6 +105,8 @@ export interface MachineDelegation extends DelegationStatus {
   /** The address only once the person confirmed: before that, only the service has named them. */
   person: { id: string; email?: string };
   rights: { resource: string; scopes: string[] }[];
+  /** The key of each connector and the ids of the connections that the agent may use there. */
+  connectors: { connector: string; connections: string[] }[];
   definitionHash: string;
   confirmedAt: string | null;
   expiresAt: string;
@@ -74,6 +119,12 @@ const requestExpired = () =>
     "request_expired",
     "This request has expired. Ask the service that runs the agent for a new link.",
     410,
+  );
+const connectionChanged = () =>
+  new ConnectorError(
+    "connection_changed",
+    "One of these connections is not available any more. Open the link again and choose.",
+    409,
   );
 const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
@@ -96,7 +147,21 @@ export const shownDelegation = {
       resource: {
         select: {
           ...recordedDelegation.scopes.include.resource.select,
+          delegationNarrowedBy: true,
+          scopes: { select: { scope: { select: { key: true, description: true } } } },
           agentHalts: { select: { scopeId: true } },
+        },
+      },
+    },
+  },
+  connections: {
+    include: {
+      ...recordedDelegation.connections.include,
+      connector: {
+        select: {
+          ...recordedDelegation.connections.include.connector.select,
+          providerType: true,
+          agentHalts: { select: { id: true } },
         },
       },
     },
@@ -106,15 +171,57 @@ type ShownDelegation = Prisma.AgentDelegationGetPayload<{ include: typeof shownD
 
 /** How much of a delegation is halted now, by the same rule as check 1. */
 export function haltOf({
+  status,
   machineClient,
   scopes,
-}: Pick<ShownDelegation, "machineClient" | "scopes">): DelegationView["halted"] {
-  const halted = scopes.filter(({ scopeId, resource }) =>
-    resource.agentHalts.some((halt) => halt.scopeId === null || halt.scopeId === scopeId),
+  connections,
+}: Pick<
+  ShownDelegation,
+  "status" | "machineClient" | "scopes" | "connections"
+>): DelegationView["halted"] {
+  const halted = [
+    ...scopes.map(({ scopeId, resource }) =>
+      resource.agentHalts.some((halt) => halt.scopeId === null || halt.scopeId === scopeId),
+    ),
+    // A deleted connection is no part that could still work.
+    ...connections
+      .filter(({ connectionId }) => connectionId || status === "OPEN")
+      .map(({ connector }) => connector.agentHalts.length > 0),
+  ];
+  if (machineClient.agentHalts.length || (halted.length && halted.every(Boolean))) return "all";
+  return halted.includes(true) ? "part" : null;
+}
+
+/** The connectors of a delegation with the connections that were chosen there. */
+function shownConnectors({
+  status,
+  connections: rows,
+}: ShownDelegation): DelegationView["connectors"] {
+  const connectors = new Map<string, DelegationView["connectors"][number]>();
+  for (const { connectorId, connector, connection } of rows) {
+    const { key, name, providerType } = connector;
+    // Not getConnectorProvider: what people allowed stays visible without a supported provider.
+    const provider = connectorProviders.find(({ type }) => type === providerType);
+    const shown = connectors.get(connectorId) ?? {
+      connector: { key, name, capabilities: provider ? connectorCapabilities(provider) : [] },
+      connections: [],
+      lost: false,
+    };
+    if (connection)
+      shown.connections.push({
+        id: connection.id,
+        name: connection.name,
+        accountName: connection.accountName,
+        shared: connection.accessMode === "SCOPED",
+      });
+    else if (status === "ACTIVE") shown.lost = true;
+    connectors.set(connectorId, shown);
+  }
+  for (const { connections } of connectors.values())
+    connections.sort((left, right) => byText(left.name, right.name) || byText(left.id, right.id));
+  return [...connectors.values()].sort((left, right) =>
+    byText(left.connector.name, right.connector.name),
   );
-  if (machineClient.agentHalts.length || (halted.length && halted.length === scopes.length))
-    return "all";
-  return halted.length ? "part" : null;
 }
 
 async function viewOf(
@@ -131,10 +238,18 @@ async function viewOf(
         })
       : null;
   const rights = new Map<string, DelegationView["rights"][number]>();
-  for (const { resourceId, resource, scope, says } of row.scopes) {
+  for (const { resourceId, resource, scope, says, mode } of row.scopes) {
     const { key, name, resourceIdentifier: identifier } = resource;
-    const right = rights.get(resourceId) ?? { resource: { key, name, identifier }, scopes: [] };
-    right.scopes.push({ key: scope.key, says });
+    const limiting = limitingScopes(resource);
+    const right = rights.get(resourceId) ?? {
+      resource: { key, name, identifier },
+      scopes: [],
+      limits: resource.scopes
+        .filter(({ scope }) => limiting.includes(scope.key))
+        .map(({ scope }) => scope.description)
+        .sort(),
+    };
+    right.scopes.push({ key: scope.key, says, mode });
     rights.set(resourceId, right);
   }
   return {
@@ -144,11 +259,12 @@ async function viewOf(
     agentId: row.agentId,
     service: { clientId: row.machineClient.clientId, name: row.machineClient.name },
     rights: [...rights.values()]
-      .map(({ resource, scopes }) => ({
-        resource,
+      .map(({ scopes, ...right }) => ({
+        ...right,
         scopes: scopes.sort((left, right) => byText(left.key, right.key)),
       }))
       .sort((left, right) => byText(left.resource.name, right.resource.name)),
+    connectors: shownConnectors(row),
     openUntil: row.openUntil.toISOString(),
     expiresAt: validUntil(row).toISOString(),
     confirmedAt: row.confirmedAt?.toISOString() ?? null,
@@ -178,6 +294,103 @@ async function signedInAccount(
   return account.id;
 }
 
+/** Checks 1 and 3 for all that an agent asks for. */
+async function assertPartsOpen(
+  client: Prisma.TransactionClient,
+  input: RequestedParts & {
+    machine: { id: string; clientId: string };
+    confirmed?: (resource: string) => ReadonlyMap<string, AgentRightMode>;
+  },
+): Promise<{ targets: OpenTarget[]; connectors: OpenConnector[] }> {
+  const { machine, rights, confirmed } = input;
+  await assertAgentService(client, machine.id, input);
+  const targets: OpenTarget[] = [];
+  for (const right of rights)
+    targets.push(
+      await assertOpenRights(client, {
+        ...right,
+        machine,
+        ...(confirmed ? { confirmed: confirmed(right.resource) } : {}),
+      }),
+    );
+  return { targets, connectors: await assertOpenConnectors(client, input) };
+}
+
+/** What the person must hold for all of it: the scopes, and what the connectors require. */
+const requiredScopesOf = (rights: RequestedParts["rights"], connectors: OpenConnector[]) => [
+  ...rights.flatMap(({ scopes }) => scopes),
+  ...connectors.flatMap(({ requiredScopes }) => requiredScopes),
+];
+
+/**
+ * What the person can choose from at each connector: the connections that they could use themselves
+ * now, own and shared ones, by the function that answers their CLI.
+ */
+async function choicesOf(
+  client: Prisma.TransactionClient,
+  person: { id: string; email: string; requestId: string; scopeKeys: ScopeKey[] },
+  connectorKeys: string[],
+): Promise<Map<string, Omit<ConnectionChoice, "chosenBefore">[]>> {
+  const choices = new Map<string, Omit<ConnectionChoice, "chosenBefore">[]>();
+  for (const key of connectorKeys) {
+    const connections = await listAccessibleConnections({ ...person, type: "user" }, key, client);
+    choices.set(
+      key,
+      connections
+        .filter(({ status }) => ["READY", "REFRESHING", "RECONNECT_REQUIRED"].includes(status))
+        .map(({ id, name, accountName, accessMode, status, grantedScopes, scopeLabels }) => ({
+          id,
+          name,
+          accountName,
+          shared: accessMode === "SCOPED",
+          needsReconnect: status === "RECONNECT_REQUIRED",
+          covers: grantedScopes.map(
+            (scope) => (scopeLabels as Record<string, string>)[scope] ?? scope,
+          ),
+        }))
+        .sort((left, right) => byText(left.name, right.name) || byText(left.id, right.id)),
+    );
+  }
+  return choices;
+}
+
+/** The view of a request the person opened. While it is open, with what they can choose from now. */
+async function openedView(
+  actor: PersonActor,
+  row: ShownDelegation,
+  scopeKeys?: ScopeKey[],
+): Promise<OpenedDelegation> {
+  const view = await viewOf(db, row, new Date());
+  const keys = view.connectors.map(({ connector }) => connector.key);
+  if (view.status !== "OPEN" || !keys.length) return { ...view, choices: {} };
+  if (!scopeKeys) {
+    // Without these checks a lost right would look like a missing connection.
+    const { machineClientId: id, machineClient } = row;
+    const machine = { id, clientId: machineClient.clientId };
+    const { connectors } = await assertPartsOpen(db, { machine, rights: [], connectors: keys });
+    const person = await askDirectories(actor, "right_withdrawn", actor.requestId);
+    ({ scopeKeys } = await assertPersonHolds(db, person, requiredScopesOf([], connectors)));
+  }
+  const earlier = view.replaces
+    ? await db.agentDelegationConnection.findMany({
+        where: { delegation: activeForAgent(row), connectionId: { not: null } },
+        select: { connectionId: true },
+      })
+    : [];
+  const chosen = new Set(earlier.map(({ connectionId }) => connectionId));
+  const { id, email, requestId } = actor;
+  const choices = await choicesOf(db, { id, email, requestId, scopeKeys }, keys);
+  return {
+    ...view,
+    choices: Object.fromEntries(
+      [...choices].map(([key, connections]) => [
+        key,
+        connections.map((choice) => ({ ...choice, chosenBefore: chosen.has(choice.id) })),
+      ]),
+    ),
+  };
+}
+
 /**
  * Stores the request of a link that the person opened, or finds it again: a link stands for one
  * request, whatever became of it. It allows nothing until the person decides. No audit event,
@@ -186,7 +399,7 @@ async function signedInAccount(
 export async function openDelegation(
   actor: PersonActor,
   requestJwt: string,
-): Promise<DelegationView> {
+): Promise<OpenedDelegation> {
   const { machine, claims, expired } = await verifyStartRequest(requestJwt);
   // Before anything is stored or shown: a forwarded link must not reveal whose agent it is about.
   if (claims.sub !== actor.id)
@@ -202,26 +415,23 @@ export async function openDelegation(
     });
     if (row && row.ownerId !== actor.id)
       throw new ConnectorError("invalid_request", "The service used the id of this link before.");
-    return row && viewOf(db, row, new Date());
+    return row && openedView(actor, row);
   };
   const opened = await findOpened();
   if (opened) return opened;
   if (expired) throw requestExpired();
 
-  await assertAgentService(db, machine.id, { rights: claims.rights, connectors: [] });
   const createdAt = new Date();
-  const targets = await Promise.all(
-    claims.rights.map((right) => assertOpenRights(db, { ...right, machine })),
-  );
+  const { targets, connectors } = await assertPartsOpen(db, { ...claims, machine });
   const person = await askDirectories(actor, "right_withdrawn", actor.requestId);
-  await assertPersonHolds(
+  const { scopeKeys } = await assertPersonHolds(
     db,
     person,
-    claims.rights.flatMap(({ scopes }) => scopes),
+    requiredScopesOf(claims.rights, connectors),
   );
 
   // Fixed now, so that the person confirms the date they were shown.
-  const days = Math.min(claims.days, ...targets.map(({ maxDays }) => maxDays));
+  const days = Math.min(claims.days, ...[...targets, ...connectors].map(({ maxDays }) => maxDays));
   try {
     const row = await db.agentDelegation.create({
       data: {
@@ -240,10 +450,13 @@ export async function openDelegation(
             scopes.map(({ id: scopeId, says, mode }) => ({ resourceId, scopeId, says, mode })),
           ),
         },
+        connections: {
+          create: connectors.map(({ id: connectorId }) => ({ id: randomUUID(), connectorId })),
+        },
       },
       include: shownDelegation,
     });
-    return await viewOf(db, row, createdAt);
+    return await openedView(actor, row, scopeKeys);
   } catch (error) {
     // The same link in a second tab was faster.
     const found =
@@ -263,13 +476,54 @@ function assertUndecided(row: RecordedDelegation, now: Date): void {
 }
 
 /**
+ * Binds the delegation to the connections that the person chose on the page. Only what they could
+ * use themselves now is accepted, at the connectors that the stored request names, and each of
+ * these needs one.
+ */
+async function storeChosenConnections(
+  tx: Prisma.TransactionClient,
+  row: RecordedDelegation,
+  choices: Awaited<ReturnType<typeof choicesOf>>,
+  chosen: ReadonlySet<string>,
+): Promise<void> {
+  const rows = [...new Map(row.connections.map((entry) => [entry.connector.key, entry])).values()];
+  const data = rows.flatMap(({ connectorId, connector }) => {
+    const ids = (choices.get(connector.key) ?? []).flatMap(({ id }) =>
+      chosen.has(id) ? [id] : [],
+    );
+    return ids.map((connectionId) => ({
+      id: randomUUID(),
+      delegationId: row.id,
+      connectorId,
+      connectionId,
+    }));
+  });
+  if (data.length !== chosen.size) throw connectionChanged();
+  if (rows.some(({ connectorId }) => !data.some((entry) => entry.connectorId === connectorId)))
+    throw new ConnectorError(
+      "connection_required",
+      "Choose a connection for every connector.",
+      409,
+    );
+  await tx.agentDelegationConnection.deleteMany({ where: { delegationId: row.id } });
+  await tx.agentDelegationConnection.createMany({ data }).catch((error: unknown) => {
+    // Deleted since it was listed.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003")
+      throw connectionChanged();
+    throw error;
+  });
+}
+
+/**
  * The person's answer. Allowing checks everything again and replaces the active delegation of the
- * same agent, if there is one. Administrators cannot answer for anyone.
+ * same agent, if there is one. `connections` are the ids that the person chose for the connectors.
+ * Administrators cannot answer for anyone.
  */
 export async function decideDelegation(
   actor: PersonActor,
   id: string,
   allow: boolean,
+  connections: readonly string[] = [],
 ): Promise<DelegationView> {
   const request = await db.agentDelegation.findFirst({
     where: { id, ownerId: actor.id },
@@ -300,18 +554,17 @@ export async function decideDelegation(
 
     const ownerAccountId = await signedInAccount(tx, actor);
     const rights = delegatedRights(row);
-    await assertAgentService(tx, row.machineClientId, { rights, connectors: [] });
-    for (const right of rights)
-      await assertOpenRights(tx, {
-        ...right,
-        machine: row.machineClient,
-        confirmed: confirmedModes(row, right.resource),
-      });
-    await assertPersonHolds(
-      tx,
-      person,
-      rights.flatMap(({ scopes }) => scopes),
-    );
+    const keys = delegatedConnections(row).map(({ connector }) => connector);
+    const { connectors } = await assertPartsOpen(tx, {
+      machine: { id: row.machineClientId, clientId: row.machineClient.clientId },
+      rights,
+      connectors: keys,
+      confirmed: (resource) => confirmedModes(row, resource),
+    });
+    const { scopeKeys } = await assertPersonHolds(tx, person, requiredScopesOf(rights, connectors));
+    const { email, requestId } = actor;
+    const choices = await choicesOf(tx, { id: actor.id, email, requestId, scopeKeys }, keys);
+    await storeChosenConnections(tx, row, choices, new Set(connections));
 
     const earlier = await tx.agentDelegation.findMany({
       where: activeForAgent(row),
@@ -336,8 +589,9 @@ export async function decideDelegation(
         ),
       },
     });
-    await storeDelegationEvent(tx, { event: "granted", row, actor });
-    return viewOf(tx, await find(), now);
+    const granted = await find();
+    await storeDelegationEvent(tx, { event: "granted", row: granted, actor });
+    return viewOf(tx, granted, now);
   });
 }
 
@@ -432,6 +686,7 @@ function machineView(
     ...statusOf(row, now),
     person: { id, ...(row.confirmedAt && emailVerified ? { email } : {}) },
     rights: delegatedRights(row),
+    connectors: delegatedConnections(row),
     definitionHash: row.definitionHash,
     confirmedAt: row.confirmedAt?.toISOString() ?? null,
     expiresAt: validUntil(row).toISOString(),

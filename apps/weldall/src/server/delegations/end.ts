@@ -29,6 +29,12 @@ export const recordedDelegation = {
       },
     },
   },
+  connections: {
+    include: {
+      connector: { select: { key: true, name: true, delegationMaxDays: true } },
+      connection: { select: { id: true, name: true, accountName: true, accessMode: true } },
+    },
+  },
 } satisfies Prisma.AgentDelegationInclude;
 export type RecordedDelegation = Prisma.AgentDelegationGetPayload<{
   include: typeof recordedDelegation;
@@ -49,6 +55,21 @@ export function delegatedRights({
     .sort((left, right) => (left.resource < right.resource ? -1 : 1));
 }
 
+/** The connectors of a delegation and the connections chosen there that still exist, by their ids. */
+export function delegatedConnections({
+  connections,
+}: Pick<RecordedDelegation, "connections">): { connector: string; connections: string[] }[] {
+  const byConnector = new Map<string, string[]>();
+  for (const { connector, connectionId } of connections)
+    byConnector.set(connector.key, [
+      ...(byConnector.get(connector.key) ?? []),
+      ...(connectionId ? [connectionId] : []),
+    ]);
+  return [...byConnector]
+    .map(([connector, ids]) => ({ connector, connections: ids.sort() }))
+    .sort((left, right) => (left.connector < right.connector ? -1 : 1));
+}
+
 /** Records what happened to a delegation. The title stays out: it can reveal private matters. */
 export function storeDelegationEvent(
   tx: Prisma.TransactionClient,
@@ -61,6 +82,7 @@ export function storeDelegationEvent(
   },
 ): Promise<void> {
   const { row, actor, event, endedBy, replacedBy } = input;
+  const connectors = delegatedConnections(row);
   return storeAuditEvent(tx, {
     eventType: `agent_delegation.${event}`,
     actorType: actor.type,
@@ -78,6 +100,7 @@ export function storeDelegationEvent(
       agentId: row.agentId,
       definitionHash: row.definitionHash,
       rights: delegatedRights(row),
+      ...(connectors.length ? { connectors } : {}),
       expiresAt: row.expiresAt.toISOString(),
       ...(endedBy === undefined ? {} : { endedBy }),
       ...(replacedBy === undefined ? {} : { replacedBy }),

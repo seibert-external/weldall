@@ -104,6 +104,7 @@ describe("the delegations of an agent service", () => {
         { resource: goals.identifier, scopes: [list, read] },
         { resource: wiki.identifier, scopes: [search] },
       ],
+      connectors: [],
       definitionHash: "a".repeat(64),
       confirmedAt: expect.any(String),
       expiresAt: expect.any(String),

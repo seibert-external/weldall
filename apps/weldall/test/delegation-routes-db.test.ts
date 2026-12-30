@@ -138,10 +138,15 @@ const link = async (change: LinkInput = {}) =>
   ).request;
 const open = (request: string, headers?: Record<string, string>) =>
   answerOf(openRequest(browserRequest("/api/delegations/requests", { request }, headers)));
-const decide = (id: string, decision: unknown, headers?: Record<string, string>) =>
+const decide = (
+  id: string,
+  decision: unknown,
+  headers?: Record<string, string>,
+  chosen: { connections?: unknown } = {},
+) =>
   answerOf(
     decideRequest(
-      browserRequest(`/api/delegations/${id}/decision`, { decision }, headers),
+      browserRequest(`/api/delegations/${id}/decision`, { decision, ...chosen }, headers),
       params(id),
     ),
   );
@@ -174,6 +179,27 @@ describe("browser API for delegations", () => {
       ["agent_delegation.granted", alice.id],
       ["agent_delegation.ended", alice.id],
     ]);
+  });
+
+  it("takes the connections that the person chose from the body", async () => {
+    const google = await world.connector("google", { agentServices: [service.clientId] });
+    const [work, ofBob] = [
+      await world.connection({ owner: alice, connector: google, name: "calendar" }),
+      await world.connection({ owner: bob, connector: google, name: "calendar" }),
+    ];
+    const opened = await open(await link({ connectors: [google.key] }));
+    expect(opened.body).toMatchObject({ choices: { [google.key]: [{ id: work.id }] } });
+    const { id } = opened.body;
+    const allow = (connections?: unknown) => decide(id, "allow", undefined, { connections });
+    for (const invalid of [work.id, [1], [""], [work.id, work.id], Array(101).fill("x")])
+      expect(await allow(invalid)).toMatchObject({ status: 400, reason: "invalid_request" });
+    expect(await allow([ofBob.id])).toMatchObject({ status: 409, reason: "connection_changed" });
+    for (const nothing of [undefined, []])
+      expect(await allow(nothing)).toMatchObject({ status: 409, reason: "connection_required" });
+    expect(await allow([work.id])).toMatchObject({
+      status: 200,
+      body: { status: "ACTIVE", connectors: [{ connections: [{ id: work.id }] }] },
+    });
   });
 
   it("declines, and never decides twice", async () => {

@@ -185,15 +185,19 @@ describe("opening the link", () => {
         {
           resource: { key: goals.key, name: "Service goals", identifier: goals.identifier },
           scopes: [
-            { key: list, says: "Read with list" },
-            { key: read, says: "Read with read" },
+            { key: list, says: "Read with list", mode: "READ" },
+            { key: read, says: "Read with read", mode: "READ" },
           ],
+          limits: [],
         },
         {
           resource: { key: wiki.key, name: "Service wiki", identifier: wiki.identifier },
-          scopes: [{ key: search, says: "Read with search" }],
+          scopes: [{ key: search, says: "Read with search", mode: "READ" }],
+          limits: [],
         },
       ],
+      connectors: [],
+      choices: {},
       openUntil: expect.any(String),
       expiresAt: expect.any(String),
       confirmedAt: null,
@@ -298,6 +302,15 @@ describe("opening the link", () => {
       { agent: { ...agent, definition_hash: "abc" } },
       { agent: { ...agent, writes: true } },
       { rights: [] },
+      { rights: undefined },
+      { rights: undefined, connectors: [] },
+      { rights: undefined, connectors: ["google", "google"] },
+      { rights: undefined, connectors: ["Google Workspace"] },
+      { rights: undefined, connectors: [{ key: "google", access: "read" }] },
+      {
+        rights: undefined,
+        connectors: Array.from({ length: 51 }, (_, index) => `connector-${index}`),
+      },
       { rights: [{ ...right, scopes: [] }] },
       { rights: [{ ...right, scopes: [read, read] }] },
       { rights: [right, right] },
@@ -311,6 +324,63 @@ describe("opening the link", () => {
         JSON.stringify(claims),
       ).rejects.toMatchObject({ code: "invalid_request" });
     expect(await count()).toBe(0);
+  });
+
+  it("shows the description without a sentence, how each scope is open and what limits", async () => {
+    const [write, look] = ["write", "look"].map(world.scope) as [string, string];
+    const notes = await world.resource("notes", {
+      scopes: ["write", "own-team", "look"],
+      modes: { write: "FULL", "own-team": null },
+      narrowedBy: ["own-team"],
+      agentServices: [service.clientId],
+    });
+    await db.resourceScope.updateMany({
+      where: { resourceId: notes.id, scopeId: notes.scopes[write]! },
+      data: { delegationSays: null },
+    });
+    await world.grant(alice.email, [write, look]);
+    const { id, rights } = await open({
+      rights: [{ resource: notes.identifier, scopes: [write, look] }],
+    });
+    expect(rights).toMatchObject([
+      {
+        scopes: [
+          { key: look, says: "Read with look", mode: "READ" },
+          { key: write, says: "write", mode: "FULL" },
+        ],
+        limits: ["own-team"],
+      },
+    ]);
+    // Reading that became full since then needs a new request: the page said something else.
+    await db.resourceScope.updateMany({
+      where: { resourceId: notes.id, scopeId: notes.scopes[look]! },
+      data: { delegationMode: "FULL" },
+    });
+    await expect(decideDelegation(as(alice), id, true)).rejects.toMatchObject({
+      delegationReason: "not_delegable",
+      detail: "mode_changed",
+    });
+  });
+
+  it("opens the largest request a link carries", async () => {
+    const names = Array.from({ length: 100 }, (_, index) => `area-${index}`);
+    const large = await world.resource("large", {
+      scopes: names,
+      agentServices: [service.clientId],
+      full: true,
+      maxDays: 365,
+    });
+    const scopes = names.map(world.scope);
+    await world.grant(alice.email, scopes);
+    const { id, rights, expiresAt } = await open({
+      rights: [{ resource: large.identifier, scopes }],
+      days: 365,
+    });
+    expect(rights[0]!.scopes).toHaveLength(100);
+    expect((new Date(expiresAt).getTime() - Date.now()) / DAY).toBeGreaterThan(364.9);
+    await expect(decideDelegation(as(alice), id, true)).resolves.toMatchObject({
+      status: "ACTIVE",
+    });
   });
 
   it("refuses links of a disabled service and of a revoked key", async () => {
@@ -394,9 +464,10 @@ describe("deciding", () => {
 
   it("allows exactly what was shown, from then on", async () => {
     const shown = await open({ rights: [{ resource: goals.identifier, scopes: [read] }] });
+    const { choices: _choices, ...shownThen } = shown;
     const view = await decideDelegation(as(alice), shown.id, true);
     expect(view).toEqual({
-      ...shown,
+      ...shownThen,
       status: "ACTIVE",
       confirmedAt: expect.any(String),
     });

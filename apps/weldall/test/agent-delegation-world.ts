@@ -17,6 +17,10 @@ import {
 } from "@weldall/sdk";
 import { importJWK, SignJWT } from "jose";
 import type { AuditWriter } from "../src/server/audit/service.js";
+import {
+  canonicalizeScopes,
+  requiredScopes,
+} from "../src/server/connectors/providers/google/setup.js";
 import { WELDALL_ISSUER, WELDALL_TOKEN_ENDPOINT } from "../src/server/oauth/constants.js";
 import {
   createTestMachine,
@@ -60,19 +64,17 @@ export interface TestPerson {
 
 export type DelegationWorld = Awaited<ReturnType<typeof createDelegationWorld>>;
 
-const googleScopes = [
-  "openid",
-  "email",
-  "profile",
+const allowedScopes = [
   "https://www.googleapis.com/auth/calendar",
   "https://www.googleapis.com/auth/gmail.send",
 ];
+const googleScopes = canonicalizeScopes([...requiredScopes, ...allowedScopes]);
 /** What each type of connector stores for itself and for a connection. */
 const providers = {
   google: {
     config: {
       clientId: "test.apps.googleusercontent.com",
-      allowedScopes: googleScopes.slice(3),
+      allowedScopes,
       defaultScopes: [],
     },
     selection: { scopes: googleScopes },

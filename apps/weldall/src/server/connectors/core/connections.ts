@@ -243,11 +243,12 @@ export async function listConnections(actor?: ConnectorActor) {
 export async function listAccessibleConnections(
   actor: AuthorizedConnectorActor,
   connectorKey?: string,
+  client: Tx = db,
 ) {
   // A user's scopes come from this request's live authentication; a machine's token needs the
   // stored client, and a lease its live state.
   const live = actor.type === "machine" || actor.lease ? await liveConnectorActor(actor) : actor;
-  const rows = await db.connection.findMany({
+  const rows = await client.connection.findMany({
     where: {
       enabled: true,
       credentialId: { not: null },

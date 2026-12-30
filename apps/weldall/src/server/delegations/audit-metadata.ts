@@ -6,6 +6,7 @@ import { z } from "zod";
 const clientId = z.string().min(1).max(128);
 const resource = z.string().min(1).max(2_000);
 const scope = z.string().min(1).max(160);
+const connector = z.string().min(1).max(120);
 const agentId = z.string().min(1).max(128);
 const definitionHash = z.string().regex(/^[a-f0-9]{64}$/);
 
@@ -16,6 +17,13 @@ export const delegationAuditMetadata = z
     agentId,
     definitionHash,
     rights: z.array(z.object({ resource, scopes: z.array(scope).max(100) }).strict()).max(100),
+    /** The connectors, each with the ids of the connections that the person chose. */
+    connectors: z
+      .array(
+        z.object({ connector, connections: z.array(z.string().min(1).max(191)).max(100) }).strict(),
+      )
+      .max(100)
+      .optional(),
     expiresAt: z.string().datetime(),
     endedBy: z
       .enum([

@@ -357,6 +357,7 @@ describe("the state of a delegation", () => {
     openUntil: Date,
     expiresAt: Date,
     limits: (number | null)[] = [],
+    connectors: (number | null)[] = [],
   ) => ({
     status,
     openUntil,
@@ -364,6 +365,7 @@ describe("the state of a delegation", () => {
     createdAt: new Date(now.getTime() - 10 * DAY),
     endedBy: status === "ENDED" ? ("OWNER" as const) : null,
     scopes: limits.map((delegationMaxDays) => ({ resource: { delegationMaxDays } })),
+    connections: connectors.map((delegationMaxDays) => ({ connector: { delegationMaxDays } })),
   });
 
   it("follows the dates and not only the stored status", () => {
@@ -386,6 +388,10 @@ describe("the state of a delegation", () => {
     expect(validUntil(at(90, 12))).toEqual(new Date(now.getTime() + 2 * DAY));
     expect(statusOf(at(90, 12), now)).toEqual({ status: "ACTIVE", endedBy: null });
     expect(statusOf(at(90, 10), now)).toEqual({ status: "ENDED", endedBy: "EXPIRED" });
+    // Connectors count like resources.
+    const mixed = (limit: number | null) => row("ACTIVE", before, end, [90], [90, limit]);
+    expect(validUntil(mixed(12))).toEqual(new Date(now.getTime() + 2 * DAY));
+    expect(validUntil(mixed(null))).toEqual(end);
     // A closed resource refuses by itself and says nothing about the others.
     for (const unlimited of [at(90, null), at(null), at()])
       expect(validUntil(unlimited)).toEqual(end);

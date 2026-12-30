@@ -3,8 +3,10 @@ import type { Prisma } from "@weldall/db";
 
 const DAY = 86_400_000;
 
+type Limit = { delegationMaxDays: number | null };
 type Dated = Pick<AgentDelegation, "createdAt" | "expiresAt"> & {
-  scopes: { resource: { delegationMaxDays: number | null } }[];
+  scopes: { resource: Limit }[];
+  connections: { connector: Limit }[];
 };
 
 /** The end date, or an earlier one where `maxDays` after the creation allows less. */
@@ -18,12 +20,17 @@ export const withinDays = (
 
 /**
  * When a delegation stops working: on the date the person was shown, or earlier where one of its
- * resources allows less by now. A closed resource has no limit; `keepLimit` stored the one it had.
+ * resources or connectors allows less by now. What is closed has no limit; `keepLimit` stored the
+ * one it had.
  */
-export function validUntil({ scopes, ...dates }: Dated): Date {
+export function validUntil({ scopes, connections, ...dates }: Dated): Date {
+  const limits = [
+    ...scopes.map(({ resource }) => resource),
+    ...connections.map(({ connector }) => connector),
+  ];
   return withinDays(
     dates,
-    scopes.flatMap(({ resource: { delegationMaxDays: days } }) => (days === null ? [] : [days])),
+    limits.flatMap(({ delegationMaxDays: days }) => (days === null ? [] : [days])),
   );
 }
 
@@ -54,15 +61,24 @@ export async function statusFilters(
   client: Prisma.TransactionClient,
   now: Date,
 ): Promise<Record<AgentDelegation["status"], Prisma.AgentDelegationWhereInput>> {
-  const limits = await client.downstreamResource.findMany({
+  const open = {
     where: { delegationMaxDays: { not: null } },
-    distinct: ["delegationMaxDays"],
+    distinct: ["delegationMaxDays" as const],
     select: { delegationMaxDays: true },
+  };
+  const createdBefore = (days: number | null) => ({
+    createdAt: { lte: new Date(now.getTime() - days! * DAY) },
   });
-  const over = limits.map(({ delegationMaxDays }) => ({
-    createdAt: { lte: new Date(now.getTime() - delegationMaxDays! * DAY) },
-    scopes: { some: { resource: { delegationMaxDays } } },
-  }));
+  const over: Prisma.AgentDelegationWhereInput[] = [
+    ...(await client.downstreamResource.findMany(open)).map(({ delegationMaxDays }) => ({
+      ...createdBefore(delegationMaxDays),
+      scopes: { some: { resource: { delegationMaxDays } } },
+    })),
+    ...(await client.connector.findMany(open)).map(({ delegationMaxDays }) => ({
+      ...createdBefore(delegationMaxDays),
+      connections: { some: { connector: { delegationMaxDays } } },
+    })),
+  ];
   const OPEN = { status: "OPEN" as const, openUntil: { gt: now } };
   const ACTIVE = {
     status: "ACTIVE" as const,
