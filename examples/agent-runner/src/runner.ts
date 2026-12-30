@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DelegatedGrantError, WeldallAuthError } from "@weldall/sdk";
+import { DelegationRefusedError, WeldallAuthError } from "@weldall/sdk";
 import { definitionHash, type AgentDefinition } from "./agent.js";
 import { connectWeldall, ResourceError, type Machine } from "./weldall.js";
 
@@ -78,7 +78,7 @@ export function createRunner(config: {
       agent.lastRun = { ...record, outcome: "succeeded", result };
       delete agent.stopped;
     } catch (error) {
-      const reason = error instanceof DelegatedGrantError ? error.delegationReason : undefined;
+      const reason = error instanceof DelegationRefusedError ? error.delegationReason : undefined;
       agent.lastRun = reason
         ? { ...record, outcome: "refused", reason }
         : { ...record, outcome: "failed" };
@@ -94,7 +94,7 @@ export function createRunner(config: {
         case "directory_unavailable":
           // Says nothing about the person's rights, only that nobody can look them up now.
           agent.nextRunAt =
-            now + ((error as DelegatedGrantError).retryAfter ?? DEFAULT_RETRY_SECONDS) * 1_000;
+            now + ((error as DelegationRefusedError).retryAfter ?? DEFAULT_RETRY_SECONDS) * 1_000;
           break;
         // service_stopped, not_delegable and right_withdrawn can pass, so the next run asks again.
       }

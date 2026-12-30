@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { decodeJwt, decodeProtectedHeader, importJWK, jwtVerify } from "jose";
 import {
   AGENT_DELEGATION_GRANT,
-  DelegatedGrantError,
+  DelegationRefusedError,
   ID_JAG_TOKEN_TYPE,
   WeldallAuthError,
   createDelegationRequest,
@@ -62,6 +62,30 @@ describe("the request that a person opens", () => {
     });
   });
 
+  it("signs a request for connectors only", async () => {
+    const { request: jwt } = await request({ rights: undefined, connectors: ["google", "jira"] });
+    const claims = decodeJwt(jwt);
+    expect(claims).toMatchObject({ connectors: ["google", "jira"] });
+    expect(claims).not.toHaveProperty("rights");
+    // Both together, and nothing about connectors where none is meant.
+    expect(decodeJwt((await request({ connectors: ["google"] })).request)).toMatchObject({
+      rights: [{ resource, scopes: ["goals:read"] }],
+      connectors: ["google"],
+    });
+    expect(decodeJwt((await request({ connectors: [] })).request)).not.toHaveProperty("connectors");
+  });
+
+  it("signs as much as a link carries", async () => {
+    const { request: many } = await request({
+      days: 365,
+      rights: [
+        { resource, scopes: Array.from({ length: 100 }, (_, index) => `goals:area-${index}:read`) },
+      ],
+      connectors: Array.from({ length: 50 }, (_, index) => `connector-${index}`),
+    });
+    expect(many.length).toBeLessThan(6_000);
+  });
+
   it("gives every request an id of its own", async () => {
     const ids = await Promise.all([1, 2].map(async () => decodeJwt((await request()).request).jti));
     expect(new Set(ids).size).toBe(2);
@@ -76,15 +100,27 @@ describe("the request that a person opens", () => {
       { agent: { ...agent, title: "x".repeat(201) } },
       { agent: { ...agent, definitionHash: "abc" } },
       { days: 0 },
-      { days: 91 },
+      { days: 366 },
       { days: 1.5 },
       { rights: [] },
+      { rights: undefined, connectors: [] },
+      { connectors: ["google", "google"] },
+      { connectors: ["Google Workspace"] },
+      { connectors: Array.from({ length: 51 }, (_, index) => `connector-${index}`) },
+      { rights: [{ resource, scopes: Array.from({ length: 101 }, (_, index) => `g:${index}`) }] },
+      {
+        rights: Array.from({ length: 51 }, (_, index) => ({
+          resource: `${resource}/${index}`,
+          scopes: ["a"],
+        })),
+      },
       { rights: [{ resource, scopes: [] }] },
       { rights: [{ resource, scopes: ["goals:read", "goals:read"] }] },
       {
         rights: [resource, resource].map((entry) => ({ resource: entry, scopes: ["goals:read"] })),
       },
       {
+        // Each count is fine, but no link carries them together.
         rights: Array.from({ length: 10 }, (_, index) => ({
           resource: `${resource}/${index}`,
           scopes: Array.from({ length: 20 }, (_, scope) => `goals:read-${scope}-${"x".repeat(40)}`),
@@ -187,7 +223,7 @@ describe("the ID-JAG for a run", () => {
         },
       ),
     ).catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(DelegatedGrantError);
+    expect(refused).toBeInstanceOf(DelegationRefusedError);
     expect(refused).toBeInstanceOf(WeldallAuthError);
     expect(refused).toMatchObject({
       code: "temporarily_unavailable",
@@ -211,7 +247,7 @@ describe("the ID-JAG for a run", () => {
         }),
     ).catch((error: unknown) => error);
     expect(proxy).toMatchObject({ code: "server_error", status: 502 });
-    for (const error of [older, proxy] as DelegatedGrantError[]) {
+    for (const error of [older, proxy] as DelegationRefusedError[]) {
       expect(error.delegationReason).toBeUndefined();
       expect(error.retryAfter).toBeUndefined();
     }

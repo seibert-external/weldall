@@ -490,7 +490,7 @@ const { confirmUrl } = await createDelegationRequest({
 For each run, request an ID-JAG with a key made for this run and redeem it at the resource like any other:
 
 ```ts
-import { DelegatedGrantError, generateEs256KeyPair, requestDelegatedIdJag } from "@weldall/sdk";
+import { DelegationRefusedError, generateEs256KeyPair, requestDelegatedIdJag } from "@weldall/sdk";
 
 try {
   const { idJag } = await requestDelegatedIdJag({
@@ -507,7 +507,7 @@ try {
   });
 } catch (error) {
   // delegationReason says whether to stop the agent, skip this run or wait for retryAfter seconds.
-  if (!(error instanceof DelegatedGrantError)) throw error;
+  if (!(error instanceof DelegationRefusedError)) throw error;
 }
 ```
 

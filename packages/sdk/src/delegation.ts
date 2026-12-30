@@ -20,11 +20,24 @@ export const AGENT_DELEGATION_FEATURE = "agent-delegation-v1";
 export const DELEGATION_ASSERTION_TYP = "client-authentication+jwt";
 /** `typ` of the signed request that a person opens to allow an agent. */
 export const DELEGATION_REQUEST_TYP = "weldall-delegation-request+jwt";
+/**
+ * Name delegation, run and definition hash of a call through a connector. The first one makes
+ * Weldall check the call as one of an agent.
+ */
+export const DELEGATION_HEADER = "x-weldall-delegation";
+export const DELEGATION_RUN_HEADER = "x-weldall-run";
+export const DELEGATION_DEFINITION_HEADER = "x-weldall-definition-hash";
 
 const identifierPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 const digestPattern = /^[a-f0-9]{64}$/;
+const connectorKeyPattern = /^[a-z0-9][a-z0-9._-]{0,119}$/;
 const REQUEST_LIFETIME_SECONDS = 15 * 60;
+/** What a link carries through common proxies. It is reached long before the counts below. */
 const MAX_REQUEST_LENGTH = 6_000;
+const MAX_RESOURCES = 50;
+const MAX_SCOPES = 100;
+const MAX_CONNECTORS = 50;
+const MAX_DAYS = 365;
 
 function assertInput(condition: boolean, message: string): asserts condition {
   if (!condition) throw new TypeError(message);
@@ -43,13 +56,19 @@ export async function createDelegationRequest(input: {
   subject: string;
   /** `definitionHash` is the SHA-256 digest of the agent's instructions, as 64 hex digits. */
   agent: { id: string; title: string; definitionHash: string };
-  rights: { resource: string; scopes: string[] }[];
+  /** Scopes at connected services. */
+  rights?: { resource: string; scopes: string[] }[];
+  /**
+   * Keys of connectors. The person chooses which of their connections the agent may use there, and
+   * it can do everything with them that they can do. Name rights, connectors or both.
+   */
+  connectors?: string[];
   days: number;
   now?: number;
   jti?: string;
 }): Promise<{ request: string; confirmUrl: string }> {
   const { origin: issuer } = absoluteUrl(input.issuer, "issuer", true);
-  const { agent, rights, days, subject } = input;
+  const { agent, rights = [], connectors = [], days, subject } = input;
   assertInput(
     typeof subject === "string" && subject.length >= 1 && subject.length <= 191,
     "invalid subject",
@@ -60,12 +79,22 @@ export async function createDelegationRequest(input: {
     "the agent's title must have 1 to 200 characters",
   );
   assertInput(digestPattern.test(agent.definitionHash), "invalid definition hash");
-  assertInput(Number.isInteger(days) && days >= 1 && days <= 90, "days must be from 1 to 90");
-  assertInput(rights.length >= 1 && rights.length <= 10, "1 to 10 resources are required");
+  assertInput(
+    Number.isInteger(days) && days >= 1 && days <= MAX_DAYS,
+    `days must be from 1 to ${MAX_DAYS}`,
+  );
+  assertInput(rights.length + connectors.length >= 1, "rights or connectors are required");
+  assertInput(rights.length <= MAX_RESOURCES, `at most ${MAX_RESOURCES} resources are possible`);
+  assertInput(
+    connectors.length <= MAX_CONNECTORS &&
+      connectors.every((key) => connectorKeyPattern.test(key)) &&
+      new Set(connectors).size === connectors.length,
+    `connectors must be up to ${MAX_CONNECTORS} different keys`,
+  );
   const requested = rights.map(({ resource, scopes }) => {
     assertInput(
-      scopes.length >= 1 && scopes.length <= 20,
-      "1 to 20 scopes are required for each resource",
+      scopes.length >= 1 && scopes.length <= MAX_SCOPES,
+      `1 to ${MAX_SCOPES} scopes are required for each resource`,
     );
     return {
       resource: absoluteUrl(resource, "resource", false).toString(),
@@ -84,7 +113,8 @@ export async function createDelegationRequest(input: {
       exp: now + REQUEST_LIFETIME_SECONDS,
       jti: input.jti ?? randomUUID(),
       agent: { id: agent.id, title: agent.title, definition_hash: agent.definitionHash },
-      rights: requested,
+      ...(requested.length ? { rights: requested } : {}),
+      ...(connectors.length ? { connectors } : {}),
       days,
     },
     { ...input, typ: DELEGATION_REQUEST_TYP },
@@ -93,8 +123,11 @@ export async function createDelegationRequest(input: {
   return { request, confirmUrl: `${issuer}/delegations/start?request=${request}` };
 }
 
-/** Weldall gave no ID-JAG. `delegationReason` says what to do about the agent. */
-export class DelegatedGrantError extends WeldallAuthError {
+/**
+ * Weldall refused an agent an ID-JAG or a call through a connector. `delegationReason` says what to
+ * do about the agent.
+ */
+export class DelegationRefusedError extends WeldallAuthError {
   constructor(
     code: string,
     status: number,
@@ -106,14 +139,16 @@ export class DelegatedGrantError extends WeldallAuthError {
     /** Seconds after which the same request can succeed. */
     readonly retryAfter?: number,
   ) {
-    super(code, `delegated grant rejected: ${delegationReason ?? code}`, status);
-    this.name = "DelegatedGrantError";
+    super(code, `delegation refused: ${delegationReason ?? code}`, status);
+    this.name = "DelegationRefusedError";
   }
 }
 
 /**
  * Gets an ID-JAG of the person for one run of their agent. It is bound to `runKey`, which must be a
  * new key for each run and not the machine's own. Redeem it at the resource like any other ID-JAG.
+ * `scope` in the answer can name more than was asked for: a scope that limits the person limits their
+ * agent, too.
  */
 export async function requestDelegatedIdJag(
   input: MachineCredentials & {
@@ -168,7 +203,7 @@ export async function requestDelegatedIdJag(
   if (!response.ok) {
     const reason = response.headers.get("x-weldall-error") ?? "";
     const retryAfter = response.headers.get("retry-after") ?? "";
-    throw new DelegatedGrantError(
+    throw new DelegationRefusedError(
       typeof body?.error === "string" ? body.error : "server_error",
       response.status,
       /^[a-z_]{1,64}$/.test(reason) ? reason : undefined,
