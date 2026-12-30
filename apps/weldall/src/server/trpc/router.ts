@@ -377,6 +377,7 @@ export const appRouter = trpc.router({
               service: z.string().max(128).optional(),
               resource: z.string().max(191).optional(),
               scope: z.string().max(160).optional(),
+              connector: z.string().max(191).optional(),
               status: z.enum(["OPEN", "ACTIVE", "ENDED"]).optional(),
             })
             .strict(),

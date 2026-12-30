@@ -20,6 +20,10 @@ export interface AdminDelegation extends Pick<
 > {
   person: { id: string; email: string };
   rights: { resource: { key: string; name: string }; scopes: string[] }[];
+  /** Which connectors, but not with which account: that is between the person and the service. */
+  connectors: { key: string; name: string }[];
+  /** Whether the agent can only read, or also change, send and delete somewhere. */
+  access: "read" | "full";
 }
 
 export interface DelegationFilters {
@@ -30,6 +34,7 @@ export interface DelegationFilters {
   service?: string | undefined;
   resource?: string | undefined;
   scope?: string | undefined;
+  connector?: string | undefined;
   status?: DelegationView["status"] | undefined;
 }
 
@@ -53,6 +58,7 @@ export async function listDelegationsForAdmin(
           },
         }
       : {}),
+    ...(input.connector ? { connections: { some: { connector: { key: input.connector } } } } : {}),
   };
   const [rows, total] = await Promise.all([
     db.agentDelegation.findMany({
@@ -76,6 +82,9 @@ export async function listDelegationsForAdmin(
         right.scopes.push(scope.key);
         rights.set(resource.key, right);
       }
+      const connectors = new Map(
+        row.connections.map(({ connector: { key, name } }) => [key, { key, name }]),
+      );
       return {
         id: row.id,
         ...statusOf(row, now),
@@ -85,6 +94,10 @@ export async function listDelegationsForAdmin(
         rights: [...rights.values()]
           .map(({ resource, scopes }) => ({ resource, scopes: scopes.sort() }))
           .sort((left, right) => left.resource.name.localeCompare(right.resource.name)),
+        connectors: [...connectors.values()].sort((left, right) =>
+          left.name.localeCompare(right.name),
+        ),
+        access: connectors.size || row.scopes.some(({ mode }) => mode === "FULL") ? "full" : "read",
         confirmedAt: row.confirmedAt?.toISOString() ?? null,
         expiresAt: validUntil(row).toISOString(),
         endedAt: row.endedAt?.toISOString() ?? null,
@@ -109,8 +122,12 @@ export async function endDelegationAsAdmin(
 export async function delegationFilterOptions(): Promise<{
   services: { clientId: string; name: string }[];
   resources: { key: string; name: string; scopes: string[] }[];
+  connectors: { key: string; name: string }[];
 }> {
-  const [services, resources] = await Promise.all([
+  const openOrNamed = {
+    OR: [{ delegationMaxDays: { not: null } }, { agentDelegations: { some: {} } }],
+  };
+  const [services, resources, connectors] = await Promise.all([
     db.machineClient.findMany({
       where: {
         OR: [
@@ -122,7 +139,7 @@ export async function delegationFilterOptions(): Promise<{
       orderBy: [{ name: "asc" }, { clientId: "asc" }],
     }),
     db.downstreamResource.findMany({
-      where: { OR: [{ delegationMaxDays: { not: null } }, { agentDelegations: { some: {} } }] },
+      where: openOrNamed,
       select: {
         key: true,
         name: true,
@@ -135,9 +152,15 @@ export async function delegationFilterOptions(): Promise<{
       },
       orderBy: [{ name: "asc" }, { key: "asc" }],
     }),
+    db.connector.findMany({
+      where: openOrNamed,
+      select: { key: true, name: true },
+      orderBy: [{ name: "asc" }, { key: "asc" }],
+    }),
   ]);
   return {
     services,
+    connectors,
     resources: resources.map(({ key, name, agentDelegations, ...resource }) => ({
       key,
       name,

@@ -132,6 +132,8 @@ describe("administrators and delegations", () => {
           { resource: { key: goals.key, name: "Service goals" }, scopes: [read] },
           { resource: { key: wiki.key, name: "Service wiki" }, scopes: [search] },
         ],
+        connectors: [],
+        access: "read",
         confirmedAt: expect.any(String),
         expiresAt: expect.any(String),
         endedAt: null,
@@ -162,6 +164,52 @@ describe("administrators and delegations", () => {
     expect(await find({ ...mine, status: "OPEN" })).toEqual(["open"]);
     expect(await find({ ...mine, status: "ACTIVE" })).toEqual(["active", "bobs"]);
     expect(await find({ ...mine, status: "ENDED" })).toEqual(["unanswered", "ended", "expired"]);
+  });
+
+  it("see full access and the connectors, but not with which account", async () => {
+    const google = await world.connector("google", { agentServices: [service.clientId] });
+    const connection = await world.connection({
+      owner: bob,
+      connector: google,
+      name: "secret-name",
+    });
+    const through = await world.delegation({
+      owner: bob,
+      service,
+      connections: [connection, { id: null, connectorId: google.id }],
+    });
+    const writing = await world.delegation({
+      owner: bob,
+      service,
+      rights: [{ resource: goals, scopes: [read], mode: "FULL" }],
+    });
+    try {
+      const { items } = await caller().delegations.list({ connector: google.key });
+      expect(items).toMatchObject([
+        {
+          id: through,
+          rights: [],
+          connectors: [{ key: google.key, name: "Connector google" }],
+          access: "full",
+        },
+      ]);
+      for (const secret of [connection.id, connection.accountName, "secret-name"])
+        expect(JSON.stringify(items)).not.toContain(secret);
+      const all = await caller().delegations.list({ person: bob.email });
+      expect(all.items.find(({ id }) => id === writing)).toMatchObject({
+        connectors: [],
+        access: "full",
+      });
+      const { connectors } = await caller().delegations.filterOptions();
+      expect(connectors).toContainEqual({ key: google.key, name: "Connector google" });
+      // Closed and never used, it is nothing to filter by.
+      const jira = await world.connector("jira", { agentServices: [], maxDays: null });
+      expect((await caller().delegations.filterOptions()).connectors).not.toContainEqual(
+        expect.objectContaining({ key: jira.key }),
+      );
+    } finally {
+      await db.agentDelegation.deleteMany({ where: { id: { in: [through, writing] } } });
+    }
   });
 
   it("say of an expired delegation that it is over", async () => {
