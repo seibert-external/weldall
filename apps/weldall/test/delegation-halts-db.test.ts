@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { db, IAC_SCOPE_KEY } from "@weldall/db";
-import { createDelegationRequest } from "@weldall/sdk";
+import { db, DELEGATIONS_SCOPE_KEY, IAC_SCOPE_KEY } from "@weldall/db";
+import { createDelegationRequest, generateEs256KeyPair } from "@weldall/sdk";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_SCOPE_KEY } from "../src/server/admin/service";
 import { listHalts, type HaltTarget } from "../src/server/delegations/halts";
@@ -112,6 +112,7 @@ const asAlice = () => ({
   type: "user" as const,
   id: alice.id,
   email: alice.email,
+  signedInAt: new Date(),
   requestId: randomUUID(),
 });
 
@@ -274,36 +275,83 @@ describe("halts", () => {
 });
 
 describe("halts and the manifest", () => {
-  it("keeps every halt when `weldall up` saves the resource again", async () => {
-    const runner = await world.agentService("iac-runner", [IAC_SCOPE_KEY]);
-    const key = `${world.prefix}-managed`;
-    const identifier = `https://${key}.example.com/api`;
-    const workspace = { id: randomUUID(), name: key, issuer: WELDALL_ISSUER };
-    const apply = async (name: string) => {
+  let runner: TestMachine;
+  beforeAll(async () => {
+    runner = await world.agentService("iac-runner", [IAC_SCOPE_KEY]);
+  });
+
+  /** One scope, one resource and one agent service of a manifest; each part can change its names. */
+  interface Names {
+    scope: string;
+    key: string;
+    identifier: string;
+    clientId: string;
+    name: string;
+  }
+
+  async function withWorkspace(
+    check: (input: {
+      names: Names;
+      /** Applies the manifest and returns what it did. Null leaves a part out. */
+      apply: (parts: {
+        [part in keyof Names]?: string | null;
+      }) => Promise<string[]>;
+      managed: () => Promise<TestResource>;
+      managedService: () => Promise<TestMachine>;
+    }) => Promise<void>,
+  ) {
+    const id = randomUUID();
+    const names: Names = {
+      scope: world.scope(`managed-${id}`),
+      key: `${world.prefix}-${id}`,
+      identifier: `https://${id}.example.com/api`,
+      clientId: `${world.prefix}-${id}`,
+      name: "Goals",
+    };
+    const workspace = { id, name: names.key, issuer: WELDALL_ISSUER };
+    let applied: Record<keyof Names, string | null> = names;
+    const machineKey = await generateEs256KeyPair();
+    const apply = async (parts: { [part in keyof Names]?: string | null }) => {
+      applied = { ...applied, ...parts };
+      const { scope, key, identifier, clientId, name } = applied;
       const manifest = parseDesiredState({
         apiVersion: "weldall.dev/v1",
         workspace,
-        resources: {
-          managed: {
-            key,
-            name,
-            resourceIdentifier: identifier,
-            authorizationServer: new URL(identifier).origin,
-            downstreamClientId: `weldall-cli-at-${key}`,
-            enabled: true,
-            requestPrefixes: [identifier],
-            scopes: [read],
-            delegation: {
-              maxDays: 90,
-              agentServices: [service.clientId],
-              scopes: { [read]: { mode: "read", says: "Read goals and activities" } },
-            },
-          },
-        },
+        scopes: { goals: { key: scope, description: "Goals" } },
+        resources: key
+          ? {
+              managed: {
+                key,
+                name,
+                resourceIdentifier: identifier,
+                authorizationServer: new URL(identifier!).origin,
+                downstreamClientId: `weldall-cli-at-${key}`,
+                enabled: true,
+                requestPrefixes: [identifier],
+                scopes: [scope],
+                delegation: {
+                  maxDays: 90,
+                  agentServices: [service.clientId],
+                  scopes: { [scope!]: { mode: "read", says: "Read goals and activities" } },
+                },
+              },
+            }
+          : {},
+        machines: clientId
+          ? {
+              runner: {
+                clientId,
+                name: "Agent runner",
+                enabled: true,
+                publicKeys: { current: machineKey.publicJwk },
+                resources: [],
+                scopes: [DELEGATIONS_SCOPE_KEY],
+              },
+            }
+          : {},
       });
       const plan = await planIac(manifest);
       expect(plan.blockers).toEqual([]);
-      expect(plan.actions.filter(({ action }) => action !== "noop")).toHaveLength(1);
       await applyIac(
         {
           manifest,
@@ -320,44 +368,159 @@ describe("halts and the manifest", () => {
           requestId: `${world.prefix}-apply`,
         },
       );
-      return db.downstreamResource.findUniqueOrThrow({ where: { key } });
+      return plan.actions
+        .filter(({ action }) => action !== "noop")
+        .map(({ action, address }) => `${action} ${address}`)
+        .sort();
+    };
+    const managed = async (): Promise<TestResource> => {
+      const row = await db.downstreamResource.findUniqueOrThrow({
+        where: { key: applied.key! },
+        include: { scopes: { include: { scope: true } } },
+      });
+      return {
+        ...row,
+        identifier: row.resourceIdentifier,
+        scopes: Object.fromEntries(row.scopes.map(({ scope }) => [scope.key, scope.id])),
+      };
+    };
+    const managedService = async (): Promise<TestMachine> => {
+      const where = { clientId: applied.clientId! };
+      const { id, clientId } = await db.machineClient.findUniqueOrThrow({ where });
+      return { ...service, id, clientId, key: machineKey };
     };
     try {
-      const { id } = await apply("Goals");
-      const managed: TestResource = {
-        id,
-        key,
-        identifier,
-        authorizationServer: new URL(identifier).origin,
-        downstreamClientId: `weldall-cli-at-${key}`,
-        scopes: { [read]: goals.scopes[read]! },
-      };
-      const delegation = await world.delegation({
-        owner: alice,
-        service,
-        rights: [{ resource: managed, scopes: [read] }],
-      });
-      expect(await issue(managed, [read], delegation)).toBe(200);
-      await caller().halt({ target: "right", resource: key, scope: read });
-      await caller().halt({ target: "resource", resource: key });
-      const halts = await own();
-
-      await expect(apply("Goals and activities")).resolves.toMatchObject({
-        id,
-        name: "Goals and activities",
-        delegationMaxDays: 90,
-      });
-      expect((await own()).map((halt) => halt.id)).toEqual(halts.map((halt) => halt.id));
-      for (const halt of halts) {
-        expect(await issue(managed, [read], delegation)).toBe("service_stopped");
-        await caller().lift({ id: halt.id });
-      }
-      expect(await issue(managed, [read], delegation)).toBe(200);
+      await apply({});
+      await check({ names, apply, managed, managedService });
     } finally {
-      const where = { workspace: { id: workspace.id } };
+      const where = { workspace: { id } };
       await db.iacOperation.deleteMany({ where });
       await db.iacObjectBinding.deleteMany({ where });
-      await db.iacWorkspace.deleteMany({ where: { id: workspace.id } });
+      await db.iacWorkspace.deleteMany({ where: { id } });
     }
+  }
+  const allow = (resource: TestResource) =>
+    world.delegation({
+      owner: alice,
+      service,
+      rights: [{ resource, scopes: Object.keys(resource.scopes) }],
+    });
+  /** What is halted, without the names that a manifest can change. */
+  const kept = async () =>
+    (await own()).map(({ id, target, createdAt }) => [id, target, createdAt]);
+  const lifted = () =>
+    db.auditEvent.findMany({
+      where: {
+        actorId: { in: [runner.clientId, admin.id] },
+        eventType: "agent_halt.lifted",
+        requestId: `${world.prefix}-apply`,
+      },
+      orderBy: { occurredAt: "asc" },
+    });
+
+  it("keeps every halt when `weldall up` saves the resource again", () =>
+    withWorkspace(async ({ names, apply, managed }) => {
+      await world.grant(alice.email, [names.scope]);
+      const before = await managed();
+      const delegation = await allow(before);
+      expect(await issue(before, [names.scope], delegation)).toBe(200);
+      await caller().halt({ target: "right", resource: names.key, scope: names.scope });
+      await caller().halt({ target: "resource", resource: names.key });
+      const halts = await own();
+
+      expect(await apply({ name: "Goals and activities" })).toEqual(["update resource.managed"]);
+      expect((await managed()).id).toBe(before.id);
+      expect((await own()).map(({ id }) => id)).toEqual(halts.map(({ id }) => id));
+      for (const { id } of halts) {
+        expect(await issue(before, [names.scope], delegation)).toBe("service_stopped");
+        await caller().lift({ id });
+      }
+      expect(await issue(before, [names.scope], delegation)).toBe(200);
+    }));
+
+  it.each<[string, (names: Names) => Partial<Names>, string[]]>([
+    [
+      "the address of the resource",
+      ({ identifier }) => ({ identifier: identifier.replace(".example.com", "-new.example.com") }),
+      ["replace resource.managed"],
+    ],
+    ["the key of the resource", ({ key }) => ({ key: `${key}-new` }), ["replace resource.managed"]],
+    [
+      "the key of the scope",
+      ({ scope }) => ({ scope: `${scope}-new` }),
+      ["replace scope.goals", "update resource.managed"],
+    ],
+  ])("keeps every halt when `weldall up` replaces %s", (_name, change, actions) =>
+    withWorkspace(async ({ names, apply, managed }) => {
+      await caller().halt({ target: "right", resource: names.key, scope: names.scope });
+      await caller().halt({ target: "resource", resource: names.key });
+      const halts = await kept();
+
+      const changed = { ...names, ...change(names) };
+      expect(await apply(change(names))).toEqual(actions);
+      await world.grant(alice.email, [changed.scope]);
+      const after = await managed();
+      // Even with a new permission nobody gets in, until an administrator lifts both.
+      const delegation = await allow(after);
+      const rights = [{ resource: changed.identifier, scopes: [changed.scope] }];
+      expect(await kept()).toEqual(halts);
+      for (const [id] of halts) {
+        expect(await issue(after, [changed.scope], delegation)).toBe("service_stopped");
+        await expect(openDelegation(asAlice(), await startRequest(rights))).rejects.toMatchObject({
+          delegationReason: "service_stopped",
+        });
+        await caller().lift({ id: id! });
+      }
+      expect(await issue(after, [changed.scope], delegation)).toBe(200);
+      expect(await lifted()).toEqual([]);
+    }),
+  );
+
+  it("keeps the halt of an agent service when `weldall up` replaces its machine", () =>
+    withWorkspace(async ({ names, apply, managedService }) => {
+      await caller().halt({ target: "service", service: names.clientId });
+      const halts = await kept();
+      const clientId = `${names.clientId}-new`;
+      expect(await apply({ clientId })).toEqual(["replace machine.runner"]);
+      expect(await kept()).toEqual(halts);
+      expect(await own()).toMatchObject([{ target: "service", service: { clientId } }]);
+      const machine = await managedService();
+      const id = await world.delegation({
+        owner: alice,
+        service: machine,
+        rights: [{ resource: goals, scopes: [read] }],
+      });
+      const input = { service: machine, delegationId: id, resource: goals.identifier };
+      expect(await requestGrant({ ...input, scopes: [read] })).toMatchObject({
+        reason: "service_stopped",
+      });
+      expect(await lifted()).toEqual([]);
+    }));
+
+  it("lifts a halt with a record when what it stops is deleted", async () => {
+    await withWorkspace(async ({ names, apply }) => {
+      await caller().halt({ target: "service", service: names.clientId });
+      await caller().halt({ target: "resource", resource: names.key });
+      const ids = (await own()).map(({ id }) => id).sort();
+      expect(await apply({ key: null, clientId: null })).toEqual([
+        "delete machine.runner",
+        "delete resource.managed",
+      ]);
+      expect(await own()).toEqual([]);
+      const events = await lifted();
+      expect(events.map(({ subjectId }) => subjectId).sort()).toEqual(ids);
+      for (const event of events)
+        expect(event).toMatchObject({
+          actorType: "machine",
+          actorId: runner.clientId,
+          clientId: runner.clientId,
+        });
+      expect(events.map(({ metadata }) => metadata)).toEqual(
+        expect.arrayContaining([
+          { target: "service", machineClientId: names.clientId },
+          { target: "resource", resource: names.identifier },
+        ]),
+      );
+    });
   });
 });

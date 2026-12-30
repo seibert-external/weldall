@@ -777,6 +777,9 @@ model AgentDelegation {
   /// The owner's newest linked `Account` when they confirmed; without a relation, so that unlinking
   /// an account leaves the record.
   ownerAccountId  String?
+  /// The group providers that knew the owner's account when they confirmed. One that no longer does
+  /// means that the account is gone.
+  directoryIds    String[]               @default([])
   endedAt         DateTime?
   endedBy         AgentDelegationEnd?
   createdAt       DateTime
@@ -805,16 +808,17 @@ model AgentDelegationScope {
 
 /// An administrator's stop of new agent tokens for one machine, one resource or one scope at a
 /// resource. Outside the manifest, so that no apply lifts it, and a row of its own, so that setting
-/// it never waits for the row locks of running issuances.
+/// it never waits for the row locks of running issuances. What is halted cannot be deleted under the
+/// halt: whoever deletes it moves or lifts the halt first, and records that.
 model AgentHalt {
   id              String              @id
   machineClientId String?
-  machineClient   MachineClient?      @relation(fields: [machineClientId], references: [id], onDelete: Cascade)
+  machineClient   MachineClient?      @relation(fields: [machineClientId], references: [id], onDelete: Restrict)
   resourceId      String?
-  resource        DownstreamResource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  resource        DownstreamResource? @relation(fields: [resourceId], references: [id], onDelete: Restrict)
   /// Only together with `resourceId`.
   scopeId         String?
-  scope           Scope?              @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+  scope           Scope?              @relation(fields: [scopeId], references: [id], onDelete: Restrict)
   createdAt       DateTime            @default(now())
   createdBy       String
 

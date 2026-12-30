@@ -30,6 +30,7 @@ CREATE TABLE "AgentDelegation" (
     "expiresAt" TIMESTAMP(3) NOT NULL,
     "confirmedAt" TIMESTAMP(3),
     "ownerAccountId" TEXT,
+    "directoryIds" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "endedAt" TIMESTAMP(3),
     "endedBy" "AgentDelegationEnd",
     "createdAt" TIMESTAMP(3) NOT NULL,
@@ -96,13 +97,13 @@ ALTER TABLE "AgentDelegationScope" ADD CONSTRAINT "AgentDelegationScope_resource
 ALTER TABLE "AgentDelegationScope" ADD CONSTRAINT "AgentDelegationScope_scopeId_fkey" FOREIGN KEY ("scopeId") REFERENCES "Scope"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_machineClientId_fkey" FOREIGN KEY ("machineClientId") REFERENCES "MachineClient"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_machineClientId_fkey" FOREIGN KEY ("machineClientId") REFERENCES "MachineClient"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_resourceId_fkey" FOREIGN KEY ("resourceId") REFERENCES "DownstreamResource"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_resourceId_fkey" FOREIGN KEY ("resourceId") REFERENCES "DownstreamResource"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_scopeId_fkey" FOREIGN KEY ("scopeId") REFERENCES "Scope"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_scopeId_fkey" FOREIGN KEY ("scopeId") REFERENCES "Scope"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 
 -- Not representable in Prisma's schema.

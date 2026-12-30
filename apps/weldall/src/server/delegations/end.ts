@@ -3,6 +3,7 @@ import type { AgentDelegationEnd } from "@prisma/client";
 import type { Prisma } from "@weldall/db";
 import { storeAuditEvent } from "../audit/store";
 import { delegationAuditMetadata } from "./audit-metadata";
+import { statusOf } from "./state";
 
 // Signing in ends delegations, and the development seed runs the same code before the SDK is
 // built: import neither @weldall/sdk nor audit/service.ts here.
@@ -17,13 +18,15 @@ export interface DelegationActor {
   correlationId?: string;
 }
 
-/** What the audit records about a delegation: it outlives the row. */
+/** What the audit records about a delegation, because it outlives the row, and what limits it. */
 export const recordedDelegation = {
   machineClient: { select: { clientId: true, name: true } },
   scopes: {
     include: {
       scope: { select: { key: true } },
-      resource: { select: { key: true, name: true, resourceIdentifier: true } },
+      resource: {
+        select: { key: true, name: true, resourceIdentifier: true, delegationMaxDays: true },
+      },
     },
   },
 } satisfies Prisma.AgentDelegationInclude;
@@ -111,7 +114,8 @@ export async function endDelegationRow(
 
 /**
  * Ends all delegations and open requests of a person, because nobody can say any more that the
- * person who allowed them is the one behind the account. Returns how many it ended.
+ * person who allowed them is the one behind the account. With `directoryIds` only the delegations
+ * that remember one of these group providers. Returns how many it ended.
  */
 export async function endDelegationsOfOwner(
   tx: Prisma.TransactionClient,
@@ -119,6 +123,7 @@ export async function endDelegationsOfOwner(
     ownerId: string;
     endedBy: "ACCOUNT_DISABLED" | "IDENTITY_CHANGED";
     requestId?: string;
+    directoryIds?: string[];
   },
 ): Promise<number> {
   // Everyone locks several delegations in the order of their ids, so that nobody waits in a circle.
@@ -127,14 +132,10 @@ export async function endDelegationsOfOwner(
     WHERE "ownerId" = ${input.ownerId} AND "status" <> 'ENDED'
     ORDER BY "id" FOR NO KEY UPDATE`;
   const now = new Date();
-  // What has expired stays as it is: its record must not say that something else ended it.
   const rows = await tx.agentDelegation.findMany({
     where: {
       id: { in: locked.map(({ id }) => id) },
-      OR: [
-        { status: "OPEN", openUntil: { gt: now } },
-        { status: "ACTIVE", expiresAt: { gt: now } },
-      ],
+      ...(input.directoryIds ? { directoryIds: { hasSome: input.directoryIds } } : {}),
     },
     include: recordedDelegation,
     orderBy: { id: "asc" },
@@ -144,6 +145,46 @@ export async function endDelegationsOfOwner(
     id: "weldall",
     requestId: input.requestId ?? randomUUID(),
   };
-  for (const row of rows) await endDelegationRow(tx, { row, actor, endedBy: input.endedBy, now });
-  return rows.length;
+  return endRunning(tx, { rows, actor, endedBy: input.endedBy, now });
+}
+
+/** Ends those that still run. What has expired stays: its record must not name another end. */
+async function endRunning(
+  tx: Prisma.TransactionClient,
+  input: {
+    rows: RecordedDelegation[];
+    actor: DelegationActor;
+    endedBy: AgentDelegationEnd;
+    now: Date;
+  },
+): Promise<number> {
+  const { rows, ...end } = input;
+  const running = rows.filter((row) => statusOf(row, end.now).status !== "ENDED");
+  for (const row of running) await endDelegationRow(tx, { ...end, row });
+  return running.length;
+}
+
+/** A machine, a resource or a scope, by its id. */
+export type DelegationPart =
+  { machineClientId: string } | { resourceId: string } | { scopeId: string };
+
+/**
+ * Ends the delegations that have no right left once this machine, resource or scope is deleted.
+ * Call it before the deletion: the rows go or become empty with it, and without a record the
+ * history would show a permission that never ended.
+ */
+export async function endDelegationsWithout(
+  tx: Prisma.TransactionClient,
+  part: DelegationPart,
+  actor: DelegationActor,
+): Promise<number> {
+  const rows = await tx.agentDelegation.findMany({
+    where: {
+      status: { not: "ENDED" },
+      ...("machineClientId" in part ? part : { scopes: { some: part, every: part } }),
+    },
+    include: recordedDelegation,
+    orderBy: { id: "asc" },
+  });
+  return endRunning(tx, { rows, actor, endedBy: "ADMIN", now: new Date() });
 }

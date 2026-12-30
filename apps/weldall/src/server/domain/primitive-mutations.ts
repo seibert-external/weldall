@@ -19,6 +19,8 @@ import {
   storedDelegation,
   type ResourceDelegation,
 } from "../delegations/contracts";
+import { endDelegationsWithout, type DelegationPart } from "../delegations/end";
+import { liftHaltsOf } from "../delegations/halts";
 import {
   CLIENT_POLICY_FIELDS,
   canonicalPolicyJson,
@@ -225,6 +227,7 @@ export async function mutateScope({
     version: assignment.version,
     beforeScopes: assignment.grants.map(({ scope }) => scope.key).sort(),
   }));
+  await releaseFromAgents(tx, { scopeId: current.id }, actor);
   const deleted = await tx.scope.deleteMany({
     where: { id: current.id, version: input.expectedVersion },
   });
@@ -401,10 +404,14 @@ export async function mutateResource(
         `Resource ${current.key} is selected by machine ${access.client.clientId}. Remove it from machine access first.`,
       );
     await assertNoNativeMcpDependents(tx, current.key);
-    const deleted = await tx.downstreamResource.deleteMany({
+    // Closed first: issuing an ID-JAG for an agent locks the resource before the delegation.
+    const closed = await tx.downstreamResource.updateMany({
       where: { id: current.id, version: input.expectedVersion },
+      data: { enabled: false },
     });
-    if (deleted.count !== 1) conflict("resource");
+    if (closed.count !== 1) conflict("resource");
+    await releaseFromAgents(tx, { resourceId: current.id }, actor);
+    await tx.downstreamResource.delete({ where: { id: current.id } });
     await resourceAudit(tx, actor, "resource_scopes.deleted", current, null);
     return { id: current.id };
   }
@@ -1021,12 +1028,30 @@ export async function deleteMachine(
   const current = await tx.machineClient.findUnique({ where: { id: input.id } });
   if (!current) throw new PrimitiveMutationError("NOT_FOUND", "Machine client not found.");
   assertVersion(current.version, input.expectedVersion, "machine client");
-  const deleted = await tx.machineClient.deleteMany({
+  // Closed first: issuing an ID-JAG for an agent locks the machine before the delegation.
+  const closed = await tx.machineClient.updateMany({
     where: { id: current.id, version: input.expectedVersion },
+    data: { enabled: false },
   });
-  if (deleted.count !== 1) conflict("machine client");
+  if (closed.count !== 1) conflict("machine client");
+  await releaseFromAgents(tx, { machineClientId: current.id }, actor);
+  await tx.machineClient.delete({ where: { id: current.id } });
   await machineAudit(tx, actor, "machine_client.deleted", current);
   return { id: current.id };
+}
+
+/** Records what agents lose with a deletion: delegations without any other right, and halts. */
+async function releaseFromAgents(
+  tx: Prisma.TransactionClient,
+  part: DelegationPart,
+  { email, source: _source, ...actor }: MutationActor,
+): Promise<void> {
+  await endDelegationsWithout(tx, part, {
+    ...actor,
+    ...(email ? { email } : {}),
+    ...(actor.type === "machine" ? { clientId: actor.id } : {}),
+  });
+  await liftHaltsOf(tx, part, { ...actor, ...(email ? { email } : {}) });
 }
 
 function parseSkill(input: SkillMutableInput & { slug?: string }, create: boolean) {

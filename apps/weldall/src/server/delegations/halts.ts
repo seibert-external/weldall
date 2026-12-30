@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AdminActor } from "../admin/service";
 import { prismaAuditWriter } from "../audit/service";
 import { ConnectorError } from "../connectors/errors";
+import type { DelegationActor, DelegationPart } from "./end";
 
 /** What an administrator can stop: an agent service, a resource, or one right at a resource. */
 export const haltTargetSchema = z.discriminatedUnion("target", [
@@ -73,7 +74,7 @@ export async function setHalt(actor: AdminActor, target: HaltTarget): Promise<vo
       data: [{ id, createdBy: actor.id, ...(await idsOf(tx, target)) }],
       skipDuplicates: true,
     });
-    if (count) await writeHaltEvent(tx, "agent_halt.set", id, actor);
+    if (count) await writeHaltEvent(tx, "agent_halt.set", id, { ...actor, type: "user" });
   });
 }
 
@@ -84,10 +85,48 @@ export async function liftHalt(actor: AdminActor, id: string): Promise<void> {
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "AgentHalt" WHERE "id" = ${id} FOR UPDATE`;
     if (!locked) return;
-    await writeHaltEvent(tx, "agent_halt.lifted", id, actor);
-    await tx.agentHalt.delete({ where: { id } });
+    await lift(tx, id, { ...actor, type: "user" });
   });
 }
+
+/**
+ * Lifts the halts of a machine, a resource or a scope that is about to be deleted. The database
+ * refuses the deletion otherwise, so no halt goes without a record.
+ */
+export async function liftHaltsOf(
+  tx: Prisma.TransactionClient,
+  part: DelegationPart,
+  actor: HaltActor,
+): Promise<void> {
+  const halts = await tx.agentHalt.findMany({ where: part, orderBy: { id: "asc" } });
+  for (const { id } of halts) await lift(tx, id, actor);
+}
+
+/**
+ * Takes the halts off a machine, a resource or a scope that a manifest replaces, and returns how to
+ * put the same ones on what takes its place. Both happen in the transaction of the apply, so nobody
+ * sees the target without them.
+ */
+export async function takeHaltsOff(
+  tx: Prisma.TransactionClient,
+  replaced: DelegationPart,
+): Promise<(replacement: DelegationPart) => Promise<void>> {
+  const data = await tx.agentHalt.findMany({ where: replaced });
+  await tx.agentHalt.deleteMany({ where: { id: { in: data.map(({ id }) => id) } } });
+  return async (replacement) => {
+    await tx.agentHalt.createMany({ data: data.map((halt) => ({ ...halt, ...replacement })) });
+  };
+}
+
+async function lift(tx: Prisma.TransactionClient, id: string, actor: HaltActor): Promise<void> {
+  await writeHaltEvent(tx, "agent_halt.lifted", id, actor);
+  await tx.agentHalt.delete({ where: { id } });
+}
+
+/** An administrator, or the machine that applies a manifest. */
+type HaltActor = Pick<DelegationActor, "type" | "id" | "requestId" | "correlationId"> & {
+  email?: string | null;
+};
 
 async function idsOf(
   tx: Prisma.TransactionClient,
@@ -115,15 +154,16 @@ async function writeHaltEvent(
   tx: Prisma.TransactionClient,
   eventType: "agent_halt.set" | "agent_halt.lifted",
   id: string,
-  actor: AdminActor,
+  actor: HaltActor,
 ): Promise<void> {
   const row = await tx.agentHalt.findUniqueOrThrow({ where: { id }, include: haltInclude });
   await prismaAuditWriter.write(
     {
       eventType,
-      actorType: "user",
+      actorType: actor.type,
       actorId: actor.id,
       ...(actor.email ? { actorEmail: actor.email } : {}),
+      ...(actor.type === "machine" ? { clientId: actor.id } : {}),
       requestId: actor.requestId,
       ...(actor.correlationId ? { correlationId: actor.correlationId } : {}),
       outcome: "success",

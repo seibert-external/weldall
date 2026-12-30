@@ -41,6 +41,7 @@ import {
 import { ConnectorError } from "../connectors/contracts";
 import { connectorScopeInclude } from "../connectors/access";
 import { delegationState, type ResourceDelegation } from "../delegations/contracts";
+import { takeHaltsOff } from "../delegations/halts";
 import type { DefaultClientPolicy } from "../policy/client-policy";
 import { modelAccessProblem } from "../policy/model-access";
 import {
@@ -302,6 +303,7 @@ async function executeDesiredState({
     state?: unknown;
   }) => {
     let existing = bindings.find((binding) => binding.address === item.address);
+    let putHaltsBack: Awaited<ReturnType<typeof takeHaltsOff>> | undefined;
     const replaceGroupProvider =
       existing?.kind === "GROUP_PROVIDER" &&
       item.kind === "groupProvider" &&
@@ -314,6 +316,8 @@ async function executeDesiredState({
         // Keep the old provider until all desired assignments have moved to its replacement.
         if (existing.groupProviderId) retiredGroupProviderIds.push(existing.groupProviderId);
       } else {
+        if (existing.machineClientId && item.kind === "machine")
+          putHaltsBack = await takeHaltsOff(tx, { machineClientId: existing.machineClientId });
         await deleteBoundObject({ tx, binding: existing, actor: mutationActor(actor) });
         await tx.iacObjectBinding.delete({ where: { id: existing.id } });
         bindings.splice(bindings.indexOf(existing), 1);
@@ -328,6 +332,7 @@ async function executeDesiredState({
       actor,
       preparedLogins,
     });
+    await putHaltsBack?.({ machineClientId: objectId });
     const target = {
       ...bindingTarget({ kind: item.kind, id: objectId }),
       naturalIdentity: item.identity,
@@ -487,6 +492,10 @@ async function executeDesiredState({
           ? replacementScopes.has(binding.naturalIdentity)
           : replacementResources.has(binding.naturalIdentity);
       if (!replacement) continue;
+      const replaced = binding.scopeId
+        ? { scopeId: binding.scopeId }
+        : { resourceId: binding.resourceId! };
+      const putHaltsBack = await takeHaltsOff(tx, replaced);
       await deleteBoundObject({ tx, binding, actor: mutationActor(actor) });
       const objectId = await upsertObject({
         tx,
@@ -495,6 +504,7 @@ async function executeDesiredState({
         binding: { ...binding, ...nullBindingTarget(kind) },
         actor,
       });
+      await putHaltsBack(kind === "scope" ? { scopeId: objectId } : { resourceId: objectId });
       const data = {
         kind: toDbKind(kind),
         naturalIdentity: item.identity,

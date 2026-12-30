@@ -188,6 +188,25 @@ describe.skipIf(!server)("agent delegations migration (isolated real PostgreSQL)
     await expect(event("id_jag.issued", "robot")).rejects.toThrow("AuditEvent_actor_type");
   });
 
+  it("never loses a halt with what it stops", async () => {
+    await upgrade.agentHalt.deleteMany();
+    const halt = { createdBy: "admin" };
+    await upgrade.agentHalt.createMany({
+      data: [
+        { ...halt, id: "halted-machine", machineClientId: "machine" },
+        { ...halt, id: "halted-right", resourceId: "resource", scopeId: "scope" },
+      ],
+    });
+    await upgrade.resourceScope.deleteMany({ where: { resourceId: "resource" } });
+    for (const deletion of [
+      () => upgrade.machineClient.delete({ where: { id: "machine" } }),
+      () => upgrade.downstreamResource.delete({ where: { id: "resource" } }),
+      () => upgrade.scope.delete({ where: { id: "scope" } }),
+    ])
+      await expect(deletion()).rejects.toMatchObject({ code: "P2003" });
+    await expect(upgrade.agentHalt.deleteMany()).resolves.toEqual({ count: 2 });
+  });
+
   it("removes a delegation with its person or service and a right with its scope", async () => {
     const { id } = await create({
       scopes: { create: { resourceId: "resource", scopeId: "scope", says: "Read goals" } },
