@@ -231,7 +231,7 @@ function hasPartsLeft(
     connections.some(
       ({ connectorId, connectionId }) =>
         // Nobody has chosen yet while the request is open. Later, a row without one lost it.
-        (connectionId ? true : status === "OPEN") &&
+        (connectionId !== null || status === "OPEN") &&
         !("connectorId" in deleted && deleted.connectorId === connectorId) &&
         !("connectionIds" in deleted && deleted.connectionIds.includes(connectionId ?? "")),
     )

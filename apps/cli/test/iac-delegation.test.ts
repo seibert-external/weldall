@@ -280,6 +280,31 @@ describe("approval of rights for agents", () => {
     );
   });
 
+  it("shows full access to a connector and to single scopes the same way", () => {
+    const [resource] = plan.actions;
+    printPlan({
+      ...plan,
+      actions: [
+        { ...resource, opensForAgents: ["goals:read", "goals:write (full)"] },
+        {
+          ...resource,
+          address: "connector.jira",
+          identity: "jira",
+          opensForAgents: ["full access"],
+        },
+      ],
+    });
+    expect(written.join("")).toContain(
+      [
+        "update       connector.jira (jira)",
+        "             opens for agents: full access",
+        "update       resource.goals (goals)",
+        "             opens for agents: goals:read, goals:write (full)",
+        "Rights for agents: explicitly approve",
+      ].join("\n"),
+    );
+  });
+
   it("names both reasons when a plan also changes who can log in", () => {
     const login = {
       action: "update",

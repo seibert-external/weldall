@@ -290,6 +290,18 @@ describe("opening the link", () => {
     expect(await count()).toBe(0);
   });
 
+  it("refuses a request that names nothing", async () => {
+    for (const nothing of [
+      { rights: undefined },
+      { rights: [], connectors: [] },
+      { rights: undefined, connectors: [] },
+    ])
+      await expect(openDelegation(as(alice), await signed(nothing))).rejects.toMatchObject({
+        code: "invalid_request",
+      });
+    expect(await count()).toBe(0);
+  });
+
   it("refuses what it could not show honestly", async () => {
     const agent = { id: "monday-report", title: TITLE, definition_hash: "a".repeat(64) };
     const right = { resource: goals.identifier, scopes: [read] };
@@ -302,8 +314,6 @@ describe("opening the link", () => {
       { agent: { ...agent, definition_hash: "abc" } },
       { agent: { ...agent, writes: true } },
       { rights: [] },
-      { rights: undefined },
-      { rights: undefined, connectors: [] },
       { rights: undefined, connectors: ["google", "google"] },
       { rights: undefined, connectors: ["Google Workspace"] },
       { rights: undefined, connectors: [{ key: "google", access: "read" }] },
