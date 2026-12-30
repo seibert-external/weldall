@@ -45,13 +45,15 @@ machines:
 
 | Field           | Meaning                                                                                                              |
 | --------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `maxDays`       | Longest delegation in days, from 1 to 90. Lowering it also shortens delegations that already exist.                  |
+| `maxDays`       | Longest delegation in days, from 1 to 90. Lowering it also shortens delegations that already exist, see below.       |
 | `agentServices` | Client IDs of the agent services that may use these rights. The list is required, so a new service inherits nothing. |
 | `scopes`        | The opened scopes. Each must be listed in the resource's own `scopes`.                                               |
 | `mode`          | Only `read` is accepted.                                                                                             |
 | `says`          | The sentence people read before they allow an agent, 10 to 160 characters.                                           |
 
 `weldall plan` lists what a change opens. `weldall up` applies it only with `--acknowledge-authority <digest>`; `--yes` alone never opens a right. Without the block the resource is closed, and removing the block closes it again. Rights can be opened in the manifest only; saving the resource in the administration interface keeps what is open.
+
+The smallest `maxDays` of its resources limits a whole delegation, counted from the day the person opened the request. After you lower the value, the person, the administration and the agent service see the earlier end date, and past that date the delegation counts as expired. If you raise the value again, the original end date applies again.
 
 Weldall never opens its own scopes (`weldall:*`), nor scopes whose name contains a word such as `write`, `delete`, `approve`, `sign`, `publish`, `admin` or `token`. This catches slips. It does not replace your decision, because Weldall cannot tell what a service does with a scope.
 
@@ -125,9 +127,11 @@ The service asks Weldall what became of its request. It uses a [machine token](.
 
 | Request                                           | Answer                                                                                          |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `GET /api/machine/v1/agent-delegations`           | `{ "delegations": [...] }`, the newest 200. `?agentId=<id>` returns those of one agent.         |
+| `GET /api/machine/v1/agent-delegations`           | `{ "delegations": [...], "truncated": false }`, at most 200 delegations.                        |
 | `GET /api/machine/v1/agent-delegations/{id}`      | One delegation. Unknown IDs and those of other services answer `404`.                           |
 | `POST /api/machine/v1/agent-delegations/{id}/end` | Gives the delegation back, for example when the person deletes the agent. Repeating it is safe. |
+
+To find the delegation of one agent, add `?agentId=<id>&personId=<Weldall user ID>` with the person who handed the agent over. Several people can use the same agent ID. The list starts with active delegations, followed by open requests and those that ended, each with the newest first. `truncated` is `true` if there are more than 200 for the filter.
 
 ```json
 {
@@ -144,7 +148,7 @@ The service asks Weldall what became of its request. It uses a [machine token](.
 }
 ```
 
-`status` is `OPEN`, `ACTIVE` or `ENDED`. `endedBy` says how it ended: `DECLINED`, `OWNER`, `ADMIN`, `SERVICE`, `REPLACED`, `EXPIRED`, `ACCOUNT_DISABLED` or `IDENTITY_CHANGED`.
+`email` is missing until the person has confirmed. `status` is `OPEN`, `ACTIVE` or `ENDED`. `endedBy` says how it ended: `DECLINED`, `OWNER`, `ADMIN`, `SERVICE`, `REPLACED`, `EXPIRED`, `ACCOUNT_DISABLED` or `IDENTITY_CHANGED`.
 
 <Aside type="caution" title="Compare the person">
   Before you run an agent, check that `person.id` is the person who handed it over. Two people can
@@ -174,7 +178,7 @@ const { idJag } = await requestDelegatedIdJag({
 });
 ```
 
-It then redeems the ID-JAG at the authorization server of the connected service with the JWT DPoP grant and calls the service, both with the run key. This is the same exchange the CLI performs. The ID-JAG is valid for at most 60 seconds and works once.
+The ID-JAG is valid for at most 60 seconds and works once. [Redeem it](#redeem-the-id-jag) at the connected service.
 
 Without the SDK, send a form to the token endpoint, together with a DPoP proof made with the run key:
 
@@ -211,6 +215,24 @@ Weldall refuses any other parameter. Delegation, run and rights belong into the 
 
 The assertion is valid for at most 60 seconds and works once. `aud` is Weldall's issuer, not the token endpoint as for a machine token, and the run key must differ from the machine key.
 
+The answer contains the ID-JAG in `access_token`.
+
+### Redeem the ID-JAG
+
+Exchange the ID-JAG for an access token at the authorization server of the connected service, which the claim `aud` of the ID-JAG names. This is the exchange the CLI performs, too. The token endpoint is the `token_endpoint` in the metadata of that server, `/.well-known/oauth-authorization-server`:
+
+```http
+POST /oauth/token HTTP/1.1
+Host: goals.example.com
+Content-Type: application/x-www-form-urlencoded
+DPoP: <proof made with the run key>
+
+grant_type=urn:ietf:params:oauth:grant-type:jwt-dpop
+&assertion=<ID-JAG>
+```
+
+Send no other parameter: services that use the Weldall SDK refuse, for example, a `client_id`. The answer contains an `access_token` that is bound to the run key as well. Call the service with `Authorization: DPoP <access token>` and a new DPoP proof for each request, which also contains the hash of the access token in `ath`.
+
 ### When Weldall refuses
 
 For every single request Weldall checks the agent service, the delegation, the opened right and whether the person holds it now. It writes the audit record in the same transaction; without the record there is no token. A refusal names one of six reasons in the header `x-weldall-error`, which the SDK puts into `DelegatedGrantError.delegationReason`:
@@ -218,7 +240,7 @@ For every single request Weldall checks the agent service, the delegation, the o
 | Reason, status and OAuth code                              | Meaning                                                                                                                    | What the service does                                |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | `service_stopped`<br />`400 unauthorized_client`           | The machine lacks `weldall:delegations`, or an administrator halted the agent service, the connected service or the right. | Skip the run and try the next one.                   |
-| `delegation_ended`<br />`400 invalid_grant`                | This service has no active delegation with this ID.                                                                        | Stop the agent. Look for a newer one or ask again.   |
+| `delegation_ended`<br />`400 invalid_grant`                | This service has no active delegation with this ID. It ended or expired, also because of a lower `maxDays`.                | Stop the agent. Look for a newer one or ask again.   |
 | `confirmation_required`<br />`400 invalid_grant`           | The person has not decided yet.                                                                                            | Wait for the decision.                               |
 | `not_delegable`<br />`400 invalid_scope`                   | The person did not confirm the scope, or it is not open for this service any more.                                         | Skip the run and tell the operator.                  |
 | `right_withdrawn`<br />`400 invalid_grant`                 | The person does not hold one of the scopes at the moment.                                                                  | Skip the run. It works again when the scope returns. |
@@ -230,13 +252,17 @@ The reasons are a stable interface. The text in `error_description` can change. 
 
 **The person** sees every agent under **Running in your name** in the account menu, next to their connection leases, and ends each with **End**.
 
-**Administrators** open **Agent delegations** in the administration. They filter by person, agent service, connected service, right and status, and can end a delegation. A **halt** stops new tokens and confirmations for an agent service, a connected service or a single right without ending any delegation. It lies outside the manifest, so `weldall up` does not lift it.
+**Administrators** open **Agent delegations** in the administration. They filter by person, agent service, connected service, right and status, and can end a delegation. A **halt** stops new tokens and confirmations for an agent service, a connected service or a single right without ending any delegation. It lies outside the manifest: `weldall up` does not lift it, and a halt moves along when a manifest replaces the service, resource or scope it stops, for example with a new key. Only deleting what is halted lifts the halt too, and the audit log records that.
 
-**Weldall** ends all delegations of a person when another account signs in with their address, for example because someone took the address over. This also happens once when the same person starts to use an additional login provider. If a group provider reports the person's account as inactive, Weldall ends their delegations at the next token request or confirmation.
+While something is halted, people and administrators see at each delegation that all or some of it is stopped.
+
+Deleting a machine client, a resource or a scope ends the delegations that have no other right left.
+
+**Weldall** ends all delegations of a person when another account signs in with their address, for example because someone took the address over. This also happens once when the same person starts to use an additional login provider. If a group provider reports the person's account as disabled, Weldall ends their delegations at the next token request or confirmation. It asks every enabled group provider, also those without group assignments. The same happens when a provider that knew the account at the confirmation no longer does. Being only a guest in one of several Entra ID tenants ends nothing.
 
 Ending and halting apply to every token request from then on. An ID-JAG or access token that was issued before works for at most about 11 minutes: 60 seconds for the ID-JAG and 10 minutes for the access token of a service that uses the Weldall SDK.
 
-Every issued and refused ID-JAG is in the [audit log](../admin-ui/#audit-logs) with the actor type `agent`, the person, the agent service, the delegation and the run. Confirming, declining and ending are recorded too, so a filter by delegation shows its whole history. Weldall removes delegations 90 days after they ended; the audit records stay.
+Every issued and refused ID-JAG is in the [audit log](../admin-ui/#audit-logs). Issued ones, and refused ones for a delegation of the calling service, have the actor type `agent` and name the person, the agent service, the delegation and the run. If Weldall does not find the delegation at this service, the actor type is `machine`. If the request itself is invalid, for example because of its signature, its audience or an extra parameter, it is `machine` or `anonymous`, and the record names no delegation. Confirming, declining and ending are recorded too, so a filter by delegation shows its whole history. Weldall removes delegations 90 days after they ended; the audit records stay.
 
 ## Limits
 

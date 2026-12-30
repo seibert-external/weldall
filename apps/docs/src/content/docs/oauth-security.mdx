@@ -86,8 +86,8 @@ What this does not prevent:
 - **The run ID and the definition hash are statements of the agent service.** Weldall records them but cannot verify them. The same applies to the title the person reads.
 - **A click proves no person.** Allowing an agent takes a signed-in browser. A program that controls this browser, for example another agent, could allow it too.
 - **Tokens outlive the end briefly.** Ending a delegation or halting applies to new tokens at once. Those already issued work for at most about 11 minutes.
-- **A disabled directory account is not always noticed at once.** Weldall keeps the answer of a group provider for 30 seconds and asks only providers that have group assignments. If no provider reports the account as inactive, the delegation runs until its end date or until someone ends it.
-- **An address that changes hands** ends all delegations when the new account signs in for the first time. Weldall does not close browser sessions that are already open for the address. Do not reassign an address while its previous owner may still be signed in.
+- **A disabled directory account is not always noticed at once.** Weldall keeps the answer of a group provider for 30 seconds. It asks every enabled provider whether the account is disabled, and those that knew the account at the confirmation whether they still do. An account that no provider has known is not covered: the delegation then runs until its end date or until someone ends it. While an enabled provider does not answer, agents get no new tokens.
+- **An address that changes hands** ends all delegations when the new account signs in for the first time. Weldall does not close browser sessions that are already open for the address, but nobody can allow an agent with a session from before that sign-in. Until the new owner signs in, the previous owner can. Do not reassign an address while its previous owner may still be signed in.
 - **Agent and person share limits** that a service applies per person.
 
 ## OAuth specifications in use

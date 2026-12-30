@@ -43,15 +43,17 @@ machines:
     scopes: [weldall:delegations]
 ```
 
-| Feld            | Bedeutung                                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `maxDays`       | Längste Delegation in Tagen, von 1 bis 90. Ein kleinerer Wert verkürzt auch Delegationen, die es schon gibt.             |
-| `agentServices` | Client-IDs der Agent-Dienste, die diese Rechte nutzen dürfen. Die Liste ist Pflicht, damit ein neuer Dienst nichts erbt. |
-| `scopes`        | Die geöffneten Scopes. Jeder muss auch in den `scopes` der Ressource stehen.                                             |
-| `mode`          | Erlaubt ist nur `read`.                                                                                                  |
-| `says`          | Der Satz, den Personen lesen, bevor sie einen Agenten erlauben, 10 bis 160 Zeichen.                                      |
+| Feld            | Bedeutung                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `maxDays`       | Längste Delegation in Tagen, von 1 bis 90. Ein kleinerer Wert verkürzt auch Delegationen, die es schon gibt, siehe unten. |
+| `agentServices` | Client-IDs der Agent-Dienste, die diese Rechte nutzen dürfen. Die Liste ist Pflicht, damit ein neuer Dienst nichts erbt.  |
+| `scopes`        | Die geöffneten Scopes. Jeder muss auch in den `scopes` der Ressource stehen.                                              |
+| `mode`          | Erlaubt ist nur `read`.                                                                                                   |
+| `says`          | Der Satz, den Personen lesen, bevor sie einen Agenten erlauben, 10 bis 160 Zeichen.                                       |
 
 `weldall plan` zeigt, was eine Änderung öffnet. `weldall up` wendet sie nur mit `--acknowledge-authority <digest>` an; `--yes` allein öffnet nie ein Recht. Ohne den Block ist die Ressource geschlossen, und wer ihn entfernt, schließt sie wieder. Rechte lassen sich nur im Manifest öffnen; beim Speichern der Ressource in der Administrationsoberfläche bleibt offen, was offen ist.
+
+Das kleinste `maxDays` ihrer Ressourcen begrenzt eine Delegation als Ganzes, gerechnet ab dem Tag, an dem die Person die Anfrage geöffnet hat. Nach dem Verkleinern sehen die Person, die Administration und der Agent-Dienst das frühere Enddatum, und danach gilt die Delegation als abgelaufen. Erhöhst du den Wert wieder, gilt wieder das ursprüngliche Enddatum.
 
 Weldall öffnet nie eigene Scopes (`weldall:*`) und keine Scopes, deren Name ein Wort wie `write`, `delete`, `approve`, `sign`, `publish`, `admin` oder `token` enthält. Das fängt Versehen ab. Deine Entscheidung ersetzt es nicht, denn Weldall weiß nicht, was ein Dienst mit einem Scope macht.
 
@@ -125,9 +127,11 @@ Der Dienst fragt Weldall, was aus seiner Anfrage geworden ist. Er nutzt ein [Mac
 
 | Anfrage                                           | Antwort                                                                                                 |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `GET /api/machine/v1/agent-delegations`           | `{ "delegations": [...] }`, die neuesten 200. `?agentId=<id>` liefert die eines Agenten.                |
+| `GET /api/machine/v1/agent-delegations`           | `{ "delegations": [...], "truncated": false }`, höchstens 200 Delegationen.                             |
 | `GET /api/machine/v1/agent-delegations/{id}`      | Eine Delegation. Unbekannte IDs und die anderer Dienste ergeben `404`.                                  |
 | `POST /api/machine/v1/agent-delegations/{id}/end` | Gibt die Delegation zurück, etwa wenn die Person den Agenten löscht. Der Aufruf lässt sich wiederholen. |
+
+Um die Delegation eines Agenten zu finden, hänge `?agentId=<id>&personId=<Weldall-Benutzer-ID>` mit der Person an, die den Agenten übergeben hat. Mehrere Personen können dieselbe Agent-ID verwenden. Die Liste beginnt mit aktiven Delegationen, dann folgen offene Anfragen und zuletzt beendete, jeweils die neuesten zuerst. `truncated` ist `true`, wenn es zu dem Filter mehr als 200 gibt.
 
 ```json
 {
@@ -144,7 +148,7 @@ Der Dienst fragt Weldall, was aus seiner Anfrage geworden ist. Er nutzt ein [Mac
 }
 ```
 
-`status` ist `OPEN`, `ACTIVE` oder `ENDED`. `endedBy` sagt, wodurch sie endete: `DECLINED`, `OWNER`, `ADMIN`, `SERVICE`, `REPLACED`, `EXPIRED`, `ACCOUNT_DISABLED` oder `IDENTITY_CHANGED`.
+`email` fehlt, bis die Person bestätigt hat. `status` ist `OPEN`, `ACTIVE` oder `ENDED`. `endedBy` sagt, wodurch sie endete: `DECLINED`, `OWNER`, `ADMIN`, `SERVICE`, `REPLACED`, `EXPIRED`, `ACCOUNT_DISABLED` oder `IDENTITY_CHANGED`.
 
 <Aside type="caution" title="Person vergleichen">
   Prüfe vor jedem Lauf, ob `person.id` die Person ist, die den Agenten übergeben hat. Zwei Personen
@@ -174,7 +178,7 @@ const { idJag } = await requestDelegatedIdJag({
 });
 ```
 
-Danach löst er den ID-JAG mit dem JWT DPoP Grant beim Authorization Server des angebundenen Dienstes ein und ruft den Dienst auf, beides mit dem Laufschlüssel. Das ist derselbe Austausch wie bei der CLI. Der ID-JAG gilt höchstens 60 Sekunden und lässt sich einmal einlösen.
+Der ID-JAG gilt höchstens 60 Sekunden und lässt sich einmal [beim angebundenen Dienst einlösen](#den-id-jag-einlösen).
 
 Ohne SDK sendest du ein Formular an den Token-Endpunkt, zusammen mit einem DPoP-Proof des Laufschlüssels:
 
@@ -211,6 +215,24 @@ Weitere Parameter lehnt Weldall ab. Delegation, Lauf und Rechte gehören in die 
 
 Die Assertion gilt höchstens 60 Sekunden und einmal. `aud` ist der Issuer von Weldall, nicht der Token-Endpunkt wie bei einem Machine Token, und der Laufschlüssel muss sich vom Maschinenschlüssel unterscheiden.
 
+Die Antwort enthält den ID-JAG in `access_token`.
+
+### Den ID-JAG einlösen
+
+Tausche den ID-JAG beim Authorization Server des angebundenen Dienstes gegen ein Access Token. Diesen Server nennt der Claim `aud` des ID-JAG. Es ist derselbe Austausch wie bei der CLI. Der Token-Endpunkt steht als `token_endpoint` in den Metadaten dieses Servers, `/.well-known/oauth-authorization-server`:
+
+```http
+POST /oauth/token HTTP/1.1
+Host: goals.example.com
+Content-Type: application/x-www-form-urlencoded
+DPoP: <Proof mit dem Laufschlüssel>
+
+grant_type=urn:ietf:params:oauth:grant-type:jwt-dpop
+&assertion=<ID-JAG>
+```
+
+Sende keinen weiteren Parameter: Dienste mit dem Weldall SDK lehnen zum Beispiel eine `client_id` ab. Die Antwort enthält ein `access_token`, das ebenfalls an den Laufschlüssel gebunden ist. Rufe den Dienst mit `Authorization: DPoP <Access Token>` auf und mit einem neuen DPoP Proof für jeden Request, der in `ath` auch den Hash des Access Tokens enthält.
+
 ### Wenn Weldall ablehnt
 
 Bei jeder Anfrage prüft Weldall den Agent-Dienst, die Delegation, das geöffnete Recht und ob die Person es jetzt hat. Den Audit-Eintrag schreibt es in derselben Transaktion; ohne Eintrag gibt es kein Token. Eine Ablehnung nennt einen von sechs Gründen im Header `x-weldall-error`, den das SDK in `DelegatedGrantError.delegationReason` übernimmt:
@@ -218,7 +240,7 @@ Bei jeder Anfrage prüft Weldall den Agent-Dienst, die Delegation, das geöffnet
 | Grund, Status und OAuth-Code                               | Bedeutung                                                                                                                                 | Was der Dienst tut                                          |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `service_stopped`<br />`400 unauthorized_client`           | Der Maschine fehlt `weldall:delegations`, oder ein Administrator hat den Agent-Dienst, den angebundenen Dienst oder das Recht angehalten. | Den Lauf auslassen und den nächsten versuchen.              |
-| `delegation_ended`<br />`400 invalid_grant`                | Dieser Dienst hat keine aktive Delegation mit dieser ID.                                                                                  | Den Agenten stoppen. Eine neuere suchen oder erneut fragen. |
+| `delegation_ended`<br />`400 invalid_grant`                | Dieser Dienst hat keine aktive Delegation mit dieser ID. Sie wurde beendet oder ist abgelaufen, auch durch ein kleineres `maxDays`.       | Den Agenten stoppen. Eine neuere suchen oder erneut fragen. |
 | `confirmation_required`<br />`400 invalid_grant`           | Die Person hat noch nicht entschieden.                                                                                                    | Auf die Entscheidung warten.                                |
 | `not_delegable`<br />`400 invalid_scope`                   | Die Person hat den Scope nicht bestätigt, oder er ist für diesen Dienst nicht mehr offen.                                                 | Den Lauf auslassen und dem Betreiber Bescheid geben.        |
 | `right_withdrawn`<br />`400 invalid_grant`                 | Die Person hat einen der Scopes gerade nicht.                                                                                             | Den Lauf auslassen. Kommt der Scope zurück, geht es weiter. |
@@ -230,13 +252,17 @@ Die Gründe sind eine stabile Schnittstelle. Der Text in `error_description` kan
 
 **Die Person** sieht im Kontomenü unter **Running in your name** alle Agenten neben ihren Verbindungsfreigaben und beendet sie einzeln mit **End**.
 
-**Administratoren** öffnen in der Administration **Agent delegations**. Sie filtern nach Person, Agent-Dienst, angebundenem Dienst, Recht und Status und können Delegationen beenden. Ein **Halt** stoppt neue Tokens und Bestätigungen für einen Agent-Dienst, einen angebundenen Dienst oder ein einzelnes Recht, ohne eine Delegation zu beenden. Er steht außerhalb des Manifests, deshalb hebt `weldall up` ihn nicht auf.
+**Administratoren** öffnen in der Administration **Agent delegations**. Sie filtern nach Person, Agent-Dienst, angebundenem Dienst, Recht und Status und können Delegationen beenden. Ein **Halt** stoppt neue Tokens und Bestätigungen für einen Agent-Dienst, einen angebundenen Dienst oder ein einzelnes Recht, ohne eine Delegation zu beenden. Er steht außerhalb des Manifests: `weldall up` hebt ihn nicht auf, und er zieht mit um, wenn ein Manifest den angehaltenen Dienst, die Ressource oder den Scope ersetzt, etwa durch einen neuen Schlüssel. Nur wer das Angehaltene löscht, hebt den Halt damit auf; das steht im Audit-Log.
 
-**Weldall** beendet alle Delegationen einer Person, wenn sich ein anderes Konto mit ihrer Adresse anmeldet, etwa weil jemand die Adresse übernommen hat. Das passiert auch einmal, wenn dieselbe Person einen weiteren Login-Provider nutzt. Meldet ein Group Provider das Konto der Person als inaktiv, beendet Weldall ihre Delegationen bei der nächsten Token-Anfrage oder Bestätigung.
+Solange etwas angehalten ist, sehen Personen und Administratoren an jeder Delegation, dass sie ganz oder zum Teil gestoppt ist.
+
+Das Löschen eines Machine Clients, einer Ressource oder eines Scopes beendet die Delegationen, denen danach kein Recht mehr bleibt.
+
+**Weldall** beendet alle Delegationen einer Person, wenn sich ein anderes Konto mit ihrer Adresse anmeldet, etwa weil jemand die Adresse übernommen hat. Das passiert auch einmal, wenn dieselbe Person einen weiteren Login-Provider nutzt. Meldet ein Group Provider das Konto der Person als deaktiviert, beendet Weldall ihre Delegationen bei der nächsten Token-Anfrage oder Bestätigung. Es fragt jeden aktivierten Group Provider, auch solche ohne Gruppenzuweisungen. Dasselbe geschieht, wenn ein Provider das Konto nicht mehr kennt, der es bei der Bestätigung kannte. Wer in einem von mehreren Entra-ID-Tenants nur Gast ist, verliert dadurch nichts.
 
 Beenden und Anhalten wirken auf jede Token-Anfrage ab diesem Moment. Ein vorher ausgestellter ID-JAG oder Access Token gilt noch höchstens rund 11 Minuten: 60 Sekunden für den ID-JAG und 10 Minuten für das Access Token eines Dienstes mit dem Weldall SDK.
 
-Jeder ausgestellte und jeder abgelehnte ID-JAG steht im [Audit-Log](../admin-ui/#audit-logs), mit dem Akteurstyp `agent`, der Person, dem Agent-Dienst, der Delegation und dem Lauf. Auch Bestätigen, Ablehnen und Beenden werden erfasst. Ein Filter nach der Delegation zeigt deshalb ihre ganze Geschichte. Weldall löscht Delegationen 90 Tage nach ihrem Ende; die Audit-Einträge bleiben.
+Jeder ausgestellte und jeder abgelehnte ID-JAG steht im [Audit-Log](../admin-ui/#audit-logs). Ausgestellte und solche, die für eine Delegation des anfragenden Dienstes abgelehnt wurden, haben den Akteurstyp `agent` und nennen die Person, den Agent-Dienst, die Delegation und den Lauf. Findet Weldall die Delegation bei diesem Dienst nicht, ist der Akteurstyp `machine`. Ist schon die Anfrage ungültig, etwa wegen der Signatur, des Empfängers oder eines weiteren Parameters, ist er `machine` oder `anonymous`, und der Eintrag nennt keine Delegation. Auch Bestätigen, Ablehnen und Beenden werden erfasst. Ein Filter nach der Delegation zeigt deshalb ihre ganze Geschichte. Weldall löscht Delegationen 90 Tage nach ihrem Ende; die Audit-Einträge bleiben.
 
 ## Grenzen
 
