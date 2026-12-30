@@ -17,12 +17,12 @@ import { SignOutButton } from "../../access-denied/sign-out-button";
 import { send, type Refusal } from "../browser-api";
 import { asPart, endingOf, isFullAccess, useFormatDate } from "../delegation-text";
 import { forgetRequest } from "../pending-request";
-import { ConnectionChoices, COVERS_SHOWN, presetConnections } from "./connection-choices";
+import { chosenConnections, ConnectionChoices, COVERS_SHOWN } from "./connection-choices";
 
 /** Lets the person an agent service asked allow or decline exactly what Weldall stored. */
 export function StartForm({ request, email }: { request: string; email: string }) {
   const formatDate = useFormatDate();
-  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const [ticked, setTicked] = useState<ReadonlySet<string> | null>(null);
   useEffect(() => void forgetRequest(), []);
   // A POST, because it stores the request; opening the same link again finds the same one.
   const opened = useQuery<OpenedDelegation, Refusal>({
@@ -31,13 +31,10 @@ export function StartForm({ request, email }: { request: string; email: string }
     queryFn: () => send("/api/delegations/requests", { request }),
   });
   const choices = opened.data?.choices;
-  const offered = Object.values(choices ?? {});
-  // Without those that are gone since the person ticked them.
   const chosen = new Set(
-    (picked
-      ? offered.flat().filter(({ id }) => picked.has(id))
-      : offered.flatMap(presetConnections)
-    ).map(({ id }) => id),
+    Object.values(choices ?? {}).flatMap((offered) =>
+      chosenConnections(offered, ticked).map(({ id }) => id),
+    ),
   );
   const decide = useMutation<DelegationView, Refusal, "allow" | "decline">({
     mutationFn: (decision) =>
@@ -96,7 +93,7 @@ export function StartForm({ request, email }: { request: string; email: string }
               choices={choices[connector.key] ?? []}
               chosen={chosen}
               onChange={(id, isChosen) =>
-                setPicked(new Set(isChosen ? [...chosen, id] : [...chosen].filter((o) => o !== id)))
+                setTicked(new Set(isChosen ? [...chosen, id] : [...chosen].filter((o) => o !== id)))
               }
               request={request}
             />

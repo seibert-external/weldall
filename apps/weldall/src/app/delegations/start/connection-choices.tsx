@@ -14,11 +14,17 @@ type Connector = OpenedDelegation["connectors"][number]["connector"];
 /** More of what a connection covers is for the technical details. */
 export const COVERS_SHOWN = 8;
 
-/** What the page ticks first: what the agent may use already, or the only connection there is. */
-export const presetConnections = (choices: ConnectionChoice[]): ConnectionChoice[] => {
-  const before = choices.filter(({ chosenBefore }) => chosenBefore);
-  return before.length ? before : choices.length === 1 ? choices : [];
-};
+/**
+ * The connections that are chosen at one connector: the only one there is, what the person ticked,
+ * or, before they ticked any, what the agent may use already.
+ */
+export const chosenConnections = (
+  choices: ConnectionChoice[],
+  ticked: ReadonlySet<string> | null,
+): ConnectionChoice[] =>
+  choices.length === 1
+    ? choices
+    : choices.filter(({ id, chosenBefore }) => (ticked ? ticked.has(id) : chosenBefore));
 
 const labelOf = ({ name, accountName }: ConnectionChoice) => `${name} (${accountName})`;
 

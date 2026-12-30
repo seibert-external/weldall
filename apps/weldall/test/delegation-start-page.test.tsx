@@ -479,6 +479,10 @@ describe("choosing connections", () => {
     expect(buttonNamed("Allow full access")!.isDisabled).toBe(true);
     choose(["connection-home", "connection-work"]);
     expect(await sentWhenAllowed()).toMatchObject({ connections: ["connection-work"] });
+    // A single one has no box to tick, so the page takes whichever it is now.
+    showConnector([connection({ id: "connection-new", name: "new" })]);
+    choose(["connection-home"]);
+    expect(await sentWhenAllowed()).toMatchObject({ connections: ["connection-new"] });
   });
 
   it("wants one for each connector", async () => {
