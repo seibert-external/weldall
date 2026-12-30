@@ -132,9 +132,10 @@ describe("ending while tokens are being issued", () => {
   it("issues nothing after the end committed", async () => {
     const answers: Promise<{ status: number; reason: string | null }>[] = [];
     await end(async () => {
-      // All of them pass the unlocked checks, for which the delegation is still active.
-      answers.push(...Array.from({ length: CALLERS }, () => issue()));
-      // Not all of them get a database connection at the same time.
+      // All of them pass the unlocked checks, for which the delegation is still active. Only a few:
+      // each keeps a connection while it waits, and looking for them takes one more. The pool of a
+      // small machine has no room for as many as CALLERS.
+      answers.push(issue(), issue(), issue());
       await untilBlocked(3);
     });
     for (const answer of await Promise.all(answers))
