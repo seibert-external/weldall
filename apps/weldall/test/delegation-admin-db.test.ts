@@ -47,7 +47,7 @@ beforeAll(async () => {
   closed = await world.resource("closed", { scopes: ["write"], agentServices: [], maxDays: null });
   await db.resourceScope.updateMany({
     where: { resourceId: closed.id },
-    data: { delegationSays: null },
+    data: { delegationMode: null },
   });
   alice = await world.person("alice", [read, search]);
   bob = await world.person("bob", [read]);

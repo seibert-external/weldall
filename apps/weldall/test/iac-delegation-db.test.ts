@@ -19,6 +19,7 @@ const open = {
   agentServices: [service],
   scopes: { [read]: { mode: "read", says } },
 };
+const full = { access: "full", maxDays: 90, agentServices: [service] };
 let runner: IacActor;
 let test = 0;
 
@@ -50,6 +51,7 @@ afterAll(async () => {
   await db.iacWorkspace.deleteMany({ where: workspace });
   await db.machineClient.deleteMany({ where: { clientId: { startsWith: prefix } } });
   await db.downstreamResource.deleteMany({ where: { key: { startsWith: prefix } } });
+  await db.connector.deleteMany({ where: { key: { startsWith: prefix } } });
   await db.scope.deleteMany({ where: { key: { startsWith: prefix } } });
   await db.user.deleteMany({ where: { id: { startsWith: prefix } } });
   await db.auditEvent.deleteMany({
@@ -374,6 +376,151 @@ describe("rights for agents from the manifest to the database", () => {
     );
     expect(opened!.before).not.toHaveProperty("delegation");
     expect(closed!.after).not.toHaveProperty("delegation");
+  });
+
+  const modes = async (stored: ReturnType<typeof workspaceFor>["stored"]) =>
+    Object.fromEntries(
+      (await stored()).scopes.map(({ scope, delegationMode }) => [scope.key, delegationMode]),
+    );
+
+  it("opens every scope in one line", async () => {
+    const { key, manifest, stored } = workspaceFor("full");
+    const narrowed = { ...full, narrowedBy: [list] };
+    await apply(manifest(open), true);
+    await expect(apply(manifest(narrowed))).rejects.toMatchObject({
+      code: "AUTHORITY_CONFIRMATION_REQUIRED",
+    });
+    const plan = await apply(manifest(narrowed), true);
+    expect(plan.actions).toContainEqual(
+      expect.objectContaining({ opensForAgents: [`${list} (full)`, `${read} (full)`] }),
+    );
+    await expect(stored()).resolves.toMatchObject({
+      delegationMaxDays: 90,
+      delegationServices: [service],
+      delegationFull: true,
+      delegationNarrowedBy: [list],
+    });
+    await expect(modes(stored)).resolves.toEqual({ [read]: null, [list]: null });
+    await expect(changes(manifest(narrowed))).resolves.toEqual([]);
+
+    // The UI knows nothing about agents; a limiting scope goes with its scope.
+    await saveInUi(key, { name: "Renamed in the UI" });
+    await expect(stored()).resolves.toMatchObject({
+      delegationFull: true,
+      delegationNarrowedBy: [list],
+    });
+    await saveInUi(key, { scopes: [read] });
+    await expect(stored()).resolves.toMatchObject({
+      delegationFull: true,
+      delegationNarrowedBy: [],
+    });
+
+    await apply(manifest(), false);
+    await expect(stored()).resolves.toMatchObject({
+      delegationMaxDays: null,
+      delegationServices: [],
+      delegationFull: false,
+      delegationNarrowedBy: [],
+    });
+  });
+
+  it("opens single scopes in full, with the description where a sentence is missing", async () => {
+    const { manifest, stored } = workspaceFor("modes");
+    const both = { ...open, scopes: { ...open.scopes, [list]: { mode: "full" } } };
+    await expect(apply(manifest(both))).rejects.toMatchObject({
+      code: "AUTHORITY_CONFIRMATION_REQUIRED",
+    });
+    await apply(manifest(both), true);
+    await expect(modes(stored)).resolves.toEqual({ [read]: "READ", [list]: "FULL" });
+    await expect(changes(manifest(both))).resolves.toEqual([]);
+  });
+
+  it("asks again when a limiting scope is dropped", async () => {
+    const { manifest } = workspaceFor("narrowed");
+    const narrowed = manifest({ ...open, narrowedBy: [list] });
+    await apply(narrowed, true);
+    await expect(apply(manifest(open))).rejects.toMatchObject({
+      code: "AUTHORITY_CONFIRMATION_REQUIRED",
+    });
+    await apply(manifest(open), true);
+    // More limits need no approval.
+    await apply(narrowed);
+  });
+
+  it("takes a limiting scope along when the manifest replaces it", async () => {
+    const { manifest, stored } = workspaceFor("replace-limit");
+    const withLimit = (key: string) => {
+      const base = manifest({ ...full, narrowedBy: [key] }, {}, [key, read]);
+      return parseDesiredState({ ...base, scopes: { limit: { key, description: "Own team" } } });
+    };
+    await apply(withLimit(`${prefix}:old-limit`), true);
+    await apply(withLimit(`${prefix}:new-limit`), true);
+    await expect(stored()).resolves.toMatchObject({
+      delegationFull: true,
+      delegationNarrowedBy: [`${prefix}:new-limit`],
+    });
+  });
+
+  it("never opens a connector or a full right with --yes alone", async () => {
+    const { workspace, key } = workspaceFor("connector");
+    const manifest = (delegation?: unknown) =>
+      parseDesiredState({
+        apiVersion: "weldall.dev/v1",
+        workspace,
+        connectors: {
+          jira: {
+            key,
+            name: "Jira",
+            type: "mcp",
+            enabled: true,
+            envelopeProvider: "LOCAL_ENV",
+            requiredScopes: [],
+            provider: { url: "https://mcp.example.com/mcp", scopes: [] },
+            ...(delegation ? { delegation } : {}),
+          },
+        },
+      });
+    const stored = () => db.connector.findUniqueOrThrow({ where: { key } });
+    await apply(manifest());
+    await expect(stored()).resolves.toMatchObject({
+      delegationMaxDays: null,
+      delegationServices: [],
+    });
+    await expect(apply(manifest(full))).rejects.toMatchObject({
+      code: "AUTHORITY_CONFIRMATION_REQUIRED",
+    });
+
+    const plan = await apply(manifest(full), true);
+    expect(plan.actions).toContainEqual(
+      expect.objectContaining({ kind: "connector", opensForAgents: ["full access"] }),
+    );
+    await expect(stored()).resolves.toMatchObject({
+      delegationMaxDays: 90,
+      delegationServices: [service],
+    });
+    await expect(changes(manifest(full))).resolves.toEqual([]);
+    await expect(apply(manifest({ ...full, maxDays: 91 }))).rejects.toMatchObject({
+      code: "AUTHORITY_CONFIRMATION_REQUIRED",
+    });
+
+    // Without the block it is closed, and nothing has to be approved for that.
+    await apply(manifest());
+    await expect(stored()).resolves.toMatchObject({
+      delegationMaxDays: null,
+      delegationServices: [],
+    });
+    const events = await db.auditEvent.findMany({
+      where: { subjectId: (await stored()).id, eventType: "connector.configuration" },
+      orderBy: { occurredAt: "asc" },
+    });
+    expect(events.map(({ metadata }) => metadata)).toEqual([
+      { operation: "connector.saved" },
+      {
+        operation: "connector.saved",
+        openedForAgents: { maxDays: 90, agentServices: [service] },
+      },
+      { operation: "connector.saved", openedForAgents: null },
+    ]);
   });
 
   it("gives a machine the scope to run agents, and nobody else", async () => {

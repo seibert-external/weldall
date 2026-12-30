@@ -41,7 +41,7 @@ import {
 import { ConnectorError } from "../connectors/contracts";
 import { connectorScopeInclude } from "../connectors/access";
 import { replaceRememberedDirectory } from "../delegations/checks";
-import { delegationState, type ResourceDelegation } from "../delegations/contracts";
+import { delegationState, withScopesLeft, type ResourceDelegation } from "../delegations/contracts";
 import { takeHaltsOff } from "../delegations/halts";
 import type { DefaultClientPolicy } from "../policy/client-policy";
 import { modelAccessProblem } from "../policy/model-access";
@@ -418,15 +418,8 @@ async function executeDesiredState({
           state: {
             ...(item.state as object),
             scopes: withoutReplacedScopes(state.scopes),
-            delegation: delegation && {
-              ...delegation,
-              scopes: Object.fromEntries(
-                withoutReplacedScopes(Object.keys(delegation.scopes)).map((key) => [
-                  key,
-                  delegation.scopes[key],
-                ]),
-              ),
-            },
+            delegation:
+              delegation && withScopesLeft(delegation, (key) => !replacedScopeIdentities.has(key)),
           },
         });
       } else if (kind === "machine" && (replacementResources.size || replacementScopes.size)) {

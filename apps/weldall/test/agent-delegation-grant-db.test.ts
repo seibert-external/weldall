@@ -1004,7 +1004,7 @@ describe("a fresh installation", () => {
     });
     await db.resourceScope.updateMany({
       where: { resourceId: closed.id },
-      data: { delegationSays: null },
+      data: { delegationMode: null },
     });
     const id = await world.delegation({
       owner: alice,

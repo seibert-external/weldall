@@ -4,6 +4,7 @@ import { googleConfigSchema } from "./providers/google/config";
 import { atlassianConfigSchema } from "./providers/atlassian/config";
 import { atlassianMcpConfigSchema } from "./providers/atlassian-mcp/config";
 import { microsoftConfigSchema } from "./providers/microsoft/config";
+import { connectorDelegationSchema } from "../delegations/contracts";
 import { scopeKeySchema, type ScopeKey } from "../policy/scope-key";
 import type { StoredLeaseCall } from "./core/lease-calls";
 export { ConnectorError } from "./errors";
@@ -22,6 +23,8 @@ const connectorBase = z
     envelopeProvider: z.enum(["LOCAL_ENV", "OPENBAO"]),
     requiredScopes: requiredScopeKeys,
     leases: leasesSchema.optional(),
+    /** How agents may use it; without it the connector is closed for them. */
+    delegation: connectorDelegationSchema.optional(),
   })
   .strict();
 export const connectorConfig = z.discriminatedUnion("type", [

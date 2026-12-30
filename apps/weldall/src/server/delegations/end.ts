@@ -3,7 +3,7 @@ import type { AgentDelegationEnd } from "@prisma/client";
 import type { Prisma } from "@weldall/db";
 import { storeAuditEvent } from "../audit/store";
 import { delegationAuditMetadata } from "./audit-metadata";
-import { isOver, validUntil } from "./state";
+import { isOver, withinDays } from "./state";
 
 // Signing in ends delegations, and the development seed runs the same code before the SDK is
 // built: import neither @weldall/sdk nor audit/service.ts here.
@@ -196,35 +196,34 @@ export async function endDelegationsWithout(
     select: { id: true, delegationMaxDays: true },
     orderBy: { id: "asc" },
   });
-  for (const resource of resources) await keepLimit(tx, resource, part);
+  for (const { id: resourceId, delegationMaxDays } of resources)
+    await keepLimit(tx, delegationMaxDays, {
+      scopes: {
+        some: { resourceId },
+        ...("scopeId" in part ? { none: { resourceId, NOT: part } } : {}),
+      },
+    });
   return ended;
 }
 
 /**
- * Stores the end date that this resource sets, for the delegations that lose the resource because it
- * is closed or deleted, or with the scope that is deleted. The limit goes with it, and what is
- * stricter for a resource must not let an agent run longer elsewhere, or again.
+ * Stores the end date that a resource or a connector sets, for the delegations that lose it because
+ * it is closed or deleted, or with the scope that is deleted. The limit goes with it, and what is
+ * stricter in one place must not let an agent run longer elsewhere, or again.
  */
 export async function keepLimit(
   tx: Prisma.TransactionClient,
-  resource: { id: string; delegationMaxDays: number | null },
-  lost: { resourceId: string } | { scopeId: string },
+  maxDays: number | null,
+  delegations: Prisma.AgentDelegationWhereInput,
 ): Promise<void> {
-  if (resource.delegationMaxDays === null) return;
-  const { id: resourceId } = resource;
+  if (maxDays === null) return;
   const rows = await tx.agentDelegation.findMany({
-    where: {
-      status: { not: "ENDED" },
-      scopes: {
-        some: { resourceId },
-        ...("scopeId" in lost ? { none: { resourceId, NOT: lost } } : {}),
-      },
-    },
+    where: { ...delegations, status: { not: "ENDED" } },
     select: { id: true, createdAt: true, expiresAt: true },
     orderBy: { id: "asc" },
   });
   for (const { id, ...dates } of rows) {
-    const expiresAt = validUntil({ ...dates, scopes: [{ resource }] });
+    const expiresAt = withinDays(dates, [maxDays]);
     if (expiresAt < dates.expiresAt)
       await tx.agentDelegation.updateMany({
         where: { id, status: { not: "ENDED" } },

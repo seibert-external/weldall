@@ -158,11 +158,14 @@ export const desiredStateSchema = z
           })
           .strict()
           .superRefine(({ scopes, delegation }, context) => {
-            for (const scope of Object.keys(delegation?.scopes ?? {}))
-              if (!scopes.includes(scope))
+            for (const [field, keys] of [
+              ["scopes", Object.keys(delegation?.scopes ?? {})],
+              ["narrowedBy", delegation?.narrowedBy ?? []],
+            ] as const)
+              for (const scope of keys.filter((key) => !scopes.includes(key)))
                 context.addIssue({
                   code: "custom",
-                  path: ["delegation", "scopes", scope],
+                  path: ["delegation", field, scope],
                   message: `${scope} is not a scope of this resource`,
                 });
           })
@@ -353,7 +356,7 @@ export interface IacAction {
   keyId?: string;
   keyThumbprint?: string;
   requiresAuthorityConfirmation?: boolean;
-  /** The scopes that agents can use from now on, or for longer, or at another service. */
+  /** What agents can use from now on, or for longer, or at another service. */
   opensForAgents?: string[];
 }
 export interface IacBlocker {

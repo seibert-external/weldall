@@ -55,7 +55,7 @@ describe("IaC HTTP boundary", () => {
   });
 
   it("says which right cannot be opened for agents and why, and nothing else about a manifest", async () => {
-    const plan = async (resource: Record<string, unknown>) => {
+    const plan = async (resource: Record<string, unknown>, connector?: Record<string, unknown>) => {
       const response = await iacRoute(
         new Request("https://weldall.example.com/api/iac/v1/plan", {
           method: "POST",
@@ -81,6 +81,22 @@ describe("IaC HTTP boundary", () => {
                   ...resource,
                 },
               },
+              ...(connector
+                ? {
+                    connectors: {
+                      jira: {
+                        key: "jira",
+                        name: "Jira",
+                        type: "mcp",
+                        enabled: true,
+                        envelopeProvider: "LOCAL_ENV",
+                        requiredScopes: [],
+                        provider: { url: "https://mcp.example.com/mcp", scopes: [] },
+                        ...connector,
+                      },
+                    },
+                  }
+                : {}),
             },
           }),
         }),
@@ -97,11 +113,17 @@ describe("IaC HTTP boundary", () => {
       scopes: { "goals:write": { mode: "read", says: "Read the goals of colleagues" } },
     };
     await expect(plan({ delegation })).resolves.toBe(
-      'The IaC request could not be processed. resources.goals.delegation.scopes.goals:write: goals:write can never be delegated: "write" says that it changes something',
+      'The IaC request could not be processed. resources.goals.delegation.scopes.goals:write: goals:write says that it changes something ("write"). Open it with mode: full',
     );
-    await expect(plan({ delegation: { ...delegation, maxDays: 91 } })).resolves.toContain(
+    await expect(plan({ delegation: { ...delegation, maxDays: 366 } })).resolves.toContain(
       "resources.goals.delegation.maxDays: ",
     );
     await expect(plan({ enabled: "yes" })).resolves.toBe("The IaC request could not be processed");
+    await expect(plan({}, { delegation: { access: "read" } })).resolves.toContain(
+      "connectors.jira.delegation.access: ",
+    );
+    await expect(plan({}, { enabled: "yes" })).resolves.toBe(
+      "The IaC request could not be processed",
+    );
   });
 });

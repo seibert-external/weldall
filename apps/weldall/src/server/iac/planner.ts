@@ -15,7 +15,12 @@ import {
 import type { ConnectorConfig } from "../connectors/contracts";
 import { buildConnectorState, tokenHoldingAttemptStatuses } from "../connectors/configuration";
 import { connectorScopeInclude } from "../connectors/access";
-import { delegationState, type ResourceDelegation } from "../delegations/contracts";
+import {
+  delegationState,
+  isWeldallScope,
+  type ConnectorDelegation,
+  type ResourceDelegation,
+} from "../delegations/contracts";
 import { getConnectorProvider } from "../connectors/registry";
 import {
   canonicalJson,
@@ -256,16 +261,21 @@ export function createPlan(manifest: DesiredState, current: PlanningState): IacP
     if (after?.enabled && (!before?.enabled || !sameLoginAuthority(before, after)))
       action.requiresAuthorityConfirmation = true;
   }
-  const delegationOf = (state: unknown) =>
-    (state as { delegation?: ResourceDelegation } | null | undefined)?.delegation;
-  for (const action of actions.filter(
-    (a) => a.kind === "resource" && a.action !== "noop" && a.action !== "delete",
-  )) {
-    const opened = opensForAgents(
-      // Only an update keeps the resource, and with it what was open before.
-      action.action === "update" ? delegationOf(byAddress.get(action.address)?.state) : undefined,
-      delegationOf(desired.find((o) => o.address === action.address)?.state),
-    );
+  for (const action of actions) {
+    if (action.action === "noop" || action.action === "delete") continue;
+    // Only an update keeps the object, and with it what was open before.
+    const before = action.action === "update" ? byAddress.get(action.address)?.state : undefined;
+    const after = desired.find((o) => o.address === action.address)?.state;
+    const opened =
+      action.kind === "resource"
+        ? rightsOpened((before ?? {}) as OpenableResource, after as OpenableResource)
+        : action.kind === "connector" &&
+            widens(
+              (before as ConnectorConfig | undefined)?.delegation,
+              (after as ConnectorConfig).delegation,
+            )
+          ? ["full access"]
+          : [];
     if (!opened.length) continue;
     action.requiresAuthorityConfirmation = true;
     action.opensForAgents = opened;
@@ -285,18 +295,46 @@ export function createPlan(manifest: DesiredState, current: PlanningState): IacP
   return { ...planWithoutDigest, digest: digest(planWithoutDigest) };
 }
 
-/** The scopes that agents can use after the change but could not before, or not this long or there. */
-function opensForAgents(
-  before: ResourceDelegation | undefined,
-  after: ResourceDelegation | undefined,
-): string[] {
-  if (!after) return [];
-  const widened =
+/** Whether something is open for agents that was closed, for longer, or for another service. */
+function widens(
+  before: ResourceDelegation | ConnectorDelegation | undefined,
+  after: ResourceDelegation | ConnectorDelegation | undefined,
+): boolean {
+  if (!after) return false;
+  return (
     !before ||
     after.maxDays > before.maxDays ||
-    after.agentServices.some((service) => !before.agentServices.includes(service));
-  return Object.keys(after.scopes)
-    .filter((scope) => widened || !Object.hasOwn(before.scopes, scope))
+    after.agentServices.some((service) => !before.agentServices.includes(service))
+  );
+}
+
+interface OpenableResource {
+  scopes?: string[];
+  delegation?: ResourceDelegation;
+}
+
+/** The scopes that a resource opens for agents, each with its mode. */
+const openModes = ({ scopes = [], delegation }: OpenableResource): Map<string, "read" | "full"> =>
+  new Map(
+    delegation?.access
+      ? scopes.filter((scope) => !isWeldallScope(scope)).map((scope) => [scope, "full"])
+      : Object.entries(delegation?.scopes ?? {}).map(([scope, { mode }]) => [scope, mode]),
+  );
+
+/**
+ * The scopes that agents can use after the change but could not before, or only for reading. All of
+ * them if they are open for longer, for another service, or without a scope that limited agents.
+ */
+function rightsOpened(before: OpenableResource, after: OpenableResource): string[] {
+  const all =
+    widens(before.delegation, after.delegation) ||
+    before.delegation?.narrowedBy?.some((key) => !after.delegation?.narrowedBy?.includes(key));
+  const open = openModes(before);
+  return [...openModes(after)]
+    .filter(
+      ([scope, mode]) => all || !open.has(scope) || (mode === "full" && open.get(scope) === "read"),
+    )
+    .map(([scope, mode]) => (mode === "full" ? `${scope} (full)` : scope))
     .sort((left, right) => left.localeCompare(right));
 }
 

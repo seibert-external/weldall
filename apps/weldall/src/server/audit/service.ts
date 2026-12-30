@@ -149,10 +149,19 @@ const resourceSnapshot = z
       .object({
         maxDays: z.number().int().positive(),
         agentServices: stringArray,
-        scopes: z.record(
-          z.string().min(1).max(160),
-          z.object({ mode: z.literal("read"), says: z.string().min(1).max(160) }).strict(),
-        ),
+        narrowedBy: scopeArray.optional(),
+        access: z.literal("full").optional(),
+        scopes: z
+          .record(
+            z.string().min(1).max(160),
+            z
+              .object({
+                mode: z.enum(["read", "full"]),
+                says: z.string().min(1).max(160).optional(),
+              })
+              .strict(),
+          )
+          .optional(),
       })
       .strict()
       .optional(),
@@ -343,6 +352,11 @@ const connectorMetadata = z
     machineClientId: z.string().max(191).optional(),
     expiresAt: z.string().datetime().optional(),
     replacedBy: z.string().max(191).optional(),
+    openedForAgents: z
+      .object({ maxDays: z.number().int().positive(), agentServices: stringArray })
+      .strict()
+      .nullable()
+      .optional(),
     actorType: z.enum(["user", "machine"]).optional(),
     actorId: z.string().max(191).optional(),
     clientId: z.string().max(191).optional(),

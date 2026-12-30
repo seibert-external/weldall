@@ -1,5 +1,6 @@
 import { db, DELEGATIONS_SCOPE_KEY, type Prisma } from "@weldall/db";
 import type { AdminActor } from "../admin/service";
+import { openScopes } from "./contracts";
 import { endDelegation, haltOf, shownDelegation, type DelegationView } from "./lifecycle";
 import { canReturn, statusFilters, statusOf, validUntil } from "./state";
 
@@ -109,7 +110,6 @@ export async function delegationFilterOptions(): Promise<{
   services: { clientId: string; name: string }[];
   resources: { key: string; name: string; scopes: string[] }[];
 }> {
-  const scope = { select: { key: true } };
   const [services, resources] = await Promise.all([
     db.machineClient.findMany({
       where: {
@@ -126,18 +126,27 @@ export async function delegationFilterOptions(): Promise<{
       select: {
         key: true,
         name: true,
-        scopes: { where: { delegationSays: { not: null } }, select: { scope } },
-        agentDelegations: { distinct: ["scopeId"], select: { scope } },
+        delegationMaxDays: true,
+        delegationServices: true,
+        delegationFull: true,
+        delegationNarrowedBy: true,
+        scopes: { include: { scope: { select: { key: true, description: true } } } },
+        agentDelegations: { distinct: ["scopeId"], select: { scope: { select: { key: true } } } },
       },
       orderBy: [{ name: "asc" }, { key: "asc" }],
     }),
   ]);
   return {
     services,
-    resources: resources.map(({ key, name, scopes, agentDelegations }) => ({
+    resources: resources.map(({ key, name, agentDelegations, ...resource }) => ({
       key,
       name,
-      scopes: [...new Set([...scopes, ...agentDelegations].map(({ scope }) => scope.key))].sort(),
+      scopes: [
+        ...new Set([
+          ...openScopes(resource).map((scope) => scope.key),
+          ...agentDelegations.map(({ scope }) => scope.key),
+        ]),
+      ].sort(),
     })),
   };
 }

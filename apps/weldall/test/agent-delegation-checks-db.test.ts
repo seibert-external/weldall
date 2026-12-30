@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { db, DELEGATIONS_SCOPE_KEY, type Prisma } from "@weldall/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -143,8 +144,8 @@ describe("is the right open for agents", () => {
       downstreamClientId: goals.downstreamClientId,
       maxDays: 90,
       scopes: [
-        { id: goals.scopes[list], key: list, says: "Read with list" },
-        { id: goals.scopes[read], key: read, says: "Read with read" },
+        { id: goals.scopes[list], key: list, says: "Read with list", mode: "READ" },
+        { id: goals.scopes[read], key: read, says: "Read with read", mode: "READ" },
       ],
     });
   });
@@ -161,7 +162,7 @@ describe("is the right open for agents", () => {
         (tx) =>
           tx.resourceScope.updateMany({
             where: { resourceId: goals.id, scopeId: goals.scopes[read]! },
-            data: { delegationSays: null },
+            data: { delegationMode: null },
           }),
         check,
       ),
@@ -178,21 +179,37 @@ describe("is the right open for agents", () => {
       ).resolves.toEqual(refusal("not_delegable", "closed"));
   });
 
-  it("refuses names on the deny list and system scopes even if a row opens them", async () => {
-    for (const change of [{ key: world.scope("write") }, { isSystem: true }])
-      await expect(
-        whileChanged(
-          (tx) => tx.scope.update({ where: { id: goals.scopes[read]! }, data: change }),
-          (tx) =>
-            refused(
-              assertOpenRights(tx, {
-                machine: service,
-                resource: goals.identifier,
-                scopes: [change.key ?? read],
-              }),
-            ),
-        ),
-      ).resolves.toEqual(refusal("not_delegable", "never_delegable"));
+  it("opens every scope in full with one flag, but never one of Weldall's own", async () => {
+    const own = `weldall:own-${randomUUID()}`;
+    const open = (scopes: string[]) =>
+      whileChanged(
+        async (tx) => {
+          await tx.downstreamResource.update({
+            where: { id: goals.id },
+            data: { delegationFull: true },
+          });
+          await tx.resourceScope.updateMany({
+            where: { resourceId: goals.id },
+            data: { delegationMode: null },
+          });
+          // Even if a row opens it.
+          await tx.scope.update({
+            where: { id: goals.scopes[list]! },
+            data: {
+              key: own,
+              resources: { updateMany: { where: {}, data: { delegationMode: "FULL" } } },
+            },
+          });
+        },
+        async (tx) => {
+          const input = { machine: service, resource: goals.identifier, scopes };
+          return assertOpenRights(tx, input).catch((error: unknown) => error);
+        },
+      );
+    await expect(open([read])).resolves.toMatchObject({
+      scopes: [{ key: read, mode: "FULL", says: "read" }],
+    });
+    await expect(open([own])).resolves.toMatchObject(refusal("not_delegable", "closed"));
   });
 });
 

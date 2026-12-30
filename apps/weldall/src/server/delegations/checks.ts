@@ -6,7 +6,7 @@ import {
   type Prisma,
 } from "@weldall/db";
 import { preparePersonRights, type PersonRights } from "../policy/resources";
-import { neverDelegable } from "./deny-list";
+import { openScopes } from "./contracts";
 import { endDelegationsOfOwner } from "./end";
 import { DelegationError, type DelegationReason } from "./errors";
 
@@ -76,7 +76,7 @@ export interface OpenTarget {
   authorizationServer: string;
   downstreamClientId: string;
   maxDays: number;
-  scopes: { id: string; key: string; says: string }[];
+  scopes: ReturnType<typeof openScopes>;
 }
 
 /** Check 3: administrators open each of the scopes today, and to this service. */
@@ -87,12 +87,13 @@ export async function assertOpenRights(
   const refused = (detail: string) => new DelegationError("not_delegable", detail);
   const resource = await client.downstreamResource.findUnique({
     where: { resourceIdentifier: input.resource },
-    include: { scopes: { include: { scope: { select: { key: true, isSystem: true } } } } },
+    include: { scopes: { include: { scope: { select: { key: true, description: true } } } } },
   });
   const maxDays = resource?.delegationMaxDays;
   if (!resource?.enabled || !maxDays) throw refused("closed");
   if (!resource.delegationServices.includes(input.machine.clientId))
     throw refused("service_not_allowed");
+  const open = new Map(openScopes(resource).map((scope) => [scope.key, scope]));
   return {
     id: resource.id,
     resourceIdentifier: resource.resourceIdentifier,
@@ -100,10 +101,9 @@ export async function assertOpenRights(
     downstreamClientId: resource.downstreamClientId,
     maxDays,
     scopes: input.scopes.map((key) => {
-      const open = resource.scopes.find(({ scope }) => scope.key === key);
-      if (!open || open.delegationSays === null) throw refused("closed");
-      if (open.scope.isSystem || neverDelegable(key)) throw refused("never_delegable");
-      return { id: open.scopeId, key, says: open.delegationSays };
+      const scope = open.get(key);
+      if (!scope) throw refused("closed");
+      return scope;
     }),
   };
 }

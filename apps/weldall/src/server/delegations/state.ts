@@ -7,15 +7,24 @@ type Dated = Pick<AgentDelegation, "createdAt" | "expiresAt"> & {
   scopes: { resource: { delegationMaxDays: number | null } }[];
 };
 
+/** The end date, or an earlier one where `maxDays` after the creation allows less. */
+export const withinDays = (
+  { createdAt, expiresAt }: Pick<AgentDelegation, "createdAt" | "expiresAt">,
+  maxDays: readonly number[],
+): Date =>
+  new Date(
+    Math.min(expiresAt.getTime(), ...maxDays.map((days) => createdAt.getTime() + days * DAY)),
+  );
+
 /**
  * When a delegation stops working: on the date the person was shown, or earlier where one of its
  * resources allows less by now. A closed resource has no limit; `keepLimit` stored the one it had.
  */
-export function validUntil({ createdAt, expiresAt, scopes }: Dated): Date {
-  const limits = scopes.flatMap(({ resource: { delegationMaxDays: days } }) =>
-    days === null ? [] : [createdAt.getTime() + days * DAY],
+export function validUntil({ scopes, ...dates }: Dated): Date {
+  return withinDays(
+    dates,
+    scopes.flatMap(({ resource: { delegationMaxDays: days } }) => (days === null ? [] : [days])),
   );
-  return new Date(Math.min(expiresAt.getTime(), ...limits));
 }
 
 /** The state of a delegation now. Everyone uses this and never the stored status alone. */

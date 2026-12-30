@@ -236,12 +236,7 @@ export async function openDelegation(
         expiresAt: new Date(createdAt.getTime() + days * DAY),
         scopes: {
           create: targets.flatMap(({ id: resourceId, scopes }) =>
-            scopes.map(({ id: scopeId, says }) => ({
-              resourceId,
-              scopeId,
-              says,
-              mode: "READ" as const,
-            })),
+            scopes.map(({ id: scopeId, says, mode }) => ({ resourceId, scopeId, says, mode })),
           ),
         },
       },

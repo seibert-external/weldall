@@ -17,6 +17,7 @@ import { prismaAuditWriter, type AuditEventType } from "../audit/service";
 import {
   delegationState,
   storedDelegation,
+  withScopesLeft,
   type ResourceDelegation,
 } from "../delegations/contracts";
 import { endDelegationsWithout, keepLimit, type DelegationPart } from "../delegations/end";
@@ -434,11 +435,17 @@ export async function mutateResource(
   const delegationColumns = {
     delegationMaxDays: delegation?.maxDays ?? null,
     delegationServices: delegation?.agentServices ?? [],
+    delegationFull: delegation?.access === "full",
+    delegationNarrowedBy: delegation?.narrowedBy ?? [],
   };
-  const scopeLink = (scope: { id: string; key: string }) => ({
-    scopeId: scope.id,
-    delegationSays: delegation?.scopes[scope.key]?.says ?? null,
-  });
+  const scopeLink = ({ id: scopeId, key }: { id: string; key: string }) => {
+    const right = delegation?.scopes?.[key];
+    return {
+      scopeId,
+      delegationMode: right ? (right.mode === "full" ? "FULL" : "READ") : null,
+      delegationSays: right?.says ?? null,
+    } as const;
+  };
   await assertPrefixes(
     tx,
     parsed.requestPrefixes,
@@ -525,7 +532,10 @@ export async function mutateResource(
   });
   if (write.count !== 1) conflict("resource");
   // After the write: issuing an ID-JAG for an agent locks the resource before the delegation.
-  if (!delegation) await keepLimit(tx, current, { resourceId: current.id });
+  if (!delegation)
+    await keepLimit(tx, current.delegationMaxDays, {
+      scopes: { some: { resourceId: current.id } },
+    });
   if (
     parsed.skillDiscoveryEnabled ||
     parsed.agentDiscoveryEnabled ||
@@ -553,14 +563,14 @@ function delegationAfter(
 ): ResourceDelegation | undefined {
   const delegation = requested === undefined ? before : requested;
   if (!delegation) return undefined;
-  const rights = Object.entries(delegation.scopes);
-  const kept = rights.filter(([key]) => scopeKeys.includes(key));
-  if (requested && kept.length !== rights.length)
+  const isLeft = (key: string) => scopeKeys.includes(key);
+  const named = [...Object.keys(delegation.scopes ?? {}), ...(delegation.narrowedBy ?? [])];
+  if (requested && !named.every(isLeft))
     throw new PrimitiveMutationError(
       "INVALID_SCOPE",
       "Only scopes of the resource can be opened for agents.",
     );
-  return kept.length ? { ...delegation, scopes: Object.fromEntries(kept) } : undefined;
+  return withScopesLeft(delegation, isLeft);
 }
 
 async function assertNoNativeMcpDependents(tx: Prisma.TransactionClient, resourceKey: string) {

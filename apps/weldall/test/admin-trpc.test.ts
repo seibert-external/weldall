@@ -232,7 +232,7 @@ describe("admin tRPC middleware", () => {
     },
   );
 
-  it("keeps the IaC lease switch when an administrator saves a connector", async () => {
+  it("keeps the IaC switches for leases and agents when an administrator saves a connector", async () => {
     const provider = {
       clientId: "test.apps.googleusercontent.com",
       allowedScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
@@ -246,6 +246,8 @@ describe("admin tRPC middleware", () => {
         providerConfig: provider,
         envelopeProvider: "LOCAL_ENV",
         leaseMaxDays: 90,
+        delegationMaxDays: 90,
+        delegationServices: ["agent-runner"],
         createdBy: adminUserId,
         updatedBy: adminUserId,
       },
@@ -263,13 +265,19 @@ describe("admin tRPC middleware", () => {
       await caller(adminUserId).admin.managed.saveConnector({
         id: connector.id,
         version: connector.version,
-        config: { ...config, leases: { maxDays: 5 } },
+        config: {
+          ...config,
+          leases: { maxDays: 5 },
+          delegation: { access: "full", maxDays: 365, agentServices: ["another-service"] },
+        },
       });
       await expect(
         db.connector.findUniqueOrThrow({ where: { id: connector.id } }),
       ).resolves.toMatchObject({
         name: "Renamed in the UI",
         leaseMaxDays: 90,
+        delegationMaxDays: 90,
+        delegationServices: ["agent-runner"],
       });
     } finally {
       await db.connector.deleteMany({ where: { id: connector.id } });

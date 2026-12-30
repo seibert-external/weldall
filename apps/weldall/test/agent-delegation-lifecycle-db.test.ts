@@ -303,7 +303,7 @@ describe("opening the link", () => {
       { rights: [right, right] },
       { rights: [{ ...right, mode: "write" }] },
       { days: 0 },
-      { days: 91 },
+      { days: 366 },
       { days: "90" },
     ])
       await expect(

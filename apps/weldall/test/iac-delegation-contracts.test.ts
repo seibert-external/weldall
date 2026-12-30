@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { storedDelegation, type ResourceDelegation } from "../src/server/delegations/contracts";
-import { neverDelegable } from "../src/server/delegations/deny-list";
+import {
+  connectorDelegationState,
+  isWeldallScope,
+  openScopes,
+  saysItWrites,
+  storedDelegation,
+  type ResourceDelegation,
+} from "../src/server/delegations/contracts";
 import { digest, parseDesiredState } from "../src/server/iac/contracts";
 import { createPlan, type CurrentObject } from "../src/server/iac/planner";
 
@@ -15,6 +21,7 @@ const open = {
   agentServices: ["agent-runner"],
   scopes: { "goals:read": { mode: "read", says } },
 };
+const full = { access: "full", maxDays: 90, agentServices: ["agent-runner"] };
 const manifest = (delegation?: unknown, resource: Record<string, unknown> = {}) =>
   parseDesiredState({
     apiVersion: "weldall.dev/v1",
@@ -64,12 +71,31 @@ describe("rights for agents in the manifest", () => {
     expect(digest(listed(["b", "a"]))).toBe(digest(listed(["a", "b"])));
   });
 
-  it("needs a term, named services and a sentence for every right", () => {
+  it("opens every scope in one line, and keeps that line short", () => {
+    expect(manifest(full).resources.goals!.delegation).toEqual(full);
+    const narrowed = { ...full, narrowedBy: ["goals:own-team", "goals:list", "goals:own-team"] };
+    const scopes = ["goals:read", "goals:list", "goals:own-team"];
+    expect(manifest(narrowed, { scopes }).resources.goals!.delegation).toEqual({
+      ...full,
+      narrowedBy: ["goals:list", "goals:own-team"],
+    });
+  });
+
+  it("opens single scopes for reading or in full, with or without a sentence", () => {
+    const scopes = {
+      "goals:read": { mode: "read" },
+      "goals:write": { mode: "full" },
+      "goals:list": { mode: "full", says: "List and sort the goals of colleagues" },
+    };
+    expect(manifest({ ...open, scopes }).resources.goals!.delegation).toEqual({ ...open, scopes });
+  });
+
+  it("needs a term, named services and a mode for every right", () => {
     const right = open.scopes["goals:read"];
     for (const [name, delegation] of Object.entries({
       "no term": { ...open, maxDays: undefined },
       "no days": { ...open, maxDays: 0 },
-      "too many days": { ...open, maxDays: 91 },
+      "too many days": { ...open, maxDays: 366 },
       "half a day": { ...open, maxDays: 1.5 },
       "no services named": { ...open, agentServices: undefined },
       "an empty list of services": { ...open, agentServices: [] },
@@ -79,9 +105,12 @@ describe("rights for agents in the manifest", () => {
       },
       "a service that is no client ID": { ...open, agentServices: ["agent runner"] },
       "no rights": { ...open, scopes: {} },
+      "neither form": { ...open, scopes: undefined },
+      "both forms": { ...open, access: "full" },
+      "another access": { ...full, access: "read" },
+      "access that is only hinted at": { ...full, access: true },
       "no mode": { ...open, scopes: { "goals:read": { says } } },
       "another mode": { ...open, scopes: { "goals:read": { ...right, mode: "write" } } },
-      "no sentence": { ...open, scopes: { "goals:read": { mode: "read" } } },
       "a short sentence": { ...open, scopes: { "goals:read": { ...right, says: "Read it" } } },
       "a long sentence": {
         ...open,
@@ -96,6 +125,8 @@ describe("rights for agents in the manifest", () => {
         scopes: { "goals:read": { ...right, says: "Read goals\nand more" } },
       },
       "an unknown field": { ...open, rules: [] },
+      "no limiting scope": { ...open, narrowedBy: [] },
+      "a limiting scope that is no scope": { ...open, narrowedBy: ["own team"] },
       "an unknown field of a right": {
         ...open,
         scopes: { "goals:read": { ...right, confidential: true } },
@@ -104,91 +135,201 @@ describe("rights for agents in the manifest", () => {
       expect(() => manifest(delegation), name).toThrow();
   });
 
-  it("opens only scopes of the resource", () => {
-    expect(() => manifest({ ...open, scopes: { "goals:export": { mode: "read", says } } })).toThrow(
-      /goals:export is not a scope of this resource/,
-    );
+  it("allows the longest term", () => {
+    expect(() => manifest({ ...open, maxDays: 365 })).not.toThrow();
   });
 
-  it("refuses scopes that must never be delegated", () => {
-    for (const scope of ["goals:write", "weldall:login"])
-      expect(() => manifest({ ...open, scopes: { [scope]: { mode: "read", says } } })).toThrow(
-        new RegExp(`${scope} can never be delegated`),
+  it("says which form is missing or too much", () => {
+    for (const delegation of [
+      { ...open, scopes: undefined },
+      { ...open, access: "full" },
+    ])
+      expect(() => manifest(delegation)).toThrow(/Give either access: full or single scopes/);
+  });
+
+  it("names only scopes of the resource", () => {
+    const right = open.scopes["goals:read"];
+    for (const delegation of [
+      { ...open, scopes: { "goals:export": right } },
+      { ...open, narrowedBy: ["goals:export"] },
+      { ...full, narrowedBy: ["goals:export"] },
+    ])
+      expect(() => manifest(delegation)).toThrow(/goals:export is not a scope of this resource/);
+  });
+
+  it("never opens Weldall's own scopes", () => {
+    for (const delegation of [
+      { ...open, scopes: { "weldall:login": { mode: "full" } } },
+      { ...full, narrowedBy: ["weldall:login"] },
+    ])
+      expect(() => manifest(delegation)).toThrow(
+        /weldall:login can never be delegated: it is a scope of Weldall itself/,
       );
+    // The short form skips them.
+    expect(() => manifest(full)).not.toThrow();
   });
 
-  it("refuses a scope that another one narrows", () => {
-    expect(() =>
-      manifest({
-        ...open,
-        scopes: { "goals:read": { mode: "read", says, narrowedBy: ["goals:list"] } },
-      }),
-    ).toThrow(/goals:read is narrowed by goals:list.*cannot be opened yet/);
-    expect(() =>
-      manifest({ ...open, scopes: { "goals:read": { mode: "read", says, narrowedBy: [] } } }),
-    ).toThrow();
+  it("does not call a writing scope reading", () => {
+    expect(() => manifest({ ...open, scopes: { "goals:write": { mode: "read" } } })).toThrow(
+      /goals:write says that it changes something \(\\"write\\"\)\. Open it with mode: full/,
+    );
+    expect(() => manifest({ ...open, scopes: { "goals:write": { mode: "full" } } })).not.toThrow();
+  });
+
+  it.each([
+    "contracts:sign",
+    "polls:vote",
+    "leave:approve",
+    "users.admin:read",
+    "vault:api-token",
+    "docs:publish",
+    "users:impersonate",
+  ])("opens %s", (scope) => {
+    for (const mode of ["read", "full"])
+      expect(() =>
+        manifest({ ...open, scopes: { [scope]: { mode } } }, { scopes: [scope] }),
+      ).not.toThrow();
   });
 });
 
-describe("scopes that must never be delegated", () => {
-  it.each([
-    "weldall:administer",
-    "weldall:login",
-    "weldall:anything-new",
-    "contracts:sign",
-    "contracts:signature",
-    "polls:vote",
-    "leave:approve",
-    "leave:approvals",
-    "secrets:list",
-    "vault:api-key",
-    "vault:api_keys",
-    "docs:publish",
-    "users:impersonate",
-    "users:impersonation",
-    "users.admin:read",
-    "goals:read.write",
-    "goals:create",
-    "mail:send",
-    "goals:delete",
-  ])("refuses %s", (scope) => {
-    expect(neverDelegable(scope)).toEqual(expect.stringMatching(/\w/));
+describe("connectors for agents in the manifest", () => {
+  const connector = (delegation?: unknown) =>
+    parseDesiredState({
+      apiVersion: "weldall.dev/v1",
+      workspace,
+      connectors: {
+        jira: {
+          key: "jira",
+          name: "Jira",
+          type: "mcp",
+          enabled: true,
+          envelopeProvider: "LOCAL_ENV",
+          requiredScopes: [],
+          provider: { url: "https://mcp.example.com/mcp", scopes: [] },
+          ...(delegation === undefined ? {} : { delegation }),
+        },
+      },
+    });
+
+  it("keeps the checksum of every manifest that opens nothing", () => {
+    // Computed before the manifest knew the block.
+    expect(digest(connector())).toBe(
+      "e418a637dc78958a5e12e16aa707e51bcdc888e43ce55ca8b39b872b98c93ec8",
+    );
+    expect(connector().connectors.jira).not.toHaveProperty("delegation");
   });
 
+  it("opens a connector only with access: full", () => {
+    expect(
+      connector({ ...full, agentServices: ["b", "a", "b"] }).connectors.jira!.delegation,
+    ).toEqual({ ...full, agentServices: ["a", "b"] });
+    expect(() => connector({ ...full, maxDays: 365 })).not.toThrow();
+    for (const [name, delegation] of Object.entries({
+      "nothing written out": { ...full, access: undefined },
+      "another access": { ...full, access: "read" },
+      "no term": { ...full, maxDays: undefined },
+      "too many days": { ...full, maxDays: 366 },
+      "no services named": { ...full, agentServices: [] },
+      "single scopes": { ...full, scopes: open.scopes },
+      "limiting scopes": { ...full, narrowedBy: ["goals:own-team"] },
+    }))
+      expect(() => connector(delegation), name).toThrow();
+  });
+});
+
+describe("what a scope says about itself", () => {
   it.each([
-    "goals:read",
-    "design:list",
-    "keyboard:read",
-    "monkeys:read",
-    "sender-statistics:view",
-    "expenses:read",
-    "weldallish:read",
-  ])("leaves %s to the administrator", (scope) => {
-    expect(neverDelegable(scope)).toBeNull();
+    ["goals:read.write", "write"],
+    ["goals:create", "create"],
+    ["mail:Send", "send"],
+    ["goals:delete_all", "delete"],
+  ])("reads that %s changes something", (scope, word) => {
+    expect(saysItWrites(scope)).toBe(word);
+  });
+
+  it.each(["goals:read", "sender-statistics:view", "contracts:sign", "vault:api-key"])(
+    "reads nothing into %s",
+    (scope) => {
+      expect(saysItWrites(scope)).toBeNull();
+    },
+  );
+
+  it("knows Weldall's own scopes, also future ones", () => {
+    expect(isWeldallScope("weldall:anything-new")).toBe(true);
+    expect(isWeldallScope("weldallish:read")).toBe(false);
   });
 });
 
 describe("stored rights for agents", () => {
-  const row = (
-    says: string | null,
-    delegationMaxDays: number | null = 90,
-    delegationServices = ["b", "a"],
-  ) => ({
-    delegationMaxDays,
-    delegationServices,
+  const scope = (key: string, delegationMode: "READ" | "FULL" | null, delegationSays?: string) => ({
+    scopeId: `id of ${key}`,
+    delegationMode,
+    delegationSays: delegationSays ?? null,
+    scope: { key, description: `Description of ${key}` },
+  });
+  const row = (changed: Partial<Parameters<typeof openScopes>[0]> = {}) => ({
+    delegationMaxDays: 90,
+    delegationServices: ["b", "a"],
+    delegationFull: false,
+    delegationNarrowedBy: ["goals:own-team", "goals:elsewhere"],
     scopes: [
-      { delegationSays: says, scope: { key: "goals:read" } },
-      { delegationSays: null, scope: { key: "goals:list" } },
+      scope("goals:read", "READ", says),
+      scope("goals:write", "FULL"),
+      scope("goals:own-team", null),
+      scope("weldall:login", null),
     ],
+    ...changed,
   });
 
   it("reads back what the manifest opened", () => {
-    expect(storedDelegation(row(says))).toEqual({ ...open, agentServices: ["a", "b"] });
+    const common = { maxDays: 90, agentServices: ["a", "b"], narrowedBy: ["goals:own-team"] };
+    expect(storedDelegation(row())).toEqual({
+      ...common,
+      scopes: { "goals:read": { mode: "read", says }, "goals:write": { mode: "full" } },
+    });
+    expect(storedDelegation(row({ delegationFull: true }))).toEqual({ ...common, access: "full" });
+    expect(storedDelegation(row({ delegationNarrowedBy: [] }))).not.toHaveProperty("narrowedBy");
+  });
+
+  it("lists the open scopes with what people read about them", () => {
+    expect(openScopes(row())).toEqual([
+      { id: "id of goals:read", key: "goals:read", mode: "READ", says },
+      {
+        id: "id of goals:write",
+        key: "goals:write",
+        mode: "FULL",
+        says: "Description of goals:write",
+      },
+    ]);
+    // In full, whatever a single scope says, and never one of Weldall's own.
+    expect(openScopes(row({ delegationFull: true }))).toEqual(
+      ["goals:read", "goals:write", "goals:own-team"].map((key) => ({
+        id: `id of ${key}`,
+        key,
+        mode: "FULL",
+        says: `Description of ${key}`,
+      })),
+    );
   });
 
   it("reads anything incomplete as closed", () => {
-    expect(storedDelegation(row(null))).toBeUndefined();
-    expect(storedDelegation(row(says, null))).toBeUndefined();
+    for (const closed of [
+      row({ scopes: [scope("goals:read", null, says)] }),
+      row({ delegationMaxDays: null }),
+      row({ delegationMaxDays: null, delegationFull: true }),
+    ]) {
+      expect(storedDelegation(closed)).toBeUndefined();
+      expect(openScopes(closed)).toEqual([]);
+    }
+  });
+
+  it("reads connectors the same way", () => {
+    expect(
+      connectorDelegationState({ delegationMaxDays: 30, delegationServices: ["b", "a"] }),
+    ).toEqual({ delegation: { access: "full", maxDays: 30, agentServices: ["a", "b"] } });
+    expect(
+      connectorDelegationState({ delegationMaxDays: null, delegationServices: ["a"] }),
+    ).toEqual({});
   });
 });
 
@@ -247,6 +388,93 @@ describe("plans that open rights for agents", () => {
       expect(planned({ ...both, ...more }, current(both))).toMatchObject(
         needsApproval(["goals:list", "goals:read"]),
       );
+  });
+
+  it("asks for approval of full access, also where reading was open", () => {
+    const writing = (mode: string) => ({ ...open, scopes: { "goals:list": { mode } } });
+    const reading = manifest(writing("read")).resources.goals!.delegation;
+    expect(planned(writing("full"), current(undefined))).toMatchObject(
+      needsApproval(["goals:list (full)"]),
+    );
+    expect(planned(writing("full"), current(reading))).toMatchObject(
+      needsApproval(["goals:list (full)"]),
+    );
+    expect(planned(full, current(reading))).toMatchObject(
+      needsApproval(["goals:list (full)", "goals:read (full)", "goals:write (full)"]),
+    );
+    // The other way round nothing opens.
+    const everything = manifest(full).resources.goals!.delegation;
+    for (const less of [writing("read"), writing("full")])
+      expect(planned(less, current(everything))).not.toHaveProperty("opensForAgents");
+    expect(planned(full, current(everything)).action).toBe("noop");
+  });
+
+  it("asks for approval of a scope that full access opens with it", () => {
+    const everything = manifest(full).resources.goals!;
+    const scopes = [...everything.scopes, "goals:export"];
+    expect(planned(full, current(everything.delegation), { scopes })).toMatchObject({
+      action: "update",
+      ...needsApproval(["goals:export (full)"]),
+    });
+  });
+
+  it("asks again when a limiting scope is dropped, not when one is added", () => {
+    const narrowed = { ...open, narrowedBy: ["goals:list"] };
+    const limited = manifest(narrowed).resources.goals!.delegation;
+    expect(planned(open, current(limited))).toMatchObject(needsApproval(["goals:read"]));
+    const added = planned(narrowed, current(stored));
+    expect(added.action).toBe("update");
+    expect(added).not.toHaveProperty("requiresAuthorityConfirmation");
+  });
+
+  it("asks for approval of a connector", () => {
+    const connector = (delegation?: object) => ({
+      key: "jira",
+      name: "Jira",
+      type: "mcp" as const,
+      enabled: true,
+      envelopeProvider: "LOCAL_ENV" as const,
+      requiredScopes: [],
+      provider: { url: "https://mcp.example.com/mcp", scopes: [] },
+      ...(delegation ? { delegation } : {}),
+    });
+    const plannedConnector = (after?: object, before?: object, bound = true) => {
+      const state = (delegation?: object) =>
+        parseDesiredState({
+          apiVersion: "weldall.dev/v1",
+          workspace,
+          connectors: { jira: connector(delegation) },
+        });
+      return createPlan(state(after), {
+        revision: 1,
+        objects: bound
+          ? [
+              {
+                address: "connector.jira",
+                kind: "connector",
+                id: "connector",
+                identity: "jira",
+                version: 3,
+                ownerWorkspaceId: workspace.id,
+                state: state(before).connectors.jira,
+              },
+            ]
+          : [],
+      }).actions[0]!;
+    };
+    const access = needsApproval(["full access"]);
+    expect(plannedConnector(full, undefined, false)).toMatchObject({ action: "create", ...access });
+    expect(plannedConnector(full)).toMatchObject({ action: "update", ...access });
+    expect(plannedConnector({ ...full, maxDays: 91 }, full)).toMatchObject(access);
+    expect(
+      plannedConnector({ ...full, agentServices: ["agent-runner", "another"] }, full),
+    ).toMatchObject(access);
+    for (const less of [undefined, { ...full, maxDays: 30 }]) {
+      const action = plannedConnector(less, full);
+      expect(action.action).toBe("update");
+      expect(action).not.toHaveProperty("requiresAuthorityConfirmation");
+    }
+    expect(plannedConnector(full, full).action).toBe("noop");
   });
 
   it("asks for nothing when rights are closed or only described anew", () => {

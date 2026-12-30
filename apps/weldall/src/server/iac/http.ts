@@ -81,8 +81,11 @@ async function executeIacRoute(
 function delegationProblems(error: unknown): string[] {
   if (!(error instanceof ZodError)) return [];
   return error.issues
-    .map(({ path, message }) => ({ path: path.slice(path.indexOf("resources")), message }))
-    .filter(({ path }) => path[0] === "resources" && path[2] === "delegation")
+    .map(({ path, message }) => ({ path: path.slice(path[0] === "manifest" ? 1 : 0), message }))
+    .filter(
+      ({ path: [section, , field] }) =>
+        (section === "resources" || section === "connectors") && field === "delegation",
+    )
     .slice(0, 10)
     .map(({ path, message }) => `${path.join(".")}: ${message}`);
 }

@@ -8,6 +8,8 @@ import {
   type ConnectorActor,
   type ConnectorConfig,
 } from "./contracts";
+import { connectorDelegationState } from "../delegations/contracts";
+import { keepLimit } from "../delegations/end";
 import { connectorProviders, getConnectorProvider } from "./registry";
 import { connectorCapabilities } from "./provider";
 import { encrypt } from "./encryption";
@@ -56,6 +58,7 @@ export function buildConnectorState(row: ConnectorWithRequiredScopes): Connector
     envelopeProvider: row.envelopeProvider,
     requiredScopes: getConnectorRequiredScopeKeys(row),
     ...storedLeases(row),
+    ...connectorDelegationState(row),
     provider: getConnectorProvider(row.providerType).parseConfiguration(row.providerConfig),
   });
 }
@@ -208,6 +211,7 @@ export async function saveConnectorConfiguration({
     provider: _provider,
     requiredScopes: _requiredScopes,
     leases,
+    delegation,
     ...coreConfig
   } = config;
   const data = {
@@ -216,6 +220,8 @@ export async function saveConnectorConfiguration({
     providerConfig,
     encryptedProviderSecrets,
     leaseMaxDays: leases?.maxDays ?? null,
+    delegationMaxDays: delegation?.maxDays ?? null,
+    delegationServices: delegation?.agentServices ?? [],
   };
   const row = current
     ? await tx.connector.update({
@@ -247,12 +253,29 @@ export async function saveConnectorConfiguration({
   // attempt can still complete with it.
   if (clientIdChanged)
     await tx.connectorRegistration.deleteMany({ where: { connectorId: row.id } });
+  if (current && !delegation)
+    await keepLimit(tx, current.delegationMaxDays, {
+      connections: { some: { connectorId: current.id } },
+    });
+  const openingChanged = !isDeepStrictEqual(
+    current ? connectorDelegationState(current).delegation : undefined,
+    delegation,
+  );
   await writeConnectorAuditLog({
     tx,
     actor,
     event: "configuration",
     subjectId: row.id,
     operation: "connector.saved",
+    ...(openingChanged
+      ? {
+          details: {
+            openedForAgents: delegation
+              ? { maxDays: delegation.maxDays, agentServices: delegation.agentServices }
+              : null,
+          },
+        }
+      : {}),
   });
   if (providerSecrets !== undefined)
     await writeConnectorAuditLog({
