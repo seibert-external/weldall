@@ -124,7 +124,7 @@ Diese Seite listet alle Verbindungen: persönliche Verbindungen der Mitarbeitend
 
 ## Agent delegations
 
-Diese Seite zeigt, welche Agenten im Namen welcher Personen arbeiten: Person, Agent-Dienst, ID des Agenten, Dienste und Rechte, Status und Enddatum. Filtere nach Person, Agent-Dienst, Dienst, Recht und Status. Aktive Delegationen, die ein Halt stoppt, tragen den Hinweis **Halted** oder **Partly halted**. **End** beendet eine Delegation endgültig. **History** öffnet ihre Audit-Einträge. Titel von Agenten zeigt die Seite nicht, weil sie Privates verraten können, und du kannst für niemanden einen Agenten erlauben.
+Diese Seite zeigt, welche Agenten im Namen welcher Personen arbeiten: Person, Agent-Dienst, ID des Agenten, Dienste und Rechte, Status und Enddatum. Filtere nach Person, Agent-Dienst, Dienst, Recht und Status. Aktive Delegationen, die ein Halt stoppt, tragen den Hinweis **Halted** oder **Partly halted**. **End** beendet eine Delegation endgültig. Das geht auch bei einer abgelaufenen mit dem Hinweis **Works again if maxDays is raised**, die nur eine gesenkte Grenze stoppt. **History** öffnet ihre Audit-Einträge. Titel von Agenten zeigt die Seite nicht, weil sie Privates verraten können, und du kannst für niemanden einen Agenten erlauben.
 
 Ein **Halt** stoppt sofort neue Tokens für einen Agent-Dienst, einen Dienst oder ein Recht. Die Delegationen bleiben, wie sie sind, und gelten nach **Lift** wieder. Ein Halt gehört nicht zum Manifest, deshalb lässt `weldall up` ihn stehen. Er endet nur, wenn du ihn aufhebst oder das Angehaltene löschst. [Delegationen für Agenten](../agent-delegations/) erklärt die Funktion und wie du Rechte öffnest.
 

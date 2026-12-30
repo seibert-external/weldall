@@ -53,7 +53,7 @@ machines:
 
 `weldall plan` lists what a change opens. `weldall up` applies it only with `--acknowledge-authority <digest>`; `--yes` alone never opens a right. Without the block the resource is closed, and removing the block closes it again. Rights can be opened in the manifest only; saving the resource in the administration interface keeps what is open.
 
-The smallest `maxDays` of its resources limits a whole delegation, counted from the day the person opened the request. After you lower the value, the person, the administration and the agent service see the earlier end date, and past that date the delegation counts as expired. If you raise the value again, the original end date applies again.
+The smallest `maxDays` of its resources limits a whole delegation, counted from the day the person opened the request. After you lower the value, the person, the administration and the agent service see the earlier end date, and past that date the delegation counts as expired. If you raise the value again, the original end date applies again. Until then, people, administrators and the agent service can still end such a delegation for good. If you close or delete a resource, its last limit stays with the delegations that used it, so their other rights do not work longer than before.
 
 Weldall never opens its own scopes (`weldall:*`), nor scopes whose name contains a word such as `write`, `delete`, `approve`, `sign`, `publish`, `admin` or `token`. This catches slips. It does not replace your decision, because Weldall cannot tell what a service does with a scope.
 

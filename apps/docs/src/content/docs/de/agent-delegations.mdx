@@ -53,7 +53,7 @@ machines:
 
 `weldall plan` zeigt, was eine Änderung öffnet. `weldall up` wendet sie nur mit `--acknowledge-authority <digest>` an; `--yes` allein öffnet nie ein Recht. Ohne den Block ist die Ressource geschlossen, und wer ihn entfernt, schließt sie wieder. Rechte lassen sich nur im Manifest öffnen; beim Speichern der Ressource in der Administrationsoberfläche bleibt offen, was offen ist.
 
-Das kleinste `maxDays` ihrer Ressourcen begrenzt eine Delegation als Ganzes, gerechnet ab dem Tag, an dem die Person die Anfrage geöffnet hat. Nach dem Verkleinern sehen die Person, die Administration und der Agent-Dienst das frühere Enddatum, und danach gilt die Delegation als abgelaufen. Erhöhst du den Wert wieder, gilt wieder das ursprüngliche Enddatum.
+Das kleinste `maxDays` ihrer Ressourcen begrenzt eine Delegation als Ganzes, gerechnet ab dem Tag, an dem die Person die Anfrage geöffnet hat. Nach dem Verkleinern sehen die Person, die Administration und der Agent-Dienst das frühere Enddatum, und danach gilt die Delegation als abgelaufen. Erhöhst du den Wert wieder, gilt wieder das ursprüngliche Enddatum. Bis dahin können die Person, die Administration und der Agent-Dienst eine solche Delegation weiterhin endgültig beenden. Schließt oder löschst du eine Ressource, behalten die Delegationen, die sie genutzt haben, deren letzte Grenze. Ihre übrigen Rechte gelten also nicht länger als vorher.
 
 Weldall öffnet nie eigene Scopes (`weldall:*`) und keine Scopes, deren Name ein Wort wie `write`, `delete`, `approve`, `sign`, `publish`, `admin` oder `token` enthält. Das fängt Versehen ab. Deine Entscheidung ersetzt es nicht, denn Weldall weiß nicht, was ein Dienst mit einem Scope macht.
 
