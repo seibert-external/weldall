@@ -1,0 +1,281 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DelegationView } from "../src/server/delegations/lifecycle";
+
+const mocks = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  delegations: vi.fn(),
+  leases: vi.fn(),
+  refresh: vi.fn(),
+  useMutation: vi.fn(),
+  dialog: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
+  useRouter: () => ({ refresh: mocks.refresh }),
+}));
+vi.mock("@tanstack/react-query", () => ({ useMutation: mocks.useMutation }));
+vi.mock("../src/server/auth/auth", () => ({ auth: { api: { getSession: mocks.getSession } } }));
+vi.mock("../src/server/branding", () => ({
+  getEffectiveCliLogoUrls: async () => ({ light: null, dark: null }),
+}));
+vi.mock("../src/server/delegations/lifecycle", () => ({
+  listDelegationsForOwner: mocks.delegations,
+}));
+vi.mock("../src/server/connectors/core/leases", () => ({ listLeasesForOwner: mocks.leases }));
+vi.mock("../src/app/_components/directory-menu", () => ({ directoryMenu: async () => ({}) }));
+vi.mock("../src/app/_components/directory-user-menu", () => ({ DirectoryUserMenu: () => null }));
+vi.mock("../src/app/_components/use-operation-toast", () => ({
+  useOperationToast: () => mocks.toast,
+}));
+// Inspect the dialog's confirmation contract without needing a browser portal.
+vi.mock("@astryxdesign/core/AlertDialog", () => ({
+  AlertDialog: (props: object) => {
+    mocks.dialog(props);
+    return null;
+  },
+}));
+
+import DelegationsPage from "../src/app/delegations/page";
+import { EndDialog } from "../src/app/delegations/running-list";
+
+const agent = (change: Partial<DelegationView> = {}): DelegationView => ({
+  id: "delegation-1",
+  status: "ACTIVE",
+  endedBy: null,
+  title: "Monday report",
+  agentId: "monday-report",
+  service: { clientId: "agent-runner", name: "Agent runner" },
+  rights: [
+    {
+      resource: { key: "goals", name: "Goals", identifier: "https://goals.example.com/api" },
+      scopes: [
+        { key: "goals:list", says: "List the goals of your teams" },
+        { key: "goals:read", says: "Read goals and activities of colleagues" },
+      ],
+    },
+  ],
+  openUntil: "2027-01-04T07:15:00.000Z",
+  expiresAt: "2027-04-04T12:00:00.000Z",
+  confirmedAt: "2027-01-04T07:05:00.000Z",
+  endedAt: null,
+  replaces: null,
+  ...change,
+});
+const lease = (change: object = {}) => ({
+  id: "lease-1",
+  groupId: "lease-1",
+  automationId: "team/open-invoices",
+  title: "Report open invoices",
+  connector: "google",
+  connection: "my-google",
+  status: "active",
+  fileHash: "a".repeat(64),
+  expiresAt: new Date("2027-03-21T12:00:00.000Z"),
+  createdAt: new Date("2027-01-01T12:00:00.000Z"),
+  ...change,
+});
+
+const render = async () => renderToStaticMarkup(await DelegationsPage());
+const textOf = (html: string) =>
+  html
+    .replace(/<svg.*?<\/svg>/g, "")
+    .replace(/<!-- -->/g, "")
+    .replace(/<[^>]+>/g, "\n")
+    .replace(/\n+/g, "\n")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&amp;", "&");
+const read = async () => textOf(await render());
+const endButtons = (html: string) => html.match(/<button[^>]*aria-label="End"|>End</g) ?? [];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.getSession.mockResolvedValue({ user: { id: "alice", email: "alice@example.com" } });
+  mocks.delegations.mockResolvedValue([]);
+  mocks.leases.mockResolvedValue({ leases: [] });
+  mocks.useMutation.mockImplementation((options: object) => ({ ...options, isPending: false }));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("what runs in a person's name", () => {
+  it("sends everyone who is not signed in to the login", async () => {
+    mocks.getSession.mockResolvedValue(null);
+    await expect(render()).rejects.toThrow("redirect /login");
+    expect(mocks.delegations).not.toHaveBeenCalled();
+    expect(mocks.leases).not.toHaveBeenCalled();
+  });
+
+  it("asks only for the person's own", async () => {
+    await render();
+    expect(mocks.delegations.mock.calls).toEqual([["alice"]]);
+    expect(mocks.leases.mock.calls).toEqual([[expect.objectContaining({ id: "alice" })]]);
+  });
+
+  it("says so when nothing runs", async () => {
+    const html = await render();
+    expect(textOf(html)).toContain("Running in your name");
+    expect(textOf(html)).toContain("Nothing runs in your name");
+    expect(textOf(html)).toContain(
+      "Agents and automations that you allow to work for you appear here, and you can end them here.",
+    );
+    expect(textOf(html)).not.toMatch(/\n(Agents|Automations)\n/);
+    expect(endButtons(html)).toHaveLength(0);
+  });
+
+  it("shows each agent with its service, its rights and its end date", async () => {
+    mocks.delegations.mockResolvedValue([agent()]);
+    const html = await render();
+    const text = textOf(html);
+    for (const words of [
+      "\nAgents\n",
+      '\n"Monday report"\n',
+      "\nActive\n",
+      "Runs at Agent runner (agent-runner)",
+      "Works until Apr 4, 2027",
+      "Goals: List the goals of your teams; Read goals and activities of colleagues",
+    ])
+      expect(text).toContain(words);
+    expect(text).not.toContain("Nothing runs in your name");
+    expect(endButtons(html)).toHaveLength(1);
+  });
+
+  it("shows a title only as the service's words", async () => {
+    mocks.delegations.mockResolvedValue([agent({ title: '<img src=x>" Active' })]);
+    expect(await render()).not.toContain("<img src=x");
+    expect(await read()).toContain('\n"<img src=x>\\" Active"\n');
+  });
+
+  it("does not offer to end a request that allows nothing yet", async () => {
+    mocks.delegations.mockResolvedValue([agent({ status: "OPEN", confirmedAt: null })]);
+    const html = await render();
+    expect(textOf(html)).toContain("\nWaiting for your answer\n");
+    expect(textOf(html)).toContain("Open the link from Agent runner again to answer.");
+    expect(textOf(html)).not.toContain("Works until");
+    expect(endButtons(html)).toHaveLength(0);
+  });
+
+  it("shows the active leases of the person, those of one group together", async () => {
+    mocks.leases.mockResolvedValue({
+      leases: [
+        lease({ id: "lease-2", connector: "jira", connection: "work" }),
+        lease(),
+        lease({ id: "lease-3", groupId: "lease-3", title: "Asked again", status: "pending" }),
+        lease({ id: "lease-4", groupId: "lease-4", title: "Stopped", status: "revoked" }),
+        lease({ id: "lease-5", groupId: "lease-5", title: "Over", status: "expired" }),
+      ],
+    });
+    const html = await render();
+    const text = textOf(html);
+    for (const words of [
+      "\nAutomations\n",
+      '\n"Report open invoices"\n',
+      "Uses your connections google (my-google), jira (work)",
+      "Works until Mar 21, 2027",
+      "team/open-invoices",
+    ])
+      expect(text).toContain(words);
+    expect(text).not.toMatch(/Asked again|Stopped|Over|\nAgents\n|Nothing runs/);
+    expect(endButtons(html)).toHaveLength(1);
+  });
+
+  it("keeps what ended in a quiet list, with the reason", async () => {
+    const endedAt = "2027-01-20T12:00:00.000Z";
+    mocks.delegations.mockResolvedValue([
+      agent({ status: "ENDED", endedBy: "ADMIN", endedAt }),
+      agent({
+        id: "delegation-2",
+        title: "Weekly digest",
+        status: "ENDED",
+        endedBy: "DECLINED",
+        confirmedAt: null,
+        endedAt,
+      }),
+    ]);
+    const html = await render();
+    const text = textOf(html);
+    expect(text).toContain("Nothing runs in your name");
+    expect(text).toContain("\nEnded (2)\n");
+    expect(html).toContain('aria-expanded="false"');
+    expect(text).toContain(
+      '"Monday report"\nAn administrator ended this permission on Jan 20, 2027.',
+    );
+    expect(text).toContain('"Weekly digest"\nYou declined this request.');
+    expect(endButtons(html)).toHaveLength(0);
+  });
+});
+
+describe("ending one", () => {
+  const onClose = vi.fn();
+  const open = (entry: Parameters<typeof EndDialog>[0]["entry"]) => {
+    renderToStaticMarkup(<EndDialog entry={entry} onClose={onClose} />);
+    return {
+      dialog: mocks.dialog.mock.lastCall![0],
+      mutation: mocks.useMutation.mock.lastCall![0],
+    };
+  };
+
+  it("says what ending an agent does and does it for exactly this one", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json(agent()));
+    vi.stubGlobal("fetch", fetch);
+    const { dialog, mutation } = open({
+      type: "agent",
+      id: "delegation-1",
+      title: "Monday report",
+    });
+    expect(dialog).toMatchObject({
+      isOpen: true,
+      title: "End this permission?",
+      actionLabel: "End permission",
+      description:
+        '"Monday report" gets no further access. Access it already has stops within about 11 minutes. To let it work for you again, ask its service for a new link.',
+    });
+    await mutation.mutationFn();
+    expect(fetch.mock.calls.map(([url, { body }]) => [url, body])).toEqual([
+      ["/api/delegations/delegation-1/end", "{}"],
+    ]);
+    mutation.onSuccess();
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(mocks.toast.success).toHaveBeenCalledWith("Permission ended", expect.any(String));
+  });
+
+  it("ends a lease with its whole group", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ status: "revoked" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const { dialog, mutation } = open({
+      type: "automation",
+      id: "lease-1",
+      title: "Report open invoices",
+    });
+    expect(dialog.description).toBe(
+      '"Report open invoices" can no longer use any of your connections. To let it work for you again, request and allow it again.',
+    );
+    await mutation.mutationFn();
+    expect(fetch.mock.calls.map(([url, { body }]) => [url, body])).toEqual([
+      ["/api/connectors/leases/lease-1", '{"decision":"revoke"}'],
+    ]);
+  });
+
+  it("keeps the dialog open and says why when it did not work", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ error: "unauthorized" }, { status: 401 }));
+    const { mutation } = open({ type: "agent", id: "delegation-1", title: "Monday report" });
+    const error = await mutation.mutationFn().catch((reason: Error) => reason);
+    mutation.onError(error);
+    expect(mocks.toast.error).toHaveBeenCalledWith(
+      "Could not end the permission",
+      expect.objectContaining({ message: expect.stringContaining("Sign in to Weldall again") }),
+      expect.any(String),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+});
