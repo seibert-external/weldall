@@ -227,6 +227,126 @@ describe("administrators and delegations", () => {
     }
   });
 
+  it("see what is open for agents, what is forbidden there and what is halted", async () => {
+    const files = "https://www.googleapis.com/drive/v3/files/*";
+    const mail = await world.connector("mail", {
+      agentServices: [service.clientId, "not-registered"],
+      maxDays: 30,
+      except: ["mail.send", { method: "DELETE", url: files }],
+    });
+    const tickets = await world.connector("tickets", {
+      type: "mcp",
+      agentServices: [other.clientId],
+    });
+    await db.connector.update({ where: { id: tickets.id }, data: { enabled: false } });
+    const shut = await world.connector("shut", { agentServices: [], maxDays: null });
+    const notes = await world.resource("notes", {
+      scopes: ["note", "export", "own"],
+      agentServices: [service.clientId],
+      full: true,
+      narrowedBy: ["own"],
+      maxDays: 365,
+    });
+    await db.downstreamResource.update({
+      where: { id: notes.id },
+      data: { delegationExcept: [world.scope("export")] },
+    });
+    const keys = [mail, tickets, shut, goals, notes, wiki, closed].map(({ key }) => key);
+    const own = async () =>
+      (await caller().delegations.openForAgents()).filter(({ key }) => keys.includes(key));
+    const agentService = ({ clientId }: TestMachine, halted = false) => ({
+      clientId,
+      name: `Test machine ${clientId}`,
+      halted,
+    });
+    const usual = { enabled: true, halted: false, haltedScopes: [], except: [], narrowedBy: [] };
+    const both = [agentService(service), agentService(other)];
+    const expected = [
+      {
+        ...usual,
+        kind: "connector",
+        key: mail.key,
+        name: "Connector mail",
+        rights: "full",
+        // Nobody registered it yet, so it has only the ID from the manifest.
+        services: [
+          agentService(service),
+          { clientId: "not-registered", name: "not-registered", halted: false },
+        ],
+        maxDays: 30,
+        except: ["DELETE www.googleapis.com/drive/v3/files/*", "Send mail"],
+      },
+      {
+        ...usual,
+        kind: "connector",
+        key: tickets.key,
+        name: "Connector tickets",
+        enabled: false,
+        rights: "full",
+        services: [agentService(other)],
+        maxDays: 90,
+      },
+      {
+        ...usual,
+        kind: "resource",
+        key: goals.key,
+        name: "Service goals",
+        rights: [{ key: read, mode: "read" }],
+        services: both,
+        maxDays: 90,
+      },
+      {
+        ...usual,
+        kind: "resource",
+        key: notes.key,
+        name: "Service notes",
+        rights: "full",
+        services: [agentService(service)],
+        maxDays: 365,
+        except: [world.scope("export")],
+        narrowedBy: [world.scope("own")],
+      },
+      {
+        ...usual,
+        kind: "resource",
+        key: wiki.key,
+        name: "Service wiki",
+        rights: [{ key: search, mode: "read" }],
+        services: both,
+        maxDays: 90,
+      },
+    ];
+    try {
+      // The closed connector and the closed resource are missing.
+      expect(await own()).toEqual(expected);
+
+      for (const target of [
+        { target: "connector", connector: mail.key },
+        { target: "resource", resource: wiki.key },
+        { target: "right", resource: goals.key, scope: read },
+        { target: "service", service: other.clientId },
+      ] as const)
+        await caller().delegations.halt(target);
+      const stopped = expected.map((row) => ({
+        ...row,
+        halted: [mail.key, wiki.key].includes(row.key),
+        haltedScopes: row.key === goals.key ? [read] : [],
+        services: row.services.map((entry) => ({
+          ...entry,
+          halted: entry.clientId === other.clientId,
+        })),
+      }));
+      expect(await own()).toEqual(stopped);
+      // It names no person, not even who halted something.
+      expect(JSON.stringify(await caller().delegations.openForAgents())).not.toContain("@");
+    } finally {
+      for (const halt of await caller().delegations.halts())
+        if (halt.createdBy === admin.email) await caller().delegations.lift({ id: halt.id });
+      await db.downstreamResource.delete({ where: { id: notes.id } });
+      await db.connector.deleteMany({ where: { id: { in: [mail.id, tickets.id, shut.id] } } });
+    }
+  });
+
   it("say of an expired delegation that it is over", async () => {
     const { items } = await caller().delegations.list({ person: world.prefix, status: "ENDED" });
     expect(Object.fromEntries(items.map(({ id, endedBy }) => [id, endedBy]))).toEqual({
@@ -320,6 +440,7 @@ describe("administrators and delegations", () => {
       "admin.delegations.halts",
       "admin.delegations.lift",
       "admin.delegations.list",
+      "admin.delegations.openForAgents",
     ]);
   });
 
@@ -331,6 +452,7 @@ describe("administrators and delegations", () => {
       const { delegations } = caller(person);
       await expect(delegations.list({})).rejects.toMatchObject({ code });
       await expect(delegations.filterOptions()).rejects.toMatchObject({ code });
+      await expect(delegations.openForAgents()).rejects.toMatchObject({ code });
       await expect(delegations.end({ id: ids.active! })).rejects.toMatchObject({ code });
     }
     await expect(

@@ -118,6 +118,7 @@ import {
 } from "../delegations/admin";
 import { connectorDelegationState } from "../delegations/contracts";
 import { haltTargetSchema, liftHalt, listHalts, setHalt } from "../delegations/halts";
+import { listOpenForAgents } from "../delegations/open-for-agents";
 
 const trpc = initTRPC.context<TrpcContext>().create();
 const loggedProcedure = trpc.procedure.use(async ({ path, type, next }) => {
@@ -389,6 +390,7 @@ export const appRouter = trpc.router({
         .mutation(({ input, ctx }) =>
           mapDomainErrors(() => endDelegationAsAdmin(ctx.adminActor, input.id)),
         ),
+      openForAgents: adminProcedure.query(() => listOpenForAgents()),
       halts: adminProcedure.query(() => listHalts()),
       halt: adminProcedure
         .input(haltTargetSchema)

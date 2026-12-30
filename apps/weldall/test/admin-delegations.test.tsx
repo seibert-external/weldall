@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminDelegation } from "../src/server/delegations/admin";
 import type { HaltView } from "../src/server/delegations/halts";
+import type { OpenForAgents } from "../src/server/delegations/open-for-agents";
 
 const mocks = vi.hoisted(() => ({
   /** Answers by procedure, and what each was asked. */
@@ -64,6 +65,7 @@ vi.mock("../src/trpc/react", () => {
         list: query("list"),
         filterOptions: query("filterOptions"),
         halts: query("halts"),
+        openForAgents: query("openForAgents"),
         end: mutation("end"),
         halt: mutation("halt"),
         lift: mutation("lift"),
@@ -153,7 +155,12 @@ const date = (value: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.data = { list: { items: [delegation], total: 1 }, halts: [], filterOptions: options };
+  mocks.data = {
+    list: { items: [delegation], total: 1 },
+    halts: [],
+    openForAgents: [],
+    filterOptions: options,
+  };
   mocks.input = {};
   mocks.pathname = "/admin/delegations";
 });
@@ -286,6 +293,109 @@ describe("administration of agent delegations", () => {
       mocks.data.list = { items: [{ ...full, status }], total: 1 };
       expect(textOf(page())).not.toContain("\nFull access\n");
     }
+  });
+
+  it("shows what is open for agents, and what is forbidden or halted there", () => {
+    const google: OpenForAgents = {
+      kind: "connector",
+      key: "google",
+      name: "Google Workspace",
+      enabled: true,
+      halted: false,
+      rights: "full",
+      haltedScopes: [],
+      services: [{ clientId: "agent-runner", name: "Agent runner", halted: false }],
+      maxDays: 90,
+      except: ["Send mail", "Tool delete_*"],
+      narrowedBy: [],
+    };
+    const goals: OpenForAgents = {
+      ...google,
+      kind: "resource",
+      key: "goals",
+      name: "Goals",
+      rights: [
+        { key: "goals:read", mode: "read" },
+        { key: "goals:write", mode: "full" },
+      ],
+      maxDays: 1,
+      except: [],
+      narrowedBy: ["goals:own-team"],
+    };
+    const shown = (...rows: OpenForAgents[]) => {
+      mocks.data.openForAgents = rows;
+      const [, card] = textOf(page()).split("\nOpen for agents\n");
+      return card!.split("\nHalts\n")[0]!;
+    };
+    const connector = shown(google);
+    for (const words of [
+      "Google Workspace",
+      "google",
+      "Connector",
+      "Full access",
+      "Send mail",
+      "Tool delete_*",
+      "Agent runner",
+      "90 days",
+    ])
+      expect(connector).toContain(`\n${words}\n`);
+    expect(connector).not.toMatch(/\n(Nothing|Halted|Disabled|Limited by.*)\n/);
+
+    const resource = shown(goals);
+    for (const words of [
+      "Service",
+      "goals:read (read)",
+      "goals:write (full)",
+      "Limited by goals:own-team",
+      "Nothing",
+      "1 day",
+    ])
+      expect(resource).toContain(`\n${words}\n`);
+    expect(resource).not.toContain("Full access");
+
+    const stopped = shown(
+      { ...google, halted: true, enabled: false },
+      {
+        ...goals,
+        haltedScopes: ["goals:write"],
+        services: [{ clientId: "agent-runner", name: "Agent runner", halted: true }],
+      },
+    );
+    for (const words of ["Halted", "Disabled", "Halted: goals:write", "Agent runner (halted)"])
+      expect(stopped).toContain(`\n${words}\n`);
+  });
+
+  it("asks anew what is open once something is halted or lifted", async () => {
+    renderToStaticMarkup(
+      <>
+        <HaltDialog isOpen onClose={vi.fn()} />
+        <LiftHaltDialog halt={halt} isOpen onClose={vi.fn()} />
+      </>,
+    );
+    for (const name of ["halt", "lift"]) {
+      mocks.invalidate.mockClear();
+      await mocks.mutations[name]!.onSuccess();
+      expect(mocks.invalidate.mock.calls).toEqual([
+        [{ queryKey: ["halts"] }],
+        [{ queryKey: ["openForAgents"] }],
+        [{ queryKey: ["list"] }],
+      ]);
+    }
+  });
+
+  it("says where services are opened, and when none is", () => {
+    const html = page();
+    expect(textOf(html)).toContain(
+      "\nOpen for agents\nSet in the manifest. Agents can use nothing that is not listed here.",
+    );
+    expect(html).toContain('href="https://docs.weldall.ai/agent-delegations/"');
+    expect(textOf(html)).toContain("\nNothing is open for agents yet.\n");
+    mocks.data.openForAgents = undefined;
+    expect(textOf(page())).toContain("\nLoading what is open…\n");
+    mocks.data.openForAgents = new Error("Database unavailable");
+    expect(textOf(page())).toContain(
+      "\nCould not load what is open for agents\nDatabase unavailable\n",
+    );
   });
 
   it("says so when there is nothing, nothing that fits, or an error", () => {

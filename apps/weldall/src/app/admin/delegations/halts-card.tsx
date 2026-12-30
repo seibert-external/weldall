@@ -147,6 +147,9 @@ export function HaltDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
       onSuccess: async () => {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.halts.queryKey() }),
+          queryClient.invalidateQueries({
+            queryKey: trpc.admin.delegations.openForAgents.queryKey(),
+          }),
           queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.list.queryKey() }),
         ]);
         reset();
@@ -279,6 +282,9 @@ export function LiftHaltDialog({
       onSuccess: async () => {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.halts.queryKey() }),
+          queryClient.invalidateQueries({
+            queryKey: trpc.admin.delegations.openForAgents.queryKey(),
+          }),
           queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.list.queryKey() }),
         ]);
         onClose();
