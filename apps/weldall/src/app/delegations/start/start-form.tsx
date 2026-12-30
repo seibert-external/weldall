@@ -15,7 +15,7 @@ import { banWords } from "@/server/delegations/bans";
 import type { DelegationView, OpenedDelegation } from "@/server/delegations/lifecycle";
 import { SignOutButton } from "../../access-denied/sign-out-button";
 import { send, type Refusal } from "../browser-api";
-import { endingOf, isFullAccess, useFormatDate } from "../delegation-text";
+import { asPart, endingOf, isFullAccess, useFormatDate } from "../delegation-text";
 import { forgetRequest } from "../pending-request";
 import { ConnectionChoices, COVERS_SHOWN, presetConnections } from "./connection-choices";
 
@@ -145,7 +145,7 @@ export function StartForm({ request, email }: { request: string; email: string }
       </VStack>
       <Details delegation={delegation} choices={choices} />
       {decide.error && <Refused title="Cannot continue" refusal={decide.error} request={request} />}
-      <div id="cannot-allow" role="status" className="empty:hidden">
+      <div id="cannot-allow" role="status" className="grid gap-1 empty:hidden">
         {obstacles.map((obstacle, index) => (
           <Text key={index} as="p" color="secondary">
             {obstacle}
@@ -249,7 +249,7 @@ function Rights({ right: { scopes, limits } }: { right: DelegationView["rights"]
       ))}
       {limits.length > 0 && (
         <Text as="p" color="secondary" className="wrap-anywhere">
-          What limits you there also limits the agent: {limits.join("; ")}.
+          What limits you there also limits the agent: {limits.map(asPart).join("; ")}.
         </Text>
       )}
     </>

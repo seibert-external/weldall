@@ -399,7 +399,7 @@ describe("a request for full access", () => {
 
   it("says what limits the person there and with them the agent", async () => {
     const [goals] = request.rights;
-    show({ rights: [{ ...goals!, limits: ["Only goals of your team", "Only this year"] }] });
+    show({ rights: [{ ...goals!, limits: ["Only goals of your team.", "Only this year"] }] });
     expect(await read()).toContain(
       "\nWhat limits you there also limits the agent: Only goals of your team; Only this year.\n",
     );

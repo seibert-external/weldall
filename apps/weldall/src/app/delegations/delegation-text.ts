@@ -23,6 +23,9 @@ export function useFormatDate(): FormatDate {
 export const isFullAccess = ({ connectors, rights }: DelegationView): boolean =>
   connectors.length > 0 || rights.some(({ scopes }) => scopes.some(({ mode }) => mode === "FULL"));
 
+/** A sentence, such as the description of a scope, as part of another one. */
+export const asPart = (sentence: string): string => sentence.replace(/\.$/, "");
+
 /** What a halt means for a permission that is active otherwise. */
 export const haltWords = {
   all: "An administrator has stopped this for now.",

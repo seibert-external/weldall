@@ -14,7 +14,7 @@ import { useState, type ReactNode } from "react";
 import type { DelegationView } from "@/server/delegations/lifecycle";
 import { useOperationToast } from "../_components/use-operation-toast";
 import { send, type Refusal } from "./browser-api";
-import { endingOf, haltWords, isFullAccess, useFormatDate } from "./delegation-text";
+import { asPart, endingOf, haltWords, isFullAccess, useFormatDate } from "./delegation-text";
 
 /** The active leases that a person allowed together for one automation. */
 export interface Automation {
@@ -113,7 +113,10 @@ export function RunningList({
                   <Text key={resource.key} as="p" className="wrap-anywhere">
                     {resource.name}:{" "}
                     {scopes
-                      .map(({ says, mode }) => (mode === "FULL" ? `${says} (can change)` : says))
+                      .map(
+                        ({ says, mode }) =>
+                          `${asPart(says)}${mode === "FULL" ? " (can change)" : ""}`,
+                      )
                       .join("; ")}
                   </Text>
                 ))}

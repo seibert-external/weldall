@@ -167,7 +167,7 @@ describe("what runs in a person's name", () => {
     expect(await read()).not.toMatch(/Full access|full access|can change/);
 
     const [goals] = agent().rights;
-    const write = { key: "goals:write", says: "Write goals", mode: "FULL" as const };
+    const write = { key: "goals:write", says: "Write goals.", mode: "FULL" as const };
     mocks.delegations.mockResolvedValue([
       agent({ rights: [{ ...goals!, scopes: [...goals!.scopes, write] }] }),
     ]);

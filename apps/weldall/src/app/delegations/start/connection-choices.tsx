@@ -113,16 +113,17 @@ function ConnectFirst({ connector, request }: { connector: Connector; request: s
         status="info"
         title={`You have no connection to ${connector.name} yet`}
         description="Connect your account first. Then come back to this request to allow the agent."
-        endContent={
-          <Button
-            type="button"
-            label={`Connect ${connector.name}`}
-            variant="secondary"
-            isLoading={connect.isPending}
-            onClick={() => connect.mutate()}
-          />
-        }
       />
+      {/* Below the banner: next to its text, a long name leaves no room on a phone. */}
+      <div>
+        <Button
+          type="button"
+          label={`Connect ${connector.name}`}
+          variant="secondary"
+          isLoading={connect.isPending}
+          onClick={() => connect.mutate()}
+        />
+      </div>
       {connect.error && (
         <Banner
           status="error"

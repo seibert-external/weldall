@@ -261,20 +261,16 @@ describe("administration of agent delegations", () => {
     expect(placeFilter(value)).toEqual(address);
   });
 
-  it("shows full access, the connectors and what is forbidden there, but no connection", () => {
-    mocks.data.list = {
-      items: [
-        {
-          ...delegation,
-          access: "full",
-          connectors: [
-            { key: "google", name: "Google Workspace", except: ["Send mail", "Tool delete_*"] },
-            { key: "jira", name: "Jira", except: [] },
-          ],
-        },
+  it("shows full access, the connectors and what is forbidden there", () => {
+    const full: AdminDelegation = {
+      ...delegation,
+      access: "full",
+      connectors: [
+        { key: "google", name: "Google Workspace", except: ["Send mail", "Tool delete_*"] },
+        { key: "jira", name: "Jira", except: [] },
       ],
-      total: 1,
     };
+    mocks.data.list = { items: [full], total: 1 };
     const text = textOf(page());
     for (const words of [
       "Full access",
@@ -285,6 +281,11 @@ describe("administration of agent delegations", () => {
       expect(text).toContain(`\n${words}\n`);
     mocks.data.list = { items: [delegation], total: 1 };
     expect(textOf(page())).not.toMatch(/full access/i);
+    // Nobody has it before the person answered, or once it is over.
+    for (const status of ["OPEN", "ENDED"] as const) {
+      mocks.data.list = { items: [{ ...full, status }], total: 1 };
+      expect(textOf(page())).not.toContain("\nFull access\n");
+    }
   });
 
   it("says so when there is nothing, nothing that fits, or an error", () => {

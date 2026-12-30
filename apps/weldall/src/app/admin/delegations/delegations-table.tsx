@@ -150,7 +150,9 @@ export function DelegationsTable() {
         cell: ({ row: { original: delegation } }) => (
           <div className="grid justify-items-start gap-1">
             <Badge {...badgeOf(delegation)} />
-            {delegation.access === "full" && <Badge label="Full access" variant="warning" />}
+            {delegation.status === "ACTIVE" && delegation.access === "full" && (
+              <Badge label="Full access" variant="warning" />
+            )}
             {delegation.status === "ACTIVE" && delegation.halted && (
               <Text color="secondary">
                 {delegation.halted === "all" ? "Halted" : "Partly halted"}
