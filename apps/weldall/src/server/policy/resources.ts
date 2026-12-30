@@ -1,7 +1,11 @@
 import { db, Prisma, SUBJECT_SCOPES_CHECK_SCOPE_KEY } from "@weldall/db";
 import { modelAccessFromModelKey, type ResourceRegistryEntry } from "@weldall/sdk";
 import { lockConfigurationChanges } from "../domain/configuration";
-import { providerMembershipFor, storedProviderSelect } from "../group-providers/memberships";
+import {
+  providerMembershipFor,
+  storedProviderSelect,
+  type InactiveAccount,
+} from "../group-providers/memberships";
 import { logger } from "../observability/logger";
 import { normalizePolicyEmail, policyEmailSchema } from "./email";
 import { modelAccessProblem } from "./model-access";
@@ -51,8 +55,8 @@ interface ProviderMembershipResolution {
   memberships: ResolvedProviderMembership[];
   resolvedGroupProviders: { id: string; version: number }[];
   unavailableGroupProviders: EffectiveScopeAccess["unavailableGroupProviders"];
-  /** Only with `inactiveAccountHasNoGroups`: a directory reports the account as inactive. */
-  accountInactive: boolean;
+  /** What each provider that answered says about the account; `inactive` only for `whileAway`. */
+  accounts: Map<string, "active" | "unknown" | InactiveAccount>;
 }
 
 export async function effectiveScopeAccessFor(email: string): Promise<EffectiveScopeAccess> {
@@ -365,9 +369,11 @@ export async function checkSubjectScopesForMachine(input: {
 export interface PersonRights {
   /** A directory reports the account as disabled, whatever is assigned to the address. */
   accountInactive: boolean;
+  /** By the id of each group provider that answered: whether it knows the account as active. */
+  directories: ReadonlyMap<string, boolean>;
   /**
-   * The scopes that the person does not hold now. While `uncertain`, a directory that decides about
-   * scopes gave no current answer: it might grant what is missing or report the account as inactive.
+   * The scopes that the person does not hold now. While `uncertain`, an enabled directory gave no
+   * current answer: it might grant what is missing or report the account as disabled.
    */
   read(
     tx: Prisma.TransactionClient,
@@ -378,17 +384,19 @@ export interface PersonRights {
 /**
  * The rights of a person who is away. Unlike an exchange, the answer keeps apart what the person
  * does not hold and what a directory could not tell. Asks the directories first, so that no
- * transaction waits for them.
+ * transaction waits for them, and also those that assign no scopes: they, too, know whether the
+ * account still works.
  */
 export async function preparePersonRights(email: string): Promise<PersonRights> {
   const normalizedEmail = normalizePolicyEmail(email);
-  const { memberships, resolvedGroupProviders, accountInactive } = await resolveProviderMemberships(
+  const { memberships, resolvedGroupProviders, accounts } = await resolveProviderMemberships(
     normalizedEmail,
     db,
-    { inactiveAccountHasNoGroups: true },
+    { whileAway: true },
   );
   return {
-    accountInactive,
+    accountInactive: [...accounts.values()].includes("disabled"),
+    directories: new Map([...accounts].map(([id, account]) => [id, account === "active"])),
     async read(tx, scopeKeys) {
       const [effectiveScopes, systemScopes, unresolved] = await Promise.all([
         loadEffectiveScopes(tx, normalizedEmail, memberships),
@@ -399,7 +407,6 @@ export async function preparePersonRights(email: string): Promise<PersonRights> 
         tx.groupProvider.findFirst({
           where: {
             enabled: true,
-            assignments: { some: {} },
             ...(resolvedGroupProviders.length ? { NOT: { OR: resolvedGroupProviders } } : {}),
           },
           select: { id: true },
@@ -591,29 +598,35 @@ function exchangePolicy(
   };
 }
 
+/**
+ * Asks the providers that assign scopes for the groups of the person. With `whileAway` it asks all
+ * enabled ones, and an account that is inactive at one of them has no groups there.
+ */
 async function resolveProviderMemberships(
   normalizedEmail: string,
   transaction: Prisma.TransactionClient = db,
-  options: { inactiveAccountHasNoGroups?: boolean } = {},
+  { whileAway = false } = {},
 ): Promise<ProviderMembershipResolution> {
   const providers = await transaction.groupProvider.findMany({
-    where: { enabled: true, assignments: { some: {} } },
+    where: { enabled: true, ...(whileAway ? {} : { assignments: { some: {} } }) },
     orderBy: { key: "asc" },
     select: storedProviderSelect,
   });
   const memberships: ResolvedProviderMembership[] = [];
   const resolvedGroupProviders: ProviderMembershipResolution["resolvedGroupProviders"] = [];
   const unavailableGroupProviders: EffectiveScopeAccess["unavailableGroupProviders"] = [];
-  let accountInactive = false;
+  const accounts: ProviderMembershipResolution["accounts"] = new Map();
 
   // Sequential provider resolution is an intentionally conservative concurrency bound.
   for (const provider of providers) {
-    const membership = await providerMembershipFor(provider, normalizedEmail, options);
+    const membership = await providerMembershipFor(provider, normalizedEmail, {
+      inactiveAccountHasNoGroups: whileAway,
+    });
     if (!membership.ok) {
       unavailableGroupProviders.push({ id: provider.id, key: provider.key, name: provider.name });
       continue;
     }
-    if (membership.inactive) accountInactive = true;
+    accounts.set(provider.id, membership.inactive ?? (membership.groupIds ? "active" : "unknown"));
     if (membership.groupIds) {
       memberships.push({
         providerId: provider.id,
@@ -624,7 +637,7 @@ async function resolveProviderMemberships(
     resolvedGroupProviders.push({ id: provider.id, version: provider.version });
   }
 
-  return { memberships, resolvedGroupProviders, unavailableGroupProviders, accountInactive };
+  return { memberships, resolvedGroupProviders, unavailableGroupProviders, accounts };
 }
 
 async function loadEffectiveScopeGrants(

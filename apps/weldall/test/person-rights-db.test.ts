@@ -152,21 +152,31 @@ describe("the rights of a person who is away", () => {
     ).rejects.toBe(rollback);
   });
 
-  it("does not wait for a directory that no longer decides about anyone", async () => {
+  it("waits for every enabled directory, also for one that assigns nothing", async () => {
     unreachable.add(partner.origin);
     const rights = await prepare(alice);
     const rollback = new Error("roll back");
-    for (const change of [{ enabled: false }, { assignments: { deleteMany: {} } }])
+    for (const [change, uncertain] of [
+      [{ enabled: false }, false],
+      [{ assignments: { deleteMany: {} } }, true],
+    ] as const)
       await expect(
         db.$transaction(async (tx) => {
           await tx.groupProvider.update({ where: { id: partner.id }, data: change });
-          await expect(rights.read(tx, [groupKey])).resolves.toEqual({
-            uncertain: false,
-            missing: [],
-          });
+          await expect(rights.read(tx, [groupKey])).resolves.toEqual({ uncertain, missing: [] });
           throw rollback;
         }),
       ).rejects.toBe(rollback);
+  });
+
+  it("says which directories know the account as an active one", async () => {
+    const { directories: known } = await prepare(alice);
+    expect(known.get(main.id)).toBe(true);
+    expect(known.get(partner.id)).toBe(false);
+    unreachable.add(partner.origin);
+    expireCachedMemberships();
+    expect((await prepare(alice)).directories.has(partner.id)).toBe(false);
+    expect((await prepare(inactive)).directories.get(main.id)).toBe(false);
   });
 
   it("counts a system scope only while it is protected", async () => {

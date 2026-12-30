@@ -124,9 +124,17 @@ describe("entra-id group provider adapter", () => {
       return json({ value: users[local] });
     });
 
-    expect((await adapter.findUserByEmail("guest@example.com"))?.active).toBe(false);
-    expect((await adapter.findUserByEmail("disabled@example.com"))?.active).toBe(false);
-    expect((await adapter.findUserByEmail("invited@example.com"))?.active).toBe(false);
+    expect(await adapter.findUserByEmail("guest@example.com")).toMatchObject({
+      active: false,
+      external: true,
+    });
+    const disabled = await adapter.findUserByEmail("disabled@example.com");
+    expect(disabled?.active).toBe(false);
+    expect(disabled).not.toHaveProperty("external");
+    expect(await adapter.findUserByEmail("invited@example.com")).toMatchObject({
+      active: false,
+      external: true,
+    });
     await expect(adapter.findUserByEmail("none@example.com")).resolves.toBeNull();
     await expect(adapter.findUserByEmail("twice@example.com")).rejects.toMatchObject({
       category: "ambiguous_user",
