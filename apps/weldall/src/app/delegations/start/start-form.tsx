@@ -14,7 +14,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { banWords } from "@/server/delegations/bans";
 import type { DelegationView, OpenedDelegation } from "@/server/delegations/lifecycle";
 import { SignOutButton } from "../../access-denied/sign-out-button";
-import { send, type Refusal } from "../browser-api";
+import { Refusal, send } from "../browser-api";
 import { asPart, endingOf, isFullAccess, useFormatDate } from "../delegation-text";
 import { forgetRequest } from "../pending-request";
 import { chosenConnections, ConnectionChoices, COVERS_SHOWN } from "./connection-choices";
@@ -52,17 +52,16 @@ export function StartForm({ request, email }: { request: string; email: string }
   const { service, rights, connectors, replaces, expiresAt } = delegation;
   const isFull = isFullAccess(delegation);
   const readOnly = rights.filter(({ scopes }) => scopes.every(({ mode }) => mode === "READ"));
-  const obstacles = choices
-    ? connectors.flatMap(({ connector: { key, name } }) => {
-        const connections = choices[key] ?? [];
+  const { obstacle } = opened.data;
+  const obstacles = obstacle
+    ? obstacleWords(obstacle)
+    : connectors.flatMap(({ connector: { key, name } }) => {
+        const connections = choices?.[key] ?? [];
         if (connections.some(({ id }) => chosen.has(id))) return [];
         return connections.length
           ? `Choose at least one connection for ${name}.`
           : `Connect your account to ${name} first.`;
-      })
-    : [
-        "Weldall cannot check your rights at the moment, so it cannot show your connections. Reload this page in a few minutes to allow the agent.",
-      ];
+      });
   return (
     <VStack gap={5} hAlign="stretch">
       <VStack gap={2} hAlign="stretch">
@@ -106,7 +105,7 @@ export function StartForm({ request, email }: { request: string; email: string }
           name={right.resource.name}
           isFull={!readOnly.includes(right)}
         >
-          <Rights right={right} />
+          <Rights right={right} isUnsure={obstacle !== null} />
           {isFull && readOnly.includes(right) && <Text as="p">{READ_ONLY}</Text>}
         </Part>
       ))}
@@ -172,6 +171,14 @@ export function StartForm({ request, email }: { request: string; email: string }
   );
 }
 
+/** Why the person cannot allow the request now, although they can read and decline it. */
+const obstacleWords = ({ reason, message }: NonNullable<OpenedDelegation["obstacle"]>): string[] =>
+  reason === "directory_unavailable"
+    ? [
+        "Weldall cannot check your rights at the moment. Reload this page in a few minutes to allow the agent.",
+      ]
+    : [new Refusal(reason).message, ...(reason === "right_withdrawn" ? [message] : [])];
+
 const READ_ONLY = "With this permission it cannot change, create, delete or send anything there.";
 
 /** One service or connector, and whether the agent can only read there. */
@@ -230,7 +237,14 @@ function Reach({
 }
 
 /** What the agent may do at one service, with what it can change before what it can only read. */
-function Rights({ right: { scopes, limits } }: { right: DelegationView["rights"][number] }) {
+function Rights({
+  right: { scopes, limits },
+  isUnsure,
+}: {
+  right: DelegationView["rights"][number];
+  /** Nobody can tell at the moment whether the limits apply to the person. */
+  isUnsure: boolean;
+}) {
   const lists = (["FULL", "READ"] as const)
     .map((mode) => ({ mode, says: scopes.filter((s) => s.mode === mode).map(({ says }) => says) }))
     .filter(({ says }) => says.length);
@@ -246,7 +260,10 @@ function Rights({ right: { scopes, limits } }: { right: DelegationView["rights"]
       ))}
       {limits.length > 0 && (
         <Text as="p" color="secondary" className="wrap-anywhere">
-          What limits you there also limits the agent: {limits.map(asPart).join("; ")}.
+          {isUnsure
+            ? "If one of these limits applies to you, it applies to the agent as well: "
+            : "What limits you there also limits the agent: "}
+          {limits.map(asPart).join("; ")}.
         </Text>
       )}
     </>

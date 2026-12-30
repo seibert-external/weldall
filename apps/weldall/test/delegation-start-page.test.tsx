@@ -76,6 +76,7 @@ const request: OpenedDelegation = {
   ],
   connectors: [],
   choices: {},
+  obstacle: null,
   openUntil: "2027-01-04T07:15:00.000Z",
   expiresAt: "2027-04-04T12:00:00.000Z",
   confirmedAt: null,
@@ -256,11 +257,13 @@ const connector = (
 const showConnector = (
   choices: ConnectionChoice[] | null,
   change: Partial<OpenedDelegation["connectors"][number]> = {},
+  obstacle?: NonNullable<OpenedDelegation["obstacle"]>["reason"],
 ) =>
   show({
     rights: [],
     connectors: [connector(change)],
     choices: choices && { google: choices },
+    obstacle: obstacle ? { reason: obstacle, message: "server text" } : null,
   });
 const buttonNamed = (label: string) =>
   mocks.button.mock.calls
@@ -404,6 +407,17 @@ describe("a request for full access", () => {
     expect(await read()).toContain(
       "\nWhat limits you there also limits the agent: Only goals of your team; Only this year.\n",
     );
+    // Nobody can tell now whether they apply to the person.
+    show({
+      rights: [{ ...goals!, limits: ["Only goals of your team.", "Only this year"] }],
+      choices: null,
+      obstacle: { reason: "directory_unavailable", message: "server text" },
+    });
+    const text = await read();
+    expect(text).toContain(
+      "\nIf one of these limits applies to you, it applies to the agent as well: Only goals of your team; Only this year.\n",
+    );
+    expect(text).not.toContain("What limits you there");
   });
 
   it("keeps a long list of what a connection covers in the technical details", async () => {
@@ -521,23 +535,65 @@ describe("choosing connections", () => {
   it("says that a connection must be reconnected, and still lets the person allow it", async () => {
     showConnector([connection({ needsReconnect: true })]);
     expect(await read()).toContain(
-      "This connection must be reconnected. Until then the agent cannot use it.",
+      "\nThis connection must be reconnected. Until then the agent cannot use it.\nReconnect “work”\n",
     );
     expect(buttonNamed("Allow full access")!.isDisabled).toBe(false);
   });
 
+  it("reconnects an own connection and comes back, but no shared one", async () => {
+    const expired = connection({ needsReconnect: true });
+    const team = connection({ id: "team", name: "team", shared: true, needsReconnect: true });
+    showConnector([connection({ id: "connection-home", name: "home" }), expired, team]);
+    const text = await read();
+    expect(text).toContain(
+      "This connection must be reconnected by an administrator. Until then the agent cannot use it.",
+    );
+    expect(text.match(/Reconnect “[^”]+”/g)).toEqual(["Reconnect “work”"]);
+
+    choose(null);
+    const setItem = vi.fn();
+    const assign = vi.fn();
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ setupUrl: "https://weldall.example.com/connections/setup/attempt" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("window", { sessionStorage: { setItem }, location: { assign } });
+    await mocks.useMutation.mock.lastCall![0].mutationFn();
+    expect(JSON.parse(String(fetch.mock.lastCall![1].body))).toEqual({
+      connector: "google",
+      reconnect: "connection-work",
+    });
+    expect(setItem.mock.calls).toEqual([["weldall.delegation-request", link]]);
+    expect(assign).toHaveBeenCalledOnce();
+  });
+
   it("shows the request, but cannot be allowed, while a directory is silent", async () => {
-    showConnector(null, { except: ["Send mail"] });
+    showConnector(null, { except: ["Send mail"] }, "directory_unavailable");
     const text = await read();
     inOrder(text, [
       ...warning,
       "Google Workspace",
       "Send mail",
-      "Weldall cannot check your rights at the moment, so it cannot show your connections. Reload this page in a few minutes to allow the agent.",
+      "Weldall cannot check your rights at the moment. Reload this page in a few minutes to allow the agent.",
       "Decline",
     ]);
     // It is not known whether there are any.
     expect(text).not.toMatch(/You have no connection|Choose at least one/);
+    expect(buttonNamed("Allow full access")!.isDisabled).toBe(true);
+    expect(buttonNamed("Decline")!.isDisabled).toBe(false);
+  });
+
+  it.each([
+    ["service_stopped", "An administrator has stopped this for now."],
+    ["not_delegable", "Something this agent asks for is not open for agents of this service"],
+    ["right_withdrawn", "You do not hold everything this agent asks for."],
+  ] as const)("lets the person still decline what they cannot allow: %s", async (reason, words) => {
+    showConnector(null, {}, reason);
+    const text = await read();
+    inOrder(text, ['"Monday report"', "Google Workspace", words, "Decline", "Allow full access"]);
+    expect(text).not.toMatch(/You have no connection|Choose at least one|Connect /);
+    // Only here the server knows something that helps: which right is missing.
+    expect(text.includes("server text")).toBe(reason === "right_withdrawn");
     expect(buttonNamed("Allow full access")!.isDisabled).toBe(true);
     expect(buttonNamed("Decline")!.isDisabled).toBe(false);
   });
@@ -557,6 +613,45 @@ describe("a person without a connection", () => {
     ]);
     expect(buttonNamed("Allow full access")!.isDisabled).toBe(true);
     expect(buttonNamed("Decline")!.isDisabled).toBe(false);
+  });
+
+  it("can name the site where an account can have several", async () => {
+    const jira = {
+      key: "google",
+      name: "Jira",
+      capabilities: ["http" as const],
+      sites: true as const,
+    };
+    showConnector([], { connector: jira });
+    inOrder(await read(), [
+      "You have no connection to Jira yet",
+      "Site",
+      "Needed only if your account can use several sites, for example company.atlassian.net.",
+      "Connect Jira",
+    ]);
+    showConnector([]);
+    expect(await read()).not.toContain("several sites");
+
+    showConnector([], { connector: jira });
+    // The form keeps what is ticked, then the field keeps the site.
+    vi.mocked(React.useState)
+      .mockImplementationOnce(() => [null, vi.fn()])
+      .mockImplementationOnce(() => [" company.atlassian.net ", vi.fn()]);
+    mocks.useMutation.mockClear();
+    renderToStaticMarkup(<StartForm request={link} email="alice@example.com" />);
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ setupUrl: "https://weldall.example.com/connections/setup/attempt" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("window", {
+      sessionStorage: { setItem: vi.fn() },
+      location: { assign: vi.fn() },
+    });
+    await mocks.useMutation.mock.calls[1]![0].mutationFn();
+    expect(JSON.parse(String(fetch.mock.lastCall![1].body))).toEqual({
+      connector: "google",
+      site: "company.atlassian.net",
+    });
   });
 
   it("comes back to this request from the setup in the same tab", async () => {
@@ -586,6 +681,8 @@ describe("a person without a connection", () => {
     ["connection_denied", "You cannot connect an account there at the moment."],
     ["disabled", "You cannot connect an account there at the moment."],
     ["not_found", "You cannot connect an account there at the moment."],
+    ["invalid_site", "Name the site as company.atlassian.net."],
+    ["conflict", "Your connections have changed."],
     ["rate_limit", "You started too many connections."],
     ["unauthorized", "Your session has ended."],
   ])("learns why connecting does not work: %s", async (error, words) => {

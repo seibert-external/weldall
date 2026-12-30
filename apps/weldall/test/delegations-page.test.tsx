@@ -75,8 +75,20 @@ const google = (
 ): DelegationView["connectors"][number] => ({
   connector: { key: "google", name: "Google Workspace", capabilities: ["http"] },
   connections: [
-    { id: "connection-home", name: "home", accountName: "alice@home.example", shared: false },
-    { id: "connection-work", name: "work", accountName: "alice@example.com", shared: false },
+    {
+      id: "connection-home",
+      name: "home",
+      accountName: "alice@home.example",
+      shared: false,
+      needsReconnect: false,
+    },
+    {
+      id: "connection-work",
+      name: "work",
+      accountName: "alice@example.com",
+      shared: false,
+      needsReconnect: false,
+    },
   ],
   lost: false,
   except: [],
@@ -174,7 +186,7 @@ describe("what runs in a person's name", () => {
     const text = await read();
     expect(text).toContain("\nActive\nFull access\n");
     expect(text).toContain(
-      "Goals: List the goals of your teams; Read goals and activities of colleagues; Write goals (can change)",
+      "Goals: List the goals of your teams; Read goals and activities of colleagues; Write goals (full access)",
     );
   });
 
@@ -209,6 +221,47 @@ describe("what runs in a person's name", () => {
     expect(await read()).toContain(
       "\nGoogle Workspace: full access with home\nGoogle Workspace: a connection was deleted, so the agent cannot use it any more.\n",
     );
+  });
+
+  it("says which connection must be renewed, and lets its owner do that", async () => {
+    const [home, work] = google().connections;
+    mocks.delegations.mockResolvedValue([
+      agent({
+        connectors: [
+          google({
+            connections: [
+              home!,
+              { ...work!, needsReconnect: true },
+              { ...home!, id: "connection-team", name: "team", shared: true, needsReconnect: true },
+            ],
+          }),
+        ],
+      }),
+    ]);
+    const text = await read();
+    expect(text).toContain(
+      "\nGoogle Workspace: “work” must be reconnected. Until then the agent cannot use it.\nReconnect “work”\n",
+    );
+    expect(text).toContain(
+      "\nGoogle Workspace: “team” must be reconnected by an administrator. Until then the agent cannot use it.\n",
+    );
+    expect(text).not.toMatch(/Reconnect “(team|home)”|“home” must/);
+
+    const removeItem = vi.fn();
+    const assign = vi.fn();
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ setupUrl: "https://weldall.example.com/connections/setup/attempt" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("window", { sessionStorage: { removeItem }, location: { assign } });
+    await mocks.useMutation.mock.lastCall![0].mutationFn();
+    expect(JSON.parse(String(fetch.mock.lastCall![1].body))).toEqual({
+      connector: "google",
+      reconnect: "connection-work",
+    });
+    expect(assign).toHaveBeenCalledWith("https://weldall.example.com/connections/setup/attempt");
+    // A request that the person left earlier has nothing to do with this.
+    expect(removeItem).toHaveBeenCalledWith("weldall.delegation-request");
   });
 
   it("does not claim access where the person has not answered yet", async () => {

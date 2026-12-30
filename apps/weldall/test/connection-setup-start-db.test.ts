@@ -16,6 +16,7 @@ import { POST } from "../src/app/api/connectors/setup/route";
 let world: DelegationWorld;
 let google: TestConnector;
 let restricted: TestConnector;
+let second: TestConnector;
 let alice: TestPerson;
 let mail: string;
 
@@ -25,6 +26,7 @@ beforeAll(async () => {
   await world.resource("mail", { scopes: ["mail"], agentServices: [] });
   google = await world.connector("google", { agentServices: [] });
   restricted = await world.connector("restricted", { agentServices: [], requiredScopes: [mail] });
+  second = await world.connector("second", { agentServices: [] });
   alice = await world.person("alice", []);
 });
 beforeEach(async () => {
@@ -145,10 +147,79 @@ describe("connecting an account from the browser", () => {
     expect(await attempts()).toEqual([]);
   });
 
-  it.each([{}, { connector: 1 }, { connector: "google", name: "other" }, { connector: "" }])(
-    "takes the key of a connector and nothing else: %j",
-    async (body) => {
-      expect(await start(body)).toMatchObject({ status: 400, reason: "invalid_request" });
-    },
-  );
+  it("renews a connection of the person, which keeps its name", async () => {
+    const expired = await world.connection({
+      owner: alice,
+      connector: google,
+      name: "expired",
+      data: { status: "RECONNECT_REQUIRED" },
+    });
+    const { body, status } = await start({ connector: google.key, reconnect: expired.id });
+    expect(status).toBe(200);
+    expect(await attempts()).toEqual([
+      {
+        id: body.id,
+        name: "expired",
+        status: "SETUP",
+        connectorId: google.id,
+        connectionId: expired.id,
+      },
+    ]);
+    await db.connectionAuthorization.deleteMany({ where: { ownerId: alice.id } });
+
+    const dave = await world.person("dave", []);
+    const ofDave = await world.connection({ owner: dave, connector: google, name: "expired" });
+    const team = await world.sharedConnection({ connector: google, useScopes: [] });
+    for (const { id } of [ofDave, team, { id: "unknown" }])
+      expect((await start({ connector: google.key, reconnect: id })).status).toBeGreaterThan(399);
+    // Neither at another connector.
+    expect(await start({ connector: second.key, reconnect: expired.id })).toMatchObject({
+      status: 409,
+      reason: "conflict",
+    });
+    expect(await attempts()).toEqual([]);
+  });
+
+  it("names the site at a provider that has several", async () => {
+    // Every other provider refuses it, with the sentence that the CLI shows.
+    expect(await start({ connector: google.key, site: "company.atlassian.net" })).toMatchObject({
+      status: 400,
+      reason: "site_unsupported",
+    });
+    await db.connector.update({
+      where: { id: second.id },
+      data: {
+        providerType: "atlassian",
+        providerConfig: {
+          clientId: "test-client",
+          grantType: "resource",
+          products: ["jira"],
+          allowedScopes: ["read:jira-work"],
+          defaultScopes: ["read:jira-work"],
+        },
+      },
+    });
+    const site = "company.atlassian.net";
+    const { id } = (await start({ connector: second.key, site })).body;
+    await expect(
+      db.connectionAuthorization.findUniqueOrThrow({ where: { id } }),
+    ).resolves.toMatchObject({ providerSelection: { site } });
+    expect(
+      await start({ connector: second.key, site: "http://company.atlassian.net" }),
+    ).toMatchObject({
+      status: 400,
+      reason: "invalid_site",
+    });
+  });
+
+  it.each([
+    {},
+    { connector: 1 },
+    { connector: "google", name: "other" },
+    { connector: "" },
+    { connector: "google", reconnect: "" },
+    { connector: "google", site: 1 },
+  ])("takes a connector, a connection or a site, and nothing else: %j", async (body) => {
+    expect(await start(body)).toMatchObject({ status: 400, reason: "invalid_request" });
+  });
 });

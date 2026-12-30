@@ -10,10 +10,11 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import type { DelegationView } from "@/server/delegations/lifecycle";
 import { useOperationToast } from "../_components/use-operation-toast";
 import { send, type Refusal } from "./browser-api";
+import { ConnectAccount } from "./connect-account";
 import { asPart, endingOf, haltWords, isFullAccess, useFormatDate } from "./delegation-text";
 
 /** The active leases that a person allowed together for one automation. */
@@ -109,13 +110,15 @@ export function RunningList({
                       {line}
                     </Text>
                   ))}
+                {isActive &&
+                  connectors.map((entry) => <Renewals key={entry.connector.key} {...entry} />)}
                 {rights.map(({ resource, scopes }) => (
                   <Text key={resource.key} as="p" className="wrap-anywhere">
                     {resource.name}:{" "}
                     {scopes
                       .map(
                         ({ says, mode }) =>
-                          `${asPart(says)}${mode === "FULL" ? " (can change)" : ""}`,
+                          `${asPart(says)}${mode === "FULL" ? " (full access)" : ""}`,
                       )
                       .join("; ")}
                   </Text>
@@ -185,6 +188,21 @@ export function RunningList({
       {entry && <EndDialog entry={entry} isOpen={isEnding} onClose={() => setIsEnding(false)} />}
     </>
   );
+}
+
+/** The connections of an agent at one connector that need the person, or an administrator, first. */
+function Renewals({ connector, connections }: DelegationView["connectors"][number]) {
+  return connections
+    .filter(({ needsReconnect }) => needsReconnect)
+    .map(({ id, name, shared }) => (
+      <Fragment key={id}>
+        <Text as="p" className="wrap-anywhere">
+          {connector.name}: “{name}” must be reconnected{shared ? " by an administrator" : ""}.
+          Until then the agent cannot use it.
+        </Text>
+        {!shared && <ConnectAccount connector={connector} reconnect={{ id, name }} />}
+      </Fragment>
+    ));
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

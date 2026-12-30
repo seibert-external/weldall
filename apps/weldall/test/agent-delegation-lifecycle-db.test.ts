@@ -198,6 +198,7 @@ describe("opening the link", () => {
       ],
       connectors: [],
       choices: {},
+      obstacle: null,
       openUntil: expect.any(String),
       expiresAt: expect.any(String),
       confirmedAt: null,
@@ -349,18 +350,34 @@ describe("opening the link", () => {
       data: { delegationSays: null },
     });
     await world.grant(alice.email, [write, look]);
-    const { id, rights } = await open({
+    const link = await startRequest({
       rights: [{ resource: notes.identifier, scopes: [write, look] }],
     });
+    const { id, rights } = await openDelegation(as(alice), link);
     expect(rights).toMatchObject([
       {
         scopes: [
           { key: look, says: "Read with look", mode: "READ" },
           { key: write, says: "write", mode: "FULL" },
         ],
-        limits: ["own-team"],
+        // Alice sees everything there, and so will her agent.
+        limits: [],
       },
     ]);
+    const shown = async () => {
+      const { rights, obstacle } = await openDelegation(as(alice), link);
+      return { limits: rights[0]!.limits, obstacle: obstacle?.reason };
+    };
+    await world.grant(alice.email, [world.scope("own-team")]);
+    expect(await shown()).toEqual({ limits: ["own-team"], obstacle: undefined });
+    // Nobody can tell now which of them she has, so all that there are.
+    directory.unreachable = true;
+    expireCachedMemberships();
+    await world.withdraw(alice.email, world.scope("own-team"));
+    expect(await shown()).toEqual({ limits: ["own-team"], obstacle: "directory_unavailable" });
+    directory.unreachable = false;
+    expireCachedMemberships();
+    expect(await shown()).toEqual({ limits: [], obstacle: undefined });
     // Reading that became full since then needs a new request: the page said something else.
     await db.resourceScope.updateMany({
       where: { resourceId: notes.id, scopeId: notes.scopes[look]! },
@@ -525,7 +542,7 @@ describe("deciding", () => {
 
   it("allows exactly what was shown, from then on", async () => {
     const shown = await open({ rights: [{ resource: goals.identifier, scopes: [read] }] });
-    const { choices: _choices, ...shownThen } = shown;
+    const { choices: _choices, obstacle: _obstacle, ...shownThen } = shown;
     const view = await decideDelegation(as(alice), shown.id, true);
     expect(view).toEqual({
       ...shownThen,
@@ -578,6 +595,7 @@ describe("deciding", () => {
       connectors: [{ connector: { key: google.key } }],
       // Not an empty list: nobody can tell at the moment what there is to choose from.
       choices: null,
+      obstacle: { reason: "directory_unavailable" },
     });
     await expect(decideDelegation(as(alice), id, true)).rejects.toMatchObject({
       delegationReason: "directory_unavailable",
@@ -666,6 +684,18 @@ describe("deciding", () => {
     await expect(openDelegation(as(alice), link)).rejects.toMatchObject(refusal);
     for (const { id } of [running, request])
       expect(await stored(id)).toMatchObject({ status: "ENDED", endedBy: "ACCOUNT_DISABLED" });
+  });
+
+  it("shows what became of a request when opening it again finds the account disabled", async () => {
+    const link = await startRequest();
+    const { id } = await openDelegation(as(alice), link);
+    directory.inactive = alice.email;
+    expireCachedMemberships();
+    await expect(openDelegation(as(alice), link)).resolves.toMatchObject({
+      id,
+      status: "ENDED",
+      endedBy: "ACCOUNT_DISABLED",
+    });
   });
 });
 

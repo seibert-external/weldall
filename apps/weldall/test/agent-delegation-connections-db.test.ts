@@ -14,8 +14,10 @@ import {
   disconnectConnection,
 } from "../src/server/connectors/core/connections.js";
 import { bansOf, type AgentBan } from "../src/server/delegations/bans.js";
+import { listDelegationsForAdmin } from "../src/server/delegations/admin.js";
 import {
   decideDelegation,
+  endDelegation,
   getDelegationForMachine,
   listDelegationsForOwner,
   openDelegation,
@@ -259,18 +261,25 @@ describe("asking for connectors", () => {
   it("needs what the connector requires, and stops at its halt", async () => {
     const request = await link();
     const { id } = await openDelegation(as(alice), request);
-    const refusals = async (reason: object) => {
-      await expect(open()).rejects.toMatchObject(reason);
-      // Not an empty list, which would look like a missing connection.
-      await expect(openDelegation(as(alice), request)).rejects.toMatchObject(reason);
-      await expect(allow(id, [work])).rejects.toMatchObject(reason);
+    const refusals = async (refusal: { delegationReason: string; detail?: string }, more = {}) => {
+      await expect(open()).rejects.toMatchObject({ ...refusal, ...more });
+      await expect(allow(id, [work])).rejects.toMatchObject({ ...refusal, ...more });
+      // Who opened it before can still read and decline it. An empty list of connections would look
+      // as if one were missing.
+      await expect(openDelegation(as(alice), request)).resolves.toMatchObject({
+        id,
+        status: "OPEN",
+        connectors: [{ connector: { key: google.key } }],
+        choices: null,
+        obstacle: { reason: refusal.delegationReason, ...more },
+      });
     };
     await world.withdraw(alice.email, mail);
     try {
-      await refusals({
-        delegationReason: "right_withdrawn",
-        message: expect.stringContaining(mail),
-      });
+      await refusals(
+        { delegationReason: "right_withdrawn" },
+        { message: expect.stringContaining(mail) },
+      );
     } finally {
       await world.grant(alice.email, [mail]);
     }
@@ -280,6 +289,19 @@ describe("asking for connectors", () => {
     } finally {
       await lift();
     }
+    await setConnector(google, { delegationMaxDays: null });
+    try {
+      await refusals({ delegationReason: "not_delegable", detail: "closed" });
+    } finally {
+      await setConnector(google, { delegationMaxDays: 30 });
+    }
+    await expect(openDelegation(as(alice), request)).resolves.toMatchObject({
+      choices: { [google.key]: [{}, {}] },
+      obstacle: null,
+    });
+    await expect(decideDelegation(as(alice), id, false)).resolves.toMatchObject({
+      endedBy: "DECLINED",
+    });
   });
 });
 
@@ -349,6 +371,32 @@ describe("what is forbidden at a connector", () => {
     expect(await exceptOf(id)).toEqual(["DELETE www.googleapis.com/drive/v3/files/*", "Send mail"]);
     await forbid();
     expect((await stored(id)).map(bansOf)).toEqual([[remove]]);
+  });
+
+  it("never keeps a delegation from ending, however much is forbidden", async () => {
+    /** As many as a manifest can name, and none of them twice. */
+    const many = (kind: string): AgentBan[] =>
+      Array.from({ length: 50 }, (_, index) => ({
+        method: "DELETE",
+        url: `https://www.googleapis.com/drive/v3/${kind}/${index}`,
+      }));
+    for (const by of ["OWNER", "ADMIN", "SERVICE"] as const) {
+      await forbid(...many("opened"));
+      const { id } = await open();
+      await forbid(...many("allowed"));
+      await allow(id, [work]);
+      await forbid(...many("today"));
+      expect(await exceptOf(id)).toHaveLength(150);
+      const actor = by === "SERVICE" ? { ...as(alice), id: service.id } : as(alice);
+      await expect(endDelegation(actor, id, by)).resolves.toMatchObject({
+        status: "ENDED",
+        endedBy: by,
+      });
+      const ended = (await world.history(id)).at(-1)!;
+      expect(ended.eventType).toBe("agent_delegation.ended");
+      const [recorded] = (ended.metadata as { connectors: { except: string[] }[] }).connectors;
+      expect(recorded!.except).toHaveLength(150);
+    }
   });
 
   it("stays with what is left when a connection is deleted or the connector closed", async () => {
@@ -596,9 +644,24 @@ describe("a connector that allows less by now", () => {
       },
     });
     const status = async () => (await listDelegationsForOwner(alice.id))[0]!;
+    /** What an administrator finds under each status, by the filter of the database. */
+    const found = async () =>
+      Promise.all(
+        (["ACTIVE", "ENDED"] as const).map(async (status) => {
+          const { items } = await listDelegationsForAdmin({
+            service: service.clientId,
+            status,
+            page: 1,
+            pageSize: 10,
+          });
+          return items.map((delegation) => delegation.id);
+        }),
+      );
     expect(await status()).toMatchObject({ id, status: "ACTIVE" });
+    expect(await found()).toEqual([[id], []]);
     await setConnector(google, { delegationMaxDays: 19 });
     try {
+      expect(await found()).toEqual([[], [id]]);
       expect(await status()).toMatchObject({
         status: "ENDED",
         endedBy: "EXPIRED",

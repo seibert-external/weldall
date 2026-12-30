@@ -22,7 +22,7 @@ import {
 } from "./checks";
 import { bansOf } from "./bans";
 import { limitingScopes } from "./contracts";
-import { DelegationError } from "./errors";
+import { DelegationError, type DelegationReason } from "./errors";
 import {
   delegatedConnections,
   delegatedRights,
@@ -56,7 +56,10 @@ export interface DelegationView extends DelegationStatus {
   rights: {
     resource: { key: string; name: string; identifier: string };
     scopes: { key: string; says: string; mode: AgentRightMode }[];
-    /** What narrows access there; whatever of it limits the person limits the agent as well. */
+    /**
+     * What narrows access there for those who hold it, and then for their agent as well. In a request
+     * that the person opened, only what they hold now, unless its `obstacle` says that it is unknown.
+     */
     limits: string[];
   }[];
   connectors: {
@@ -64,9 +67,18 @@ export interface DelegationView extends DelegationStatus {
       key: string;
       name: string;
       capabilities: ConnectorCapability[];
+      /** An account there can have several sites, and the person may name the one to connect. */
+      sites?: true;
     };
     /** What the person chose, in alphabetical order; empty until they answer. */
-    connections: { id: string; name: string; accountName: string; shared: boolean }[];
+    connections: {
+      id: string;
+      name: string;
+      accountName: string;
+      shared: boolean;
+      /** Its credentials are no longer valid, so nobody can use it until its owner renews it. */
+      needsReconnect: boolean;
+    }[];
     /** The person had chosen a connection that was deleted since. */
     lost: boolean;
     /** What the agent must not do there, in words such as "Send mail". */
@@ -100,11 +112,13 @@ export interface ConnectionChoice {
 
 /** A request that the person opened. */
 export interface OpenedDelegation extends DelegationView {
-  /**
-   * What the person can choose at each connector, by its key. Null while nobody can tell, because a
-   * directory gives no answer: then they can read the request and decline it, but not allow it.
-   */
+  /** What the person can choose at each connector, by its key. Null while there is an obstacle. */
   choices: Record<string, ConnectionChoice[]> | null;
+  /**
+   * Why the person cannot allow the request now, for example because of a halt or because a directory
+   * gives no answer. They can still read it and decline it.
+   */
+  obstacle: { reason: DelegationReason; message: string } | null;
 }
 
 /** A delegation as the machine API answers it to the service that runs the agent. */
@@ -218,7 +232,12 @@ function shownConnectors({
     // Not getConnectorProvider: what people allowed stays visible without a supported provider.
     const provider = connectorProviders.find(({ type }) => type === providerType);
     const shown = connectors.get(connectorId) ?? {
-      connector: { key, name, capabilities: provider ? connectorCapabilities(provider) : [] },
+      connector: {
+        key,
+        name,
+        capabilities: provider ? connectorCapabilities(provider) : [],
+        ...(provider?.sites ? { sites: provider.sites } : {}),
+      },
       connections: [],
       lost: false,
       except: excepted.get(key)!,
@@ -229,6 +248,7 @@ function shownConnectors({
         name: connection.name,
         accountName: connection.accountName,
         shared: connection.accessMode === "SCOPED",
+        needsReconnect: connection.status === "RECONNECT_REQUIRED",
       });
     else if (status === "ACTIVE") shown.lost = true;
     connectors.set(connectorId, shown);
@@ -240,10 +260,12 @@ function shownConnectors({
   );
 }
 
+/** With `held`, the limits are only those that the person holds. */
 async function viewOf(
   client: Prisma.TransactionClient,
   row: ShownDelegation,
   now: Date,
+  held?: readonly string[],
 ): Promise<DelegationView> {
   const state = statusOf(row, now);
   const earlier =
@@ -261,7 +283,7 @@ async function viewOf(
       resource: { key, name, identifier },
       scopes: [],
       limits: resource.scopes
-        .filter(({ scope }) => limiting.includes(scope.key))
+        .filter(({ scope: { key } }) => limiting.includes(key) && (!held || held.includes(key)))
         .map(({ scope }) => scope.description)
         .sort(),
     };
@@ -370,28 +392,45 @@ async function choicesOf(
   return choices;
 }
 
+/** What the person holds, if they could allow the stored request now. */
+async function heldForAllowing(actor: PersonActor, row: ShownDelegation): Promise<ScopeKey[]> {
+  const { machineClientId: id, machineClient } = row;
+  const rights = delegatedRights(row);
+  const { connectors } = await assertPartsOpen(db, {
+    machine: { id, clientId: machineClient.clientId },
+    rights,
+    connectors: delegatedConnections(row).map(({ connector }) => connector),
+    confirmed: (resource) => confirmedAt(row, resource),
+  });
+  const person = await askDirectories(actor, "right_withdrawn", actor.requestId);
+  return (await assertPersonHolds(db, person, requiredScopesOf(rights, connectors))).scopeKeys;
+}
+
 /** The view of a request the person opened. While it is open, with what they can choose from now. */
 async function openedView(
   actor: PersonActor,
   row: ShownDelegation,
   scopeKeys?: ScopeKey[],
 ): Promise<OpenedDelegation> {
-  const view = await viewOf(db, row, new Date());
-  const keys = view.connectors.map(({ connector }) => connector.key);
-  if (view.status !== "OPEN" || !keys.length) return { ...view, choices: {} };
+  const now = new Date();
+  if (statusOf(row, now).status !== "OPEN")
+    return { ...(await viewOf(db, row, now)), choices: {}, obstacle: null };
   if (!scopeKeys) {
-    // Without these checks a lost right would look like a missing connection.
-    const { machineClientId: id, machineClient } = row;
-    const machine = { id, clientId: machineClient.clientId };
-    const { connectors } = await assertPartsOpen(db, { machine, rights: [], connectors: keys });
-    const person = await askDirectories(actor, "right_withdrawn", actor.requestId);
     try {
-      ({ scopeKeys } = await assertPersonHolds(db, person, requiredScopesOf([], connectors)));
+      scopeKeys = await heldForAllowing(actor, row);
     } catch (error) {
-      if (!(error instanceof DelegationError) || error.status !== 503) throw error;
-      return { ...view, choices: null };
+      if (!(error instanceof DelegationError)) throw error;
+      const { delegationReason: reason, message } = error;
+      // Read again: the check ends the request of an account that a directory disabled.
+      const current = await db.agentDelegation.findUniqueOrThrow({
+        where: { id: row.id },
+        include: shownDelegation,
+      });
+      const view = await viewOf(db, current, now);
+      return { ...view, choices: null, obstacle: { reason, message } };
     }
   }
+  const view = await viewOf(db, row, now, scopeKeys);
   const earlier = view.replaces
     ? await db.agentDelegationConnection.findMany({
         where: { delegation: activeForAgent(row), connectionId: { not: null } },
@@ -400,6 +439,7 @@ async function openedView(
     : [];
   const chosen = new Set(earlier.map(({ connectionId }) => connectionId));
   const { id, email, requestId } = actor;
+  const keys = view.connectors.map(({ connector }) => connector.key);
   const choices = await choicesOf(db, { id, email, requestId, scopeKeys }, keys);
   return {
     ...view,
@@ -409,6 +449,7 @@ async function openedView(
         connections.map((choice) => ({ ...choice, chosenBefore: chosen.has(choice.id) })),
       ]),
     ),
+    obstacle: null,
   };
 }
 

@@ -53,7 +53,9 @@ export const recordedDelegation = {
       connector: {
         select: { key: true, name: true, delegationMaxDays: true, delegationExcept: true },
       },
-      connection: { select: { id: true, name: true, accountName: true, accessMode: true } },
+      connection: {
+        select: { id: true, name: true, accountName: true, accessMode: true, status: true },
+      },
     },
   },
 } satisfies Prisma.AgentDelegationInclude;
