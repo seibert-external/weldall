@@ -20,6 +20,7 @@ import { useOperationToast } from "../../_components/use-operation-toast";
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const kinds: { value: HaltTarget["target"]; label: string }[] = [
   { value: "service", label: "All agents of one agent service" },
+  { value: "connector", label: "One connector" },
   { value: "resource", label: "All rights at one service" },
   { value: "right", label: "One right at one service" },
 ];
@@ -109,6 +110,7 @@ export function HaltsCard() {
 
 interface Choice {
   service: string | null;
+  connector: string | null;
   resource: string | null;
   scope: string | null;
 }
@@ -116,17 +118,18 @@ interface Choice {
 /** The target once everything that names it is chosen. */
 export function haltTargetOf(
   target: HaltTarget["target"],
-  { service, resource, scope }: Choice,
+  { service, connector, resource, scope }: Choice,
 ): HaltTarget | null {
   if (target === "service") return service ? { target, service } : null;
-  if (target === "connector" || !resource) return null;
+  if (target === "connector") return connector ? { target, connector } : null;
+  if (!resource) return null;
   if (target === "resource") return { target, resource };
   return scope ? { target, resource, scope } : null;
 }
 
-const noChoice: Choice = { service: null, resource: null, scope: null };
+const noChoice: Choice = { service: null, connector: null, resource: null, scope: null };
 
-function HaltDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+export function HaltDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const operationToast = useOperationToast();
@@ -170,8 +173,9 @@ function HaltDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void 
           <LayoutContent>
             <VStack gap={4} hAlign="stretch">
               <Text as="p">
-                Agents get no new access here until you lift the halt. Access they already have
-                stops within about 11 minutes. Nobody can allow a new agent here meanwhile.
+                Agents get no new access here until you lift the halt. Calls through connectors stop
+                at once. Access they already have at connected services stops within about 11
+                minutes. Nobody can allow a new agent here meanwhile.
               </Text>
               {options.error && (
                 <Banner
@@ -186,7 +190,20 @@ function HaltDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void 
                 options={kinds}
                 value={kind}
               />
-              {kind === "service" ? (
+              {kind === "connector" ? (
+                <Selector
+                  hasClear
+                  label="Connector"
+                  isLoading={options.isPending}
+                  onChange={(connector) => setChoice({ ...choice, connector })}
+                  options={(options.data?.connectors ?? []).map(({ key, name }) => ({
+                    value: key,
+                    label: name,
+                  }))}
+                  placeholder="Choose a connector"
+                  value={choice.connector}
+                />
+              ) : kind === "service" ? (
                 <Selector
                   hasClear
                   label="Agent service"

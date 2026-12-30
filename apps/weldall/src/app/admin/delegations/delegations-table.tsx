@@ -39,6 +39,19 @@ const endings: Record<NonNullable<AdminDelegation["endedBy"]>, string> = {
 const noDelegations: AdminDelegation[] = [];
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
+/** The filter "Service" names a connector or a resource; their keys can be equal. */
+const placeOf = (kind: "connector" | "resource", key: string) => `${kind}:${key}`;
+/** What the address holds for a choice there. A right belongs to the resource chosen before. */
+export function placeFilter(value: string | null) {
+  const [, kind, key] = value?.match(/^(connector|resource):(.*)$/) ?? [];
+  return {
+    connector: kind === "connector" ? key! : null,
+    resource: kind === "resource" ? key! : null,
+    right: null,
+    page: 1,
+  };
+}
+
 /** All delegations. Administrators end them here; only the person can allow or extend one. */
 export function DelegationsTable() {
   const trpc = useTRPC();
@@ -48,6 +61,7 @@ export function DelegationsTable() {
     {
       person: parseAsString.withDefault(""),
       service: parseAsString.withDefault(""),
+      connector: parseAsString.withDefault(""),
       resource: parseAsString.withDefault(""),
       right: parseAsString.withDefault(""),
       status: parseAsStringLiteral(statuses),
@@ -55,7 +69,7 @@ export function DelegationsTable() {
     },
     { history: "replace", shallow: true },
   );
-  const { person, service, resource, right, status } = filters;
+  const { person, service, connector, resource, right, status } = filters;
   const page = Math.max(1, filters.page);
   const delegations = useQuery(
     trpc.admin.delegations.list.queryOptions({
@@ -63,6 +77,7 @@ export function DelegationsTable() {
       pageSize: PAGE_SIZE,
       ...(person ? { person } : {}),
       ...(service ? { service } : {}),
+      ...(connector ? { connector } : {}),
       ...(resource ? { resource } : {}),
       ...(right ? { scope: right } : {}),
       ...(status ? { status: upperStatus[status] } : {}),
@@ -114,6 +129,11 @@ export function DelegationsTable() {
         minSize: 180,
         cell: ({ row }) => (
           <div className="grid gap-1">
+            {row.original.connectors.map(({ key, name, except }) => (
+              <span key={key} className="wrap-anywhere">
+                {`${name}: full access${except.length ? `, except: ${except.join("; ")}` : ""}`}
+              </span>
+            ))}
             {row.original.rights.map((entry) => (
               <span key={entry.resource.key} className="wrap-anywhere">
                 {`${entry.resource.name}: ${entry.scopes.join(", ")}`}
@@ -130,6 +150,7 @@ export function DelegationsTable() {
         cell: ({ row: { original: delegation } }) => (
           <div className="grid justify-items-start gap-1">
             <Badge {...badgeOf(delegation)} />
+            {delegation.access === "full" && <Badge label="Full access" variant="warning" />}
             {delegation.status === "ACTIVE" && delegation.halted && (
               <Text color="secondary">
                 {delegation.halted === "all" ? "Halted" : "Partly halted"}
@@ -192,7 +213,7 @@ export function DelegationsTable() {
     columnResizeMode: "onChange",
     getCoreRowModel: getCoreRowModel(),
   });
-  const isFiltered = Boolean(person || service || resource || right || status);
+  const isFiltered = Boolean(person || service || connector || resource || right || status);
 
   return (
     <>
@@ -224,17 +245,29 @@ export function DelegationsTable() {
           hasClear
           isLabelHidden
           label="Service"
-          // A right belongs to the service chosen before.
-          onChange={(value) => void setFilters({ resource: value, right: null, page: 1 })}
-          options={resources.map(({ key, name }) => ({ value: key, label: name }))}
+          onChange={(value) => void setFilters(placeFilter(value))}
+          options={[
+            ...(options.data?.connectors ?? []).map(({ key, name }) => ({
+              value: placeOf("connector", key),
+              label: `${name} (connector)`,
+            })),
+            ...resources.map(({ key, name }) => ({ value: placeOf("resource", key), label: name })),
+          ]}
           placeholder="All services"
-          value={resource || null}
+          value={
+            connector
+              ? placeOf("connector", connector)
+              : resource
+                ? placeOf("resource", resource)
+                : null
+          }
           width={200}
         />
         <Selector
           hasClear
           isLabelHidden
           label="Right"
+          isDisabled={Boolean(connector)}
           onChange={(value) => void setFilters({ right: value, page: 1 })}
           options={[...rights].sort().map((key) => ({ value: key, label: key }))}
           placeholder="All rights"
@@ -348,6 +381,14 @@ function DateCell({ value }: { value: string | null }) {
   );
 }
 
+/** Calls through connectors ask Weldall each time; tokens for services stay valid for minutes. */
+function whenEnded({ person, rights, connectors }: AdminDelegation): string {
+  const lost = `gets no further access in the name of ${person.email}`;
+  if (!connectors.length) return `${lost}. Access it already has stops within about 11 minutes.`;
+  if (!rights.length) return `${lost} and stops at once.`;
+  return `${lost}. Through connectors it stops at once, at connected services within about 11 minutes.`;
+}
+
 export function EndDelegationDialog({
   delegation,
   isOpen,
@@ -374,7 +415,7 @@ export function EndDelegationDialog({
   return (
     <AlertDialog
       actionLabel="End delegation"
-      description={`The agent ${delegation.agentId} at ${delegation.service.name} gets no further access in the name of ${delegation.person.email}. Access it already has stops within about 11 minutes. Only the person can allow it again.`}
+      description={`The agent ${delegation.agentId} at ${delegation.service.name} ${whenEnded(delegation)} Only the person can allow it again.`}
       isActionLoading={end.isPending}
       isOpen={isOpen}
       onAction={() => end.mutate({ id: delegation.id })}

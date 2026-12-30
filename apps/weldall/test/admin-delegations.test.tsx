@@ -1,4 +1,5 @@
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import * as React from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,8 +14,20 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   invalidate: vi.fn(),
   dialog: vi.fn(),
+  selector: vi.fn(),
   pathname: "/admin/delegations",
   toast: { success: vi.fn(), error: vi.fn() },
+}));
+vi.mock("react", async (original) => {
+  const react = await original<typeof React>();
+  return { ...react, useState: vi.fn(react.useState) };
+});
+// Its options are in a popover, which only a browser opens.
+vi.mock("@astryxdesign/core/Selector", () => ({
+  Selector: (props: object) => {
+    mocks.selector(props);
+    return null;
+  },
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname }));
 vi.mock("@tanstack/react-query", () => ({
@@ -80,8 +93,8 @@ vi.mock("@astryxdesign/core/AlertDialog", () => ({
 import { AdminFrame } from "../src/app/_components/admin-frame";
 import { AdminPageChrome } from "../src/app/_components/herocrumbs";
 import { AuditEventsTable } from "../src/app/admin/audit/audit-events-table";
-import { EndDelegationDialog } from "../src/app/admin/delegations/delegations-table";
-import { haltTargetOf, LiftHaltDialog } from "../src/app/admin/delegations/halts-card";
+import { EndDelegationDialog, placeFilter } from "../src/app/admin/delegations/delegations-table";
+import { HaltDialog, haltTargetOf, LiftHaltDialog } from "../src/app/admin/delegations/halts-card";
 import DelegationsPage from "../src/app/admin/delegations/page";
 
 const delegation: AdminDelegation = {
@@ -95,6 +108,8 @@ const delegation: AdminDelegation = {
     { resource: { key: "goals", name: "Goals" }, scopes: ["goals:list", "goals:read"] },
     { resource: { key: "wiki", name: "Wiki" }, scopes: ["wiki:search"] },
   ],
+  connectors: [],
+  access: "read",
   confirmedAt: "2027-01-04T12:00:00.000Z",
   expiresAt: "2027-04-04T12:00:00.000Z",
   endedAt: null,
@@ -105,6 +120,7 @@ const halt: HaltView = {
   id: "halt-1",
   target: "right",
   service: null,
+  connector: null,
   resource: { key: "goals", name: "Goals" },
   scope: "goals:read",
   createdAt: "2027-01-05T12:00:00.000Z",
@@ -116,6 +132,10 @@ const options = {
     { key: "goals", name: "Goals", scopes: ["goals:list", "goals:read"] },
     { key: "wiki", name: "Wiki", scopes: ["wiki:search"] },
   ],
+  connectors: [
+    { key: "google", name: "Google Workspace" },
+    { key: "goals", name: "Goals tools" },
+  ],
 };
 
 const page = (search = "", node: ReactNode = <DelegationsPage />) =>
@@ -126,6 +146,8 @@ const textOf = (html: string) =>
     .replace(/<!-- -->/g, "")
     .replace(/<[^>]+>/g, "\n")
     .replace(/\n+/g, "\n");
+const selectorNamed = (label: string) =>
+  mocks.selector.mock.calls.map(([props]) => props).findLast((props) => props.label === label);
 const date = (value: string) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(value));
 
@@ -209,14 +231,89 @@ describe("administration of agent delegations", () => {
     expect(mocks.input.list).toEqual({ page: 1, pageSize: 50 });
   });
 
+  it("offers connectors and services in one filter, and tells equal keys apart", () => {
+    page("?connector=goals");
+    expect(mocks.input.list).toEqual({ page: 1, pageSize: 50, connector: "goals" });
+    const filter = selectorNamed("Service");
+    expect(filter.value).toBe("connector:goals");
+    expect(filter.options).toEqual([
+      { value: "connector:google", label: "Google Workspace (connector)" },
+      { value: "connector:goals", label: "Goals tools (connector)" },
+      { value: "resource:goals", label: "Goals" },
+      { value: "resource:wiki", label: "Wiki" },
+    ]);
+    // A connector has no single rights.
+    expect(selectorNamed("Right").isDisabled).toBe(true);
+
+    page("?resource=goals&right=goals:read");
+    expect(selectorNamed("Service").value).toBe("resource:goals");
+    expect(selectorNamed("Right")).toMatchObject({ value: "goals:read", isDisabled: false });
+    page();
+    expect(selectorNamed("Service").value).toBeNull();
+    expect(selectorNamed("Right").isDisabled).toBe(false);
+  });
+
+  it.each([
+    ["connector:goals", { connector: "goals", resource: null, right: null, page: 1 }],
+    ["resource:goals", { connector: null, resource: "goals", right: null, page: 1 }],
+    [null, { connector: null, resource: null, right: null, page: 1 }],
+  ])("puts the choice %s into the address", (value, address) => {
+    expect(placeFilter(value)).toEqual(address);
+  });
+
+  it("shows full access, the connectors and what is forbidden there, but no connection", () => {
+    mocks.data.list = {
+      items: [
+        {
+          ...delegation,
+          access: "full",
+          connectors: [
+            { key: "google", name: "Google Workspace", except: ["Send mail", "Tool delete_*"] },
+            { key: "jira", name: "Jira", except: [] },
+          ],
+        },
+      ],
+      total: 1,
+    };
+    const text = textOf(page());
+    for (const words of [
+      "Full access",
+      "Google Workspace: full access, except: Send mail; Tool delete_*",
+      "Jira: full access",
+      "Goals: goals:list, goals:read",
+    ])
+      expect(text).toContain(`\n${words}\n`);
+    mocks.data.list = { items: [delegation], total: 1 };
+    expect(textOf(page())).not.toMatch(/full access/i);
+  });
+
   it("says so when there is nothing, nothing that fits, or an error", () => {
     mocks.data.list = { items: [], total: 0 };
     expect(textOf(page())).toContain("No one has allowed an agent yet.");
-    expect(textOf(page("?person=bob"))).toContain("No agent delegations match these filters.");
+    for (const filter of ["person=bob", "connector=google"])
+      expect(textOf(page(`?${filter}`))).toContain("No agent delegations match these filters.");
     mocks.data.list = undefined;
     expect(textOf(page())).toContain("Loading agent delegations…");
     mocks.data.list = new Error("Database unavailable");
     expect(textOf(page())).toContain("Could not load agent delegations\nDatabase unavailable");
+  });
+
+  it.each<[Partial<AdminDelegation>, string]>([
+    [
+      { rights: [], connectors: [{ key: "google", name: "Google Workspace", except: [] }] },
+      "gets no further access in the name of alice@example.com and stops at once. Only the person can allow it again.",
+    ],
+    [
+      { connectors: [{ key: "google", name: "Google Workspace", except: [] }] },
+      "gets no further access in the name of alice@example.com. Through connectors it stops at once, at connected services within about 11 minutes. Only the person can allow it again.",
+    ],
+  ])("says when an agent with connectors stops: %#", (change, words) => {
+    renderToStaticMarkup(
+      <EndDelegationDialog delegation={{ ...delegation, ...change }} isOpen onClose={vi.fn()} />,
+    );
+    expect(mocks.dialog.mock.lastCall![0].description).toBe(
+      `The agent monday-report at Agent runner ${words}`,
+    );
   });
 
   it("ends exactly the chosen one after a question", () => {
@@ -250,9 +347,18 @@ describe("halts", () => {
         resource: null,
         scope: null,
       },
+      {
+        ...halt,
+        id: "halt-4",
+        target: "connector",
+        connector: { key: "google", name: "Google Workspace" },
+        resource: null,
+        scope: null,
+      },
     ];
     const text = textOf(page());
     for (const words of [
+      "The connector Google Workspace",
       "goals:read at Goals",
       "All rights at Goals",
       "All agents at Agent runner",
@@ -260,7 +366,45 @@ describe("halts", () => {
       "root@example.com",
     ])
       expect(text).toContain(`\n${words}\n`);
-    expect(text.match(/\nLift(?=\n)/g)).toHaveLength(3);
+    expect(text.match(/\nLift(?=\n)/g)).toHaveLength(4);
+  });
+
+  it("halts a connector", () => {
+    page();
+    expect(selectorNamed("What to halt").options).toContainEqual({
+      value: "connector",
+      label: "One connector",
+    });
+    const nothing = { service: null, connector: null, resource: null, scope: null };
+    expect(haltTargetOf("connector", { ...nothing, connector: "google" })).toEqual({
+      target: "connector",
+      connector: "google",
+    });
+    expect(haltTargetOf("connector", { ...nothing, resource: "goals" })).toBeNull();
+
+    const connector = { key: "google", name: "Google Workspace" };
+    renderToStaticMarkup(
+      <LiftHaltDialog
+        halt={{ ...halt, target: "connector", connector, resource: null, scope: null }}
+        isOpen
+        onClose={vi.fn()}
+      />,
+    );
+    expect(mocks.dialog.mock.lastCall![0].description).toBe(
+      "Agents can use the connector Google Workspace again at once, as far as their delegations are still active.",
+    );
+  });
+
+  it("offers the connectors that agents can use, and says when a halt works", () => {
+    vi.mocked(React.useState).mockImplementationOnce(() => ["connector", vi.fn()]);
+    const text = textOf(renderToStaticMarkup(<HaltDialog isOpen onClose={vi.fn()} />));
+    expect(text).toContain(
+      "Agents get no new access here until you lift the halt. Calls through connectors stop at once. Access they already have at connected services stops within about 11 minutes. Nobody can allow a new agent here meanwhile.",
+    );
+    expect(selectorNamed("Connector").options).toEqual([
+      { value: "google", label: "Google Workspace" },
+      { value: "goals", label: "Goals tools" },
+    ]);
   });
 
   it("says so when nothing is halted, and offers a halt", () => {
@@ -284,8 +428,13 @@ describe("halts", () => {
   });
 
   it("builds a target only from complete choices", () => {
-    const chosen = { service: "agent-runner", resource: "goals", scope: "goals:read" };
-    const nothing = { service: null, resource: null, scope: null };
+    const chosen = {
+      service: "agent-runner",
+      connector: "google",
+      resource: "goals",
+      scope: "goals:read",
+    };
+    const nothing = { service: null, connector: null, resource: null, scope: null };
     expect(haltTargetOf("service", chosen)).toEqual({ target: "service", service: "agent-runner" });
     expect(haltTargetOf("resource", chosen)).toEqual({ target: "resource", resource: "goals" });
     expect(haltTargetOf("right", chosen)).toEqual({
@@ -293,7 +442,7 @@ describe("halts", () => {
       resource: "goals",
       scope: "goals:read",
     });
-    for (const target of ["service", "resource", "right"] as const)
+    for (const target of ["service", "connector", "resource", "right"] as const)
       expect(haltTargetOf(target, nothing)).toBeNull();
     expect(haltTargetOf("right", { ...chosen, scope: null })).toBeNull();
     expect(haltTargetOf("right", { ...chosen, resource: null })).toBeNull();
