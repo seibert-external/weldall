@@ -114,6 +114,8 @@ export async function createDelegationWorld(name: string) {
   const adminId = `${prefix}-admin`;
   await prepareMachineApiEnvironment(prefix, adminId);
   const createdBy = { createdBy: adminId, updatedBy: adminId };
+  /** Tests delete connections in many ways, and no credential may stay without one. */
+  const credentialIds: string[] = [];
 
   async function resource(
     service: string,
@@ -229,6 +231,7 @@ export async function createDelegationWorld(name: string) {
         plaintext: JSON.stringify(credentials(accessToken)),
       }),
     });
+    credentialIds.push(credential.id);
     const created = await db.connection.create({
       data: {
         id,
@@ -411,17 +414,14 @@ export async function createDelegationWorld(name: string) {
     });
     await db.agentHalt.deleteMany({ where: { createdBy: adminId } });
     const connections = { connector: { key: starts } };
-    const credentials = await db.connection.findMany({
+    const refreshed = await db.connection.findMany({
       where: connections,
       select: { credentialId: true },
     });
+    credentialIds.push(...refreshed.flatMap(({ credentialId }) => credentialId ?? []));
     await db.connectionAuthorization.deleteMany({ where: connections });
     await db.connection.deleteMany({ where: connections });
-    await db.encryptedValue.deleteMany({
-      where: {
-        id: { in: credentials.flatMap(({ credentialId }) => (credentialId ? [credentialId] : [])) },
-      },
-    });
+    await db.encryptedValue.deleteMany({ where: { id: { in: credentialIds } } });
     await db.connector.deleteMany({ where: { key: starts } });
     await db.user.deleteMany({ where: { id: starts } });
     await db.machineClient.deleteMany({ where: { clientId: starts } });

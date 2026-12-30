@@ -3,6 +3,7 @@ import { db, ensureSystemScopes, IAC_SCOPE_KEY } from "@weldall/db";
 import { generateEs256KeyPair } from "@weldall/sdk";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getResource, updateResource } from "../src/server/admin/service.js";
+import { storedDelegation } from "../src/server/delegations/contracts.js";
 import { parseDesiredState, type DesiredState } from "../src/server/iac/contracts.js";
 import { applyIac, importIac, planIac, type IacActor } from "../src/server/iac/service.js";
 import { createMachineClient } from "../src/server/machines/service.js";
@@ -403,17 +404,18 @@ describe("rights for agents from the manifest to the database", () => {
     await expect(modes(stored)).resolves.toEqual({ [read]: null, [list]: null });
     await expect(changes(manifest(narrowed))).resolves.toEqual([]);
 
-    // The UI knows nothing about agents; a limiting scope goes with its scope.
+    // The UI knows nothing about agents.
     await saveInUi(key, { name: "Renamed in the UI" });
     await expect(stored()).resolves.toMatchObject({
       delegationFull: true,
       delegationNarrowedBy: [list],
     });
+    // A limiting scope that is gone cannot be issued, and limits again once it is back.
+    const delegation = async () => storedDelegation(await stored());
     await saveInUi(key, { scopes: [read] });
-    await expect(stored()).resolves.toMatchObject({
-      delegationFull: true,
-      delegationNarrowedBy: [],
-    });
+    await expect(delegation()).resolves.toEqual(full);
+    await saveInUi(key, { scopes: [read, list] });
+    await expect(delegation()).resolves.toEqual(narrowed);
 
     await apply(manifest(), false);
     await expect(stored()).resolves.toMatchObject({

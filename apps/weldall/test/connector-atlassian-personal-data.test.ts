@@ -14,6 +14,7 @@ vi.mock("@weldall/db", () => ({
     connectionAuthorization: { findMany: vi.fn(async () => []), deleteMany: vi.fn() },
     encryptedValue: { deleteMany: mocks.deleteValues },
     connector: { update: mocks.updateConnector },
+    agentDelegation: { findMany: vi.fn(async () => []) },
   },
   Prisma: {},
 }));

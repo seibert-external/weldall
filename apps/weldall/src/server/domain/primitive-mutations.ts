@@ -436,7 +436,11 @@ export async function mutateResource(
     delegationMaxDays: delegation?.maxDays ?? null,
     delegationServices: delegation?.agentServices ?? [],
     delegationFull: delegation?.access === "full",
-    delegationNarrowedBy: delegation?.narrowedBy ?? [],
+    // A save in the UI can take a limiting scope away and put it back: then it must limit again.
+    delegationNarrowedBy:
+      (delegation && input.delegation === undefined
+        ? current?.delegationNarrowedBy
+        : delegation?.narrowedBy) ?? [],
   };
   const scopeLink = ({ id: scopeId, key }: { id: string; key: string }) => {
     const right = delegation?.scopes?.[key];
