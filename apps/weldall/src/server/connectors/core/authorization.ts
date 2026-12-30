@@ -6,9 +6,17 @@ import { assertConnectorAccess } from "../access";
 import { runConnectorTransaction } from "../configuration";
 import { getConnectorProvider } from "../registry";
 import type { ConnectorProvider, ProviderGrant } from "../provider";
+import { retrySerializationFailure } from "../../serialization";
 import { findBan, type AgentCall } from "./agent-bans";
 import { accessCredentials } from "./connections";
 import { prepareConnectionAccess, resolveUsableConnection } from "./connection-access";
+
+/**
+ * Calls through one connection at the same time change its row, and only one of them commits at
+ * first. Nothing has left for the provider yet, so the others try again.
+ */
+const runContendedTransaction: typeof runConnectorTransaction = (operation) =>
+  retrySerializationFailure(() => runConnectorTransaction(operation), 10);
 
 type Access = Awaited<ReturnType<typeof resolveUsableConnection>>;
 type Row = Access["row"];
@@ -99,7 +107,8 @@ export async function authorizeConnectionUse<T>(input: {
   const leaseCallIndex = (await input.preflight?.(initial, provider)) ?? undefined;
   assertNotForbidden(bans);
   signal.throwIfAborted();
-  await runConnectorTransaction(async (tx) => {
+  await runContendedTransaction(async (tx) => {
+    signal.throwIfAborted();
     const { row } = await resolve(tx, initial.id);
     authorize(row, true);
     const reset = row.rateWindow.getTime() <= Date.now() - 60_000;
@@ -165,7 +174,7 @@ export async function authorizeConnectionUse<T>(input: {
         409,
       );
   };
-  await runConnectorTransaction(async (tx) => {
+  await runContendedTransaction(async (tx) => {
     check(await resolve(tx, initial.id));
     await tx.connection.update({
       where: { id: row.id, version: row.version },

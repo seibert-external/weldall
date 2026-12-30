@@ -44,6 +44,7 @@ import { replaceRememberedDirectory } from "../delegations/checks";
 import { delegationState, withScopesLeft, type ResourceDelegation } from "../delegations/contracts";
 import { takeHaltsOff } from "../delegations/halts";
 import type { DefaultClientPolicy } from "../policy/client-policy";
+import { isSerializationFailure, retrySerializationFailure } from "../serialization";
 import { modelAccessProblem } from "../policy/model-access";
 import {
   clientPolicyAudit,
@@ -234,21 +235,6 @@ export async function applyIac(
             : error;
     await writeIacOutcomeAudit(db, actor, manifest.workspace, input, mapped);
     throw mapped;
-  }
-}
-
-const isSerializationFailure = (error: unknown) =>
-  error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
-
-/** PostgreSQL rolls a serialization failure back completely, so the transaction can run again. */
-async function retrySerializationFailure<T>(transaction: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await transaction();
-    } catch (error) {
-      if (attempt === 3 || !isSerializationFailure(error)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, Math.random() * 50 * attempt));
-    }
   }
 }
 

@@ -61,7 +61,7 @@ let atSecond: TestConnection;
 let delegationId: string;
 let providerId: string;
 let [mail, useTeam] = ["", ""];
-const directory = { unreachable: false, inactive: "" };
+const directory = { unreachable: false, inactive: "", active: "" };
 /** Google, as Weldall reaches it. */
 const provider = vi.fn<(request: Request) => Promise<Response>>();
 /** Google's endpoint for new access tokens. */
@@ -107,9 +107,15 @@ beforeAll(async () => {
       return directory.unreachable
         ? new Response(null, { status: 503 })
         : providerJson(
-            new URL(request.url).searchParams.get("mail") === directory.inactive
-              ? [{ username: "x", email: directory.inactive, is_active: false }]
-              : [],
+            new URL(request.url).pathname === "/api/management/users/"
+              ? [directory.inactive, directory.active]
+                  .filter((email) => email === new URL(request.url).searchParams.get("mail"))
+                  .map((email) => ({
+                    username: "x",
+                    email,
+                    is_active: email === directory.active,
+                  }))
+              : { username: "x", email: directory.active, is_active: true, groups: [] },
           );
     if (request.url === "https://oauth2.googleapis.com/token") return refresh();
     return provider(request);
@@ -117,7 +123,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  Object.assign(directory, { unreachable: false, inactive: "" });
+  Object.assign(directory, { unreachable: false, inactive: "", active: "" });
   expireCachedMemberships();
   provider.mockReset().mockImplementation(async () => Response.json({ ok: true }));
   refresh
@@ -380,6 +386,25 @@ describe("what an agent can do", () => {
   });
 });
 
+describe("calls at the same time", () => {
+  it("all go through, each once, next to those of the person", async () => {
+    // Agents call tools in parallel, and the provider takes its time.
+    provider.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return Response.json({ ok: true });
+    });
+    for (let round = 1; round <= 4; round++) {
+      const answers = await Promise.all([
+        ...Array.from({ length: 3 }, async () => (await call()).status),
+        ...Array.from({ length: 2 }, async () => (await asPerson()).status),
+      ]);
+      expect(answers, `round ${round}`).toEqual([200, 200, 200, 200, 200]);
+    }
+    expect(provider).toHaveBeenCalledTimes(20);
+    expect(await rateCount()).toBe(20);
+  });
+});
+
 describe("who may call", () => {
   it("never falls back to another verifier", async () => {
     const path = `/connectors/${google.key}`;
@@ -625,6 +650,22 @@ describe("what stops an agent", () => {
     directory.inactive = "";
     expireCachedMemberships();
     expect(await refused()).toEqual(refusal("delegation_ended", "ended"));
+  });
+
+  it("ends what remembers a directory that no longer knows the account", async () => {
+    await db.agentDelegation.update({
+      where: { id: delegationId },
+      data: { directoryIds: [providerId] },
+    });
+    directory.active = alice.email;
+    expireCachedMemberships();
+    expect((await call()).status).toBe(200);
+    directory.active = "";
+    expireCachedMemberships();
+    expect(await refused()).toEqual(refusal("delegation_ended", "account_removed"));
+    await expect(
+      db.agentDelegation.findUniqueOrThrow({ where: { id: delegationId } }),
+    ).resolves.toMatchObject({ status: "ENDED", endedBy: "ACCOUNT_DISABLED" });
   });
 
   it("asks for a reconnection and uses no blocked connection", async () => {
