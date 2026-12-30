@@ -11,6 +11,9 @@ import {
   mcpConnectorKeySchema,
   parseMcpResponse,
 } from "@weldall/sdk/mcp";
+import { findBan } from "../connectors/core/agent-bans";
+import { liveConnectorActor } from "../connectors/core/connection-access";
+import { DelegationError } from "../delegations/errors";
 import { ConnectorError, type AuthorizedConnectorActor } from "../connectors/contracts";
 import { canAccessConnector, connectorScopeInclude } from "../connectors/access";
 import { authorizeConnectionUse } from "../connectors/core/authorization";
@@ -25,6 +28,7 @@ import { connectorProviders, getConnectorProvider } from "../connectors/registry
 import { connectorCapabilities } from "../connectors/provider";
 
 export async function listMcpConnectors(actor: AuthorizedConnectorActor) {
+  if (actor.delegation) actor = await liveConnectorActor(actor);
   const rows = await db.connector.findMany({
     where: {
       enabled: true,
@@ -69,6 +73,7 @@ export async function executeMcpOperation(
   const call = input.operation === "call" ? mcpToolCallSchema.parse(input.body) : undefined;
   const read =
     input.operation === "read-resource" ? mcpResourceReadSchema.parse(input.body) : undefined;
+  let { actor } = input;
   const started = Date.now();
   const phaseStarted = performance.now();
   const timings: {
@@ -80,7 +85,9 @@ export async function executeMcpOperation(
     cacheStatus?: ToolCacheStatus;
   } = {};
   let outcome = "failed";
-  let subjectId = "unknown";
+  let subjectId = actor.delegation?.connectionIds.includes(selection.connection)
+    ? selection.connection
+    : "unknown";
   let ownerId: string | undefined;
   let connectionKey: string | undefined;
   let authorizationSource: "owner" | "scope" | undefined;
@@ -105,11 +112,13 @@ export async function executeMcpOperation(
   });
   try {
     const signal = AbortSignal.any([input.signal, AbortSignal.timeout(MCP_LIMITS.operationMs)]);
+    if (actor.delegation) actor = await liveConnectorActor(actor);
     const output = await authorizeConnectionUse({
-      actor: input.actor,
+      actor,
       selector: selection.connection,
       connectorKey: key,
       signal,
+      ...(call && { call: () => ({ tool: call.name }) }),
       async preflight(row, provider) {
         subjectId = row.id;
         ownerId = row.ownerId;
@@ -143,7 +152,13 @@ export async function executeMcpOperation(
             } finally {
               timings.cacheWaitMs = performance.now() - cacheStarted;
             }
-            if (input.operation === "tools") return tools;
+            if (input.operation === "tools")
+              return {
+                tools: tools.tools.filter(
+                  ({ name }) =>
+                    findBan(connection.provider, connection.bans, { tool: name }) === null,
+                ),
+              };
             if (call && !tools.tools.some((tool) => tool.name === call.name))
               throw new ConnectorError("tool_unavailable", "MCP tool is unavailable.", 404);
           }
@@ -216,7 +231,7 @@ export async function executeMcpOperation(
     const businessError = "isError" in output && output.isError === true;
     await writeMcpAudit({
       tx: db,
-      actor: input.actor,
+      actor,
       outcome: businessError ? "failed" : "success",
       operation: `${operation}.${businessError ? "failed" : "succeeded"}`,
       subjectId,
@@ -226,24 +241,33 @@ export async function executeMcpOperation(
     return output;
   } catch (error) {
     timings.authorizationMs ??= performance.now() - phaseStarted;
+    const refusesAgent = error instanceof DelegationError;
     await writeMcpAudit({
       tx: db,
-      actor: input.actor,
+      actor,
       operation: `${operation}.failed`,
       subjectId,
       outcome:
-        error instanceof ConnectorError && [403, 404].includes(error.status) ? "denied" : "failed",
+        (refusesAgent && error.status < 500) ||
+        (error instanceof ConnectorError && [403, 404].includes(error.status))
+          ? "denied"
+          : "failed",
       details: {
         ...details(),
-        errorCode: error instanceof ConnectorError ? error.code : "connector_unavailable",
+        errorCode: refusesAgent
+          ? error.delegationReason
+          : error instanceof ConnectorError
+            ? error.code
+            : "connector_unavailable",
       },
+      refusal: error,
     });
     throw error;
   } finally {
     logger.info(
       {
         event: "mcp.operation",
-        requestId: input.actor.requestId,
+        requestId: actor.requestId,
         connectionId: subjectId,
         operation: input.operation,
         outcome,

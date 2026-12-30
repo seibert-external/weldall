@@ -18,7 +18,7 @@ export interface McpToolCache<T = ToolCatalog> {
 
 /** Usage counters/timestamps do not invalidate catalogs; lifecycle writes increment versions. */
 export function toolCatalogKey(connection: AuthorizedConnectionUse): string {
-  const { row, grant } = connection;
+  const { row, grant, actor } = connection;
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -28,6 +28,8 @@ export function toolCatalogKey(connection: AuthorizedConnectionUse): string {
         row.version,
         row.credentialId,
         grant,
+        // Whoever shares a lookup shares its failure, and that of an agent can be about the agent.
+        ...(actor.delegation ? [actor.delegation.id] : []),
       ]),
     )
     .digest("hex");

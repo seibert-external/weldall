@@ -199,6 +199,7 @@ describe("catalog identity", () => {
       connector: { version: 1 },
     },
     grant: { scopes: ["read"], cloudId: "site" },
+    actor: { id: "alice", requestId: "first", scopeKeys: [] },
   } as unknown as AuthorizedConnectionUse;
   it("isolates connections, connector/config versions, credential versions/identities and grants", () => {
     const original = toolCatalogKey(connection);
@@ -222,5 +223,14 @@ describe("catalog identity", () => {
         actor: { id: "other", requestId: "next", scopeKeys: [] },
       }),
     ).toBe(toolCatalogKey(connection));
+  });
+  it("lets nobody wait for the lookup of an agent, not even its person or another agent", () => {
+    const agent = (id: string, runId = "run-1") =>
+      toolCatalogKey({
+        ...connection,
+        actor: { ...connection.actor, type: "agent", delegation: { id, runId } } as never,
+      });
+    expect(new Set([toolCatalogKey(connection), agent("report"), agent("review")]).size).toBe(3);
+    expect(agent("report", "run-2")).toBe(agent("report"));
   });
 });
