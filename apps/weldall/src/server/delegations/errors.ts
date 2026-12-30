@@ -21,7 +21,7 @@ const DESCRIPTIONS: Record<DelegationReason, string> = {
   // The same for unknown ids and for those of other services.
   delegation_ended: "This service has no active delegation with this id.",
   confirmation_required: "The person has not allowed this agent yet.",
-  not_delegable: "This right is not open for this agent.",
+  not_delegable: "This is not open for this agent.",
   right_withdrawn: "The person does not hold this right at the moment.",
   directory_unavailable:
     "The rights of the person cannot be checked at the moment. Try again later.",

@@ -28,34 +28,38 @@ let other: TestMachine;
 let tickets: TestConnector;
 let alice: TestPerson;
 let work: TestConnection;
+let team: TestConnection;
 let later: TestConnection;
-let use: string;
+let [use, useTeam] = ["", ""];
 let delegationId: string;
 let upstream: McpFixture;
+/** The connection that Weldall is expected to use. */
+let chosen: TestConnection;
 /** Runs before a message of this kind reaches the MCP server, and after Weldall's own checks. */
 let before: { method: string; run: () => Promise<unknown> } | undefined;
 
 beforeAll(async () => {
   world = await createDelegationWorld("deleg-mcp");
-  use = world.scope("use");
+  [use, useTeam] = [world.scope("use"), world.scope("use-team")];
   service = await world.agentService("agent-runner");
   other = await world.agentService("other-runner");
   const agentServices = [service.clientId, other.clientId];
-  await world.resource("goals", { scopes: ["use"], agentServices });
+  await world.resource("goals", { scopes: ["use", "use-team"], agentServices });
   tickets = await world.connector("tickets", {
     agentServices,
     requiredScopes: [use],
     type: "mcp",
   });
-  alice = await world.person("alice", [use]);
+  alice = await world.person("alice", [use, useTeam]);
   work = await world.connection({ owner: alice, connector: tickets, name: "work" });
+  team = await world.sharedConnection({ connector: tickets, useScopes: [useTeam] });
   later = await world.connection({ owner: alice, connector: tickets, name: "later" });
   upstream = await startMcpFixture();
   network.fetch.mockImplementation(async (url, init) => {
     expect(String(url)).toBe("https://mcp.example.com/mcp");
     const headers = new Headers(init?.headers);
-    // The server sees the person's connection and nothing about an agent.
-    expect(headers.get("authorization")).toBe(`Bearer ${work.accessToken}`);
+    // The server sees the connection that the person chose and nothing about an agent.
+    expect(headers.get("authorization")).toBe(`Bearer ${chosen.accessToken}`);
     expect([...headers.keys()].filter((name) => /weldall|dpop/.test(name))).toEqual([]);
     headers.set("authorization", FIXTURE_AUTHORIZATION);
     const { method } = init?.body ? (JSON.parse(init.body as string) as { method?: string }) : {};
@@ -70,6 +74,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   before = undefined;
+  chosen = work;
   await db.agentDelegation.deleteMany({
     where: { machineClientId: { in: [service.id, other.id] } },
   });
@@ -223,6 +228,22 @@ describe("MCP connectors for agents", () => {
       await world.grant(alice.email, [use]);
     }
     await write();
+  });
+
+  it("uses a shared connection as long as the person may use it", async () => {
+    chosen = team;
+    const id = await world.delegation({ owner: alice, service, connections: [team] });
+    const effects = upstream.effects;
+    await write(team.id, service, id);
+    expect(upstream.effects).toBe(effects + 1);
+    await world.withdraw(alice.email, useTeam);
+    try {
+      expect(await refused(() => write(team.id, service, id), id)).toEqual(
+        refusal("right_withdrawn", "missing", team.id),
+      );
+    } finally {
+      await world.grant(alice.email, [useTeam]);
+    }
   });
 
   it.each([

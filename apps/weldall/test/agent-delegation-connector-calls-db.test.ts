@@ -610,6 +610,10 @@ describe("what stops an agent", () => {
       ...refusal("directory_unavailable", "unreachable"),
       retryAfter: 30,
     });
+    for (const path of ["/api/me/connections", "/api/me/mcp/connectors"])
+      await expect(
+        send({ as: await asAgent(), path, headers: runHeaders(delegationId) }),
+      ).resolves.toMatchObject({ status: 503, error: "directory_unavailable", retryAfter: "30" });
     directory.unreachable = false;
     expireCachedMemberships();
     expect((await call()).status).toBe(200);
@@ -773,6 +777,8 @@ describe("while a call is prepared", () => {
       delegationId,
       "OWNER",
     );
+  const revokeKey = (revokedAt: Date | null) =>
+    db.machineClientKey.updateMany({ where: { machineClientId: service.id }, data: { revokedAt } });
   it.each<[string, () => Promise<unknown>, reason: string, recorded: object]>([
     ["ended", ending, "delegation_ended", { detail: "ended" }],
     [
@@ -800,6 +806,7 @@ describe("while a call is prepared", () => {
       "not_delegable",
       { detail: "forbidden", ban: "Send mail" },
     ],
+    ["with a revoked key", () => revokeKey(new Date()), "connection_denied", {}],
     [
       "without the connection",
       () =>
@@ -835,6 +842,7 @@ describe("while a call is prepared", () => {
         await db.agentHalt.deleteMany({ where: { createdBy: world.adminId } });
         await world.grant(alice.email, [mail]);
         await saveDelegation(opened());
+        await revokeKey(null);
       }
     },
   );
