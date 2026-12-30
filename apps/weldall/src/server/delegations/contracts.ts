@@ -133,18 +133,24 @@ interface OpenResourceRow {
   }[];
 }
 
-/** The limiting scopes that the resource still lists. */
-export const limitingScopes = ({
-  delegationNarrowedBy,
-  scopes,
-}: Pick<OpenResourceRow, "delegationNarrowedBy"> & {
-  scopes: { scope: { key: string } }[];
-}): string[] => delegationNarrowedBy.filter((key) => scopes.some(({ scope }) => scope.key === key));
+/** The limiting scopes, with those a person `confirmed`, as far as the resource still lists them. */
+export const limitingScopes = (
+  {
+    delegationNarrowedBy,
+    scopes,
+  }: Pick<OpenResourceRow, "delegationNarrowedBy"> & {
+    scopes: { scope: { key: string } }[];
+  },
+  confirmed: readonly string[] = [],
+): string[] =>
+  asSet([...delegationNarrowedBy, ...confirmed]).filter((key) =>
+    scopes.some(({ scope }) => scope.key === key),
+  );
 
 /** What is open at a stored resource, in the form of the manifest; undefined when it is closed. */
 export function storedDelegation(row: OpenResourceRow): ResourceDelegation | undefined {
   if (row.delegationMaxDays === null) return undefined;
-  const narrowedBy = limitingScopes(row).sort(byName);
+  const narrowedBy = limitingScopes(row);
   const opened = {
     maxDays: row.delegationMaxDays,
     agentServices: [...row.delegationServices].sort(byName),

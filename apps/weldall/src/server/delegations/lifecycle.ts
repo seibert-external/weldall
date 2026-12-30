@@ -13,13 +13,15 @@ import {
   assertOpenConnectors,
   assertOpenRights,
   assertPersonHolds,
-  confirmedModes,
+  confirmedAt,
   newestAccount,
+  type ConfirmedRights,
   type OpenConnector,
   type OpenTarget,
   type RequestedParts,
 } from "./checks";
 import { limitingScopes } from "./contracts";
+import { DelegationError } from "./errors";
 import {
   delegatedConnections,
   delegatedRights,
@@ -93,9 +95,13 @@ export interface ConnectionChoice {
   chosenBefore: boolean;
 }
 
-/** A request that the person opened, with what they can choose at each connector, by its key. */
+/** A request that the person opened. */
 export interface OpenedDelegation extends DelegationView {
-  choices: Record<string, ConnectionChoice[]>;
+  /**
+   * What the person can choose at each connector, by its key. Null while nobody can tell, because a
+   * directory gives no answer: then they can read the request and decline it, but not allow it.
+   */
+  choices: Record<string, ConnectionChoice[]> | null;
 }
 
 /** A delegation as the machine API answers it to the service that runs the agent. */
@@ -240,7 +246,7 @@ async function viewOf(
   const rights = new Map<string, DelegationView["rights"][number]>();
   for (const { resourceId, resource, scope, says, mode } of row.scopes) {
     const { key, name, resourceIdentifier: identifier } = resource;
-    const limiting = limitingScopes(resource);
+    const limiting = limitingScopes(resource, confirmedAt(row, identifier).narrowedBy);
     const right = rights.get(resourceId) ?? {
       resource: { key, name, identifier },
       scopes: [],
@@ -299,7 +305,7 @@ async function assertPartsOpen(
   client: Prisma.TransactionClient,
   input: RequestedParts & {
     machine: { id: string; clientId: string };
-    confirmed?: (resource: string) => ReadonlyMap<string, AgentRightMode>;
+    confirmed?: (resource: string) => ConfirmedRights;
   },
 ): Promise<{ targets: OpenTarget[]; connectors: OpenConnector[] }> {
   const { machine, rights, confirmed } = input;
@@ -369,7 +375,12 @@ async function openedView(
     const machine = { id, clientId: machineClient.clientId };
     const { connectors } = await assertPartsOpen(db, { machine, rights: [], connectors: keys });
     const person = await askDirectories(actor, "right_withdrawn", actor.requestId);
-    ({ scopeKeys } = await assertPersonHolds(db, person, requiredScopesOf([], connectors)));
+    try {
+      ({ scopeKeys } = await assertPersonHolds(db, person, requiredScopesOf([], connectors)));
+    } catch (error) {
+      if (!(error instanceof DelegationError) || error.status !== 503) throw error;
+      return { ...view, choices: null };
+    }
   }
   const earlier = view.replaces
     ? await db.agentDelegationConnection.findMany({
@@ -446,8 +457,14 @@ export async function openDelegation(
         openUntil: new Date(createdAt.getTime() + OPEN_FOR),
         expiresAt: new Date(createdAt.getTime() + days * DAY),
         scopes: {
-          create: targets.flatMap(({ id: resourceId, scopes }) =>
-            scopes.map(({ id: scopeId, says, mode }) => ({ resourceId, scopeId, says, mode })),
+          create: targets.flatMap(({ id: resourceId, scopes, narrowedBy }) =>
+            scopes.map(({ id: scopeId, says, mode }) => ({
+              resourceId,
+              scopeId,
+              says,
+              mode,
+              narrowedBy,
+            })),
           ),
         },
         connections: {
@@ -555,16 +572,21 @@ export async function decideDelegation(
     const ownerAccountId = await signedInAccount(tx, actor);
     const rights = delegatedRights(row);
     const keys = delegatedConnections(row).map(({ connector }) => connector);
-    const { connectors } = await assertPartsOpen(tx, {
+    const { targets, connectors } = await assertPartsOpen(tx, {
       machine: { id: row.machineClientId, clientId: row.machineClient.clientId },
       rights,
       connectors: keys,
-      confirmed: (resource) => confirmedModes(row, resource),
+      confirmed: (resource) => confirmedAt(row, resource),
     });
     const { scopeKeys } = await assertPersonHolds(tx, person, requiredScopesOf(rights, connectors));
     const { email, requestId } = actor;
     const choices = await choicesOf(tx, { id: actor.id, email, requestId, scopeKeys }, keys);
     await storeChosenConnections(tx, row, choices, new Set(connections));
+    for (const { id: resourceId, narrowedBy } of targets)
+      await tx.agentDelegationScope.updateMany({
+        where: { delegationId: id, resourceId },
+        data: { narrowedBy },
+      });
 
     const earlier = await tx.agentDelegation.findMany({
       where: activeForAgent(row),

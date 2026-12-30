@@ -6,7 +6,7 @@ import {
   DELEGATION_REQUEST_TYP,
   generateEs256KeyPair,
 } from "@weldall/sdk";
-import { importJWK, SignJWT } from "jose";
+import { decodeJwt, importJWK, SignJWT } from "jose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { removeOldDelegations } from "../src/server/delegations/clean-up.js";
 import {
@@ -372,6 +372,57 @@ describe("opening the link", () => {
     });
   });
 
+  it("keeps the limits that the person read, and adds those of today", async () => {
+    const [edit, team, region] = ["edit", "of-team", "of-region"].map(world.scope) as [
+      string,
+      string,
+      string,
+    ];
+    const plans = await world.resource("plans", {
+      scopes: ["edit", "of-team", "of-region"],
+      full: true,
+      narrowedBy: ["of-team"],
+      agentServices: [service.clientId],
+    });
+    const limit = (keys: string[]) =>
+      db.downstreamResource.update({
+        where: { id: plans.id },
+        data: { delegationNarrowedBy: keys },
+      });
+    await world.grant(alice.email, [edit, team, region]);
+    const request = { rights: [{ resource: plans.identifier, scopes: [edit] }] };
+    const granted = async (delegationId: string) => {
+      const { idJag } = await requestGrant({
+        service,
+        delegationId,
+        resource: plans.identifier,
+        scopes: [edit],
+      });
+      return (decodeJwt(idJag!).scope as string).split(" ");
+    };
+    const limitsNow = async (id: string) =>
+      (await listDelegationsForOwner(alice.id)).find((view) => view.id === id)!.rights[0]!.limits;
+
+    const { id } = await open(request);
+    // Dropped while the person still reads the page, and again after another one took its place.
+    await limit([]);
+    expect(await limitsNow(id)).toEqual(["of-team"]);
+    await expect(decideDelegation(as(alice), id, true)).resolves.toMatchObject({
+      rights: [{ limits: ["of-team"] }],
+    });
+    expect(await granted(id)).toEqual([edit, team]);
+    await limit([region]);
+    expect(await limitsNow(id)).toEqual(["of-region", "of-team"]);
+    expect(await granted(id)).toEqual([edit, region, team]);
+    await limit([]);
+    expect(await granted(id)).toEqual([edit, team]);
+    // A new request shows what is true by then.
+    const again = await open(request);
+    expect(again.rights[0]!.limits).toEqual([]);
+    await decideDelegation(as(alice), again.id, true);
+    expect(await granted(again.id)).toEqual([edit]);
+  });
+
   it("opens the largest request a link carries", async () => {
     const names = Array.from({ length: 100 }, (_, index) => `area-${index}`);
     const large = await world.resource("large", {
@@ -513,6 +564,31 @@ describe("deciding", () => {
       status: 409,
     });
     expect(await events(id)).toEqual(["agent_delegation.declined"]);
+  });
+
+  it("shows a request for connectors again while a directory is down, to read or decline it", async () => {
+    const google = await world.connector("google", { agentServices: [service.clientId] });
+    const link = await startRequest({ connectors: [google.key] });
+    const { id } = await openDelegation(as(alice), link);
+    directory.unreachable = true;
+    expireCachedMemberships();
+    await expect(openDelegation(as(alice), link)).resolves.toMatchObject({
+      id,
+      status: "OPEN",
+      connectors: [{ connector: { key: google.key } }],
+      // Not an empty list: nobody can tell at the moment what there is to choose from.
+      choices: null,
+    });
+    await expect(decideDelegation(as(alice), id, true)).rejects.toMatchObject({
+      delegationReason: "directory_unavailable",
+    });
+    // A new link would show rights that nobody can check.
+    await expect(open({ connectors: [google.key] })).rejects.toMatchObject({
+      delegationReason: "directory_unavailable",
+    });
+    await expect(decideDelegation(as(alice), id, false)).resolves.toMatchObject({
+      endedBy: "DECLINED",
+    });
   });
 
   it("belongs to the person alone", async () => {

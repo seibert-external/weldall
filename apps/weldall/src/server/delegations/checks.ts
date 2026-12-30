@@ -125,16 +125,26 @@ export async function endingChangedIdentity<T>(
   }
 }
 
-/** The scopes that the person confirmed at a resource, and what they were told about each. */
-export const confirmedModes = (
+/** What the person confirmed at one resource. */
+export interface ConfirmedRights {
+  /** The scopes, and what they were told about each. */
+  modes: ReadonlyMap<string, AgentRightMode>;
+  /** The limiting scopes of that time. */
+  narrowedBy: readonly string[];
+}
+
+export function confirmedAt(
   { scopes }: Pick<FoundDelegation, "scopes">,
   resourceIdentifier: string,
-): Map<string, AgentRightMode> =>
-  new Map(
-    scopes
-      .filter(({ resource }) => resource.resourceIdentifier === resourceIdentifier)
-      .map(({ scope, mode }) => [scope.key, mode]),
+): ConfirmedRights {
+  const confirmed = scopes.filter(
+    ({ resource }) => resource.resourceIdentifier === resourceIdentifier,
   );
+  return {
+    modes: new Map(confirmed.map(({ scope, mode }) => [scope.key, mode])),
+    narrowedBy: confirmed.flatMap(({ narrowedBy }) => narrowedBy),
+  };
+}
 
 /** What a resource opens for the agents of one service. */
 export interface OpenTarget {
@@ -144,7 +154,7 @@ export interface OpenTarget {
   downstreamClientId: string;
   maxDays: number;
   scopes: ReturnType<typeof openScopes>;
-  /** The limiting scopes: an agent gets those that its person holds. */
+  /** The limiting scopes, today's and the confirmed ones: an agent gets those its person holds. */
   narrowedBy: string[];
 }
 
@@ -158,7 +168,7 @@ export async function assertOpenRights(
   client: Tx,
   input: RequestedRight & {
     machine: { clientId: string };
-    confirmed?: ReadonlyMap<string, AgentRightMode>;
+    confirmed?: ConfirmedRights;
   },
 ): Promise<OpenTarget> {
   const resource = await client.downstreamResource.findUnique({
@@ -179,11 +189,11 @@ export async function assertOpenRights(
     scopes: input.scopes.map((key) => {
       const scope = open.get(key);
       if (!scope) throw refused("closed");
-      if (scope.mode === "FULL" && input.confirmed?.get(key) === "READ")
+      if (scope.mode === "FULL" && input.confirmed?.modes.get(key) === "READ")
         throw refused("mode_changed");
       return scope;
     }),
-    narrowedBy: limitingScopes(resource),
+    narrowedBy: limitingScopes(resource, input.confirmed?.narrowedBy),
   };
 }
 

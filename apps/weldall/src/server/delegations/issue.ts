@@ -22,7 +22,7 @@ import {
   assertAgentService,
   assertOpenRights,
   assertPersonHolds,
-  confirmedModes,
+  confirmedAt,
   endingChangedIdentity,
   findDelegation,
   type FoundDelegation,
@@ -190,8 +190,8 @@ async function assertUsable(
 ): Promise<{ row: FoundDelegation; target: OpenTarget }> {
   await assertAgentService(client, machine.id, { rights: [claims], connectors: [] });
   assertActive(row);
-  const confirmed = confirmedModes(row, claims.resource);
-  if (claims.scopes.some((scope) => !confirmed.has(scope)))
+  const confirmed = confirmedAt(row, claims.resource);
+  if (claims.scopes.some((scope) => !confirmed.modes.has(scope)))
     throw new DelegationError("not_delegable", "not_confirmed");
   const target = await assertOpenRights(client, { ...claims, machine, confirmed });
   return { row, target };

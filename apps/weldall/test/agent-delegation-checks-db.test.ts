@@ -208,7 +208,9 @@ describe("is the right open for agents", () => {
               machine: service,
               resource: goals.identifier,
               scopes: [read],
-              ...(confirmed ? { confirmed: new Map([[read, confirmed]]) } : {}),
+              ...(confirmed
+                ? { confirmed: { modes: new Map([[read, confirmed]]), narrowedBy: [] } }
+                : {}),
             }),
           ),
       );
@@ -219,19 +221,28 @@ describe("is the right open for agents", () => {
     await expect(as("FULL")).resolves.toBeNull();
   });
 
-  it("names the limiting scopes that the resource still lists", async () => {
-    const narrowedBy = [list, world.scope("elsewhere")];
-    await expect(
+  it("names the limiting scopes that the resource still lists, today's and the confirmed ones", async () => {
+    const limited = (delegationNarrowedBy: string[], confirmed?: string[]) =>
       whileChanged(
         (tx) =>
           tx.downstreamResource.update({
             where: { id: goals.id },
-            data: { delegationNarrowedBy: narrowedBy },
+            data: { delegationNarrowedBy },
           }),
         (tx) =>
-          assertOpenRights(tx, { machine: service, resource: goals.identifier, scopes: [read] }),
-      ),
-    ).resolves.toMatchObject({ narrowedBy: [list] });
+          assertOpenRights(tx, {
+            machine: service,
+            resource: goals.identifier,
+            scopes: [read],
+            ...(confirmed ? { confirmed: { modes: new Map(), narrowedBy: confirmed } } : {}),
+          }),
+      );
+    const elsewhere = world.scope("elsewhere");
+    await expect(limited([list, elsewhere])).resolves.toMatchObject({ narrowedBy: [list] });
+    await expect(limited([], [list, list, elsewhere])).resolves.toMatchObject({
+      narrowedBy: [list],
+    });
+    await expect(limited([read], [list])).resolves.toMatchObject({ narrowedBy: [list, read] });
   });
 
   it("opens every scope in full with one flag, but never one of Weldall's own", async () => {
