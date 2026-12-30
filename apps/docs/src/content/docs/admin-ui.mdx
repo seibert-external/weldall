@@ -126,6 +126,8 @@ This page lists every connection: personal connections that employees created, a
 
 This page shows which agents work in the name of which people: the person, the agent service, the agent's ID, the connectors, services and rights, the status and the end date. **Full access** marks delegations whose agent can also change, send and delete, and at each connector you see what `except` forbids. Filter by person, agent service, service or connector, right and status. An active delegation that a halt stops is marked **Halted** or **Partly halted**. **End** ends a delegation for good. It is also there for an expired one marked **Works again if maxDays is raised**, which only a lowered limit stops. **History** opens its audit records. The page shows neither agent titles, because they can reveal private matters, nor the accounts that people chose, and you cannot allow an agent for anyone.
 
+**Open for agents** shows at one glance every connector and service that the manifest opens: what agents may do there, what is forbidden, which scopes limit them, for which agent services, for how many days at most, and whether it is halted or disabled. What is missing there is closed. The list only shows: you open, close and forbid in the manifest.
+
 A **halt** stops one agent service, one connector, one service or one right at once: agents get no new tokens there, and calls through connectors are refused. Delegations stay as they are and work again when you select **Lift**. A halt is not part of the manifest, so `weldall up` leaves it in place. It goes only when you lift it or delete what it stops. [Agent delegations](../agent-delegations/) explains the feature and how to open services for agents.
 
 ## Login providers

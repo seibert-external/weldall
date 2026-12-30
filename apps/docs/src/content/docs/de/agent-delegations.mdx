@@ -87,6 +87,8 @@ machines:
 
 `weldall plan` zeigt, was eine Änderung öffnet. `weldall up` wendet sie nur mit `--acknowledge-authority <digest>` an; `--yes` allein öffnet nie etwas für Agenten. Ohne den Block ist ein Connector oder eine Ressource geschlossen, und wer ihn entfernt, schließt sie wieder. Beide lassen sich nur im Manifest öffnen; beim Speichern in der Administrationsoberfläche bleibt offen, was offen ist. Weldalls eigene Scopes (`weldall:*`) lassen sich nie delegieren, denn damit könnte sich ein Agent selbst mehr Rechte geben.
 
+Unter **Open for agents** auf der Seite [Agent delegations](../admin-ui/#agent-delegations) sehen Administratoren alles, was offen ist, und was dort verboten ist.
+
 Eine Änderung am Manifest gibt einem Agenten nie mehr, als seine Person gelesen hat:
 
 - Ein Scope, den du an einer Ressource mit `access: full` ergänzt, ist nur für neue Anfragen offen.

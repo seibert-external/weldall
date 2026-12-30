@@ -87,6 +87,8 @@ machines:
 
 `weldall plan` lists what a change opens. `weldall up` applies it only with `--acknowledge-authority <digest>`; `--yes` alone never opens anything for agents. Without the block a connector or a resource is closed, and removing the block closes it again. Both can be opened in the manifest only; saving them in the administration interface keeps what is open. Weldall's own scopes (`weldall:*`) can never be delegated, because an agent could give itself more rights with them.
 
+Under **Open for agents** on the page [Agent delegations](../admin-ui/#agent-delegations), administrators see everything that is open and what is forbidden there.
+
 A change of the manifest never gives an agent more than its person read:
 
 - A scope that you add to a resource with `access: full` is open for new requests only.
