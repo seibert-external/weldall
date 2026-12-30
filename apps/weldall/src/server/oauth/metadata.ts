@@ -1,10 +1,16 @@
 import {
+  DELEGATIONS_SCOPE_KEY,
   GROUPS_CHECK_SCOPE_KEY,
   GROUPS_LIST_SCOPE_KEY,
   IAC_SCOPE_KEY,
   SUBJECT_SCOPES_CHECK_SCOPE_KEY,
 } from "@weldall/db";
-import { WORKLOAD_FEDERATION_GRANT, WORKLOAD_FEDERATION_FEATURE } from "@weldall/sdk";
+import {
+  AGENT_DELEGATION_FEATURE,
+  AGENT_DELEGATION_GRANT,
+  WORKLOAD_FEDERATION_GRANT,
+  WORKLOAD_FEDERATION_FEATURE,
+} from "@weldall/sdk";
 import { WELDALL_ISSUER } from "./constants";
 
 // The provider advertises these even though Weldall does not expose the endpoints.
@@ -35,6 +41,7 @@ export function extendOAuthMetadata(
     grant_types_supported: append(metadata.grant_types_supported, [
       "client_credentials",
       WORKLOAD_FEDERATION_GRANT,
+      AGENT_DELEGATION_GRANT,
     ]),
     token_endpoint_auth_methods_supported: append(metadata.token_endpoint_auth_methods_supported, [
       "private_key_jwt",
@@ -51,6 +58,7 @@ export function extendOAuthMetadata(
       SUBJECT_SCOPES_CHECK_SCOPE_KEY,
       GROUPS_LIST_SCOPE_KEY,
       GROUPS_CHECK_SCOPE_KEY,
+      DELEGATIONS_SCOPE_KEY,
     ]),
     weldall_subject_scope_check: {
       endpoint: `${WELDALL_ISSUER}/api/authorization/v1/check-scopes`,
@@ -64,6 +72,12 @@ export function extendOAuthMetadata(
       endpoint: `${WELDALL_ISSUER}/api/authorization/v1/check-groups`,
       scope: GROUPS_CHECK_SCOPE_KEY,
     },
+    weldall_agent_delegation: {
+      endpoint: `${WELDALL_ISSUER}/api/machine/v1/agent-delegations`,
+      startEndpoint: `${WELDALL_ISSUER}/delegations/start`,
+      scope: DELEGATIONS_SCOPE_KEY,
+      features: [AGENT_DELEGATION_FEATURE],
+    },
     weldall_iac: {
       endpoint: `${WELDALL_ISSUER}/api/iac/v1`,
       manifestVersions: ["weldall.dev/v1"],
@@ -74,6 +88,7 @@ export function extendOAuthMetadata(
         "iac-ui-secrets-v1",
         "mcp-server-v1",
         WORKLOAD_FEDERATION_FEATURE,
+        AGENT_DELEGATION_FEATURE,
       ],
       scope: IAC_SCOPE_KEY,
       ...(installationId ? { installationId } : {}),
