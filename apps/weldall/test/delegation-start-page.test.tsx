@@ -746,10 +746,10 @@ describe("a link that cannot be opened", () => {
   it.each([
     ["request_expired", 410, "This request has expired."],
     ["invalid_request", 400, "This link is not valid."],
-    ["service_stopped", 409, "An administrator has stopped this for now."],
+    ["service_stopped", 403, "An administrator has stopped this for now."],
     // Also a connector that is halted, or that was closed since the link was opened first.
-    ["not_delegable", 409, "is not open for agents of this service"],
-    ["right_withdrawn", 409, "You do not hold everything this agent asks for."],
+    ["not_delegable", 403, "is not open for agents of this service"],
+    ["right_withdrawn", 403, "You do not hold everything this agent asks for."],
     ["directory_unavailable", 503, "Weldall cannot check your rights at the moment."],
   ])("says why in its own words: %s", async (error, status, words) => {
     const text = await refuse(status, { error, error_description: "The person lacks goals:read." });
@@ -763,7 +763,7 @@ describe("a link that cannot be opened", () => {
   it("has words for each reason, and for an answer that is none", async () => {
     for (const reason of Object.keys(DELEGATION_REASONS))
       expect(
-        await refuse(409, { error: reason, error_description: "server text" }),
+        await refuse(403, { error: reason, error_description: "server text" }),
         reason,
       ).not.toContain("Weldall gave no answer");
     show();
@@ -777,9 +777,9 @@ describe("a link that cannot be opened", () => {
   it.each([
     ["conflict", 409, "This request was already decided. Reload this page to see how."],
     ["request_expired", 410, "This request has expired."],
-    ["service_stopped", 409, "An administrator has stopped this for now."],
-    ["not_delegable", 409, "is not open for agents of this service"],
-    ["right_withdrawn", 409, "You do not hold everything this agent asks for."],
+    ["service_stopped", 403, "An administrator has stopped this for now."],
+    ["not_delegable", 403, "is not open for agents of this service"],
+    ["right_withdrawn", 403, "You do not hold everything this agent asks for."],
     [
       "connection_changed",
       409,
