@@ -151,6 +151,25 @@ export async function askDirectories(
   return { id, email, rights };
 }
 
+/**
+ * Lets delegations remember the group provider that takes the place of another one, for example
+ * under a new key in the manifest. Otherwise nobody would notice when the account is removed.
+ */
+export async function replaceRememberedDirectory(tx: Tx, from: string, to: string): Promise<void> {
+  const rows = await tx.agentDelegation.findMany({
+    where: { status: { not: "ENDED" }, directoryIds: { has: from } },
+    select: { id: true, directoryIds: true },
+    orderBy: { id: "asc" },
+  });
+  for (const { id, directoryIds } of rows)
+    await tx.agentDelegation.update({
+      where: { id },
+      data: {
+        directoryIds: directoryIds.map((directory) => (directory === from ? to : directory)),
+      },
+    });
+}
+
 /** Check 4: the person holds every scope now. "Nobody can tell" is not "no". */
 export async function assertPersonHolds(
   client: Tx,

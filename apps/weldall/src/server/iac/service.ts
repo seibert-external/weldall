@@ -40,6 +40,7 @@ import {
 } from "../connectors/configuration";
 import { ConnectorError } from "../connectors/contracts";
 import { connectorScopeInclude } from "../connectors/access";
+import { replaceRememberedDirectory } from "../delegations/checks";
 import { delegationState, type ResourceDelegation } from "../delegations/contracts";
 import { takeHaltsOff } from "../delegations/halts";
 import type { DefaultClientPolicy } from "../policy/client-policy";
@@ -333,6 +334,8 @@ async function executeDesiredState({
       preparedLogins,
     });
     await putHaltsBack?.({ machineClientId: objectId });
+    if (replaceGroupProvider && existing?.groupProviderId)
+      await replaceRememberedDirectory(tx, existing.groupProviderId, objectId);
     const target = {
       ...bindingTarget({ kind: item.kind, id: objectId }),
       naturalIdentity: item.identity,
