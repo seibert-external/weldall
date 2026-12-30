@@ -111,6 +111,7 @@ import {
   deleteConnection,
 } from "../connectors/core/connections";
 import { listLeasesForAdmin, revokeLease } from "../connectors/core/leases";
+import { haltTargetSchema, liftHalt, listHalts, setHalt } from "../delegations/halts";
 
 const trpc = initTRPC.context<TrpcContext>().create();
 const loggedProcedure = trpc.procedure.use(async ({ path, type, next }) => {
@@ -355,6 +356,15 @@ export const appRouter = trpc.router({
         .mutation(({ input, ctx }) =>
           mapDomainErrors(() => deleteConnection({ actor: ctx.adminActor, id: input.id })),
         ),
+    }),
+    delegations: trpc.router({
+      halts: adminProcedure.query(() => listHalts()),
+      halt: adminProcedure
+        .input(haltTargetSchema)
+        .mutation(({ input, ctx }) => mapDomainErrors(() => setHalt(ctx.adminActor, input))),
+      lift: adminProcedure
+        .input(z.object({ id: z.string().min(1).max(191) }).strict())
+        .mutation(({ input, ctx }) => liftHalt(ctx.adminActor, input.id)),
     }),
     status: adminProcedure.query(({ ctx }) => ({
       authenticated: true as const,
