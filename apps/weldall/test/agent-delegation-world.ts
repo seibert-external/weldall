@@ -17,6 +17,7 @@ import {
 } from "@weldall/sdk";
 import { importJWK, SignJWT } from "jose";
 import type { AuditWriter } from "../src/server/audit/service.js";
+import type { AgentBan } from "../src/server/delegations/bans.js";
 import {
   canonicalizeScopes,
   requiredScopes,
@@ -179,6 +180,8 @@ export async function createDelegationWorld(name: string) {
       requiredScopes?: string[];
       maxDays?: number | null;
       type?: TestConnector["type"];
+      /** What no agent may do there. */
+      except?: AgentBan[];
     },
   ): Promise<TestConnector> {
     const { seal } = await import("../src/server/auth/oidc-credentials.js");
@@ -203,6 +206,7 @@ export async function createDelegationWorld(name: string) {
         ),
         delegationMaxDays: options.maxDays === undefined ? 90 : options.maxDays,
         delegationServices: options.agentServices,
+        delegationExcept: options.except ?? [],
         ...createdBy,
         requiredScopes: { create: required.map(({ id: scopeId }) => ({ scopeId })) },
       },
@@ -347,7 +351,12 @@ export async function createDelegationWorld(name: string) {
     service: TestMachine;
     rights?: { resource: TestResource; scopes: string[]; mode?: AgentRightMode }[];
     /** Without an id: the connection was deleted, or the person has not answered yet. */
-    connections?: { id: string | null; connectorId: string }[];
+    connections?: {
+      id: string | null;
+      connectorId: string;
+      /** What was forbidden there when the person allowed it. */
+      except?: AgentBan[];
+    }[];
     data?: Partial<Prisma.AgentDelegationUncheckedCreateInput>;
   }) {
     const id = randomUUID();
@@ -379,11 +388,14 @@ export async function createDelegationWorld(name: string) {
           ),
         },
         connections: {
-          create: (input.connections ?? []).map(({ id: connectionId, connectorId }) => ({
-            id: randomUUID(),
-            connectorId,
-            connectionId,
-          })),
+          create: (input.connections ?? []).map(
+            ({ id: connectionId, connectorId, except = [] }) => ({
+              id: randomUUID(),
+              connectorId,
+              connectionId,
+              except,
+            }),
+          ),
         },
       },
     });

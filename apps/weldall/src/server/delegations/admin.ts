@@ -1,6 +1,7 @@
 import { db, DELEGATIONS_SCOPE_KEY, type Prisma } from "@weldall/db";
 import type { AdminActor } from "../admin/service";
 import { openScopes } from "./contracts";
+import { delegatedConnections } from "./end";
 import { endDelegation, haltOf, shownDelegation, type DelegationView } from "./lifecycle";
 import { canReturn, statusFilters, statusOf, validUntil } from "./state";
 
@@ -20,8 +21,11 @@ export interface AdminDelegation extends Pick<
 > {
   person: { id: string; email: string };
   rights: { resource: { key: string; name: string }; scopes: string[] }[];
-  /** Which connectors, but not with which account: that is between the person and the service. */
-  connectors: { key: string; name: string }[];
+  /**
+   * Which connectors, and what the agent must not do there. Not with which account: that is between
+   * the person and the service.
+   */
+  connectors: { key: string; name: string; except: string[] }[];
   /** Whether the agent can only read, or also change, send and delete somewhere. */
   access: "read" | "full";
 }
@@ -82,9 +86,12 @@ export async function listDelegationsForAdmin(
         right.scopes.push(scope.key);
         rights.set(resource.key, right);
       }
-      const connectors = new Map(
-        row.connections.map(({ connector: { key, name } }) => [key, { key, name }]),
-      );
+      const names = new Map(row.connections.map(({ connector: { key, name } }) => [key, name]));
+      const connectors = delegatedConnections(row).map(({ connector: key, except }) => ({
+        key,
+        name: names.get(key)!,
+        except,
+      }));
       return {
         id: row.id,
         ...statusOf(row, now),
@@ -94,10 +101,9 @@ export async function listDelegationsForAdmin(
         rights: [...rights.values()]
           .map(({ resource, scopes }) => ({ resource, scopes: scopes.sort() }))
           .sort((left, right) => left.resource.name.localeCompare(right.resource.name)),
-        connectors: [...connectors.values()].sort((left, right) =>
-          left.name.localeCompare(right.name),
-        ),
-        access: connectors.size || row.scopes.some(({ mode }) => mode === "FULL") ? "full" : "read",
+        connectors: connectors.sort((left, right) => left.name.localeCompare(right.name)),
+        access:
+          connectors.length || row.scopes.some(({ mode }) => mode === "FULL") ? "full" : "read",
         confirmedAt: row.confirmedAt?.toISOString() ?? null,
         expiresAt: validUntil(row).toISOString(),
         endedAt: row.endedAt?.toISOString() ?? null,

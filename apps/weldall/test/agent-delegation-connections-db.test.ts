@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { db } from "@weldall/db";
 import { createDelegationRequest } from "@weldall/sdk";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectorScopeInclude } from "../src/server/connectors/access.js";
 import {
   buildConnectorState,
@@ -13,6 +13,7 @@ import {
   deleteConnection,
   disconnectConnection,
 } from "../src/server/connectors/core/connections.js";
+import { bansOf, type AgentBan } from "../src/server/delegations/bans.js";
 import {
   decideDelegation,
   getDelegationForMachine,
@@ -128,6 +129,7 @@ describe("asking for connectors", () => {
             connector: { key: google.key, name: "Connector google", capabilities: ["http"] },
             connections: [],
             lost: false,
+            except: [],
           },
         ],
       });
@@ -166,7 +168,7 @@ describe("asking for connectors", () => {
       );
       await expect(getDelegationForMachine(service.id, opened.id)).resolves.toMatchObject({
         rights: [],
-        connectors: [{ connector: google.key, connections: [team.id, work.id].sort() }],
+        connectors: [{ connector: google.key, connections: [team.id, work.id].sort(), except: [] }],
       });
       expect((await world.history(opened.id)).map(({ metadata }) => metadata)).toMatchObject([
         {
@@ -277,6 +279,89 @@ describe("asking for connectors", () => {
       await refusals({ delegationReason: "service_stopped", detail: "halted_connector" });
     } finally {
       await lift();
+    }
+  });
+});
+
+describe("what is forbidden at a connector", () => {
+  const files = "https://www.googleapis.com/drive/v3/files/*";
+  const remove: AgentBan = { method: "DELETE", url: files };
+  const forbid = (...delegationExcept: AgentBan[]) => setConnector(google, { delegationExcept });
+  const exceptOf = async (id: string) => {
+    const [view] = (await listDelegationsForOwner(alice.id)).filter((found) => found.id === id);
+    const { connectors } = await getDelegationForMachine(service.id, id);
+    // The person and the service read the same.
+    expect(connectors[0]!.except).toEqual(view!.connectors[0]!.except);
+    return view!.connectors[0]!.except;
+  };
+  const stored = (delegationId: string) =>
+    db.agentDelegationConnection.findMany({
+      where: { delegationId },
+      select: { except: true, connector: { select: { delegationExcept: true } } },
+    });
+  afterEach(() => forbid());
+
+  it("is shown in words before the person decides", async () => {
+    const opened = await open();
+    expect(opened.connectors[0]!.except).toEqual([]);
+    await forbid("mail.send", remove);
+    const { connectors } = await open();
+    expect(connectors[0]!.except).toEqual([
+      "DELETE www.googleapis.com/drive/v3/files/*",
+      "Send mail",
+    ]);
+  });
+
+  it("stays forbidden for a delegation when administrators allow it again", async () => {
+    await forbid("mail.send");
+    const { id } = await open();
+    // Lifted while the person still reads the page: they allow what it says.
+    await forbid();
+    const allowed = await allow(id, [work, home]);
+    expect(allowed.connectors).toMatchObject([
+      { connections: [{ id: home.id }, { id: work.id }], except: ["Send mail"] },
+    ]);
+    expect((await stored(id)).map(bansOf)).toEqual([["mail.send"], ["mail.send"]]);
+    expect(await exceptOf(id)).toEqual(["Send mail"]);
+    const [granted] = await world.history(id);
+    expect(granted!.metadata).toMatchObject({
+      connectors: [{ connector: google.key, except: ["Send mail"] }],
+    });
+
+    // Only a new permission of the person goes further.
+    const again = await open();
+    expect(again.connectors[0]!.except).toEqual([]);
+    await allow(again.id, [work]);
+    expect(await exceptOf(again.id)).toEqual([]);
+    expect((await stored(again.id)).map(bansOf)).toEqual([[]]);
+    const history = await world.history(again.id);
+    expect(JSON.stringify(history.at(-1)!.metadata)).not.toContain("except");
+  });
+
+  it("counts for a delegation that exists already", async () => {
+    const { id } = await open();
+    // Forbidden while the person still reads the page.
+    await forbid(remove);
+    await allow(id, [work]);
+    expect(await exceptOf(id)).toEqual(["DELETE www.googleapis.com/drive/v3/files/*"]);
+    await forbid(remove, "mail.send");
+    expect((await stored(id)).map(bansOf)).toEqual([[remove, "mail.send"]]);
+    expect(await exceptOf(id)).toEqual(["DELETE www.googleapis.com/drive/v3/files/*", "Send mail"]);
+    await forbid();
+    expect((await stored(id)).map(bansOf)).toEqual([[remove]]);
+  });
+
+  it("stays with what is left when a connection is deleted or the connector closed", async () => {
+    await forbid("mail.send");
+    const spare = await world.connection({ owner: alice, connector: google, name: "spare" });
+    const { id } = await open();
+    await allow(id, [work, spare]);
+    await db.connection.delete({ where: { id: spare.id } });
+    await setConnector(google, { delegationMaxDays: null, delegationExcept: [] });
+    try {
+      expect(await exceptOf(id)).toEqual(["Send mail"]);
+    } finally {
+      await setConnector(google, { delegationMaxDays: 30 });
     }
   });
 });

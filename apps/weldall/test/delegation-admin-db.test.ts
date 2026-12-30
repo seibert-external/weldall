@@ -167,7 +167,10 @@ describe("administrators and delegations", () => {
   });
 
   it("see full access and the connectors, but not with which account", async () => {
-    const google = await world.connector("google", { agentServices: [service.clientId] });
+    const google = await world.connector("google", {
+      agentServices: [service.clientId],
+      except: ["mail.send"],
+    });
     const connection = await world.connection({
       owner: bob,
       connector: google,
@@ -176,7 +179,13 @@ describe("administrators and delegations", () => {
     const through = await world.delegation({
       owner: bob,
       service,
-      connections: [connection, { id: null, connectorId: google.id }],
+      connections: [
+        {
+          ...connection,
+          except: [{ method: "DELETE", url: "https://www.googleapis.com/drive/v3/files/*" }],
+        },
+        { id: null, connectorId: google.id },
+      ],
     });
     const writing = await world.delegation({
       owner: bob,
@@ -189,7 +198,13 @@ describe("administrators and delegations", () => {
         {
           id: through,
           rights: [],
-          connectors: [{ key: google.key, name: "Connector google" }],
+          connectors: [
+            {
+              key: google.key,
+              name: "Connector google",
+              except: ["DELETE www.googleapis.com/drive/v3/files/*", "Send mail"],
+            },
+          ],
           access: "full",
         },
       ]);

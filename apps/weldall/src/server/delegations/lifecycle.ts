@@ -20,6 +20,7 @@ import {
   type OpenTarget,
   type RequestedParts,
 } from "./checks";
+import { bansOf } from "./bans";
 import { limitingScopes } from "./contracts";
 import { DelegationError } from "./errors";
 import {
@@ -68,6 +69,8 @@ export interface DelegationView extends DelegationStatus {
     connections: { id: string; name: string; accountName: string; shared: boolean }[];
     /** The person had chosen a connection that was deleted since. */
     lost: boolean;
+    /** What the agent must not do there, in words such as "Send mail". */
+    except: string[];
   }[];
   openUntil: string;
   expiresAt: string;
@@ -111,8 +114,11 @@ export interface MachineDelegation extends DelegationStatus {
   /** The address only once the person confirmed: before that, only the service has named them. */
   person: { id: string; email?: string };
   rights: { resource: string; scopes: string[] }[];
-  /** The key of each connector and the ids of the connections that the agent may use there. */
-  connectors: { connector: string; connections: string[] }[];
+  /**
+   * The key of each connector, the ids of the connections that the agent may use there, and what it
+   * must not do, in words.
+   */
+  connectors: { connector: string; connections: string[]; except: string[] }[];
   definitionHash: string;
   confirmedAt: string | null;
   expiresAt: string;
@@ -204,6 +210,9 @@ function shownConnectors({
   connections: rows,
 }: ShownDelegation): DelegationView["connectors"] {
   const connectors = new Map<string, DelegationView["connectors"][number]>();
+  const excepted = new Map(
+    delegatedConnections({ connections: rows }).map(({ connector, except }) => [connector, except]),
+  );
   for (const { connectorId, connector, connection } of rows) {
     const { key, name, providerType } = connector;
     // Not getConnectorProvider: what people allowed stays visible without a supported provider.
@@ -212,6 +221,7 @@ function shownConnectors({
       connector: { key, name, capabilities: provider ? connectorCapabilities(provider) : [] },
       connections: [],
       lost: false,
+      except: excepted.get(key)!,
     };
     if (connection)
       shown.connections.push({
@@ -468,7 +478,11 @@ export async function openDelegation(
           ),
         },
         connections: {
-          create: connectors.map(({ id: connectorId }) => ({ id: randomUUID(), connectorId })),
+          create: connectors.map(({ id: connectorId, except }) => ({
+            id: randomUUID(),
+            connectorId,
+            except,
+          })),
         },
       },
       include: shownDelegation,
@@ -495,7 +509,7 @@ function assertUndecided(row: RecordedDelegation, now: Date): void {
 /**
  * Binds the delegation to the connections that the person chose on the page. Only what they could
  * use themselves now is accepted, at the connectors that the stored request names, and each of
- * these needs one.
+ * these needs one. What is forbidden there is stored with it: what the page said and what is by now.
  */
 async function storeChosenConnections(
   tx: Prisma.TransactionClient,
@@ -504,7 +518,8 @@ async function storeChosenConnections(
   chosen: ReadonlySet<string>,
 ): Promise<void> {
   const rows = [...new Map(row.connections.map((entry) => [entry.connector.key, entry])).values()];
-  const data = rows.flatMap(({ connectorId, connector }) => {
+  const data = rows.flatMap((entry) => {
+    const { connectorId, connector } = entry;
     const ids = (choices.get(connector.key) ?? []).flatMap(({ id }) =>
       chosen.has(id) ? [id] : [],
     );
@@ -513,6 +528,7 @@ async function storeChosenConnections(
       delegationId: row.id,
       connectorId,
       connectionId,
+      except: bansOf(entry),
     }));
   });
   if (data.length !== chosen.size) throw connectionChanged();

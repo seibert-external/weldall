@@ -36,3 +36,10 @@ export class DelegationError extends WeldallAuthError {
     super(code, message, status);
   }
 }
+
+/** Administrators forbid agents what this one wanted. `ban` names it for the audit. */
+export class ForbiddenToAgents extends DelegationError {
+  constructor(readonly ban: string) {
+    super("not_delegable", "forbidden", "Administrators do not allow agents to do this here.");
+  }
+}

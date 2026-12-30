@@ -9,9 +9,10 @@ import type { AgentRightMode } from "@prisma/client";
 import { getConnectorRequiredScopeKeys, connectorScopeInclude } from "../connectors/access";
 import { preparePersonRights, type PersonRights } from "../policy/resources";
 import type { ScopeKey } from "../policy/scope-key";
+import { storedBans, type AgentBan } from "./bans";
 import { limitingScopes, openScopes } from "./contracts";
 import { endDelegationsOfOwner, recordedDelegation } from "./end";
-import { DelegationError, type DelegationReason } from "./errors";
+import { DelegationError, ForbiddenToAgents, type DelegationReason } from "./errors";
 import { statusOf } from "./state";
 
 type Tx = Prisma.TransactionClient;
@@ -188,7 +189,11 @@ export async function assertOpenRights(
     maxDays,
     scopes: input.scopes.map((key) => {
       const scope = open.get(key);
-      if (!scope) throw refused("closed");
+      if (!scope) {
+        if (resource.delegationFull && resource.delegationExcept.includes(key))
+          throw new ForbiddenToAgents(key);
+        throw refused("closed");
+      }
       if (scope.mode === "FULL" && input.confirmed?.modes.get(key) === "READ")
         throw refused("mode_changed");
       return scope;
@@ -205,6 +210,8 @@ export interface OpenConnector {
   maxDays: number;
   /** What the person must hold to use any connection there. */
   requiredScopes: string[];
+  /** What no agent may do there. */
+  except: AgentBan[];
 }
 
 /** Check 3 for connectors: administrators open each of them today, and to this service. */
@@ -228,6 +235,7 @@ export async function assertOpenConnectors(
       name: connector.name,
       maxDays: connector.delegationMaxDays,
       requiredScopes: getConnectorRequiredScopeKeys(connector),
+      except: storedBans(connector.delegationExcept),
     };
   });
 }

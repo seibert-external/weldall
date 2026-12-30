@@ -277,6 +277,30 @@ describe("is the right open for agents", () => {
     });
     await expect(open([own])).resolves.toMatchObject(refusal("not_delegable", "closed"));
   });
+
+  it("keeps a scope closed that is excepted from full access, and says so", async () => {
+    const open = (delegationExcept: string[], delegationFull = true) =>
+      whileChanged(
+        (tx) =>
+          tx.downstreamResource.update({
+            where: { id: goals.id },
+            data: { delegationFull, delegationExcept },
+          }),
+        (tx) =>
+          assertOpenRights(tx, {
+            machine: service,
+            resource: goals.identifier,
+            scopes: [read],
+          }).catch((error: unknown) => error),
+      );
+    await expect(open([list])).resolves.toMatchObject({ scopes: [{ key: read }] });
+    await expect(open([read])).resolves.toMatchObject({
+      ...refusal("not_delegable", "forbidden"),
+      message: "Administrators do not allow agents to do this here.",
+    });
+    // Single scopes are opened one by one; nothing is excepted from them.
+    await expect(open([read], false)).resolves.toMatchObject({ scopes: [{ key: read }] });
+  });
 });
 
 describe("is the connector open for agents", () => {
@@ -293,6 +317,7 @@ describe("is the connector open for agents", () => {
         name: google.name,
         maxDays: 90,
         requiredScopes: [list],
+        except: [],
       },
     ]);
   });

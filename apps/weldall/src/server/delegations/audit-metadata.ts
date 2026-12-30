@@ -17,10 +17,16 @@ export const delegationAuditMetadata = z
     agentId,
     definitionHash,
     rights: z.array(z.object({ resource, scopes: z.array(scope).max(100) }).strict()).max(100),
-    /** The connectors, each with the ids of the connections that the person chose. */
+    /** The connectors, each with the ids of the chosen connections and with what is forbidden. */
     connectors: z
       .array(
-        z.object({ connector, connections: z.array(z.string().min(1).max(191)).max(100) }).strict(),
+        z
+          .object({
+            connector,
+            connections: z.array(z.string().min(1).max(191)).max(100),
+            except: z.array(z.string().min(1).max(550)).max(100).optional(),
+          })
+          .strict(),
       )
       .max(100)
       .optional(),

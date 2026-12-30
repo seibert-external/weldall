@@ -3,6 +3,7 @@ import type { AgentDelegationEnd } from "@prisma/client";
 import type { Prisma } from "@weldall/db";
 import { storeAuditEvent } from "../audit/store";
 import { delegationAuditMetadata } from "./audit-metadata";
+import { bansOf, banWords, canonicalBans } from "./bans";
 import { isOver, withinDays } from "./state";
 
 // Signing in ends delegations, and the development seed runs the same code before the SDK is
@@ -49,7 +50,9 @@ export const recordedDelegation = {
   },
   connections: {
     include: {
-      connector: { select: { key: true, name: true, delegationMaxDays: true } },
+      connector: {
+        select: { key: true, name: true, delegationMaxDays: true, delegationExcept: true },
+      },
       connection: { select: { id: true, name: true, accountName: true, accessMode: true } },
     },
   },
@@ -73,19 +76,25 @@ export function delegatedRights({
     .sort((left, right) => (left.resource < right.resource ? -1 : 1));
 }
 
-/** The connectors of a delegation and the connections chosen there that still exist, by their ids. */
+/**
+ * The connectors of a delegation, each with the connections chosen there that still exist, by their
+ * ids, and with what the agent must not do there.
+ */
 export function delegatedConnections({
-  connections,
-}: Pick<RecordedDelegation, "connections">): { connector: string; connections: string[] }[] {
-  const byConnector = new Map<string, string[]>();
-  for (const { connector, connectionId } of connections)
-    byConnector.set(connector.key, [
-      ...(byConnector.get(connector.key) ?? []),
-      ...(connectionId ? [connectionId] : []),
-    ]);
-  return [...byConnector]
-    .map(([connector, ids]) => ({ connector, connections: ids.sort() }))
-    .sort((left, right) => (left.connector < right.connector ? -1 : 1));
+  connections: rows,
+}: Pick<RecordedDelegation, "connections">): {
+  connector: string;
+  connections: string[];
+  except: string[];
+}[] {
+  return [...new Set(rows.map(({ connector }) => connector.key))].sort().map((key) => {
+    const chosen = rows.filter(({ connector }) => connector.key === key);
+    return {
+      connector: key,
+      connections: chosen.flatMap(({ connectionId }) => connectionId ?? []).sort(),
+      except: canonicalBans(chosen.flatMap(bansOf)).map(banWords),
+    };
+  });
 }
 
 /** Records what happened to a delegation. The title stays out: it can reveal private matters. */
@@ -100,7 +109,10 @@ export function storeDelegationEvent(
   },
 ): Promise<void> {
   const { row, actor, event, endedBy, replacedBy } = input;
-  const connectors = delegatedConnections(row);
+  const connectors = delegatedConnections(row).map(({ except, ...chosen }) => ({
+    ...chosen,
+    ...(except.length ? { except } : {}),
+  }));
   return storeAuditEvent(tx, {
     eventType: `agent_delegation.${event}`,
     actorType: actor.type,
