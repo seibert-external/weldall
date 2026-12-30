@@ -21,6 +21,7 @@ vi.mock("../src/server/auth/auth", () => ({ auth: { api: { getSession: mocks.get
 import { POST as openRequest } from "../src/app/api/delegations/requests/route";
 import { POST as decideRequest } from "../src/app/api/delegations/[id]/decision/route";
 import { POST as endDelegation } from "../src/app/api/delegations/[id]/end/route";
+import { POST as answerLease } from "../src/app/api/connectors/leases/[id]/route";
 
 const TITLE = "Private title of the agent";
 let world: DelegationWorld;
@@ -30,6 +31,7 @@ let alice: TestPerson;
 let bob: TestPerson;
 let read: string;
 let providerId: string;
+/** Bob is a member of the staff there. The directory knows nobody else. */
 const directory = { unreachable: false };
 
 beforeAll(async () => {
@@ -55,9 +57,14 @@ beforeAll(async () => {
     actor,
   ));
   await createGroupAssignments({ providerId, groupIds: ["staff"], scopeKeys: [read] }, actor);
-  vi.stubGlobal("fetch", async () =>
-    directory.unreachable ? new Response(null, { status: 503 }) : providerJson([]),
-  );
+  vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+    if (directory.unreachable) return new Response(null, { status: 503 });
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const user = { username: "bob", email: bob.email, is_active: true };
+    if (url.pathname !== "/api/management/users/")
+      return providerJson({ ...user, groups: ["staff"] });
+    return providerJson(url.searchParams.get("mail") === bob.email ? [user] : []);
+  });
 });
 
 beforeEach(async () => {
@@ -74,9 +81,12 @@ afterAll(async () => {
   await world.remove();
 });
 
-function signIn(person: TestPerson | null, emailVerified = true) {
+function signIn(person: TestPerson | null, emailVerified = true, createdAt = new Date()) {
   mocks.getSession.mockResolvedValue(
-    person && { user: { id: person.id, email: person.email, emailVerified } },
+    person && {
+      session: { createdAt },
+      user: { id: person.id, email: person.email, emailVerified },
+    },
   );
 }
 
@@ -217,15 +227,120 @@ describe("browser API for delegations", () => {
     expect(await count()).toBe(1);
   });
 
-  it("changes nothing for a person who may not log in any more", async () => {
+  it("lets a person who may not log in any more only decline and end", async () => {
+    const running = (await open(await link({ agent: { ...agent, id: "running" } }))).body.id;
+    await decide(running, "allow");
     const { id } = (await open(await link())).body;
     await world.withdraw(alice.email, LOGIN_SCOPE_KEY);
     try {
-      expect(await decide(id, "allow")).toMatchObject({ status: 401, reason: "unauthorized" });
+      // Not "unauthorized": signing in again would lead straight back here.
+      for (const answer of [await decide(id, "allow"), await open(await link())])
+        expect(answer).toMatchObject({
+          status: 409,
+          reason: "right_withdrawn",
+          body: { error_description: expect.stringContaining(LOGIN_SCOPE_KEY) },
+        });
+      expect(await stored(id)).toMatchObject({ status: "OPEN" });
+      expect(await decide(id, "decline")).toMatchObject({ body: { endedBy: "DECLINED" } });
+      expect(await end(running)).toMatchObject({ body: { endedBy: "OWNER" } });
     } finally {
       await world.grant(alice.email, [LOGIN_SCOPE_KEY]);
     }
+  });
+
+  it("lets a person end and decline while the directory that lets them log in is down", () =>
+    whileDirectoryLetsBobLogIn(async () => {
+      const ofBob = (id: string) => link({ subject: bob.id, agent: { ...agent, id } });
+      const running = (await open(await ofBob("running"))).body.id;
+      expect(await decide(running, "allow")).toMatchObject({ body: { status: "ACTIVE" } });
+      const request = await ofBob("asked");
+      const { id } = (await open(request)).body;
+
+      directory.unreachable = true;
+      expireCachedMemberships();
+      // Nobody can tell whether Bob may log in: that is no ended session.
+      for (const answer of [await decide(id, "allow"), await open(await ofBob("new"))]) {
+        expect(answer).toMatchObject({ status: 503, reason: "directory_unavailable" });
+        expect(answer.headers.get("retry-after")).toBe("30");
+      }
+      // He can still read what he was asked, and say no.
+      expect(await open(request)).toMatchObject({ status: 200, body: { id, status: "OPEN" } });
+      expect(await decide(id, "decline")).toMatchObject({ body: { endedBy: "DECLINED" } });
+      expect(await end(running)).toMatchObject({ status: 200, body: { endedBy: "OWNER" } });
+      expect(await stored(running)).toMatchObject({ status: "ENDED" });
+    }));
+
+  it("lets a person end a connection lease meanwhile, and only their own", () =>
+    whileDirectoryLetsBobLogIn(async () => {
+      const id = `${world.prefix}-lease`;
+      const by = { createdBy: world.adminId, updatedBy: world.adminId };
+      await db.connector.create({
+        data: {
+          id,
+          key: id,
+          name: id,
+          providerType: "google",
+          providerConfig: {},
+          ...local,
+          ...by,
+        },
+      });
+      const account = { accountId: "bob", accountName: "Bob", ...grants };
+      await db.connection.create({
+        data: { id, ownerId: bob.id, connectorId: id, name: "work", ...account },
+      });
+      const inAnHour = new Date(Date.now() + 60 * 60_000);
+      await db.connectionLease.create({
+        data: {
+          id,
+          groupId: id,
+          connectionId: id,
+          ownerId: bob.id,
+          machineClientId: service.id,
+          automationId: "team/report",
+          title: "Report",
+          fileHash: "a".repeat(64),
+          calls: [],
+          status: "ACTIVE",
+          confirmBy: inAnHour,
+          days: 1,
+          expiresAt: inAnHour,
+        },
+      });
+      const revoke = (headers?: Record<string, string>) =>
+        answerOf(
+          answerLease(
+            browserRequest(`/api/connectors/leases/${id}`, { decision: "revoke" }, headers),
+            params(id),
+          ),
+        );
+      try {
+        directory.unreachable = true;
+        expireCachedMemberships();
+        signIn(alice);
+        expect(await revoke()).toMatchObject({ status: 404 });
+        signIn(null);
+        expect(await revoke()).toMatchObject({ status: 401 });
+        signIn(bob);
+        expect(await revoke({ origin: "https://evil.example" })).toMatchObject({ status: 403 });
+        const lease = () => db.connectionLease.findUniqueOrThrow({ where: { id } });
+        expect(await lease()).toMatchObject({ status: "ACTIVE" });
+        expect(await revoke()).toMatchObject({ status: 200, body: { status: "revoked" } });
+        expect(await lease()).toMatchObject({ status: "REVOKED", revokedById: bob.id });
+      } finally {
+        await db.connection.delete({ where: { id } });
+        await db.connector.delete({ where: { id } });
+      }
+    }));
+
+  it("asks for a new login when the session does not show who is behind it", async () => {
+    const { id } = (await open(await link())).body;
+    // Another account has been linked since this session began.
+    signIn(alice, true, new Date(Date.now() - 60 * 60_000));
+    for (const answer of [await decide(id, "allow"), await open(await link())])
+      expect(answer).toMatchObject({ status: 401, reason: "sign_in_again" });
     expect(await stored(id)).toMatchObject({ status: "OPEN" });
+    expect(await decide(id, "decline")).toMatchObject({ status: 200 });
   });
 
   it.each<[string, Record<string, string>]>([
@@ -327,6 +442,29 @@ describe("browser API for delegations", () => {
     expect(answer.text).not.toContain("secret");
   });
 });
+
+const local = { envelopeProvider: "LOCAL_ENV" as const };
+const grants = { providerSelection: {}, providerGrant: {} };
+/** Bob is signed in, and only his group at the directory lets him log in. */
+async function whileDirectoryLetsBobLogIn(check: () => Promise<void>) {
+  const { createGroupAssignments } = await import("../src/server/group-providers/service");
+  const assign = (scopeKeys: string[]) =>
+    createGroupAssignments(
+      { providerId, groupIds: ["staff"], scopeKeys },
+      { id: world.adminId, requestId: `setup-${world.prefix}` },
+    );
+  signIn(bob);
+  await db.groupScopeAssignment.deleteMany({ where: { providerId } });
+  await assign([LOGIN_SCOPE_KEY]);
+  await world.withdraw(bob.email, LOGIN_SCOPE_KEY);
+  try {
+    await check();
+  } finally {
+    await world.grant(bob.email, [LOGIN_SCOPE_KEY]);
+    await db.groupScopeAssignment.deleteMany({ where: { providerId } });
+    await assign([read]);
+  }
+}
 
 const agent = { id: "monday-report", title: TITLE, definitionHash: "a".repeat(64) };
 const openFor = (delegationMaxDays: number | null) =>

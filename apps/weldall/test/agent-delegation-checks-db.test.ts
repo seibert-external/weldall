@@ -5,10 +5,10 @@ import {
   assertOpenRights,
   assertPersonHolds,
   PERSON_RIGHTS,
-  statusOf,
 } from "../src/server/delegations/checks.js";
 import { endDelegationRow, endDelegationsOfOwner } from "../src/server/delegations/end.js";
 import { DELEGATION_REASONS, DelegationError } from "../src/server/delegations/errors.js";
+import { statusOf, validUntil } from "../src/server/delegations/state.js";
 import { loggedOauthErrorResponse } from "../src/server/oauth/error-response.js";
 import {
   createDelegationWorld,
@@ -122,21 +122,12 @@ describe("may this agent service act", () => {
 });
 
 describe("is the right open for agents", () => {
-  const check = (client: Prisma.TransactionClient = db, confirmedAt?: Date) =>
+  const check = (client: Prisma.TransactionClient = db) =>
     refused(
-      assertOpenRights(client, {
-        machine: service,
-        resource: goals.identifier,
-        scopes: [read],
-        now: new Date(),
-        ...(confirmedAt ? { confirmedAt } : {}),
-      }),
+      assertOpenRights(client, { machine: service, resource: goals.identifier, scopes: [read] }),
     );
   const setResource = (data: Prisma.DownstreamResourceUpdateInput) => () =>
-    whileChanged(
-      (tx) => tx.downstreamResource.update({ where: { id: goals.id }, data }),
-      (tx) => check(tx, new Date(Date.now() - 10 * DAY)),
-    );
+    whileChanged((tx) => tx.downstreamResource.update({ where: { id: goals.id }, data }), check);
 
   it("returns the target with the sentences that people are shown", async () => {
     await expect(
@@ -144,7 +135,6 @@ describe("is the right open for agents", () => {
         machine: service,
         resource: goals.identifier,
         scopes: [list, read],
-        now: new Date(),
       }),
     ).resolves.toMatchObject({
       id: goals.id,
@@ -164,10 +154,8 @@ describe("is the right open for agents", () => {
       [setResource({ delegationMaxDays: null }), "closed"],
       [setResource({ enabled: false }), "closed"],
       [setResource({ delegationServices: [] }), "service_not_allowed"],
-      [setResource({ delegationMaxDays: 9 }), "max_days"],
-      [setResource({ delegationMaxDays: 11 }), null],
     ] as const)
-      await expect(change()).resolves.toEqual(detail && refusal("not_delegable", detail));
+      await expect(change()).resolves.toEqual(refusal("not_delegable", detail));
     await expect(
       whileChanged(
         (tx) =>
@@ -186,9 +174,7 @@ describe("is the right open for agents", () => {
       [goals.identifier, "unknown:read"],
     ] as const)
       await expect(
-        refused(
-          assertOpenRights(db, { machine: service, resource, scopes: [scope], now: new Date() }),
-        ),
+        refused(assertOpenRights(db, { machine: service, resource, scopes: [scope] })),
       ).resolves.toEqual(refusal("not_delegable", "closed"));
   });
 
@@ -203,7 +189,6 @@ describe("is the right open for agents", () => {
                 machine: service,
                 resource: goals.identifier,
                 scopes: [change.key ?? read],
-                now: new Date(),
               }),
             ),
         ),
@@ -222,6 +207,7 @@ describe("does the person hold the right", () => {
             email: alice.email,
             rights: {
               accountInactive: false,
+              directories: new Map(),
               read: async (_tx, keys) => {
                 expect(keys).toEqual([...PERSON_RIGHTS, read]);
                 return answer;
@@ -259,11 +245,18 @@ describe("the state of a delegation", () => {
   const now = new Date("2027-01-01T00:00:00Z");
   const before = new Date(now.getTime() - 1);
   const after = new Date(now.getTime() + 1);
-  const row = (status: "OPEN" | "ACTIVE" | "ENDED", openUntil: Date, expiresAt: Date) => ({
+  const row = (
+    status: "OPEN" | "ACTIVE" | "ENDED",
+    openUntil: Date,
+    expiresAt: Date,
+    limits: (number | null)[] = [],
+  ) => ({
     status,
     openUntil,
     expiresAt,
+    createdAt: new Date(now.getTime() - 10 * DAY),
     endedBy: status === "ENDED" ? ("OWNER" as const) : null,
+    scopes: limits.map((delegationMaxDays) => ({ resource: { delegationMaxDays } })),
   });
 
   it("follows the dates and not only the stored status", () => {
@@ -278,6 +271,17 @@ describe("the state of a delegation", () => {
       status: "ENDED",
       endedBy: "OWNER",
     });
+  });
+
+  it("ends earlier when a resource allows less by now, and never later than shown", () => {
+    const end = new Date(now.getTime() + 20 * DAY);
+    const at = (...limits: (number | null)[]) => row("ACTIVE", before, end, limits);
+    expect(validUntil(at(90, 12))).toEqual(new Date(now.getTime() + 2 * DAY));
+    expect(statusOf(at(90, 12), now)).toEqual({ status: "ACTIVE", endedBy: null });
+    expect(statusOf(at(90, 10), now)).toEqual({ status: "ENDED", endedBy: "EXPIRED" });
+    // A closed resource refuses by itself and says nothing about the others.
+    for (const unlimited of [at(90, null), at(null), at()])
+      expect(validUntil(unlimited)).toEqual(end);
   });
 });
 

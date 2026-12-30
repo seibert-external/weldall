@@ -1,13 +1,20 @@
 import { db, DELEGATIONS_SCOPE_KEY, type Prisma } from "@weldall/db";
 import type { AdminActor } from "../admin/service";
-import { statusOf } from "./checks";
-import { recordedDelegation } from "./end";
-import { endDelegation, type DelegationView } from "./lifecycle";
+import { endDelegation, haltOf, shownDelegation, type DelegationView } from "./lifecycle";
+import { statusFilters, statusOf, validUntil } from "./state";
 
 /** A delegation as administrators see it: without the title, which can reveal private matters. */
 export interface AdminDelegation extends Pick<
   DelegationView,
-  "id" | "status" | "endedBy" | "service" | "agentId" | "confirmedAt" | "expiresAt" | "endedAt"
+  | "id"
+  | "status"
+  | "endedBy"
+  | "service"
+  | "agentId"
+  | "confirmedAt"
+  | "expiresAt"
+  | "endedAt"
+  | "halted"
 > {
   person: { id: string; email: string };
   rights: { resource: { key: string; name: string }; scopes: string[] }[];
@@ -29,17 +36,9 @@ export async function listDelegationsForAdmin(
   input: DelegationFilters,
 ): Promise<{ items: AdminDelegation[]; total: number }> {
   const now = new Date();
-  // The same rule as `statusOf`: what is past its date is over, whatever the row says.
-  const open = { status: "OPEN", openUntil: { gt: now } } as const;
-  const active = { status: "ACTIVE", expiresAt: { gt: now } } as const;
-  const statuses: Record<DelegationView["status"], Prisma.AgentDelegationWhereInput> = {
-    OPEN: open,
-    ACTIVE: active,
-    ENDED: { NOT: { OR: [open, active] } },
-  };
   const person = input.person?.trim();
   const where: Prisma.AgentDelegationWhereInput = {
-    ...(input.status ? statuses[input.status] : {}),
+    ...(input.status ? (await statusFilters(db, now))[input.status] : {}),
     ...(person ? { owner: { email: { contains: person, mode: "insensitive" } } } : {}),
     ...(input.service ? { machineClient: { clientId: input.service } } : {}),
     ...(input.resource || input.scope
@@ -56,7 +55,7 @@ export async function listDelegationsForAdmin(
   const [rows, total] = await Promise.all([
     db.agentDelegation.findMany({
       where,
-      include: { ...recordedDelegation, owner: { select: { id: true, email: true } } },
+      include: { ...shownDelegation, owner: { select: { id: true, email: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize,
@@ -79,14 +78,15 @@ export async function listDelegationsForAdmin(
         id: row.id,
         ...statusOf(row, now),
         person: row.owner,
-        service: row.machineClient,
+        service: { clientId: row.machineClient.clientId, name: row.machineClient.name },
         agentId: row.agentId,
         rights: [...rights.values()]
           .map(({ resource, scopes }) => ({ resource, scopes: scopes.sort() }))
           .sort((left, right) => left.resource.name.localeCompare(right.resource.name)),
         confirmedAt: row.confirmedAt?.toISOString() ?? null,
-        expiresAt: row.expiresAt.toISOString(),
+        expiresAt: validUntil(row).toISOString(),
         endedAt: row.endedAt?.toISOString() ?? null,
+        halted: haltOf(row),
       };
     }),
   };

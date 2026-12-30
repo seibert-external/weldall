@@ -1,5 +1,6 @@
 import { DELEGATIONS_SCOPE_KEY } from "@weldall/db";
 import { WeldallAuthError } from "@weldall/sdk";
+import { z } from "zod";
 import { ConnectorError } from "../connectors/errors";
 import { loggedOauthErrorResponse } from "../oauth/error-response";
 import { authenticateWeldallMachineApiRequest } from "../oauth/machine-api";
@@ -9,6 +10,7 @@ import {
   getDelegationForMachine,
   listDelegationsForMachine,
   type MachineDelegation,
+  type MachineDelegationFilter,
 } from "./lifecycle";
 
 /** Next.js passes the id of the address this way. */
@@ -16,10 +18,9 @@ export type DelegationRouteContext = { params: Promise<{ id: string }> };
 
 /** `GET /api/machine/v1/agent-delegations`: what people allowed the agents of this service. */
 export function listDelegationsApi(request: Request): Promise<Response> {
-  return answer(request, async ({ id }) => {
-    const agentId = agentIdFilter(new URL(request.url).searchParams);
-    return { delegations: await listDelegationsForMachine(id, agentId) };
-  });
+  return answer(request, async ({ id }) =>
+    listDelegationsForMachine(id, listFilter(new URL(request.url).searchParams)),
+  );
 }
 
 /** `GET /api/machine/v1/agent-delegations/{id}` */
@@ -49,7 +50,9 @@ type Machine = Awaited<ReturnType<typeof authenticateWeldallMachineApiRequest>>;
 /** A halted service may still read and give back: only new tokens stop. */
 async function answer(
   request: Request,
-  read: (machine: Machine) => Promise<MachineDelegation | { delegations: MachineDelegation[] }>,
+  read: (
+    machine: Machine,
+  ) => Promise<MachineDelegation | Awaited<ReturnType<typeof listDelegationsForMachine>>>,
 ): Promise<Response> {
   try {
     const machine = await authenticateWeldallMachineApiRequest(request, DELEGATIONS_SCOPE_KEY);
@@ -65,11 +68,20 @@ async function answer(
   }
 }
 
-function agentIdFilter(params: URLSearchParams): string | undefined {
+const filterSchema = z
+  .object({
+    agentId: z.string().regex(safeId).optional(),
+    personId: z.string().min(1).max(191).optional(),
+  })
+  .strict();
+
+function listFilter(params: URLSearchParams): MachineDelegationFilter {
   const names = [...params.keys()];
-  if (!names.length) return undefined;
-  const agentId = params.get("agentId");
-  if (names.length > 1 || !agentId || !safeId.test(agentId))
-    throw new WeldallAuthError("invalid_request", "the only filter is one valid agentId");
-  return agentId;
+  const filter = filterSchema.safeParse(Object.fromEntries(params));
+  if (!filter.success || new Set(names).size !== names.length)
+    throw new WeldallAuthError(
+      "invalid_request",
+      "the filters are one valid agentId and one valid personId",
+    );
+  return filter.data;
 }

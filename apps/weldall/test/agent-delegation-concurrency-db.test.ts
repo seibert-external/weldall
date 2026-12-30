@@ -1,4 +1,4 @@
-import { db } from "@weldall/db";
+import { db, type Prisma } from "@weldall/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prismaAuditWriter, type AuditWriter } from "../src/server/audit/service.js";
 import { endDelegationRow, recordedDelegation } from "../src/server/delegations/end.js";
@@ -255,6 +255,46 @@ describe("administrators' changes while tokens are being issued", () => {
     } finally {
       await change(90);
     }
+  });
+
+  it.each<[string, (tx: Prisma.TransactionClient) => Promise<unknown>, () => Promise<unknown>]>([
+    [
+      "its key was revoked",
+      (tx) =>
+        tx.machineClientKey.updateMany({
+          where: { machineClientId: service.id },
+          data: { revokedAt: new Date(), revokedBy: world.adminId },
+        }),
+      () =>
+        db.machineClientKey.updateMany({
+          where: { machineClientId: service.id },
+          data: { revokedAt: null, revokedBy: null },
+        }),
+    ],
+    [
+      "it was disabled",
+      (tx) => tx.machineClient.update({ where: { id: service.id }, data: { enabled: false } }),
+      () => db.machineClient.update({ where: { id: service.id }, data: { enabled: true } }),
+    ],
+  ])("issues nothing to a service after %s", async (_name, change, undo) => {
+    const answers: ReturnType<typeof issue>[] = [];
+    await db.$transaction(
+      async (tx) => {
+        await change(tx);
+        // Both authenticated with what is still valid for everyone else, and now wait.
+        answers.push(issue(), issue());
+        await untilBlocked(2);
+      },
+      { timeout: 20_000 },
+    );
+    try {
+      for (const answer of await Promise.all(answers))
+        expect(answer).toMatchObject({ error: "invalid_client", idJag: undefined });
+      expect(await recordedTokens()).toBe(0);
+    } finally {
+      await undo();
+    }
+    expect((await issue()).status).toBe(200);
   });
 
   it("answers although it has to give way to a change that locks in another order", async () => {

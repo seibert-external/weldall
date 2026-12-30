@@ -51,7 +51,13 @@ let read: string;
 let list: string;
 let delegationId: string;
 let providerId: string;
-const directory = { unreachable: false, inactive: "", asked: 0 };
+const directory = {
+  unreachable: false,
+  inactive: "",
+  asked: 0,
+  /** Answers for a further directory. */
+  other: undefined as ((url: URL) => Response | undefined) | undefined,
+};
 
 beforeAll(async () => {
   world = await createDelegationWorld("deleg-grant");
@@ -84,6 +90,8 @@ beforeAll(async () => {
   await createGroupAssignments({ providerId, groupIds: ["staff"], scopeKeys: [read] }, actor);
   vi.stubGlobal("fetch", async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    const other = directory.other?.(url);
+    if (other) return other;
     directory.asked += 1;
     if (directory.unreachable) return new Response(null, { status: 503 });
     const email = url.searchParams.get("mail");
@@ -94,7 +102,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  Object.assign(directory, { unreachable: false, inactive: "", asked: 0 });
+  Object.assign(directory, { unreachable: false, inactive: "", asked: 0, other: undefined });
   expireCachedMemberships();
   await db.agentDelegation.deleteMany({ where: { machineClientId: service.id } });
   delegationId = await world.delegation({
@@ -605,6 +613,20 @@ describe("the six reasons", () => {
       },
     ],
     [
+      // The person can allow it again for the shorter time, so the service must not only skip a run.
+      "delegation_ended",
+      "expired",
+      "invalid_grant",
+      400,
+      async () => {
+        await db.agentDelegation.update({
+          where: { id: delegationId },
+          data: { createdAt: new Date(Date.now() - 5 * DAY) },
+        });
+        return setResource({ delegationMaxDays: 5 }, { delegationMaxDays: 90 })();
+      },
+    ],
+    [
       "confirmation_required",
       "open",
       "invalid_grant",
@@ -646,19 +668,6 @@ describe("the six reasons", () => {
           { delegationServices: [other.clientId] },
           { delegationServices: [service.clientId, other.clientId] },
         )(),
-    ],
-    [
-      "not_delegable",
-      "max_days",
-      "invalid_scope",
-      400,
-      async () => {
-        await db.agentDelegation.update({
-          where: { id: delegationId },
-          data: { confirmedAt: new Date(Date.now() - 5 * DAY) },
-        });
-        return setResource({ delegationMaxDays: 5 }, { delegationMaxDays: 90 })();
-      },
     ],
     [
       "right_withdrawn",
@@ -809,6 +818,126 @@ describe("the rights of the person", () => {
     expireCachedMemberships();
     expect(await requestGrant(run())).toMatchObject({ reason: "delegation_ended" });
   });
+});
+
+describe("the account of the person in further directories", () => {
+  const stateOf = async (id: string) => {
+    const { status, endedBy } = await db.agentDelegation.findUniqueOrThrow({ where: { id } });
+    return endedBy ?? status;
+  };
+  /** A directory that assigns no scopes to anyone, for the time of one test. */
+  async function withDirectory(
+    config: { adapterType: "management-api-v1" } | { adapterType: "entra-id" },
+    check: (id: string, origin: string) => Promise<void>,
+  ) {
+    const { createGroupProvider } = await import("../src/server/group-providers/service.js");
+    const origin = `https://hr-${world.prefix}.example`;
+    const { id } = await createGroupProvider(
+      {
+        key: `${world.prefix}-hr`,
+        name: "Second directory",
+        token: "test-token",
+        enabled: true,
+        ...(config.adapterType === "entra-id"
+          ? { ...config, tenantId: randomUUID(), clientId: randomUUID() }
+          : { ...config, baseUrl: origin }),
+      },
+      { id: world.adminId, requestId: `setup-${world.prefix}` },
+    );
+    try {
+      await check(id, origin);
+    } finally {
+      await db.groupScopeAssignment.deleteMany({ where: { providerId: id } });
+      await db.groupProvider.delete({ where: { id } });
+    }
+  }
+  /** What a management API answers about Alice, whom it knows as `username: "alice"`. */
+  const account = (origin: string, state: "active" | "disabled" | "gone") => (url: URL) => {
+    if (url.origin !== origin) return undefined;
+    const user = { username: "alice", email: alice.email, is_active: state === "active" };
+    if (url.pathname !== "/api/management/users/") return providerJson({ ...user, groups: [] });
+    const isAlice = url.searchParams.get("mail") === alice.email;
+    return providerJson(state === "gone" || !isAlice ? [] : [user]);
+  };
+
+  it("ends the delegations of an account disabled in a directory without assignments", () =>
+    withDirectory({ adapterType: "management-api-v1" }, async (_id, origin) => {
+      directory.other = account(origin, "active");
+      expect((await requestGrant(run())).status).toBe(200);
+      expireCachedMemberships();
+      directory.other = account(origin, "disabled");
+      expect(await requestGrant(run())).toMatchObject({
+        reason: "delegation_ended",
+        idJag: undefined,
+      });
+      expect(await stateOf(delegationId)).toBe("ACCOUNT_DISABLED");
+    }));
+
+  it("waits for a directory without assignments, too", () =>
+    withDirectory({ adapterType: "management-api-v1" }, async (_id, origin) => {
+      directory.other = (url) =>
+        url.origin === origin ? new Response(null, { status: 503 }) : undefined;
+      expect(await requestGrant(run())).toMatchObject({
+        status: 503,
+        reason: "directory_unavailable",
+      });
+      expect(await stateOf(delegationId)).toBe("ACTIVE");
+    }));
+
+  it("ends what remembers a directory that no longer knows the account, and nothing else", () =>
+    withDirectory({ adapterType: "management-api-v1" }, async (id, origin) => {
+      const remembers = await world.delegation({
+        owner: alice,
+        service,
+        rights: [{ resource: goals, scopes: [read] }],
+        data: { directoryIds: [id] },
+      });
+      directory.other = account(origin, "active");
+      expect((await requestGrant(run({ delegationId: remembers }))).status).toBe(200);
+
+      expireCachedMemberships();
+      directory.other = account(origin, "gone");
+      // Allowed while that directory did not know Alice either.
+      expect((await requestGrant(run())).status).toBe(200);
+      expect(await requestGrant(run({ delegationId: remembers }))).toMatchObject({
+        reason: "delegation_ended",
+        idJag: undefined,
+      });
+      expect(await stateOf(remembers)).toBe("ACCOUNT_DISABLED");
+      expect(await stateOf(delegationId)).toBe("ACTIVE");
+      expect((await world.history(remembers)).at(-1)!.metadata).toMatchObject({
+        delegation: { reason: "delegation_ended", detail: "account_removed" },
+      });
+    }));
+
+  it.each([
+    ["a guest", { userType: "Guest", creationType: "Invitation" }, 200, "ACTIVE"],
+    ["an invited member", { userType: "Member", creationType: "Invitation" }, 200, "ACTIVE"],
+    [
+      "a guest whom that tenant blocked",
+      { userType: "Guest", accountEnabled: false },
+      200,
+      "ACTIVE",
+    ],
+    ["a disabled member", { accountEnabled: false }, 400, "ACCOUNT_DISABLED"],
+  ])("does not take one tenant's view of %s for the account", (_name, user, status, state) =>
+    withDirectory({ adapterType: "entra-id" }, async (providerId) => {
+      const { createGroupAssignments } = await import("../src/server/group-providers/service.js");
+      await createGroupAssignments(
+        { providerId, groupIds: [randomUUID()], scopeKeys: [read] },
+        { id: world.adminId, requestId: `setup-${world.prefix}` },
+      );
+      directory.other = (url) => {
+        if (url.origin === "https://login.microsoftonline.com")
+          return Response.json({ access_token: "graph", expires_in: 3_600 });
+        if (url.origin !== "https://graph.microsoft.com") return undefined;
+        const member = { id: randomUUID(), mail: alice.email, accountEnabled: true };
+        return Response.json({ value: [{ ...member, userType: "Member", ...user }] });
+      };
+      expect((await requestGrant(run())).status).toBe(status);
+      expect(await stateOf(delegationId)).toBe(state);
+    }),
+  );
 });
 
 describe("the audit", () => {

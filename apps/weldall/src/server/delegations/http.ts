@@ -1,7 +1,8 @@
 import { WeldallAuthError } from "@weldall/sdk";
+import { auditRequestIdentifiers } from "../audit/service";
 import { ConnectorError } from "../connectors/errors";
 import {
-  authenticateConnectorBrowserActor,
+  authenticateBrowserSession,
   createConnectorErrorResponse,
   createJsonResponse,
 } from "../connectors/http";
@@ -12,20 +13,23 @@ import type { DelegationView, PersonActor } from "./lifecycle";
 /** Next.js passes the id of the address this way. */
 export type DelegationContext = { params: Promise<{ id: string }> };
 
-/** Answers a request that the signed-in person sent from one of Weldall's own pages. */
+/**
+ * Answers a request that the signed-in person sent from one of Weldall's own pages. Whether they
+ * may log in is one of the checks for allowing an agent. Declining and ending need no permission.
+ */
 export async function answerPerson(
   request: Request,
   run: (person: PersonActor) => Promise<DelegationView>,
 ): Promise<Response> {
   try {
-    const actor = await authenticateConnectorBrowserActor({ request });
+    const { user, session } = await authenticateBrowserSession({ request });
     return createJsonResponse(
       await run({
         type: "user",
-        id: actor.id,
-        email: actor.email!,
-        requestId: actor.requestId,
-        ...(actor.correlationId ? { correlationId: actor.correlationId } : {}),
+        id: user.id,
+        email: user.email,
+        signedInAt: session.createdAt,
+        ...auditRequestIdentifiers(request),
       }),
     );
   } catch (error) {

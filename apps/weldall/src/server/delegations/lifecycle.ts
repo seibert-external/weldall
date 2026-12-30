@@ -2,14 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { AgentDelegation } from "@prisma/client";
 import { db, Prisma } from "@weldall/db";
 import { ConnectorError } from "../connectors/errors";
-import { errorForLog, logger } from "../observability/logger";
 import {
   askDirectories,
   assertAgentService,
   assertOpenRights,
   assertPersonHolds,
   newestAccount,
-  statusOf,
 } from "./checks";
 import {
   delegatedRights,
@@ -20,15 +18,19 @@ import {
   type RecordedDelegation,
 } from "./end";
 import { verifyStartRequest } from "./start-request";
+import { statusFilters, statusOf, validUntil } from "./state";
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+const DAY = 24 * 60 * MINUTE;
 const OPEN_FOR = 15 * MINUTE;
 const LIST_LIMIT = 200;
 
 type DelegationStatus = ReturnType<typeof statusOf>;
-export type PersonActor = DelegationActor & { email: string };
+export type PersonActor = DelegationActor & {
+  email: string;
+  /** When the session began with which they act. */
+  signedInAt: Date;
+};
 
 /** A delegation as the person sees it. Only they and the agent service know the title. */
 export interface DelegationView extends DelegationStatus {
@@ -46,6 +48,8 @@ export interface DelegationView extends DelegationStatus {
   endedAt: string | null;
   /** While the request is open: the active delegation of the same agent that allowing it ends. */
   replaces: { expiresAt: string } | null;
+  /** An administrator's halt stops all of it or some of its rights at the moment. */
+  halted: "all" | "part" | null;
 }
 
 /** A delegation as the machine API answers it to the service that runs the agent. */
@@ -78,17 +82,49 @@ const activeForAgent = (row: Pick<AgentDelegation, "ownerId" | "machineClientId"
   status: "ACTIVE" as const,
 });
 
+/** What people and administrators are shown: also what is halted. */
+export const shownDelegation = {
+  machineClient: {
+    select: { ...recordedDelegation.machineClient.select, agentHalts: { select: { id: true } } },
+  },
+  scopes: {
+    include: {
+      ...recordedDelegation.scopes.include,
+      resource: {
+        select: {
+          ...recordedDelegation.scopes.include.resource.select,
+          agentHalts: { select: { scopeId: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AgentDelegationInclude;
+type ShownDelegation = Prisma.AgentDelegationGetPayload<{ include: typeof shownDelegation }>;
+
+/** How much of a delegation is halted now, by the same rule as check 1. */
+export function haltOf({
+  machineClient,
+  scopes,
+}: Pick<ShownDelegation, "machineClient" | "scopes">): DelegationView["halted"] {
+  const halted = scopes.filter(({ scopeId, resource }) =>
+    resource.agentHalts.some((halt) => halt.scopeId === null || halt.scopeId === scopeId),
+  );
+  if (machineClient.agentHalts.length || (halted.length && halted.length === scopes.length))
+    return "all";
+  return halted.length ? "part" : null;
+}
+
 async function viewOf(
   client: Prisma.TransactionClient,
-  row: RecordedDelegation,
+  row: ShownDelegation,
   now: Date,
 ): Promise<DelegationView> {
   const state = statusOf(row, now);
-  const replaces =
+  const earlier =
     state.status === "OPEN"
       ? await client.agentDelegation.findFirst({
-          where: { ...activeForAgent(row), expiresAt: { gt: now } },
-          select: { expiresAt: true },
+          where: activeForAgent(row),
+          include: recordedDelegation,
         })
       : null;
   const rights = new Map<string, DelegationView["rights"][number]>();
@@ -103,7 +139,7 @@ async function viewOf(
     ...state,
     title: row.title,
     agentId: row.agentId,
-    service: row.machineClient,
+    service: { clientId: row.machineClient.clientId, name: row.machineClient.name },
     rights: [...rights.values()]
       .map(({ resource, scopes }) => ({
         resource,
@@ -111,11 +147,31 @@ async function viewOf(
       }))
       .sort((left, right) => byText(left.resource.name, right.resource.name)),
     openUntil: row.openUntil.toISOString(),
-    expiresAt: row.expiresAt.toISOString(),
+    expiresAt: validUntil(row).toISOString(),
     confirmedAt: row.confirmedAt?.toISOString() ?? null,
     endedAt: row.endedAt?.toISOString() ?? null,
-    replaces: replaces && { expiresAt: replaces.expiresAt.toISOString() },
+    replaces:
+      earlier && statusOf(earlier, now).status === "ACTIVE"
+        ? { expiresAt: validUntil(earlier).toISOString() }
+        : null,
+    halted: haltOf(row),
   };
+}
+
+/**
+ * The account that stands behind the actor's session. A session from before the newest account was
+ * linked may belong to whoever had the address earlier: what they allow would run with the rights
+ * of the person who has it now.
+ */
+async function signedInAccount(
+  client: Prisma.TransactionClient,
+  actor: PersonActor,
+): Promise<string> {
+  const person = await client.user.findUnique({ where: { id: actor.id }, select: newestAccount });
+  const account = person?.accounts[0];
+  if (!account || actor.signedInAt < account.createdAt)
+    throw new ConnectorError("sign_in_again", "Sign in to Weldall again to continue.", 401);
+  return account.id;
 }
 
 /**
@@ -131,13 +187,14 @@ export async function openDelegation(
   // Before anything is stored or shown: a forwarded link must not reveal whose agent it is about.
   if (claims.sub !== actor.id)
     throw new ConnectorError("forbidden", "This link was made for another person.", 403);
+  await signedInAccount(db, actor);
 
   const findOpened = async () => {
     const row = await db.agentDelegation.findUnique({
       where: {
         machineClientId_requestJti: { machineClientId: machine.id, requestJti: claims.jti },
       },
-      include: recordedDelegation,
+      include: shownDelegation,
     });
     if (row && row.ownerId !== actor.id)
       throw new ConnectorError("invalid_request", "The service used the id of this link before.");
@@ -146,12 +203,11 @@ export async function openDelegation(
   const opened = await findOpened();
   if (opened) return opened;
   if (expired) throw requestExpired();
-  await removeOldDelegationsHourly();
 
   await assertAgentService(db, machine.id, claims.rights);
   const createdAt = new Date();
   const targets = await Promise.all(
-    claims.rights.map((right) => assertOpenRights(db, { ...right, machine, now: createdAt })),
+    claims.rights.map((right) => assertOpenRights(db, { ...right, machine })),
   );
   const person = await askDirectories(actor, "right_withdrawn", actor.requestId);
   await assertPersonHolds(
@@ -181,7 +237,7 @@ export async function openDelegation(
           ),
         },
       },
-      include: recordedDelegation,
+      include: shownDelegation,
     });
     return await viewOf(db, row, createdAt);
   } catch (error) {
@@ -195,7 +251,7 @@ export async function openDelegation(
   }
 }
 
-function assertUndecided(row: AgentDelegation, now: Date): void {
+function assertUndecided(row: RecordedDelegation, now: Date): void {
   const { status, endedBy } = statusOf(row, now);
   if (status === "OPEN") return;
   if (row.status === "OPEN" && endedBy === "EXPIRED") throw requestExpired();
@@ -211,7 +267,10 @@ export async function decideDelegation(
   id: string,
   allow: boolean,
 ): Promise<DelegationView> {
-  const request = await db.agentDelegation.findFirst({ where: { id, ownerId: actor.id } });
+  const request = await db.agentDelegation.findFirst({
+    where: { id, ownerId: actor.id },
+    include: recordedDelegation,
+  });
   if (!request) throw notFound();
   assertUndecided(request, new Date());
   // A no needs no directory: it must work while one is down.
@@ -226,7 +285,7 @@ export async function decideDelegation(
         AND "agentId" = ${request.agentId} AND "status" <> 'ENDED'
       ORDER BY "id" FOR NO KEY UPDATE`;
     const find = () =>
-      tx.agentDelegation.findUniqueOrThrow({ where: { id }, include: recordedDelegation });
+      tx.agentDelegation.findUniqueOrThrow({ where: { id }, include: shownDelegation });
     const row = await find();
     const now = new Date();
     assertUndecided(row, now);
@@ -235,19 +294,16 @@ export async function decideDelegation(
       return viewOf(tx, await find(), now);
     }
 
+    const ownerAccountId = await signedInAccount(tx, actor);
     const rights = delegatedRights(row);
     await assertAgentService(tx, row.machineClientId, rights);
     for (const right of rights)
-      await assertOpenRights(tx, { ...right, machine: row.machineClient, now });
+      await assertOpenRights(tx, { ...right, machine: row.machineClient });
     await assertPersonHolds(
       tx,
       person,
       rights.flatMap(({ scopes }) => scopes),
     );
-    const owner = await tx.user.findUnique({ where: { id: actor.id }, select: newestAccount });
-    const ownerAccountId = owner?.accounts[0]?.id;
-    if (!ownerAccountId)
-      throw new ConnectorError("unauthorized", "Sign in to Weldall again to allow this.", 401);
 
     const earlier = await tx.agentDelegation.findMany({
       where: activeForAgent(row),
@@ -263,7 +319,14 @@ export async function decideDelegation(
       });
     await tx.agentDelegation.update({
       where: { id },
-      data: { status: "ACTIVE", confirmedAt: now, ownerAccountId },
+      data: {
+        status: "ACTIVE",
+        confirmedAt: now,
+        ownerAccountId,
+        directoryIds: [...person.rights.directories].flatMap(([directory, isActive]) =>
+          isActive ? [directory] : [],
+        ),
+      },
     });
     await storeDelegationEvent(tx, { event: "granted", row, actor });
     return viewOf(tx, await find(), now);
@@ -286,7 +349,7 @@ export async function endDelegation(
   }[by];
   return db.$transaction(async (tx) => {
     const find = () =>
-      tx.agentDelegation.findFirst({ where: { id, ...own }, include: recordedDelegation });
+      tx.agentDelegation.findFirst({ where: { id, ...own }, include: shownDelegation });
     const row = await find();
     if (!row) throw notFound();
     const now = new Date();
@@ -296,25 +359,52 @@ export async function endDelegation(
   });
 }
 
+/**
+ * The newest delegations, those of the first filter before those of the next, from one state of
+ * the database: nothing is listed twice or left out because it ends meanwhile.
+ */
+function listInOrder<T extends Prisma.AgentDelegationInclude, View>(input: {
+  where: Prisma.AgentDelegationWhereInput;
+  order: (filters: Awaited<ReturnType<typeof statusFilters>>) => Prisma.AgentDelegationWhereInput[];
+  include: T;
+  limit: number;
+  view: (
+    tx: Prisma.TransactionClient,
+    row: Prisma.AgentDelegationGetPayload<{ include: T }>,
+    now: Date,
+  ) => View | Promise<View>;
+}): Promise<View[]> {
+  return db.$transaction(
+    async (tx) => {
+      const now = new Date();
+      const views: View[] = [];
+      for (const filter of input.order(await statusFilters(tx, now))) {
+        const rows = await tx.agentDelegation.findMany({
+          where: { AND: [input.where, filter] },
+          include: input.include,
+          orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+          take: input.limit - views.length,
+        });
+        for (const row of rows)
+          views.push(
+            await input.view(tx, row as Prisma.AgentDelegationGetPayload<{ include: T }>, now),
+          );
+      }
+      return views;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+}
+
 /** The person's own delegations: open and active ones first, then those that ended. */
-export async function listDelegationsForOwner(ownerId: string): Promise<DelegationView[]> {
-  const now = new Date();
-  const live = {
-    OR: [
-      { status: "OPEN" as const, openUntil: { gt: now } },
-      { status: "ACTIVE" as const, expiresAt: { gt: now } },
-    ],
-  };
-  const list = (where: Prisma.AgentDelegationWhereInput, take: number) =>
-    db.agentDelegation.findMany({
-      where: { ownerId, ...where },
-      include: recordedDelegation,
-      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-      take,
-    });
-  const running = await list(live, LIST_LIMIT);
-  const ended = await list({ NOT: live }, LIST_LIMIT - running.length);
-  return Promise.all([...running, ...ended].map((row) => viewOf(db, row, now)));
+export function listDelegationsForOwner(ownerId: string): Promise<DelegationView[]> {
+  return listInOrder({
+    where: { ownerId },
+    order: ({ OPEN, ACTIVE, ENDED }) => [{ OR: [OPEN, ACTIVE] }, ENDED],
+    include: shownDelegation,
+    limit: LIST_LIMIT,
+    view: viewOf,
+  });
 }
 
 const forMachine = {
@@ -335,25 +425,39 @@ function machineView(
     rights: delegatedRights(row),
     definitionHash: row.definitionHash,
     confirmedAt: row.confirmedAt?.toISOString() ?? null,
-    expiresAt: row.expiresAt.toISOString(),
+    expiresAt: validUntil(row).toISOString(),
     endedAt: row.endedAt?.toISOString() ?? null,
   };
 }
 
-/** The delegations that people gave to the agents of one service, newest first. */
+export interface MachineDelegationFilter {
+  agentId?: string | undefined;
+  personId?: string | undefined;
+}
+
+/**
+ * The delegations that people gave to the agents of one service: active ones first, then open
+ * requests, then what ended. `truncated` says that there are more than the list holds.
+ */
 export async function listDelegationsForMachine(
   machineId: string,
-  agentId?: string,
-): Promise<MachineDelegation[]> {
-  await removeOldDelegationsHourly();
-  const rows = await db.agentDelegation.findMany({
-    where: { machineClientId: machineId, ...(agentId === undefined ? {} : { agentId }) },
+  { agentId, personId }: MachineDelegationFilter = {},
+): Promise<{ delegations: MachineDelegation[]; truncated: boolean }> {
+  const delegations = await listInOrder({
+    where: {
+      machineClientId: machineId,
+      ...(agentId === undefined ? {} : { agentId }),
+      ...(personId === undefined ? {} : { ownerId: personId }),
+    },
+    order: ({ OPEN, ACTIVE, ENDED }) => [ACTIVE, OPEN, ENDED],
     include: forMachine,
-    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-    take: LIST_LIMIT,
+    limit: LIST_LIMIT + 1,
+    view: (_tx, row, now) => machineView(row, now),
   });
-  const now = new Date();
-  return rows.map((row) => machineView(row, now));
+  return {
+    delegations: delegations.slice(0, LIST_LIMIT),
+    truncated: delegations.length > LIST_LIMIT,
+  };
 }
 
 export async function getDelegationForMachine(
@@ -366,37 +470,4 @@ export async function getDelegationForMachine(
   });
   if (!row) throw notFound();
   return machineView(row, new Date());
-}
-
-/**
- * Removes what ended or expired 90 days ago and requests that nobody answered. The audit keeps its
- * records.
- */
-export async function removeOldDelegations(now = new Date()): Promise<void> {
-  const old = { lt: new Date(now.getTime() - 90 * DAY) };
-  await db.agentDelegation.deleteMany({
-    where: {
-      OR: [
-        { status: "OPEN", createdAt: { lt: new Date(now.getTime() - DAY) } },
-        { status: "ACTIVE", expiresAt: old },
-        { status: "ENDED", endedAt: old },
-      ],
-    },
-  });
-}
-
-let lastRemoval = 0;
-
-/** Weldall has no scheduler, so the calls that happen anyway clean up, once an hour per process. */
-async function removeOldDelegationsHourly(): Promise<void> {
-  if (Date.now() - lastRemoval < HOUR) return;
-  lastRemoval = Date.now();
-  try {
-    await removeOldDelegations();
-  } catch (error) {
-    logger.error(
-      { event: "agent_delegation.cleanup_failed", error: errorForLog(error) },
-      "Removing old agent delegations failed",
-    );
-  }
 }

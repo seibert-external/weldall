@@ -1,6 +1,9 @@
 import { z } from "zod";
+import { auditRequestIdentifiers } from "@/server/audit/service";
 import {
+  authenticateBrowserSession,
   authenticateConnectorBrowserActor,
+  authorizeConnectorActor,
   createConnectorErrorResponse,
   createJsonResponse,
   parseJsonRequestBody,
@@ -23,19 +26,27 @@ export async function GET(request: Request, context: Context) {
   }
 }
 
-/** Confirms or declines a lease request for its owner, or ends the lease with its whole group. */
+/**
+ * Confirms or declines a lease request for its owner, or ends the lease with its whole group.
+ * Ending takes only the session, so that it works while a directory is down.
+ */
 export async function POST(request: Request, context: Context) {
   try {
-    const actor = await authenticateConnectorBrowserActor({ request });
+    const { user } = await authenticateBrowserSession({ request });
     const body = await parseJsonRequestBody({
       request,
       schema: z.object({ decision: z.enum(["confirm", "decline", "revoke"]) }).strict(),
     });
     const { id } = await context.params;
     if (body.decision === "revoke") {
-      await revokeLease({ actor, id });
+      const { id: ownerId, email } = user;
+      await revokeLease({
+        actor: { type: "user", id: ownerId, email, ...auditRequestIdentifiers(request) },
+        id,
+      });
       return createJsonResponse({ status: "revoked" });
     }
+    const actor = await authorizeConnectorActor({ request, user });
     return createJsonResponse(
       await decideLease({ actor, id, confirm: body.decision === "confirm" }),
     );

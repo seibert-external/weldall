@@ -8,12 +8,12 @@ import {
 } from "@weldall/sdk";
 import { importJWK, SignJWT } from "jose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { removeOldDelegations } from "../src/server/delegations/clean-up.js";
 import {
   decideDelegation,
   endDelegation,
   listDelegationsForOwner,
   openDelegation,
-  removeOldDelegations,
 } from "../src/server/delegations/lifecycle.js";
 import { WELDALL_ISSUER, WELDALL_TOKEN_ENDPOINT } from "../src/server/oauth/constants.js";
 import {
@@ -44,7 +44,7 @@ let read: string;
 let list: string;
 let search: string;
 let providerId: string;
-const directory = { unreachable: false, inactive: "" };
+const directory = { unreachable: false, inactive: "", active: "" };
 
 beforeAll(async () => {
   world = await createDelegationWorld("deleg-life");
@@ -73,18 +73,21 @@ beforeAll(async () => {
   ));
   await createGroupAssignments({ providerId, groupIds: ["staff"], scopeKeys: [read] }, actor);
   vi.stubGlobal("fetch", async (input: string | URL | Request) => {
-    const email = new URL(input instanceof Request ? input.url : String(input)).searchParams.get(
-      "mail",
-    );
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const email = url.searchParams.get("mail");
     if (directory.unreachable) return new Response(null, { status: 503 });
+    if (url.pathname !== "/api/management/users/")
+      return providerJson({ username: "x", email: directory.active, is_active: true, groups: [] });
     return providerJson(
-      email && email === directory.inactive ? [{ username: "x", email, is_active: false }] : [],
+      email && [directory.inactive, directory.active].includes(email)
+        ? [{ username: "x", email, is_active: email === directory.active }]
+        : [],
     );
   });
 });
 
 beforeEach(async () => {
-  Object.assign(directory, { unreachable: false, inactive: "" });
+  Object.assign(directory, { unreachable: false, inactive: "", active: "" });
   expireCachedMemberships();
   await db.agentDelegation.deleteMany({
     where: { machineClientId: { in: [service.id, other.id] } },
@@ -102,6 +105,7 @@ const as = ({ id, email }: TestPerson) => ({
   type: "user" as const,
   id,
   email,
+  signedInAt: new Date(),
   requestId: randomUUID(),
 });
 const admin = () => ({ type: "user" as const, id: world.adminId, requestId: randomUUID() });
@@ -195,6 +199,7 @@ describe("opening the link", () => {
       confirmedAt: null,
       endedAt: null,
       replaces: null,
+      halted: null,
     });
     // The wiki allows 30 days only, and the whole delegation has one date.
     const day = (new Date(view.expiresAt).getTime() - before) / DAY;
@@ -397,6 +402,8 @@ describe("deciding", () => {
     expect(await stored(shown.id)).toMatchObject({
       ownerId: alice.id,
       ownerAccountId: alice.accountId,
+      // The directory of these tests does not know her.
+      directoryIds: [],
       definitionHash: "a".repeat(64),
     });
     expect((await issue(shown.id)).status).toBe(200);
@@ -463,16 +470,29 @@ describe("deciding", () => {
 
   it("needs an account to remember", async () => {
     const { id } = await open();
+    const link = await startRequest();
     const accounts = await db.account.findMany({ where: { userId: alice.id } });
     await db.account.deleteMany({ where: { userId: alice.id } });
     try {
       await expect(decideDelegation(as(alice), id, true)).rejects.toMatchObject({
-        code: "unauthorized",
+        code: "sign_in_again",
+        status: 401,
+      });
+      // Said before the person reads and decides, not only after "Allow".
+      await expect(openDelegation(as(alice), link)).rejects.toMatchObject({
+        code: "sign_in_again",
         status: 401,
       });
     } finally {
       await db.account.createMany({ data: accounts });
     }
+  });
+
+  it("remembers the directories that know the account", async () => {
+    directory.active = alice.email;
+    expireCachedMemberships();
+    const { id } = await allowed();
+    expect(await stored(id)).toMatchObject({ status: "ACTIVE", directoryIds: [providerId] });
   });
 
   it("ends everything when a directory reports the account as disabled", async () => {
@@ -488,6 +508,65 @@ describe("deciding", () => {
     await expect(openDelegation(as(alice), link)).rejects.toMatchObject(refusal);
     for (const { id } of [running, request])
       expect(await stored(id)).toMatchObject({ status: "ENDED", endedBy: "ACCOUNT_DISABLED" });
+  });
+});
+
+describe("a resource that allows less by now", () => {
+  it("shortens what people allowed, for them, for administrators and for the service", async () => {
+    const createdAt = new Date(Date.now() - 60 * DAY);
+    const allow = (resource: TestResource, scope: string) =>
+      world.delegation({
+        owner: alice,
+        service,
+        rights: [{ resource, scopes: [scope] }],
+        data: { createdAt, expiresAt: new Date(createdAt.getTime() + 89 * DAY) },
+      });
+    const [long, other] = [await allow(goals, read), await allow(wiki, search)];
+    const limit = (delegationMaxDays: number) =>
+      db.downstreamResource.update({ where: { id: goals.id }, data: { delegationMaxDays } });
+    const status = async (id: string) => {
+      const { listDelegationsForAdmin } = await import("../src/server/delegations/admin.js");
+      const { getDelegationForMachine, listDelegationsForMachine } =
+        await import("../src/server/delegations/lifecycle.js");
+      const views = [
+        (await listDelegationsForOwner(alice.id)).find((view) => view.id === id)!,
+        await getDelegationForMachine(service.id, id),
+        (await listDelegationsForMachine(service.id)).delegations.find((view) => view.id === id)!,
+        (await listDelegationsForAdmin({ page: 1, pageSize: 200, person: alice.email })).items.find(
+          (view) => view.id === id,
+        )!,
+      ];
+      const shown = views.map(({ status, endedBy, expiresAt }) =>
+        JSON.stringify([
+          endedBy ?? status,
+          Math.round((new Date(expiresAt).getTime() - createdAt.getTime()) / DAY),
+        ]),
+      );
+      expect(new Set(shown).size, shown.join(" ")).toBe(1);
+      const active = await listDelegationsForAdmin({
+        page: 1,
+        pageSize: 200,
+        person: alice.email,
+        status: "ACTIVE",
+      });
+      expect(active.items.some((view) => view.id === id)).toBe(views[0]!.status === "ACTIVE");
+      return JSON.parse(shown[0]!);
+    };
+    // The wiki has allowed 30 days all the time.
+    expect(await status(other)).toEqual(["EXPIRED", 30]);
+    expect(await status(long)).toEqual(["ACTIVE", 89]);
+    try {
+      await limit(70);
+      expect(await status(long)).toEqual(["ACTIVE", 70]);
+      expect((await issue(long)).status).toBe(200);
+      await limit(30);
+      expect(await status(long)).toEqual(["EXPIRED", 30]);
+      expect(await issue(long)).toMatchObject({ reason: "delegation_ended" });
+    } finally {
+      await limit(90);
+    }
+    // Only the date counts: a slip in the manifest does not end anything for good.
+    expect(await status(long)).toEqual(["ACTIVE", 89]);
   });
 });
 
@@ -681,6 +760,50 @@ describe("the person's list", () => {
   });
 });
 
+describe("a halt", () => {
+  it("is shown on everything it stops, as a whole or in part", async () => {
+    const { listDelegationsForAdmin } = await import("../src/server/delegations/admin.js");
+    const id = await world.delegation({
+      owner: alice,
+      service,
+      rights: [
+        { resource: goals, scopes: [read, list] },
+        { resource: wiki, scopes: [search] },
+      ],
+    });
+    const halted = async () => {
+      const [view] = await listDelegationsForOwner(alice.id);
+      const { items } = await listDelegationsForAdmin({
+        page: 1,
+        pageSize: 1,
+        person: alice.email,
+      });
+      expect(view).toMatchObject({ id, status: "ACTIVE" });
+      expect(items[0]).toMatchObject({ id, status: "ACTIVE", halted: view!.halted });
+      return view!.halted;
+    };
+    expect(await halted()).toBeNull();
+    const at = (resource: TestResource, scope?: string) => ({
+      resourceId: resource.id,
+      ...(scope ? { scopeId: resource.scopes[scope]! } : {}),
+    });
+    for (const [targets, expected] of [
+      [[{ machineClientId: service.id }], "all"],
+      [[{ machineClientId: other.id }], null],
+      [[at(goals, read)], "part"],
+      [[at(goals)], "part"],
+      [[at(goals), at(wiki, search)], "all"],
+    ] as const) {
+      const lifts = await Promise.all(targets.map((target) => halt(world.adminId, target)));
+      try {
+        expect(await halted()).toBe(expected);
+      } finally {
+        for (const lift of lifts) await lift();
+      }
+    }
+  });
+});
+
 describe("what is long over", () => {
   it("goes after 90 days, its record stays", async () => {
     const make = (data: Parameters<typeof world.delegation>[0]["data"]) =>
@@ -732,5 +855,22 @@ describe("what is long over", () => {
     });
     expect(left.map(({ id }) => id).sort()).toEqual(kept.sort());
     expect(await events(gone[0]!)).toEqual(["agent_delegation.ended"]);
+  });
+
+  it("goes without anyone using delegations, from the start of the server on", async () => {
+    vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    const id = await world.delegation({
+      owner: alice,
+      service,
+      rights: [{ resource: goals, scopes: [read] }],
+      data: { createdAt: new Date(Date.now() - 200 * DAY) },
+    });
+    const { register } = await import("../src/instrumentation.js");
+    try {
+      await register();
+      await expect.poll(() => db.agentDelegation.count({ where: { id } })).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

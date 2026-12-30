@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { db } from "@weldall/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createDelegationRequest } from "@weldall/sdk";
 import { linkIdentity } from "../src/server/auth/login-service.js";
+import { decideDelegation, openDelegation } from "../src/server/delegations/lifecycle.js";
+import { WELDALL_ISSUER } from "../src/server/oauth/constants.js";
 import {
   createDelegationWorld,
   requestGrant,
@@ -83,6 +86,45 @@ describe("a delegation remembers the identity that allowed it", () => {
       },
       { eventType: "id_jag.denied" },
     ]);
+  });
+
+  it("lets nobody allow anything with a session from before another identity signed in", async () => {
+    const session = (signedInAt: Date) => ({
+      type: "user" as const,
+      id: alice.id,
+      email: alice.email,
+      signedInAt,
+      requestId: randomUUID(),
+    });
+    const link = async () =>
+      (
+        await createDelegationRequest({
+          issuer: WELDALL_ISSUER,
+          clientId: service.clientId,
+          kid: "current",
+          privateJwk: service.key.privateJwk,
+          subject: alice.id,
+          agent: { id: randomUUID(), title: "Report", definitionHash: "a".repeat(64) },
+          rights: [{ resource: goals.identifier, scopes: [read] }],
+          days: 90,
+        })
+      ).request;
+    const old = session(new Date());
+    await expect(openDelegation(old, await link())).resolves.toMatchObject({ status: "OPEN" });
+    await signIn(`successor-${randomUUID()}`);
+
+    const refusal = { code: "sign_in_again", status: 401 };
+    const [unread, request] = [await link(), await link()];
+    await expect(openDelegation(old, unread)).rejects.toMatchObject(refusal);
+    const { id } = await openDelegation(session(new Date()), request);
+    // Neither the request that the new session opened, nor by finding it again.
+    await expect(openDelegation(old, request)).rejects.toMatchObject(refusal);
+    await expect(decideDelegation(old, id, true)).rejects.toMatchObject(refusal);
+    expect(await issue(id)).toMatchObject({ reason: "confirmation_required" });
+    await expect(decideDelegation(session(new Date()), id, true)).resolves.toMatchObject({
+      status: "ACTIVE",
+    });
+    expect((await issue(id)).status).toBe(200);
   });
 
   it("leaves them alone when the same identity signs in again", async () => {

@@ -85,20 +85,6 @@ const ids = ({ body }: { body: Record<string, unknown> }) =>
   (body.delegations as { id: string }[]).map(({ id }) => id);
 
 describe("the delegations of an agent service", () => {
-  // First, because each process removes old delegations with its first list.
-  it("no longer lists what ended long ago", async () => {
-    const ago = (days: number) => new Date(Date.now() - days * DAY);
-    const old = await allow({
-      createdAt: ago(120),
-      status: "ENDED",
-      endedAt: ago(91),
-      endedBy: "OWNER",
-    });
-    const recent = await allow();
-    expect(ids(await send(""))).toEqual([recent]);
-    expect(await db.agentDelegation.count({ where: { id: old } })).toBe(0);
-  });
-
   it("are listed newest first with everything a run needs", async () => {
     const id = await allow({
       agentId: "monday-report",
@@ -127,10 +113,51 @@ describe("the delegations of an agent service", () => {
     // The filter is part of the address that the proof does not cover.
     expect(await send("?agentId=monday-report")).toEqual({
       status: 200,
-      body: { delegations: [expected] },
+      body: { delegations: [expected], truncated: false },
     });
-    expect(await send("?agentId=unknown")).toEqual({ status: 200, body: { delegations: [] } });
+    expect(await send("?agentId=unknown")).toEqual({
+      status: 200,
+      body: { delegations: [], truncated: false },
+    });
     expect(await send(`/${id}`)).toEqual({ status: 200, body: expected });
+  });
+
+  it("are found however many others use the same agent ID", async () => {
+    const bob = await world.person("bob", [read]);
+    const agentId = "monday-report";
+    const active = await allow({ agentId, createdAt: new Date(Date.now() - 10 * DAY) });
+    const ended = { status: "ENDED" as const, endedAt: new Date(), endedBy: "OWNER" as const };
+    const earlier = await allow({ agentId, ...ended });
+    const { scopes: _scopes, ...row } = {
+      ...(await db.agentDelegation.findUniqueOrThrow({ where: { id: active } })),
+      scopes: undefined,
+    };
+    // Bob opens links of his own; nothing limits how many.
+    await db.agentDelegation.createMany({
+      data: Array.from({ length: 200 }, () => ({
+        ...row,
+        id: randomUUID(),
+        requestJti: randomUUID(),
+        ownerId: bob.id,
+        createdAt: new Date(),
+        openUntil: new Date(Date.now() + 60_000),
+        status: "OPEN" as const,
+        confirmedAt: null,
+        ownerAccountId: null,
+      })),
+    });
+
+    const all = await send(`?agentId=${agentId}`);
+    expect(ids(all)).toHaveLength(200);
+    // What is active comes first, and the answer says that something is missing.
+    expect(ids(all)[0]).toBe(active);
+    expect(all.body.truncated).toBe(true);
+
+    const ofAlice = await send(`?agentId=${agentId}&personId=${alice.id}`);
+    expect(ids(ofAlice)).toEqual([active, earlier]);
+    expect(ofAlice.body.truncated).toBe(false);
+    expect(ids(await send(`?personId=${alice.id}`))).toEqual([active, earlier]);
+    expect(ids(await send(`?personId=${alice.id}`, { machine: other }))).toEqual([]);
   });
 
   it("name the person's address only once the person confirmed", async () => {
@@ -247,7 +274,15 @@ describe("access", () => {
   });
 
   it("refuses a malformed filter instead of listing everything", async () => {
-    for (const query of ["?agentId=", "?agentId=two%20words", "?agentId=a&agentId=b", "?agent=a"])
+    for (const query of [
+      "?agentId=",
+      "?agentId=two%20words",
+      "?agentId=a&agentId=b",
+      "?agent=a",
+      "?personId=",
+      "?personId=a&personId=b",
+      `?agentId=a&personId=${"x".repeat(192)}`,
+    ])
       expect(await send(query), query).toMatchObject({
         status: 400,
         body: { error: "invalid_request" },

@@ -1,4 +1,3 @@
-import type { AgentDelegation, AgentDelegationEnd } from "@prisma/client";
 import {
   db,
   DELEGATE_SCOPE_KEY,
@@ -12,7 +11,6 @@ import { endDelegationsOfOwner } from "./end";
 import { DelegationError, type DelegationReason } from "./errors";
 
 type Tx = Prisma.TransactionClient;
-const DAY = 86_400_000;
 
 /** Some scopes at one resource, by identifier and keys. */
 export interface RequestedRight {
@@ -62,22 +60,12 @@ export async function assertAgentService(
   if (halts.length) throw stopped("halted_right");
 }
 
-/** The state of a delegation now. Everyone uses this and never the stored status alone. */
-export function statusOf(
-  row: Pick<AgentDelegation, "status" | "openUntil" | "expiresAt" | "endedBy">,
-  now: Date,
-): { status: AgentDelegation["status"]; endedBy: AgentDelegationEnd | "EXPIRED" | null } {
-  if (row.status !== "ENDED" && (row.status === "OPEN" ? row.openUntil : row.expiresAt) <= now)
-    return { status: "ENDED", endedBy: "EXPIRED" };
-  return { status: row.status, endedBy: row.endedBy };
-}
-
 /** The account that a person linked last: whoever signs in with it is the person today. */
 export const newestAccount = {
   accounts: {
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 1,
-    select: { id: true },
+    select: { id: true, createdAt: true },
   },
 } satisfies Prisma.UserSelect;
 
@@ -91,10 +79,10 @@ export interface OpenTarget {
   scopes: { id: string; key: string; says: string }[];
 }
 
-/** Check 3: administrators open each of the scopes today, to this service and for this long. */
+/** Check 3: administrators open each of the scopes today, and to this service. */
 export async function assertOpenRights(
   client: Tx,
-  input: RequestedRight & { machine: { clientId: string }; confirmedAt?: Date; now: Date },
+  input: RequestedRight & { machine: { clientId: string } },
 ): Promise<OpenTarget> {
   const refused = (detail: string) => new DelegationError("not_delegable", detail);
   const resource = await client.downstreamResource.findUnique({
@@ -105,8 +93,6 @@ export async function assertOpenRights(
   if (!resource?.enabled || !maxDays) throw refused("closed");
   if (!resource.delegationServices.includes(input.machine.clientId))
     throw refused("service_not_allowed");
-  if (input.confirmedAt && input.now.getTime() >= input.confirmedAt.getTime() + maxDays * DAY)
-    throw refused("max_days");
   return {
     id: resource.id,
     resourceIdentifier: resource.resourceIdentifier,
@@ -134,20 +120,33 @@ export interface AskedPerson {
 
 /**
  * The part of check 4 that waits for the directories, so call it outside transactions. An account
- * that a directory reports as inactive is refused with `reason`, whatever else is assigned to the
- * address, and ends all delegations of the person.
+ * that a directory reports as disabled is refused with `reason`, whatever else is assigned to the
+ * address, and ends all delegations of the person. So does an account that is gone from one of the
+ * directories that a delegation remembers, for the delegations that remember it.
  */
 export async function askDirectories(
   { id, email }: { id: string; email: string },
   reason: DelegationReason,
   requestId: string,
+  remembered: readonly string[] = [],
 ): Promise<AskedPerson> {
   const rights = await preparePersonRights(email);
-  if (rights.accountInactive) {
+  const directoryIds = remembered.filter(
+    (directory) => rights.directories.get(directory) === false,
+  );
+  if (rights.accountInactive || directoryIds.length) {
     await db.$transaction((tx) =>
-      endDelegationsOfOwner(tx, { ownerId: id, endedBy: "ACCOUNT_DISABLED", requestId }),
+      endDelegationsOfOwner(tx, {
+        ownerId: id,
+        endedBy: "ACCOUNT_DISABLED",
+        requestId,
+        ...(rights.accountInactive ? {} : { directoryIds }),
+      }),
     );
-    throw new DelegationError(reason, "account_disabled");
+    throw new DelegationError(
+      reason,
+      rights.accountInactive ? "account_disabled" : "account_removed",
+    );
   }
   return { id, email, rights };
 }

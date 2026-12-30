@@ -22,11 +22,11 @@ import {
   assertOpenRights,
   assertPersonHolds,
   newestAccount,
-  statusOf,
   type OpenTarget,
 } from "./checks";
 import { delegatedRights, endDelegationsOfOwner, recordedDelegation } from "./end";
 import { DelegationError, type DelegationReason } from "./errors";
+import { statusOf, validUntil } from "./state";
 
 /** The service redeems the ID-JAG at once, so it need not live as long as a person's. */
 const LIFETIME_SECONDS = 60;
@@ -98,7 +98,12 @@ export async function issueDelegatedIdJag(
   try {
     // Unlocked first: no directory is asked about what is over anyway.
     const { row } = await assertUsable(db, machine, claims, known);
-    const person = await askDirectories(row.owner, "delegation_ended", context.requestId);
+    const person = await askDirectories(
+      row.owner,
+      "delegation_ended",
+      context.requestId,
+      row.directoryIds,
+    );
     const issue = () =>
       db.$transaction((tx) => issueLocked({ tx, machine, claims, person, context, auditWriter }));
     return await issue().catch((error: unknown) => {
@@ -150,7 +155,7 @@ async function issueLocked({
   context.audience = target.authorizationServer;
   await assertPersonHolds(tx, person, claims.scopes);
 
-  const remaining = Math.floor((row.expiresAt.getTime() - Date.now()) / 1_000);
+  const remaining = Math.floor((validUntil(row).getTime() - Date.now()) / 1_000);
   if (remaining < 1) throw new DelegationError("delegation_ended", "expired");
   const signed = await signPersonIdJag({
     user: { id: row.owner.id, email: person.email.trim().toLowerCase(), name: row.owner.name },
@@ -207,8 +212,7 @@ async function assertUsable(
   await assertAgentService(client, machine.id, [claims]);
 
   if (!row) throw new DelegationError("delegation_ended", "unknown");
-  const now = new Date();
-  const { status, endedBy } = statusOf(row, now);
+  const { status, endedBy } = statusOf(row, new Date());
   if (status === "ENDED")
     throw new DelegationError("delegation_ended", endedBy === "EXPIRED" ? "expired" : "ended");
   if (status === "OPEN") throw new DelegationError("confirmation_required", "open");
@@ -218,12 +222,7 @@ async function assertUsable(
   const confirmed = delegatedRights(row).find(({ resource }) => resource === claims.resource);
   if (claims.scopes.some((scope) => !confirmed?.scopes.includes(scope)))
     throw new DelegationError("not_delegable", "not_confirmed");
-  const target = await assertOpenRights(client, {
-    ...claims,
-    machine,
-    confirmedAt: row.confirmedAt!,
-    now,
-  });
+  const target = await assertOpenRights(client, { ...claims, machine });
   return { row, target };
 }
 
