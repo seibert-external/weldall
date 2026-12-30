@@ -133,12 +133,22 @@ connectors:
 
 Ein Eintrag gilt ab dem nächsten Aufruf für jeden Agenten an diesem Connector, auch bei Delegationen, die es schon gibt. Personen, Verbindungsfreigaben und Machine Clients, die für sich selbst arbeiten, betrifft er nie. Die Person liest, was verboten ist, bevor sie einen Agenten erlaubt, und Weldall lehnt den Aufruf mit `not_delegable` ab. Das Audit-Log nennt den Eintrag, der gegriffen hat.
 
-Weldall lehnt auch die anderen Schreibweisen und Adressen ab, unter denen ein Provider dasselbe anbietet. Wo es das nicht erkennen kann, lehnt es eher zu viel ab als zu wenig: Sobald an einem Connector etwas verboten ist, sind auch Sammelaufrufe verboten und Aufrufe, die in einem Header oder einer Query eine andere Methode oder Adresse nennen. Ein Verbot für ein einzelnes Postfach oder den eigenen Kalender einer Person gilt für alle. In Jira trifft ein Verbot bestimmter Vorgänge jeden Vorgang, den ein Aufruf über seine Nummer nennt; mit dem Vorgangsschlüssel geht es weiterhin.
+Ein Verbot für eine Adresse gilt für diese Adresse in jeder Schreibweise und für die anderen Adressen derselben Sache, die Weldall kennt. Das sind zum Beispiel andere Versionen einer API, `users/{address}` neben `me`, ein Termin über jeden Kalender, eine Datei über einen Freigabelink, eine SharePoint-Liste oder einen Teams-Kanal und eine Seite in beiden Versionen der Confluence-API. In Google Drive zählen `PUT` und `PATCH` als eine Methode, weil die beiden Versionen sie für dieselbe Änderung nutzen. In Microsoft 365 trifft ein Leseverbot auch, was ein Aufruf mit `$expand` mitliest.
 
-Vier Dinge deckt ein Eintrag nicht ab:
+Wo Weldall etwas nicht erkennen kann, lehnt es eher zu viel ab als zu wenig: Sobald an einem Connector etwas verboten ist, sind auch Sammelaufrufe verboten und Aufrufe, die in einem Header oder einer Query eine andere Methode oder Adresse nennen. Ein Verbot für ein einzelnes Postfach oder den eigenen Kalender einer Person gilt für alle. In Jira trifft ein Verbot bestimmter Vorgänge jeden Vorgang, den ein Aufruf über seine Nummer nennt; mit dem Vorgangsschlüssel geht es weiterhin.
+
+<Aside type="caution" title="Für das, was nie passieren darf">
+  Ein Provider kann dasselbe unter einer Adresse anbieten, die Weldall nicht kennt. Darf etwas nie
+  passieren, nutze eine benannte Aktion: `mail.send` lehnt jede Änderung in einem Postfach ab, von
+  der nicht bekannt ist, dass sie nichts verschickt. Oder gib dem Connector die Berechtigung des
+  Providers dafür gar nicht erst. Das gilt dann auch für Personen.
+</Aside>
+
+Fünf Dinge deckt ein Eintrag nicht ab:
 
 - **E-Mails, die ein Provider von selbst verschickt**, etwa Einladungen, Absagen und Hinweise auf geteilte Dateien. Sie können Text des Agenten an jede Adresse tragen. Darf das nicht passieren, verbiete auch die Adressen für Termine und Freigaben.
 - **Dieselbe Wirkung durch einen anderen Aufruf.** Weldall prüft Methode und Adresse, nie den Inhalt. Wer das Lesen einer BigQuery-Tabelle verbietet, verhindert keine Abfrage, die diese Tabelle nennt, und wer das Ändern einzelner Jira-Vorgänge verbietet, keine Massenänderung.
+- **Was ein Provider in die Antwort auf einen anderen Aufruf legt.** Ein Jira-Vorgang enthält seine Kommentare, ein Gmail-Thread seine Nachrichten.
 - **Weitere IDs für dieselbe Sache**, die der Provider kennt und Weldall nicht. Verbiete eher einen Bereich mit `*` oder `/**` als eine einzelne Stelle.
 - **Das Lesen von MCP-Ressourcen.** Ein Eintrag mit `tool` nennt nur Tools. Was ein MCP-Server als Ressource anbietet, kann ein Agent weiterhin lesen.
 
