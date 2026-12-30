@@ -6,17 +6,29 @@ import { assertConnectorAccess } from "../access";
 import { runConnectorTransaction } from "../configuration";
 import { getConnectorProvider } from "../registry";
 import type { ConnectorProvider, ProviderGrant } from "../provider";
-import { retrySerializationFailure } from "../../serialization";
+import { isSerializationFailure, retrySerializationFailure } from "../../serialization";
 import { findBan, type AgentCall } from "./agent-bans";
 import { accessCredentials } from "./connections";
 import { prepareConnectionAccess, resolveUsableConnection } from "./connection-access";
 
 /**
  * Calls through one connection at the same time change its row, and only one of them commits at
- * first. Nothing has left for the provider yet, so the others try again.
+ * first. Nothing has left for the provider yet, so the others try again, and whoever never gets its
+ * turn hears that it may.
  */
-const runContendedTransaction: typeof runConnectorTransaction = (operation) =>
-  retrySerializationFailure(() => runConnectorTransaction(operation), 10);
+const runContendedTransaction: typeof runConnectorTransaction = async (operation) => {
+  try {
+    return await retrySerializationFailure(() => runConnectorTransaction(operation), 10);
+  } catch (error) {
+    if (!isSerializationFailure(error)) throw error;
+    throw new ConnectorError(
+      "rate_limit",
+      "Too many calls use this connection at the same time. This one was not sent. Retry it.",
+      429,
+      1,
+    );
+  }
+};
 
 type Access = Awaited<ReturnType<typeof resolveUsableConnection>>;
 type Row = Access["row"];

@@ -205,7 +205,7 @@ Für Agenten, die ohne ihre Person laufen, ist ein Connector geschlossen, bis ei
 
 ## Anfragelimits
 
-Weldall erlaubt **60 Anfragen pro Verbindung innerhalb eines 60-Sekunden-Zeitfensters**. Ist das Limit erreicht, antwortet Weldall mit HTTP `429`, bevor OpenBao oder der Provider kontaktiert werden. Anfragen, die diese Prüfung passieren, zählen auch dann, wenn sie später fehlschlagen. Das ist ein Limit von Weldall; die API-Limits des Providers gelten zusätzlich. Die `429` von Weldall trägt `Retry-After` in Sekunden, und jede Fehlerantwort von Weldall nennt ihren Code in `x-weldall-error`, den eine Antwort des Providers nie trägt.
+Weldall erlaubt **60 Anfragen pro Verbindung innerhalb eines 60-Sekunden-Zeitfensters**. Ist das Limit erreicht, antwortet Weldall mit HTTP `429`, bevor OpenBao oder der Provider kontaktiert werden. Anfragen, die diese Prüfung passieren, zählen auch dann, wenn sie später fehlschlagen. Nutzen Dutzende Anfragen eine Verbindung im selben Moment, können auch einzelne davon eine `429` erhalten: Weldall hat sie nicht gesendet, und du kannst sie wiederholen. Das ist ein Limit von Weldall; die API-Limits des Providers gelten zusätzlich. Die `429` von Weldall trägt `Retry-After` in Sekunden, und jede Fehlerantwort von Weldall nennt ihren Code in `x-weldall-error`, den eine Antwort des Providers nie trägt.
 
 Pro Person sind außerdem höchstens **10 offene, noch nicht abgelaufene Verbindungsversuche** erlaubt, über alle Connectoren hinweg. Jeder Versuch ist zehn Minuten gültig. Brich unbenötigte Versuche ab oder warte, bis sie abgelaufen sind, bevor du einen weiteren startest.
 

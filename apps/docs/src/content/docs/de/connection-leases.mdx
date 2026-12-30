@@ -317,7 +317,7 @@ Die Freigabe nennt die Verbindung; `x-weldall-connection` wird nicht gelesen. Au
 | `invalid_target`, `invalid_method`, `invalid_scopes`, `grant_mismatch` | 400    | Die Verbindung erlaubt diese Adresse oder Methode nicht, oder ihre Berechtigungen passen nicht mehr zum Connector. |
 | `upstream_denied`                                                      | 403    | Die Adresse liegt außerhalb von Site, Produkten oder API-Pfaden der Atlassian-Verbindung.                          |
 
-`rate_limit` trägt `Retry-After` mit den Sekunden, die in der Minute der Verbindung noch bleiben. `connection_unavailable`, `conflict` und `refresh_failed` kommen, bevor der Aufruf Weldall verlässt: Ein lesender Aufruf darf wiederholt werden, und ein abgelehnter schreibender Aufruf wurde nicht gesendet. Ein 503 `connector_unavailable` kann auch kommen, nachdem der Provider den Aufruf angenommen hat, ebenso 502 `redirect_denied` und 413 `too_large`: Ein lesender Aufruf darf wiederholt werden, ein schreibender gilt als möglicherweise gesendet.
+`rate_limit` trägt `Retry-After` mit den Sekunden, die in der Minute der Verbindung noch bleiben, oder mit einer Sekunde, wenn zu viele Aufrufe die Verbindung im selben Moment nutzten. `rate_limit`, `connection_unavailable`, `conflict` und `refresh_failed` kommen, bevor der Aufruf Weldall verlässt: Ein lesender Aufruf darf wiederholt werden, und ein abgelehnter schreibender Aufruf wurde nicht gesendet. Ein 503 `connector_unavailable` kann auch kommen, nachdem der Provider den Aufruf angenommen hat, ebenso 502 `redirect_denied` und 413 `too_large`: Ein lesender Aufruf darf wiederholt werden, ein schreibender gilt als möglicherweise gesendet.
 
 ## Abfrage des Dienstes
 

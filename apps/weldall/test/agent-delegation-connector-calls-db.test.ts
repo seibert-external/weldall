@@ -403,6 +403,45 @@ describe("calls at the same time", () => {
     expect(provider).toHaveBeenCalledTimes(20);
     expect(await rateCount()).toBe(20);
   });
+
+  it("are told to come back, unsent, when others always commit first", async () => {
+    // PostgreSQL answers this way to whoever changes a row that another call has just changed.
+    const conflict = `test_conflict_${randomUUID().slice(0, 8)}`;
+    await db.$executeRawUnsafe(
+      `CREATE FUNCTION "${conflict}"() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'could not serialize access' USING ERRCODE = 'serialization_failure'; END $$ LANGUAGE plpgsql`,
+    );
+    const lose = async (condition: string, check: () => Promise<unknown>) => {
+      await db.$executeRawUnsafe(
+        `CREATE TRIGGER "${conflict}" BEFORE UPDATE ON "Connection" FOR EACH ROW WHEN (NEW."id" = '${work.id}' AND ${condition}) EXECUTE FUNCTION "${conflict}"()`,
+      );
+      try {
+        await check();
+      } finally {
+        await db.$executeRawUnsafe(`DROP TRIGGER "${conflict}" ON "Connection"`);
+      }
+    };
+    try {
+      // While the call is counted, and once more right before it is sent.
+      for (const column of ["rateCount", "requestCount"])
+        await lose(`NEW."${column}" <> OLD."${column}"`, async () => {
+          expect(await refused(), column).toMatchObject({
+            status: 429,
+            reason: "rate_limit",
+            retryAfter: 1,
+            record: { outcome: "failed" },
+          });
+          await expect(asPerson(), column).resolves.toMatchObject({
+            status: 429,
+            error: "rate_limit",
+            retryAfter: "1",
+          });
+        });
+      expect(provider).not.toHaveBeenCalled();
+    } finally {
+      await db.$executeRawUnsafe(`DROP FUNCTION "${conflict}"()`);
+    }
+    expect((await call()).status).toBe(200);
+  }, 30_000);
 });
 
 describe("who may call", () => {

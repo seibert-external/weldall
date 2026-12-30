@@ -317,7 +317,7 @@ The lease names the connection; `x-weldall-connection` is not read. Besides the 
 | `invalid_target`, `invalid_method`, `invalid_scopes`, `grant_mismatch` | 400    | The connection does not allow this address or method, or its permissions no longer match the connector. |
 | `upstream_denied`                                                      | 403    | The address is outside the Atlassian connection's site, products or API paths.                          |
 
-`rate_limit` carries `Retry-After` with the seconds left in the connection's minute. `connection_unavailable`, `conflict` and `refresh_failed` are answered before the call leaves Weldall: a read call may be repeated, and a refused write call was not sent. A 503 `connector_unavailable` can also come after the provider took the call, and so can 502 `redirect_denied` and 413 `too_large`: a read call may be repeated, and a write call must be treated as possibly sent.
+`rate_limit` carries `Retry-After` with the seconds left in the connection's minute, or one second if too many calls used the connection at the same moment. `rate_limit`, `connection_unavailable`, `conflict` and `refresh_failed` are answered before the call leaves Weldall: a read call may be repeated, and a refused write call was not sent. A 503 `connector_unavailable` can also come after the provider took the call, and so can 502 `redirect_denied` and 413 `too_large`: a read call may be repeated, and a write call must be treated as possibly sent.
 
 ## The service's lease query
 
