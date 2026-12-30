@@ -66,12 +66,14 @@ const readAddress = (url: URL) => readParts(labelOf(url), callParts(url));
 /** Origins that serve a single API, whose addresses begin with its version. */
 const UNNAMED = new Set(API_OF.values());
 
-/** Whether the name of an API and then its version stand here, as far as `*` lets one tell. */
-const namesApi = ([api, version]: string[]) =>
-  api !== undefined &&
-  version !== undefined &&
-  ["gmail", ...OTHER_APIS].some((known) => matchesSegment(api, known, 0)) &&
-  (VERSION.test(version) || version.includes("*"));
+/** Whether an address can begin here, as far as `*` lets one tell: with an API or with a version. */
+const canBegin = ([first, second]: string[]) =>
+  first !== undefined &&
+  second !== undefined &&
+  (VERSION.test(first) ||
+    /^[v\d*]+$/.test(first) ||
+    (["gmail", ...OTHER_APIS].some((known) => matchesSegment(first, known, 0)) &&
+      (VERSION.test(second) || second.includes("*"))));
 
 /** In a ban, `*` as the first part can stand for the version, the name of the API or a prefix. */
 function readBan(url: URL): string[][] {
@@ -81,7 +83,7 @@ function readBan(url: URL): string[][] {
   const withoutPrefixes = [1, 2]
     .filter((count) => parts.slice(0, count).every(isPrefix))
     .map((count) => parts.slice(count))
-    .filter(namesApi);
+    .filter(canBegin);
   return [parts, ...withoutPrefixes].flatMap(([first, ...rest]) => {
     if (!first?.includes("*") || first === "**" || VERSION.test(first))
       return [readParts(label, first === undefined ? [] : [first, ...rest])[0]!];

@@ -153,14 +153,27 @@ const SAME_THING: readonly (readonly [RegExp, readonly string[]])[][] = [
     [/^(?:users\/\?\/)?drive(\/.*)?$/, ["drives/?$1", ...ownDrive]],
     [
       /^(groups\/[^/]+)\/drive(\/.*)?$/,
-      ["$1/drives/?$2", "drives/?$2", "sites/?/drive$2", "sites/?/drives/?$2"],
+      [
+        "$1/drives/?$2",
+        "drives/?$2",
+        "sites/?/drive$2",
+        "sites/?/drives/?$2",
+        "sites/?/lists/?/drive$2",
+      ],
     ],
     [
       /^(sites\/[^/]+)(?:\/lists\/[^/]+)?\/drive(\/.*)?$/,
-      ["$1/drive$2", "$1/drives/?$2", "$1/lists/?/drive$2", "drives/?$2", "groups/?/drive$2"],
+      [
+        "$1/drive$2",
+        "$1/drives/?$2",
+        "$1/lists/?/drive$2",
+        "drives/?$2",
+        "groups/?/drive$2",
+        "groups/?/drives/?$2",
+      ],
     ],
     // The drive of a person belongs to a site of its own, whose host name ends in `-my`.
-    [/^sites\/(?:\?|[^/]*-my\.[^/]*)\/drive(\/.*)?$/, ownDrive],
+    [/^sites\/(?:\?|[^/]*-my\.[^/]*)(?:\/lists\/[^/]+)?\/drive(\/.*)?$/, ownDrive],
     // The first calendar has an id as well.
     [
       /^(users\/\?|groups\/[^/]+)\/calendar(\/.*)?$/,
@@ -217,7 +230,12 @@ function everyAddress(path: string): string[][] {
   return [...found].map(partsOf);
 }
 
-const ENTRY_ANYWHERE = /^sites\/\?\/lists\/\?\/(?=items\/\?)/;
+/** What a ban names can be in someone's own drive: an entry behind a link, or their personal site. */
+const OWN_DRIVE: readonly (readonly [RegExp, string])[] = [
+  [/^sites\/\?\/lists\/\?\/(?=items\/\?)/, "drives/?/list/"],
+  [/^sites\/[^/]*-my\.[^/]*\/(?:(?:lists\/[^/]+\/)?drive|drives\/[^/]+)(?=\/|$)/, "users/?/drive"],
+  [/^sites\/[^/]*-my\.[^/]*\/lists\/[^/]+(?=\/|$)/, "users/?/drive/list"],
+];
 
 /** In a ban, `*` at the start can stand for the person, and also for the tenant before the resource. */
 function readBan(url: URL): string[][] {
@@ -226,17 +244,11 @@ function readBan(url: URL): string[][] {
   const ways = [path];
   if (first.includes("*") && first !== "**" && matchesSegment(first, "me", 0))
     ways.push(["users/?", ...rest].join("/"), ...(first === "*" ? [rest.join("/")] : []));
-  return (
-    ways
-      .map((way) => withoutNamespace(way)[0]!)
-      .flatMap((way) => [way, shortened(way)])
-      // Behind a link there can also be an entry of someone's own drive.
-      .flatMap((way) => [
-        way,
-        ...(ENTRY_ANYWHERE.test(way) ? [way.replace(ENTRY_ANYWHERE, "drives/?/list/")] : []),
-      ])
-      .map(partsOf)
-  );
+  const found = ways
+    .map((way) => withoutNamespace(way)[0]!)
+    .flatMap((way) => [way, shortened(way)])
+    .flatMap((way) => [way, ...OWN_DRIVE.map(([pattern, own]) => way.replace(pattern, own))]);
+  return [...new Set(found)].map(partsOf);
 }
 
 /** The parts of an option of a query between these signs, unless they stand in brackets or quotes. */

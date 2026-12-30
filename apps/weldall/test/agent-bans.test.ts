@@ -637,6 +637,26 @@ describe("a `*` in a forbidden address", () => {
             ),
             `${banned} <- ${origin} ${address}`,
           ).not.toBeNull();
+    // Chat leaves its name out of the address, so there the version follows the prefix.
+    const attach = "v1/spaces/1/attachments:upload";
+    for (const banned of [
+      "chat.googleapis.com/*/v1/spaces/*/attachments:upload",
+      "chat.googleapis.com/*/*/v1/spaces/*/attachments:upload",
+      "chat.googleapis.com/*/*/spaces/*/attachments:upload",
+      "chat.googleapis.com/resumable/*/v1/spaces/*/attachments:upload",
+      "www.googleapis.com/*/v1/spaces/*/attachments:upload",
+      "www.googleapis.com/*/*/v1/spaces/*/attachments:upload",
+    ])
+      for (const prefix of ["", "upload/", "resumable/upload/"])
+        expect(
+          http(
+            google,
+            every(`https://${banned}`),
+            "POST",
+            `https://chat.googleapis.com/${prefix}${attach}`,
+          ),
+          `${banned} <- ${prefix}`,
+        ).not.toBeNull();
     // And for nothing beyond the API that the address names.
     for (const [banned, called] of [
       ["sheets.googleapis.com/*/**", "gmail.googleapis.com/gmail/v1/users/me/messages"],
@@ -645,6 +665,9 @@ describe("a `*` in a forbidden address", () => {
       ["docs.googleapis.com/*/documents/*", "sheets.googleapis.com/v4/spreadsheets/1"],
       ["www.googleapis.com/*/drive/v3/files", "www.googleapis.com/calendar/v3/files"],
       ["www.googleapis.com/x*/drive/v3/files", "www.googleapis.com/drive/v3/files"],
+      ["chat.googleapis.com/*/v1/spaces/*", "chat.googleapis.com/v1/spaces/1/messages"],
+      ["chat.googleapis.com/*/sp*/**", "chat.googleapis.com/v1/customEmojis"],
+      ["www.googleapis.com/*/v1/spaces/**", "www.googleapis.com/v1/documents/1"],
     ] as const)
       expect(
         http(google, every(`https://${banned}`), "GET", `https://${called}`),
@@ -792,6 +815,10 @@ describe("a forbidden address at Microsoft", () => {
       ["sites/contoso.sharepoint.com,*/**", "sites/contoso.sharepoint.com,1,2/lists/3/items"],
       ["drives/1/**", "me/drive/items/2/content"],
       ["me/drive/**", "sites/contoso-my.sharepoint.com,1,2/drive/items/3/content"],
+      [
+        "me/drive/items/*/invite",
+        "sites/contoso-my.sharepoint.com:/personal/alice:/lists/3/drive/root:/a.txt:/invite",
+      ],
       ["me/drive/**", "drives/1/root:/a.txt:/content"],
       ["me/**", "drives/1/items/2/content"],
       ["chats/*/messages", "me/chats/1/messages"],
@@ -851,6 +878,9 @@ describe("addresses that the reference of Microsoft Graph lists together", () =>
     "shares/*/site/lists/*/items/*",
     "groups/*/drive/items/*",
     "teams/*/channels/*/filesFolder/listItem",
+    "sites/*/drives/*/items/*",
+    "sites/*/lists/*/drive/items/*",
+    "groups/*/drives/*/items/*",
   ];
   const inOwnDrive = [
     "me/drive/items/*",
@@ -863,6 +893,12 @@ describe("addresses that the reference of Microsoft Graph lists together", () =>
     "drives/*/list/items/*",
     "shares/*/driveItem",
     "shares/*/listItem",
+    "drive/items/*",
+    "me/drives/*/items/*",
+    // The drive of a person is the library of a site of its own.
+    "sites/example-my.example.com,1,2/drive/items/*",
+    "sites/example-my.example.com,1,2/lists/*/drive/items/*",
+    "sites/example-my.example.com,1,2/lists/*/items/*",
   ];
   /** Each line is one thing, by all its addresses: a ban on any of them covers the others. */
   const same: [method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", ...addresses: string[]][] = [
@@ -925,6 +961,11 @@ describe("addresses that the reference of Microsoft Graph lists together", () =>
     // driveitem-put-content.md, shares-get.md, driveitem-get.md, listitem-get.md
     [
       "PUT",
+      "drive/items/*/content",
+      "me/drives/*/items/*/content",
+      "sites/example-my.example.com,1,2/drive/items/*/content",
+      "sites/example-my.example.com,1,2/lists/*/drive/items/*/content",
+      "sites/example-my.example.com,1,2/lists/*/items/*/driveItem/content",
       "me/drive/items/*/content",
       "me/drive/root/content",
       "me/drive/list/items/*/driveItem/content",
@@ -936,6 +977,9 @@ describe("addresses that the reference of Microsoft Graph lists together", () =>
     [
       "PUT",
       "drives/*/items/*/content",
+      "groups/*/drive/items/*/content",
+      "groups/*/drives/*/items/*/content",
+      "sites/*/lists/*/drive/items/*/content",
       "sites/*/drive/items/*/content",
       "drives/*/list/items/*/driveItem/content",
       "sites/*/lists/*/items/*/driveItem/content",
@@ -1053,7 +1097,10 @@ describe("addresses that the reference of Microsoft Graph lists together", () =>
       ["PUT", "me/drive/items/*/content", "groups/1/drive/list/items/2/driveItem/content"],
       ["GET", "shares/*/site", "shares/u!x/driveItem"],
       ["POST", "me/drive/items/*/createLink", "sites/s,1,2/lists/3/items/4/createLink"],
+      ["POST", "me/drive/items/*/createLink", "sites/s,1,2/lists/3/drive/items/4/createLink"],
       ["POST", "sites/s,1,2/lists/*/items/*/createLink", "sites/s,1,3/drive/items/4/createLink"],
+      ["POST", "sites/s,1,2/drive/items/*/invite", "sites/s,1,3/lists/3/drive/items/4/invite"],
+      ["POST", "groups/1/drives/*/items/*/invite", "groups/2/drive/items/4/invite"],
       // An entry has more than a file, and a file more than an entry.
       ["POST", "drives/*/items/*/createLink", "sites/s,1,2/lists/3/items"],
       ["PATCH", "drives/*/items/*/*", "sites/s,1,2/lists/3/items/4/fields"],
