@@ -14,7 +14,7 @@ import { useState, type ReactNode } from "react";
 import type { DelegationView } from "@/server/delegations/lifecycle";
 import { useOperationToast } from "../_components/use-operation-toast";
 import { send, type Refusal } from "./browser-api";
-import { endingOf, useFormatDate } from "./delegation-text";
+import { endingOf, haltWords, useFormatDate } from "./delegation-text";
 
 /** The active leases that a person allowed together for one automation. */
 export interface Automation {
@@ -35,7 +35,12 @@ export function RunningList({
   automations: Automation[];
 }) {
   const formatDate = useFormatDate();
-  const [ending, setEnding] = useState<Entry | null>(null);
+  const [entry, setEntry] = useState<Entry | null>(null);
+  const [isEnding, setIsEnding] = useState(false);
+  const askToEnd = (chosen: Entry) => {
+    setEntry(chosen);
+    setIsEnding(true);
+  };
   const agents = delegations.filter(({ status }) => status !== "ENDED");
   const ended = delegations.filter(({ status }) => status === "ENDED");
   return (
@@ -51,7 +56,7 @@ export function RunningList({
       )}
       {agents.length > 0 && (
         <Section title="Agents">
-          {agents.map(({ id, title, status, service, rights, expiresAt }) => (
+          {agents.map(({ id, title, status, service, rights, expiresAt, halted }) => (
             <Row
               key={id}
               id={id}
@@ -63,7 +68,7 @@ export function RunningList({
                   <Badge label="Waiting for your answer" variant="warning" />
                 )
               }
-              onEnd={status === "ACTIVE" ? () => setEnding({ type: "agent", id, title }) : null}
+              onEnd={status === "ACTIVE" ? () => askToEnd({ type: "agent", id, title }) : null}
             >
               <Text as="p" className="wrap-anywhere">
                 Runs at {service.name} ({service.clientId})
@@ -73,6 +78,7 @@ export function RunningList({
                   {resource.name}: {scopes.map(({ says }) => says).join("; ")}
                 </Text>
               ))}
+              {status === "ACTIVE" && halted && <Text as="p">{haltWords[halted]}</Text>}
               <Text as="p" color="secondary">
                 {status === "ACTIVE"
                   ? `Works until ${formatDate(expiresAt)}`
@@ -90,7 +96,7 @@ export function RunningList({
               id={id}
               title={title}
               badge={<Badge label="Active" variant="success" />}
-              onEnd={() => setEnding({ type: "automation", id, title })}
+              onEnd={() => askToEnd({ type: "automation", id, title })}
             >
               <Text as="p" className="wrap-anywhere">
                 {automationId}
@@ -124,7 +130,8 @@ export function RunningList({
           </ul>
         </Collapsible>
       )}
-      {ending && <EndDialog entry={ending} onClose={() => setEnding(null)} />}
+      {/* Closed but not removed: the dialog itself gives the focus back to the button. */}
+      {entry && <EndDialog entry={entry} isOpen={isEnding} onClose={() => setIsEnding(false)} />}
     </>
   );
 }
@@ -180,7 +187,15 @@ function Row({
 }
 
 /** Asks once more and ends one permission; for leases, with all connections allowed with it. */
-export function EndDialog({ entry, onClose }: { entry: Entry; onClose: () => void }) {
+export function EndDialog({
+  entry,
+  isOpen,
+  onClose,
+}: {
+  entry: Entry;
+  isOpen: boolean;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const operationToast = useOperationToast();
   const title = JSON.stringify(entry.title);
@@ -208,10 +223,10 @@ export function EndDialog({ entry, onClose }: { entry: Entry; onClose: () => voi
           : `${title} can no longer use any of your connections. To let it work for you again, request and allow it again.`
       }
       isActionLoading={end.isPending}
-      isOpen
+      isOpen={isOpen}
       onAction={() => end.mutate()}
-      onOpenChange={(isOpen) => {
-        if (!isOpen && !end.isPending) onClose();
+      onOpenChange={(open) => {
+        if (!open && !end.isPending) onClose();
       }}
       title="End this permission?"
     />

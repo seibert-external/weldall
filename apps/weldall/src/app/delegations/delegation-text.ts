@@ -19,6 +19,12 @@ export function useFormatDate(): FormatDate {
   return (value) => (isInBrowser ? localDate : renderedDate).format(new Date(value));
 }
 
+/** What a halt means for a permission that is active otherwise. */
+export const haltWords = {
+  all: "An administrator has stopped this for now.",
+  part: "An administrator has stopped some of these rights for now.",
+} satisfies Record<NonNullable<DelegationView["halted"]>, string>;
+
 /** How a request or a permission ended, told to the person who gave it. */
 export function endingOf(view: DelegationView, formatDate: FormatDate): string {
   const { endedBy, confirmedAt, service } = view;
@@ -36,7 +42,7 @@ export function endingOf(view: DelegationView, formatDate: FormatDate): string {
     case "REPLACED":
       return `A newer permission for this agent replaced this one ${on}.`;
     case "ACCOUNT_DISABLED":
-      return `This ${what} ended ${on}, because a directory reported your account as disabled.`;
+      return `This ${what} ended ${on}, because your account in a directory was disabled or removed.`;
     case "IDENTITY_CHANGED":
       return `This ${what} ended ${on}, because another account signed in with your address.`;
     default:

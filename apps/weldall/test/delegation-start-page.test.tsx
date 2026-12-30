@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   useQuery: vi.fn(),
   useMutation: vi.fn(),
   getSession: vi.fn(),
+  signOut: vi.fn(({ label = "Sign out" }: { label?: string }) => <button>{label}</button>),
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: mocks.useQuery,
@@ -19,11 +20,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("../src/server/auth/auth", () => ({ auth: { api: { getSession: mocks.getSession } } }));
-vi.mock("../src/lib/auth-client", () => ({ authClient: { signOut: vi.fn() } }));
-vi.mock("../src/app/_components/use-operation-toast", () => ({
-  queueOperationSuccess: vi.fn(),
-  useOperationToast: () => ({ success: vi.fn(), error: vi.fn() }),
-}));
+vi.mock("../src/app/access-denied/sign-out-button", () => ({ SignOutButton: mocks.signOut }));
 
 import Page, { metadata } from "../src/app/delegations/start/page";
 
@@ -53,6 +50,7 @@ const request: DelegationView = {
   confirmedAt: null,
   endedAt: null,
   replaces: null,
+  halted: null,
 };
 const date = (value: string) =>
   new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value));
@@ -264,7 +262,7 @@ describe("a link that was used before", () => {
     [
       "ended with the account",
       { ...confirmed, endedBy: "ACCOUNT_DISABLED" },
-      `This permission ended on ${on}, because a directory reported your account as disabled.`,
+      `This permission ended on ${on}, because your account in a directory was disabled or removed.`,
     ],
     [
       "ended with the identity",
@@ -306,12 +304,22 @@ describe("a link that cannot be opened", () => {
     expect(text).not.toContain("server text");
   });
 
-  it.each(["open", "decide"] as const)(
-    "offers the login again when the session ended meanwhile: %s",
-    async (during) => {
-      const refusal = { error: "unauthorized", error_description: "server text" };
-      expect(await refuse(401, refusal, during)).toContain("Sign in to Weldall again");
-      expect(await render()).toContain(`href="/login?delegation=${link}"`);
+  it.each([
+    ["unauthorized", "open"],
+    ["unauthorized", "decide"],
+    ["sign_in_again", "open"],
+    ["sign_in_again", "decide"],
+  ] as const)(
+    "ends the session before it offers the login again: %s, %s",
+    async (error, during) => {
+      const text = await refuse(401, { error, error_description: "server text" }, during);
+      expect(text).toContain("Sign in to Weldall again.");
+      // With a session, the login page would send the person straight back to this error.
+      expect(mocks.signOut.mock.lastCall![0]).toEqual({
+        label: "Sign in again",
+        returnTo: `/login?delegation=${link}`,
+      });
+      expect(await render()).not.toContain('href="/login');
     },
   );
 

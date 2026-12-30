@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { auditRequestIdentifiers } from "@/server/audit/service";
 import { auth } from "@/server/auth/auth";
 import { getEffectiveCliLogoUrls } from "@/server/branding";
-import { listLeasesForOwner } from "@/server/connectors/core/leases";
+import { listActiveLeasesForOwner } from "@/server/connectors/core/leases";
 import { listDelegationsForOwner } from "@/server/delegations/lifecycle";
 import { DirectoryHeader } from "../_components/directory-header";
 import { directoryMenu } from "../_components/directory-menu";
@@ -24,21 +23,20 @@ export default async function DelegationsPage() {
   if (!session?.user.email) redirect("/login");
 
   const { id, email } = session.user;
-  const [delegations, { leases }, menu] = await Promise.all([
+  const [delegations, leases, menu] = await Promise.all([
     listDelegationsForOwner(id),
-    listLeasesForOwner({ id, ...auditRequestIdentifiers({ headers: requestHeaders }) }),
+    listActiveLeasesForOwner(id),
     directoryMenu(email),
   ]);
   // A group of leases is one permission: it was allowed at once and ends at once.
   const automations = new Map<string, Automation>();
-  for (const { groupId, title, automationId, status, expiresAt, ...lease } of leases) {
-    if (status !== "active" || !expiresAt) continue;
+  for (const { groupId, title, automationId, expiresAt, ...lease } of leases) {
     const { connections } = automations.get(groupId) ?? { connections: [] };
     automations.set(groupId, {
       id: groupId,
       title,
       automationId,
-      expiresAt: expiresAt.toISOString(),
+      expiresAt: expiresAt!.toISOString(),
       connections: [...connections, `${lease.connector} (${lease.connection})`].sort(),
     });
   }

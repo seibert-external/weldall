@@ -514,10 +514,25 @@ export async function listLeasesForOwner(actor: ConnectorActor) {
   return { leases: leases.map(leaseSummary) };
 }
 
+const active = () => ({ status: "ACTIVE" as const, expiresAt: { gt: new Date() } });
+
+/**
+ * Every active lease of a person that has not passed its date. No limit: an automation has one
+ * group of them at most, and what is cut off could not be ended.
+ */
+export async function listActiveLeasesForOwner(ownerId: string) {
+  const leases = await db.connectionLease.findMany({
+    where: { ownerId, ...active() },
+    include: leaseInclude,
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+  });
+  return leases.map(leaseSummary);
+}
+
 /** Every active lease that has not passed its date, for administrators. */
 export async function listLeasesForAdmin() {
   const leases = await db.connectionLease.findMany({
-    where: { status: "ACTIVE", expiresAt: { gt: new Date() } },
+    where: active(),
     include: leaseInclude,
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     take: 200,

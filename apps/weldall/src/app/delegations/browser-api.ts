@@ -7,8 +7,9 @@ const refusals: Record<DelegationReason, string> & Record<string, string> = {
   request_expired: "This request has expired. Ask the service that runs the agent for a new link.",
   conflict: "This request was already decided. Reload this page to see how.",
   not_found: "There is no such request for the person signed in here.",
-  unauthorized:
-    "Your session has ended, or your account may not use Weldall at the moment. Sign in to Weldall again.",
+  unauthorized: "Your session has ended. Sign in to Weldall again.",
+  sign_in_again:
+    "Weldall cannot tell which account this session belongs to. Sign in to Weldall again.",
   service_stopped:
     "An administrator has stopped this for now. Try again later, or ask your administrator.",
   delegation_ended:

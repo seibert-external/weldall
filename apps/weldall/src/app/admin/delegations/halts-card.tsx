@@ -39,7 +39,8 @@ export function HaltsCard() {
   const trpc = useTRPC();
   const halts = useQuery(trpc.admin.delegations.halts.queryOptions());
   const [isHalting, setIsHalting] = useState(false);
-  const [lifting, setLifting] = useState<HaltView | null>(null);
+  const [chosen, setChosen] = useState<HaltView | null>(null);
+  const [isLifting, setIsLifting] = useState(false);
   return (
     <>
       <HerocrumbsActions>
@@ -58,7 +59,8 @@ export function HaltsCard() {
             <Heading level={2}>Halts</Heading>
             <Text as="p" color="secondary">
               A halt stops new access for agents at once and until you lift it, also when the
-              manifest is applied again. Delegations stay as they are.
+              manifest is applied again. Delegations stay as they are. Only deleting what is halted
+              lifts a halt too.
             </Text>
             {halts.data?.length ? (
               <ul className="m-0 list-none divide-y divide-[var(--color-border)] p-0">
@@ -78,7 +80,10 @@ export function HaltsCard() {
                     </Text>
                     <Button
                       label="Lift"
-                      onClick={() => setLifting(halt)}
+                      onClick={() => {
+                        setChosen(halt);
+                        setIsLifting(true);
+                      }}
                       size="sm"
                       variant="secondary"
                     />
@@ -91,8 +96,11 @@ export function HaltsCard() {
           </VStack>
         </Card>
       )}
-      {isHalting && <HaltDialog onClose={() => setIsHalting(false)} />}
-      {lifting && <LiftHaltDialog halt={lifting} onClose={() => setLifting(null)} />}
+      {/* Closed but not removed: the dialogs themselves give the focus back to the button. */}
+      <HaltDialog isOpen={isHalting} onClose={() => setIsHalting(false)} />
+      {chosen && (
+        <LiftHaltDialog halt={chosen} isOpen={isLifting} onClose={() => setIsLifting(false)} />
+      )}
     </>
   );
 }
@@ -114,31 +122,46 @@ export function haltTargetOf(
   return scope ? { target, resource, scope } : null;
 }
 
-function HaltDialog({ onClose }: { onClose: () => void }) {
+const noChoice: Choice = { service: null, resource: null, scope: null };
+
+function HaltDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const operationToast = useOperationToast();
   const options = useQuery(trpc.admin.delegations.filterOptions.queryOptions());
   const [kind, setKind] = useState<HaltTarget["target"]>("service");
-  const [choice, setChoice] = useState<Choice>({ service: null, resource: null, scope: null });
+  const [choice, setChoice] = useState(noChoice);
   const target = haltTargetOf(kind, choice);
+  const reset = () => {
+    setKind("service");
+    setChoice(noChoice);
+    onClose();
+  };
   const halt = useMutation(
     trpc.admin.delegations.halt.mutationOptions({
       onSuccess: async () => {
-        await queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.halts.queryKey() });
-        onClose();
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.halts.queryKey() }),
+          queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.list.queryKey() }),
+        ]);
+        reset();
         operationToast.success("Halted", "agent-halt");
       },
       onError: (error) => operationToast.error("Could not halt", error, "agent-halt"),
     }),
   );
-  const close = (isOpen: boolean) => {
-    if (!isOpen && !halt.isPending) onClose();
+  const close = (open: boolean) => {
+    if (!open && !halt.isPending) reset();
   };
   const resources = options.data?.resources ?? [];
   const scopes = resources.find(({ key }) => key === choice.resource)?.scopes ?? [];
   return (
-    <Dialog isOpen onOpenChange={close} purpose="form" width="min(480px, calc(100vw - 32px))">
+    <Dialog
+      isOpen={isOpen}
+      onOpenChange={close}
+      purpose="form"
+      width="min(480px, calc(100vw - 32px))"
+    >
       <Layout
         header={<DialogHeader hasDivider onOpenChange={close} title="Halt agents" />}
         content={
@@ -220,14 +243,25 @@ function HaltDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function LiftHaltDialog({ halt, onClose }: { halt: HaltView; onClose: () => void }) {
+export function LiftHaltDialog({
+  halt,
+  isOpen,
+  onClose,
+}: {
+  halt: HaltView;
+  isOpen: boolean;
+  onClose: () => void;
+}) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const operationToast = useOperationToast();
   const lift = useMutation(
     trpc.admin.delegations.lift.mutationOptions({
       onSuccess: async () => {
-        await queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.halts.queryKey() });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.halts.queryKey() }),
+          queryClient.invalidateQueries({ queryKey: trpc.admin.delegations.list.queryKey() }),
+        ]);
         onClose();
         operationToast.success("Halt lifted", "agent-halt");
       },
@@ -244,10 +278,10 @@ export function LiftHaltDialog({ halt, onClose }: { halt: HaltView; onClose: () 
           : `Agents can use ${nameOf(halt)} again at once, as far as their delegations are still active.`
       }
       isActionLoading={lift.isPending}
-      isOpen
+      isOpen={isOpen}
       onAction={() => lift.mutate({ id: halt.id })}
-      onOpenChange={(isOpen) => {
-        if (!isOpen && !lift.isPending) onClose();
+      onOpenChange={(open) => {
+        if (!open && !lift.isPending) onClose();
       }}
       title="Lift this halt?"
     />

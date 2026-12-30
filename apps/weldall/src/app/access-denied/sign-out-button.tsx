@@ -5,7 +5,13 @@ import { Button } from "@astryxdesign/core/Button";
 import { authClient } from "@/lib/auth-client";
 import { queueOperationSuccess, useOperationToast } from "../_components/use-operation-toast";
 
-export function SignOutButton({ returnTo = "/login" }: { returnTo?: string }) {
+export function SignOutButton({
+  label = "Sign out",
+  returnTo = "/login",
+}: {
+  label?: string;
+  returnTo?: string;
+}) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const operationToast = useOperationToast();
 
@@ -30,7 +36,7 @@ export function SignOutButton({ returnTo = "/login" }: { returnTo?: string }) {
   return (
     <Button
       isLoading={isLoggingOut}
-      label="Sign out"
+      label={label}
       onClick={() => void logOut()}
       variant="secondary"
     />

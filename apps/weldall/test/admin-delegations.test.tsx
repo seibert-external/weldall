@@ -98,6 +98,7 @@ const delegation: AdminDelegation = {
   confirmedAt: "2027-01-04T12:00:00.000Z",
   expiresAt: "2027-04-04T12:00:00.000Z",
   endedAt: null,
+  halted: null,
 };
 const halt: HaltView = {
   id: "halt-1",
@@ -173,6 +174,17 @@ describe("administration of agent delegations", () => {
     expect(text).not.toContain("\nEnd\n");
   });
 
+  it("says which active ones a halt stops", () => {
+    const shown = (change: Partial<AdminDelegation>) => {
+      mocks.data.list = { items: [{ ...delegation, ...change }], total: 1 };
+      return textOf(page());
+    };
+    expect(shown({ halted: "all" })).toContain("\nActive\nHalted\n");
+    expect(shown({ halted: "part" })).toContain("\nActive\nPartly halted\n");
+    expect(shown({})).not.toMatch(/\n(Halted|Partly halted)\n/);
+    expect(shown({ status: "ENDED", endedBy: "OWNER", halted: "all" })).not.toContain("\nHalted\n");
+  });
+
   it("asks the server for what the address names", () => {
     page("?person=alice&service=agent-runner&resource=goals&right=goals:read&status=active&page=3");
     expect(mocks.input.list).toEqual({
@@ -200,7 +212,7 @@ describe("administration of agent delegations", () => {
 
   it("ends exactly the chosen one after a question", () => {
     const onClose = vi.fn();
-    renderToStaticMarkup(<EndDelegationDialog delegation={delegation} onClose={onClose} />);
+    renderToStaticMarkup(<EndDelegationDialog delegation={delegation} isOpen onClose={onClose} />);
     const dialog = mocks.dialog.mock.lastCall![0];
     expect(dialog).toMatchObject({
       isOpen: true,
@@ -249,7 +261,7 @@ describe("halts", () => {
   });
 
   it("lifts a halt after a question", () => {
-    renderToStaticMarkup(<LiftHaltDialog halt={halt} onClose={vi.fn()} />);
+    renderToStaticMarkup(<LiftHaltDialog halt={halt} isOpen onClose={vi.fn()} />);
     const dialog = mocks.dialog.mock.lastCall![0];
     expect(dialog).toMatchObject({
       title: "Lift this halt?",

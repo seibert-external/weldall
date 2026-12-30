@@ -26,7 +26,7 @@ vi.mock("../src/server/branding", () => ({
 vi.mock("../src/server/delegations/lifecycle", () => ({
   listDelegationsForOwner: mocks.delegations,
 }));
-vi.mock("../src/server/connectors/core/leases", () => ({ listLeasesForOwner: mocks.leases }));
+vi.mock("../src/server/connectors/core/leases", () => ({ listActiveLeasesForOwner: mocks.leases }));
 vi.mock("../src/app/_components/directory-menu", () => ({ directoryMenu: async () => ({}) }));
 vi.mock("../src/app/_components/directory-user-menu", () => ({ DirectoryUserMenu: () => null }));
 vi.mock("../src/app/_components/use-operation-toast", () => ({
@@ -64,6 +64,7 @@ const agent = (change: Partial<DelegationView> = {}): DelegationView => ({
   confirmedAt: "2027-01-04T07:05:00.000Z",
   endedAt: null,
   replaces: null,
+  halted: null,
   ...change,
 });
 const lease = (change: object = {}) => ({
@@ -99,7 +100,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getSession.mockResolvedValue({ user: { id: "alice", email: "alice@example.com" } });
   mocks.delegations.mockResolvedValue([]);
-  mocks.leases.mockResolvedValue({ leases: [] });
+  mocks.leases.mockResolvedValue([]);
   mocks.useMutation.mockImplementation((options: object) => ({ ...options, isPending: false }));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -115,7 +116,7 @@ describe("what runs in a person's name", () => {
   it("asks only for the person's own", async () => {
     await render();
     expect(mocks.delegations.mock.calls).toEqual([["alice"]]);
-    expect(mocks.leases.mock.calls).toEqual([[expect.objectContaining({ id: "alice" })]]);
+    expect(mocks.leases.mock.calls).toEqual([["alice"]]);
   });
 
   it("says so when nothing runs", async () => {
@@ -146,6 +147,21 @@ describe("what runs in a person's name", () => {
     expect(endButtons(html)).toHaveLength(1);
   });
 
+  it("says when an administrator has stopped an agent for now", async () => {
+    mocks.delegations.mockResolvedValue([agent({ halted: "all" })]);
+    expect(await read()).toContain(
+      "\nAn administrator has stopped this for now.\nWorks until Apr 4, 2027\n",
+    );
+    mocks.delegations.mockResolvedValue([agent({ halted: "part" })]);
+    expect(await read()).toContain(
+      "\nAn administrator has stopped some of these rights for now.\n",
+    );
+    for (const change of [{}, { status: "OPEN" as const, halted: "all" as const }]) {
+      mocks.delegations.mockResolvedValue([agent(change)]);
+      expect(await read()).not.toContain("An administrator");
+    }
+  });
+
   it("shows a title only as the service's words", async () => {
     mocks.delegations.mockResolvedValue([agent({ title: '<img src=x>" Active' })]);
     expect(await render()).not.toContain("<img src=x");
@@ -162,15 +178,10 @@ describe("what runs in a person's name", () => {
   });
 
   it("shows the active leases of the person, those of one group together", async () => {
-    mocks.leases.mockResolvedValue({
-      leases: [
-        lease({ id: "lease-2", connector: "jira", connection: "work" }),
-        lease(),
-        lease({ id: "lease-3", groupId: "lease-3", title: "Asked again", status: "pending" }),
-        lease({ id: "lease-4", groupId: "lease-4", title: "Stopped", status: "revoked" }),
-        lease({ id: "lease-5", groupId: "lease-5", title: "Over", status: "expired" }),
-      ],
-    });
+    mocks.leases.mockResolvedValue([
+      lease({ id: "lease-2", connector: "jira", connection: "work" }),
+      lease(),
+    ]);
     const html = await render();
     const text = textOf(html);
     for (const words of [
@@ -181,7 +192,7 @@ describe("what runs in a person's name", () => {
       "team/open-invoices",
     ])
       expect(text).toContain(words);
-    expect(text).not.toMatch(/Asked again|Stopped|Over|\nAgents\n|Nothing runs/);
+    expect(text).not.toMatch(/\nAgents\n|Nothing runs/);
     expect(endButtons(html)).toHaveLength(1);
   });
 
@@ -214,12 +225,18 @@ describe("what runs in a person's name", () => {
 describe("ending one", () => {
   const onClose = vi.fn();
   const open = (entry: Parameters<typeof EndDialog>[0]["entry"]) => {
-    renderToStaticMarkup(<EndDialog entry={entry} onClose={onClose} />);
+    renderToStaticMarkup(<EndDialog entry={entry} isOpen onClose={onClose} />);
     return {
       dialog: mocks.dialog.mock.lastCall![0],
       mutation: mocks.useMutation.mock.lastCall![0],
     };
   };
+
+  it("stays in the page when it closes, so that the focus returns to the button", () => {
+    const entry = { type: "agent" as const, id: "delegation-1", title: "Monday report" };
+    renderToStaticMarkup(<EndDialog entry={entry} isOpen={false} onClose={onClose} />);
+    expect(mocks.dialog).toHaveBeenLastCalledWith(expect.objectContaining({ isOpen: false }));
+  });
 
   it("says what ending an agent does and does it for exactly this one", async () => {
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json(agent()));

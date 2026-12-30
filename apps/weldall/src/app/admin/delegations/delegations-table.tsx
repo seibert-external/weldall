@@ -42,7 +42,8 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }
 /** All delegations. Administrators end them here; only the person can allow or extend one. */
 export function DelegationsTable() {
   const trpc = useTRPC();
-  const [ending, setEnding] = useState<AdminDelegation | null>(null);
+  const [chosen, setChosen] = useState<AdminDelegation | null>(null);
+  const [isEnding, setIsEnding] = useState(false);
   const [filters, setFilters] = useQueryStates(
     {
       person: parseAsString.withDefault(""),
@@ -126,7 +127,16 @@ export function DelegationsTable() {
         header: "Status",
         size: 200,
         minSize: 130,
-        cell: ({ row }) => <Badge {...badgeOf(row.original)} />,
+        cell: ({ row: { original: delegation } }) => (
+          <div className="grid justify-items-start gap-1">
+            <Badge {...badgeOf(delegation)} />
+            {delegation.status === "ACTIVE" && delegation.halted && (
+              <Text color="secondary">
+                {delegation.halted === "all" ? "Halted" : "Partly halted"}
+              </Text>
+            )}
+          </div>
+        ),
       },
       {
         id: "confirmed",
@@ -158,7 +168,10 @@ export function DelegationsTable() {
             {row.original.status === "ACTIVE" && (
               <Button
                 label="End"
-                onClick={() => setEnding(row.original)}
+                onClick={() => {
+                  setChosen(row.original);
+                  setIsEnding(true);
+                }}
                 size="sm"
                 variant="destructive"
               />
@@ -304,7 +317,14 @@ export function DelegationsTable() {
           </div>
         </div>
       )}
-      {ending && <EndDelegationDialog delegation={ending} onClose={() => setEnding(null)} />}
+      {/* Closed but not removed: the dialog itself gives the focus back to the button. */}
+      {chosen && (
+        <EndDelegationDialog
+          delegation={chosen}
+          isOpen={isEnding}
+          onClose={() => setIsEnding(false)}
+        />
+      )}
     </>
   );
 }
@@ -327,9 +347,11 @@ function DateCell({ value }: { value: string | null }) {
 
 export function EndDelegationDialog({
   delegation,
+  isOpen,
   onClose,
 }: {
   delegation: AdminDelegation;
+  isOpen: boolean;
   onClose: () => void;
 }) {
   const trpc = useTRPC();
@@ -351,10 +373,10 @@ export function EndDelegationDialog({
       actionLabel="End delegation"
       description={`The agent ${delegation.agentId} at ${delegation.service.name} gets no further access in the name of ${delegation.person.email}. Access it already has stops within about 11 minutes. Only the person can allow it again.`}
       isActionLoading={end.isPending}
-      isOpen
+      isOpen={isOpen}
       onAction={() => end.mutate({ id: delegation.id })}
-      onOpenChange={(isOpen) => {
-        if (!isOpen && !end.isPending) onClose();
+      onOpenChange={(open) => {
+        if (!open && !end.isPending) onClose();
       }}
       title="End this delegation?"
     />

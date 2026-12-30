@@ -170,8 +170,9 @@ function Refused({
           {refusal.detail}
         </Text>
       )}
-      {refusal.code === "unauthorized" && (
-        <Button href={loginFor(request)} label="Sign in" variant="secondary" />
+      {/* Signs out first: with a session, the login page would only send the person back here. */}
+      {(refusal.code === "unauthorized" || refusal.code === "sign_in_again") && (
+        <SignOutButton label="Sign in again" returnTo={loginFor(request)} />
       )}
     </VStack>
   );
