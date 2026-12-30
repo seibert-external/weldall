@@ -94,7 +94,11 @@ async function requestLease(as: AuthorizedConnectorActor, body: unknown = reques
   );
   return { status: response.status, body: await response.json() };
 }
-async function decide(as: AuthorizedConnectorActor, id: string, decision: "confirm" | "decline") {
+async function decide(
+  as: AuthorizedConnectorActor,
+  id: string,
+  decision: "confirm" | "decline" | "revoke",
+) {
   mocks.actor = as;
   const response = await leaseRoute.POST(
     json(`${WELDALL_ISSUER}/api/connectors/leases/${id}`, "POST", { decision }),
@@ -828,6 +832,21 @@ describe("listing and revoking connection leases", () => {
     expect(await revoke(other, body.id)).toMatchObject({ status: 404 });
     expect((await lease(body.id)).status).toBe("ACTIVE");
     expect(await revoke(owner, body.id)).toMatchObject({ status: 200 });
+    expect(await lease(body.id)).toMatchObject({ status: "REVOKED", revokedById: owner.id });
+  });
+
+  it("lets the owner end an active lease in the browser, but not another person", async () => {
+    const { body } = await requestLease(owner);
+    await decide(owner, body.id, "confirm");
+    expect(await decide(other, body.id, "revoke")).toMatchObject({
+      status: 404,
+      body: { error: "not_found" },
+    });
+    expect((await lease(body.id)).status).toBe("ACTIVE");
+    expect(await decide(owner, body.id, "revoke")).toEqual({
+      status: 200,
+      body: { status: "revoked" },
+    });
     expect(await lease(body.id)).toMatchObject({ status: "REVOKED", revokedById: owner.id });
   });
 

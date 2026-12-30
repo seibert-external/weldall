@@ -4,24 +4,14 @@ const config: NextConfig = {
   transpilePackages: ["@weldall/sdk", "@weldall/db"],
   allowedDevOrigins: ["weldall.seibert.localdev"],
   async headers() {
-    return [
-      {
-        source: "/connections/:path*",
-        headers: [
-          { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "Cache-Control", value: "no-store" },
-          { key: "X-Frame-Options", value: "DENY" },
-        ],
-      },
-      {
-        source: "/login/complete",
-        headers: [
-          { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "Cache-Control", value: "no-store" },
-          { key: "X-Frame-Options", value: "DENY" },
-        ],
-      },
-    ];
+    return ["/connections/:path*", "/delegations/:path*", "/login/complete"].map((source) => ({
+      source,
+      headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "Cache-Control", value: "no-store" },
+        { key: "X-Frame-Options", value: "DENY" },
+      ],
+    }));
   },
 };
 export default config;
