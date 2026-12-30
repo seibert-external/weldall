@@ -3,6 +3,7 @@ import { db, DELEGATIONS_SCOPE_KEY, type Prisma } from "@weldall/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   assertAgentService,
+  assertOpenConnectors,
   assertOpenRights,
   assertPersonHolds,
   PERSON_RIGHTS,
@@ -11,10 +12,12 @@ import { endDelegationRow, endDelegationsOfOwner } from "../src/server/delegatio
 import { DELEGATION_REASONS, DelegationError } from "../src/server/delegations/errors.js";
 import { statusOf, validUntil } from "../src/server/delegations/state.js";
 import { loggedOauthErrorResponse } from "../src/server/oauth/error-response.js";
+import { parseScopeKeysFromDatabase } from "../src/server/policy/scope-key.js";
 import {
   createDelegationWorld,
   whileChanged,
   type DelegationWorld,
+  type TestConnector,
   type TestPerson,
   type TestResource,
 } from "./agent-delegation-world.js";
@@ -24,6 +27,7 @@ const DAY = 86_400_000;
 let world: DelegationWorld;
 let service: TestMachine;
 let goals: TestResource;
+let google: TestConnector;
 let alice: TestPerson;
 let read: string;
 let list: string;
@@ -36,6 +40,10 @@ beforeAll(async () => {
   goals = await world.resource("goals", {
     scopes: ["read", "list"],
     agentServices: [service.clientId],
+  });
+  google = await world.connector("google", {
+    agentServices: [service.clientId],
+    requiredScopes: [list],
   });
   alice = await world.person("alice", [read, list]);
 });
@@ -72,9 +80,13 @@ describe("why an agent gets no token", () => {
 });
 
 describe("may this agent service act", () => {
-  const rights = () => [{ resource: goals.identifier, scopes: [read] }];
   const check = (client: Prisma.TransactionClient = db) =>
-    refused(assertAgentService(client, service.id, rights()));
+    refused(
+      assertAgentService(client, service.id, {
+        rights: [{ resource: goals.identifier, scopes: [read] }],
+        connectors: [google.key],
+      }),
+    );
 
   it("accepts a machine that administrators let run agents", async () => {
     await expect(check()).resolves.toBeNull();
@@ -98,20 +110,23 @@ describe("may this agent service act", () => {
     ).resolves.toEqual(refusal("service_stopped", "service_disabled"));
   });
 
-  it("stops at a halt of the service, of the resource and of the right, and at no other", async () => {
+  it("stops at a halt of the service, a connector, a resource or a right, and at no other", async () => {
     const other = await world.agentService("other-runner");
     const elsewhere = await world.resource("elsewhere", {
       scopes: ["other"],
       agentServices: [service.clientId],
     });
+    const jira = await world.connector("jira", { agentServices: [service.clientId] });
     const halts: [Prisma.AgentHaltUncheckedCreateInput, string | null][] = [
       [{ id: "halt", createdBy: "test", machineClientId: service.id }, "halted_service"],
+      [{ id: "halt", createdBy: "test", connectorId: google.id }, "halted_connector"],
       [{ id: "halt", createdBy: "test", resourceId: goals.id }, "halted_resource"],
       [
         { id: "halt", createdBy: "test", resourceId: goals.id, scopeId: goals.scopes[read]! },
         "halted_right",
       ],
       [{ id: "halt", createdBy: "test", machineClientId: other.id }, null],
+      [{ id: "halt", createdBy: "test", connectorId: jira.id }, null],
       [{ id: "halt", createdBy: "test", resourceId: elsewhere.id }, null],
       [{ id: "halt", createdBy: "test", resourceId: goals.id, scopeId: goals.scopes[list]! }, null],
     ];
@@ -179,6 +194,46 @@ describe("is the right open for agents", () => {
       ).resolves.toEqual(refusal("not_delegable", "closed"));
   });
 
+  it("refuses what is open in full by now but was called reading to the person", async () => {
+    const as = (mode: "READ" | "FULL", confirmed?: "READ" | "FULL") =>
+      whileChanged(
+        (tx) =>
+          tx.resourceScope.updateMany({
+            where: { resourceId: goals.id },
+            data: { delegationMode: mode },
+          }),
+        (tx) =>
+          refused(
+            assertOpenRights(tx, {
+              machine: service,
+              resource: goals.identifier,
+              scopes: [read],
+              ...(confirmed ? { confirmed: new Map([[read, confirmed]]) } : {}),
+            }),
+          ),
+      );
+    await expect(as("FULL", "READ")).resolves.toEqual(refusal("not_delegable", "mode_changed"));
+    // Nothing they were told has become wrong, or they are being told right now.
+    await expect(as("FULL", "FULL")).resolves.toBeNull();
+    await expect(as("READ", "FULL")).resolves.toBeNull();
+    await expect(as("FULL")).resolves.toBeNull();
+  });
+
+  it("names the limiting scopes that the resource still lists", async () => {
+    const narrowedBy = [list, world.scope("elsewhere")];
+    await expect(
+      whileChanged(
+        (tx) =>
+          tx.downstreamResource.update({
+            where: { id: goals.id },
+            data: { delegationNarrowedBy: narrowedBy },
+          }),
+        (tx) =>
+          assertOpenRights(tx, { machine: service, resource: goals.identifier, scopes: [read] }),
+      ),
+    ).resolves.toMatchObject({ narrowedBy: [list] });
+  });
+
   it("opens every scope in full with one flag, but never one of Weldall's own", async () => {
     const own = `weldall:own-${randomUUID()}`;
     const open = (scopes: string[]) =>
@@ -213,27 +268,56 @@ describe("is the right open for agents", () => {
   });
 });
 
+describe("is the connector open for agents", () => {
+  const check = (client: Prisma.TransactionClient = db, connectors = [google.key]) =>
+    refused(assertOpenConnectors(client, { machine: service, connectors }));
+
+  it("returns the term and what the person must hold", async () => {
+    await expect(
+      assertOpenConnectors(db, { machine: service, connectors: [google.key] }),
+    ).resolves.toEqual([
+      {
+        id: google.id,
+        key: google.key,
+        name: google.name,
+        maxDays: 90,
+        requiredScopes: [list],
+      },
+    ]);
+  });
+
+  it("refuses what an administrator closed or never opened", async () => {
+    const changes: [Prisma.ConnectorUpdateInput, string][] = [
+      [{ delegationMaxDays: null }, "closed"],
+      [{ enabled: false }, "closed"],
+      [{ delegationServices: ["another-service"] }, "service_not_allowed"],
+    ];
+    for (const [data, detail] of changes)
+      await expect(
+        whileChanged((tx) => tx.connector.update({ where: { id: google.id }, data }), check),
+      ).resolves.toEqual(refusal("not_delegable", detail));
+    await expect(check(db, [google.key, "unknown"])).resolves.toEqual(
+      refusal("not_delegable", "closed"),
+    );
+  });
+});
+
 describe("does the person hold the right", () => {
-  const check =
-    (answer: { uncertain: boolean; missing: string[] }) => (client: Prisma.TransactionClient) =>
-      refused(
-        assertPersonHolds(
-          client,
-          {
-            id: alice.id,
-            email: alice.email,
-            rights: {
-              accountInactive: false,
-              directories: new Map(),
-              read: async (_tx, keys) => {
-                expect(keys).toEqual([...PERSON_RIGHTS, read]);
-                return answer;
-              },
-            },
-          },
-          [read],
-        ),
-      );
+  type Answer = { uncertain: boolean; missing: string[] };
+  const person = (answer: Answer) => ({
+    id: alice.id,
+    email: alice.email,
+    rights: {
+      accountInactive: false,
+      directories: new Map(),
+      read: async (_tx: Prisma.TransactionClient, keys: readonly string[]) => {
+        expect(keys).toEqual([...PERSON_RIGHTS, read]);
+        return { ...answer, scopes: parseScopeKeysFromDatabase([read, list]) };
+      },
+    },
+  });
+  const check = (answer: Answer) => (client: Prisma.TransactionClient) =>
+    refused(assertPersonHolds(client, person(answer), [read]));
   const setPerson = (data: Prisma.UserUpdateInput) => (tx: Prisma.TransactionClient) =>
     tx.user.update({ where: { id: alice.id }, data });
   const held = { uncertain: false, missing: [] };
@@ -246,6 +330,12 @@ describe("does the person hold the right", () => {
     await expect(check({ uncertain: false, missing: [read] })(db)).resolves.toEqual(
       refusal("right_withdrawn", "missing"),
     );
+  });
+
+  it("returns what they hold, and which scopes of it narrow what they see", async () => {
+    await expect(
+      assertPersonHolds(db, person(held), [read], ["goals:region", list]),
+    ).resolves.toEqual({ scopeKeys: [read, list], narrowing: [list] });
   });
 
   it("does not use the answer for an address that the person no longer has", async () => {

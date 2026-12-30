@@ -7,6 +7,7 @@ import {
   assertAgentService,
   assertOpenRights,
   assertPersonHolds,
+  confirmedModes,
   newestAccount,
 } from "./checks";
 import {
@@ -207,7 +208,7 @@ export async function openDelegation(
   if (opened) return opened;
   if (expired) throw requestExpired();
 
-  await assertAgentService(db, machine.id, claims.rights);
+  await assertAgentService(db, machine.id, { rights: claims.rights, connectors: [] });
   const createdAt = new Date();
   const targets = await Promise.all(
     claims.rights.map((right) => assertOpenRights(db, { ...right, machine })),
@@ -299,9 +300,13 @@ export async function decideDelegation(
 
     const ownerAccountId = await signedInAccount(tx, actor);
     const rights = delegatedRights(row);
-    await assertAgentService(tx, row.machineClientId, rights);
+    await assertAgentService(tx, row.machineClientId, { rights, connectors: [] });
     for (const right of rights)
-      await assertOpenRights(tx, { ...right, machine: row.machineClient });
+      await assertOpenRights(tx, {
+        ...right,
+        machine: row.machineClient,
+        confirmed: confirmedModes(row, right.resource),
+      });
     await assertPersonHolds(
       tx,
       person,

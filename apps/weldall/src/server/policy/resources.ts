@@ -372,13 +372,14 @@ export interface PersonRights {
   /** By the id of each group provider that answered: whether it knows the account as active. */
   directories: ReadonlyMap<string, boolean>;
   /**
-   * The scopes that the person does not hold now. While `uncertain`, an enabled directory gave no
-   * current answer: it might grant what is missing or report the account as disabled.
+   * The `scopes` that the person holds now, and which of the given ones they do not. While
+   * `uncertain`, an enabled directory gave no current answer: it might grant what is missing or
+   * report the account as disabled.
    */
   read(
     tx: Prisma.TransactionClient,
     scopeKeys: readonly string[],
-  ): Promise<{ uncertain: boolean; missing: string[] }>;
+  ): Promise<{ uncertain: boolean; scopes: ScopeKey[]; missing: string[] }>;
 }
 
 /**
@@ -419,6 +420,7 @@ export async function preparePersonRights(email: string): Promise<PersonRights> 
           systemScopes.some((scope) => isProtectedSystemScope(scope, key)));
       return {
         uncertain: unresolved !== null,
+        scopes: effectiveScopes,
         missing: scopeKeys.filter((key) => !held(key)),
       };
     },

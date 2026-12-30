@@ -414,7 +414,7 @@ describe("what the machine signs decides", () => {
       { scope: `${read} ${read}` },
       { scope: `${read}  ${list}` },
       { scope: [read] },
-      { scope: Array.from({ length: 51 }, (_, index) => `scope:${index}`).join(" ") },
+      { scope: Array.from({ length: 101 }, (_, index) => `scope:${index}`).join(" ") },
       { cnf: undefined },
       { cnf: { jkt: "short" } },
     ])
@@ -946,6 +946,113 @@ describe("the account of the person in further directories", () => {
       expect(await stateOf(delegationId)).toBe(state);
     }),
   );
+});
+
+describe("scopes that write or limit", () => {
+  let wiki: TestResource;
+  let [write, search, own] = ["", "", ""];
+  let everything: string;
+  const setWiki = (data: object, back: object) => async () => {
+    await db.downstreamResource.update({ where: { id: wiki.id }, data });
+    return () => db.downstreamResource.update({ where: { id: wiki.id }, data: back });
+  };
+  const ask = (scopes: string[], change: Partial<GrantInput> = {}) =>
+    requestGrant(run({ delegationId: everything, resource: wiki.identifier, scopes, ...change }));
+
+  beforeAll(async () => {
+    [write, search, own] = ["write", "search", "own-team"].map(world.scope) as [
+      string,
+      string,
+      string,
+    ];
+    wiki = await world.resource("wiki", {
+      scopes: ["write", "search", "own-team"],
+      agentServices: [service.clientId],
+      full: true,
+      narrowedBy: ["own-team"],
+    });
+    await world.grant(alice.email, [write, search]);
+  });
+  beforeEach(async () => {
+    everything = await world.delegation({
+      owner: alice,
+      service,
+      rights: [{ resource: wiki, scopes: [write], mode: "FULL" }],
+    });
+  });
+
+  it("issues a writing scope", async () => {
+    const { idJag, status } = await ask([write]);
+    expect(status).toBe(200);
+    expect(decodeJwt(idJag!).scope).toBe(write);
+  });
+
+  it("does not issue a scope that was added later", async () => {
+    // Open and held, but the person never saw it.
+    expect(await ask([write, search])).toMatchObject({ reason: "not_delegable", status: 400 });
+    expect((await world.history(everything)).at(-1)!.metadata).toMatchObject({
+      delegation: { detail: "not_confirmed" },
+    });
+  });
+
+  it("asks again when reading became full", async () => {
+    const reading = await world.delegation({
+      owner: alice,
+      service,
+      rights: [{ resource: wiki, scopes: [search], mode: "READ" }],
+    });
+    expect(await ask([search], { delegationId: reading })).toMatchObject({
+      reason: "not_delegable",
+    });
+    expect((await world.history(reading)).at(-1)!.metadata).toMatchObject({
+      delegation: { detail: "mode_changed" },
+    });
+    await db.resourceScope.updateMany({
+      where: { resourceId: wiki.id },
+      data: { delegationMode: "READ" },
+    });
+    await during(setWiki({ delegationFull: false }, { delegationFull: true }), async () => {
+      // Open for reading, both what was called reading and what was called more.
+      expect((await ask([search], { delegationId: reading })).status).toBe(200);
+      expect((await ask([write])).status).toBe(200);
+    });
+  });
+
+  it("adds a limiting scope the person holds without being asked", async () => {
+    await world.grant(alice.email, [own]);
+    try {
+      const { idJag, body } = await ask([write]);
+      expect(decodeJwt(idJag!).scope).toBe([own, write].join(" "));
+      expect(body.scope).toBe([own, write].join(" "));
+      expect((await world.history(everything)).at(-1)!.metadata).toMatchObject({
+        requestedScopes: [write],
+        grantedScopes: [own, write],
+      });
+      // Once it no longer belongs to the resource, it is no scope to issue there.
+      await during(
+        setWiki({ delegationNarrowedBy: [] }, { delegationNarrowedBy: [own] }),
+        async () => expect(decodeJwt((await ask([write])).idJag!).scope).toBe(write),
+      );
+    } finally {
+      await world.withdraw(alice.email, own);
+    }
+    expect(decodeJwt((await ask([write])).idJag!).scope).toBe(write);
+  });
+
+  it("issues nothing while a directory is silent about limiting scopes", async () => {
+    directory.unreachable = true;
+    expect(await ask([write])).toMatchObject({
+      reason: "directory_unavailable",
+      status: 503,
+      idJag: undefined,
+    });
+  });
+
+  it("takes as many scopes at once as a resource can list", async () => {
+    const scopes = Array.from({ length: 100 }, (_, index) => `goals:read-${index}`);
+    // Not confirmed, but nothing is wrong with the request.
+    expect(await ask(scopes)).toMatchObject({ reason: "not_delegable" });
+  });
 });
 
 describe("the audit", () => {

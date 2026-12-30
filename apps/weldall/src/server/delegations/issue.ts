@@ -18,15 +18,18 @@ import {
 } from "./assertion";
 import {
   askDirectories,
+  assertActive,
   assertAgentService,
   assertOpenRights,
   assertPersonHolds,
-  newestAccount,
+  confirmedModes,
+  endingChangedIdentity,
+  findDelegation,
+  type FoundDelegation,
   type OpenTarget,
 } from "./checks";
-import { delegatedRights, endDelegationsOfOwner, recordedDelegation } from "./end";
 import { DelegationError, type DelegationReason } from "./errors";
-import { statusOf, validUntil } from "./state";
+import { validUntil } from "./state";
 
 /** The service redeems the ID-JAG at once, so it need not live as long as a person's. */
 const LIFETIME_SECONDS = 60;
@@ -87,7 +90,8 @@ export async function issueDelegatedIdJag(
   const claims = parseDelegationClaims(machine.claims);
   context.claims = claims;
 
-  const known = await findDelegation(db, machine, claims);
+  const wanted = { id: claims.delegationId, machineClientId: machine.id };
+  const known = await findDelegation(db, wanted);
   if (known) {
     context.actorType = "agent";
     context.actorId = known.ownerId;
@@ -95,7 +99,7 @@ export async function issueDelegatedIdJag(
     context.agentId = known.agentId;
     context.definitionChanged = known.definitionHash !== claims.definitionHash;
   }
-  try {
+  return endingChangedIdentity(known, context.requestId, async () => {
     // Unlocked first: no directory is asked about what is over anyway.
     const { row } = await assertUsable(db, machine, claims, known);
     const person = await askDirectories(
@@ -106,22 +110,12 @@ export async function issueDelegatedIdJag(
     );
     const issue = () =>
       db.$transaction((tx) => issueLocked({ tx, machine, claims, person, context, auditWriter }));
-    return await issue().catch((error: unknown) => {
+    return issue().catch((error: unknown) => {
       // Applying a manifest takes the same locks in another order: one of both has to run again.
       if (!isDeadlock(error)) throw error;
       return issue();
     });
-  } catch (error) {
-    if (known && error instanceof DelegationError && error.detail === "identity_changed")
-      await db.$transaction((tx) =>
-        endDelegationsOfOwner(tx, {
-          ownerId: known.ownerId,
-          endedBy: "IDENTITY_CHANGED",
-          requestId: context.requestId,
-        }),
-      );
-    throw error;
-  }
+  });
 }
 
 /** Every check again under locks, then token and record together. */
@@ -150,17 +144,18 @@ async function issueLocked({
     tx,
     machine,
     claims,
-    await findDelegation(tx, machine, claims),
+    await findDelegation(tx, { id: claims.delegationId, machineClientId: machine.id }),
   );
   context.audience = target.authorizationServer;
-  await assertPersonHolds(tx, person, claims.scopes);
+  const { narrowing } = await assertPersonHolds(tx, person, claims.scopes, target.narrowedBy);
 
   const remaining = Math.floor((validUntil(row).getTime() - Date.now()) / 1_000);
   if (remaining < 1) throw new DelegationError("delegation_ended", "expired");
   const signed = await signPersonIdJag({
     user: { id: row.owner.id, email: person.email.trim().toLowerCase(), name: row.owner.name },
     target,
-    scopes: claims.scopes,
+    // What limits the person limits the agent, whether or not its service asked for it.
+    scopes: [...new Set([...claims.scopes, ...narrowing])].sort(),
     jkt: machine.proofJkt,
     lifetimeSeconds: Math.min(LIFETIME_SECONDS, remaining),
   });
@@ -186,43 +181,19 @@ async function issueLocked({
   return signed.response();
 }
 
-/** The delegation if it belongs to this machine. Another machine's looks like none at all. */
-function findDelegation(
-  client: Prisma.TransactionClient,
-  machine: AuthenticatedMachine,
-  { delegationId: id }: DelegationClaims,
-) {
-  return client.agentDelegation.findFirst({
-    where: { id, machineClientId: machine.id },
-    include: {
-      ...recordedDelegation,
-      owner: { select: { id: true, name: true, email: true, ...newestAccount } },
-    },
-  });
-}
-type Delegation = NonNullable<Awaited<ReturnType<typeof findDelegation>>>;
-
 /** Checks 1 to 3: the service may act, the delegation holds, and the right is open. */
 async function assertUsable(
   client: Prisma.TransactionClient,
   machine: AuthenticatedMachine,
   claims: DelegationClaims,
-  row: Delegation | null,
-): Promise<{ row: Delegation; target: OpenTarget }> {
-  await assertAgentService(client, machine.id, [claims]);
-
-  if (!row) throw new DelegationError("delegation_ended", "unknown");
-  const { status, endedBy } = statusOf(row, new Date());
-  if (status === "ENDED")
-    throw new DelegationError("delegation_ended", endedBy === "EXPIRED" ? "expired" : "ended");
-  if (status === "OPEN") throw new DelegationError("confirmation_required", "open");
-  if (row.owner.accounts[0]?.id !== row.ownerAccountId)
-    throw new DelegationError("delegation_ended", "identity_changed");
-
-  const confirmed = delegatedRights(row).find(({ resource }) => resource === claims.resource);
-  if (claims.scopes.some((scope) => !confirmed?.scopes.includes(scope)))
+  row: FoundDelegation | null,
+): Promise<{ row: FoundDelegation; target: OpenTarget }> {
+  await assertAgentService(client, machine.id, { rights: [claims], connectors: [] });
+  assertActive(row);
+  const confirmed = confirmedModes(row, claims.resource);
+  if (claims.scopes.some((scope) => !confirmed.has(scope)))
     throw new DelegationError("not_delegable", "not_confirmed");
-  const target = await assertOpenRights(client, { ...claims, machine });
+  const target = await assertOpenRights(client, { ...claims, machine, confirmed });
   return { row, target };
 }
 

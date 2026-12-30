@@ -6,6 +6,7 @@ import {
   LOGIN_SCOPE_KEY,
   type Prisma,
 } from "@weldall/db";
+import type { AgentRightMode } from "@prisma/client";
 import {
   AGENT_DELEGATION_GRANT,
   createDpopProof,
@@ -35,6 +36,22 @@ export interface TestResource {
   scopes: Record<string, string>;
 }
 
+export interface TestConnector {
+  id: string;
+  key: string;
+  name: string;
+  type: "google" | "mcp";
+}
+
+export interface TestConnection {
+  id: string;
+  connectorId: string;
+  name: string;
+  accountName: string;
+  /** What the provider would see as its bearer token. */
+  accessToken: string;
+}
+
 export interface TestPerson {
   id: string;
   email: string;
@@ -43,9 +60,52 @@ export interface TestPerson {
 
 export type DelegationWorld = Awaited<ReturnType<typeof createDelegationWorld>>;
 
+const googleScopes = [
+  "openid",
+  "email",
+  "profile",
+  "https://www.googleapis.com/auth/calendar",
+  "https://www.googleapis.com/auth/gmail.send",
+];
+/** What each type of connector stores for itself and for a connection. */
+const providers = {
+  google: {
+    config: {
+      clientId: "test.apps.googleusercontent.com",
+      allowedScopes: googleScopes.slice(3),
+      defaultScopes: [],
+    },
+    selection: { scopes: googleScopes },
+    grant: { scopes: googleScopes },
+    credentials: (accessToken: string) => ({
+      accessToken,
+      refreshToken: `${accessToken}-refresh`,
+      expiresAt: Date.now() + DAY,
+      grantedScopes: googleScopes,
+    }),
+  },
+  mcp: {
+    config: { url: "https://mcp.example.com/mcp", scopes: [] },
+    selection: { scopes: [] },
+    grant: {
+      kind: "oauth",
+      resource: "https://mcp.example.com/mcp",
+      issuer: "https://login.example.com",
+      scopes: [],
+    },
+    credentials: (accessToken: string) => ({
+      kind: "oauth",
+      accessToken,
+      clientId: "weldall",
+      issuer: "https://login.example.com",
+      grantedScopes: [],
+    }),
+  },
+} as const;
+
 /**
- * People, agent services and resources of one test file, with names no other run uses. Everything
- * an administrator has to open is open, so that each test closes only what it is about.
+ * People, agent services, resources and connectors of one test file, with names no other run uses.
+ * Everything an administrator has to open is open, so that each test closes only what it is about.
  */
 export async function createDelegationWorld(name: string) {
   const prefix = `${name}-${randomUUID().slice(0, 8)}`;
@@ -59,6 +119,11 @@ export async function createDelegationWorld(name: string) {
       scopes: string[];
       agentServices: string[];
       maxDays?: number | null;
+      /** Instead of single scopes opened for reading. */
+      full?: boolean;
+      /** How single scopes are open, where not for reading. */
+      modes?: Record<string, AgentRightMode | null>;
+      narrowedBy?: string[];
     },
   ): Promise<TestResource> {
     const key = `${prefix}-${service}`;
@@ -72,11 +137,18 @@ export async function createDelegationWorld(name: string) {
         downstreamClientId: `weldall-cli-at-${key}`,
         delegationMaxDays: options.maxDays === undefined ? 90 : options.maxDays,
         delegationServices: options.agentServices,
+        delegationFull: options.full ?? false,
+        delegationNarrowedBy: (options.narrowedBy ?? []).map((scope) => `${prefix}:${scope}`),
         ...createdBy,
         scopes: {
           create: options.scopes.map((scope) => ({
-            delegationMode: "READ" as const,
-            delegationSays: `Read with ${scope}`,
+            ...(options.full
+              ? {}
+              : {
+                  delegationMode:
+                    options.modes?.[scope] === undefined ? ("READ" as const) : options.modes[scope],
+                  delegationSays: `Read with ${scope}`,
+                }),
             scope: {
               create: { key: `${prefix}:${scope}`, description: scope, ...createdBy },
             },
@@ -93,6 +165,120 @@ export async function createDelegationWorld(name: string) {
       downstreamClientId: created.downstreamClientId,
       scopes: Object.fromEntries(created.scopes.map(({ scope }) => [scope.key, scope.id])),
     };
+  }
+
+  /** A connector that agents may use, with a client secret that is only good for this test. */
+  async function connector(
+    name: string,
+    options: {
+      agentServices: string[];
+      requiredScopes?: string[];
+      maxDays?: number | null;
+      type?: TestConnector["type"];
+    },
+  ): Promise<TestConnector> {
+    const { seal } = await import("../src/server/auth/oidc-credentials.js");
+    const id = randomUUID();
+    const type = options.type ?? "google";
+    const required = await db.scope.findMany({
+      where: { key: { in: options.requiredScopes ?? [] } },
+    });
+    const created = await db.connector.create({
+      data: {
+        id,
+        key: `${prefix}-${name}`,
+        name: `Connector ${name}`,
+        providerType: type,
+        enabled: true,
+        providerConfig: providers[type].config,
+        envelopeProvider: "LOCAL_ENV",
+        encryptedProviderSecrets: seal(
+          "connector-provider-secrets",
+          id,
+          JSON.stringify({ clientSecret: "test-client-secret" }),
+        ),
+        delegationMaxDays: options.maxDays === undefined ? 90 : options.maxDays,
+        delegationServices: options.agentServices,
+        ...createdBy,
+        requiredScopes: { create: required.map(({ id: scopeId }) => ({ scopeId })) },
+      },
+    });
+    return { id, key: created.key, name: created.name, type };
+  }
+
+  /** A connection with stored credentials that no provider knows. */
+  async function connection(input: {
+    owner: { id: string };
+    connector: TestConnector;
+    name?: string;
+    data?: Partial<Prisma.ConnectionUncheckedCreateInput>;
+  }): Promise<TestConnection> {
+    const { persistSecretEnvelope, prepareSecretEnvelope } =
+      await import("../src/server/connectors/encryption.js");
+    const id = randomUUID();
+    const name = input.name ?? "work";
+    const { selection, grant: providerGrant, credentials } = providers[input.connector.type];
+    const accessToken = `access-token-${id}`;
+    const credential = await persistSecretEnvelope({
+      tx: db,
+      envelope: await prepareSecretEnvelope({
+        provider: "LOCAL_ENV",
+        context: `connection:${id}:credentials`,
+        plaintext: JSON.stringify(credentials(accessToken)),
+      }),
+    });
+    const created = await db.connection.create({
+      data: {
+        id,
+        ownerId: input.owner.id,
+        connectorId: input.connector.id,
+        name,
+        accountId: `account-${id}`,
+        accountName: `${name}@example.com`,
+        providerSelection: selection,
+        providerGrant,
+        credentialId: credential.id,
+        ...input.data,
+      },
+    });
+    return {
+      id,
+      connectorId: input.connector.id,
+      name: created.name,
+      accountName: created.accountName,
+      accessToken,
+    };
+  }
+
+  /** A connection that everyone with these scopes may use. */
+  async function sharedConnection(input: {
+    connector: TestConnector;
+    useScopes: string[];
+    name?: string;
+  }): Promise<TestConnection> {
+    const managerId = `${prefix}-manager`;
+    await db.user.upsert({
+      where: { id: managerId },
+      create: {
+        id: managerId,
+        name: "Manager",
+        email: `${managerId}@example.com`,
+        emailVerified: true,
+      },
+      update: {},
+    });
+    const name = input.name ?? "team";
+    const scopes = await db.scope.findMany({ where: { key: { in: input.useScopes } } });
+    return connection({
+      owner: { id: managerId },
+      connector: input.connector,
+      name,
+      data: {
+        key: `${prefix}-${name}-${randomUUID().slice(0, 8)}`,
+        accessMode: "SCOPED",
+        useScopes: { create: scopes.map(({ id: scopeId }) => ({ scopeId })) },
+      },
+    });
   }
 
   async function person(
@@ -154,7 +340,9 @@ export async function createDelegationWorld(name: string) {
   async function delegation(input: {
     owner: TestPerson;
     service: TestMachine;
-    rights: { resource: TestResource; scopes: string[] }[];
+    rights?: { resource: TestResource; scopes: string[]; mode?: AgentRightMode }[];
+    /** Without an id: the connection was deleted, or the person has not answered yet. */
+    connections?: { id: string | null; connectorId: string }[];
     data?: Partial<Prisma.AgentDelegationUncheckedCreateInput>;
   }) {
     const id = randomUUID();
@@ -176,14 +364,21 @@ export async function createDelegationWorld(name: string) {
         ownerAccountId: input.owner.accountId,
         ...input.data,
         scopes: {
-          create: input.rights.flatMap(({ resource: { id: resourceId, scopes }, scopes: keys }) =>
+          create: (input.rights ?? []).flatMap(({ resource, scopes: keys, mode = "READ" }) =>
             keys.map((key) => ({
-              resourceId,
-              scopeId: scopes[key]!,
+              resourceId: resource.id,
+              scopeId: resource.scopes[key]!,
               says: `Read with ${key}`,
-              mode: "READ" as const,
+              mode,
             })),
           ),
+        },
+        connections: {
+          create: (input.connections ?? []).map(({ id: connectionId, connectorId }) => ({
+            id: randomUUID(),
+            connectorId,
+            connectionId,
+          })),
         },
       },
     });
@@ -213,6 +408,19 @@ export async function createDelegationWorld(name: string) {
       },
     });
     await db.agentHalt.deleteMany({ where: { createdBy: adminId } });
+    const connections = { connector: { key: starts } };
+    const credentials = await db.connection.findMany({
+      where: connections,
+      select: { credentialId: true },
+    });
+    await db.connectionAuthorization.deleteMany({ where: connections });
+    await db.connection.deleteMany({ where: connections });
+    await db.encryptedValue.deleteMany({
+      where: {
+        id: { in: credentials.flatMap(({ credentialId }) => (credentialId ? [credentialId] : [])) },
+      },
+    });
+    await db.connector.deleteMany({ where: { key: starts } });
     await db.user.deleteMany({ where: { id: starts } });
     await db.machineClient.deleteMany({ where: { clientId: starts } });
     await db.emailScopeAssignment.deleteMany({ where: { createdBy: adminId } });
@@ -225,6 +433,9 @@ export async function createDelegationWorld(name: string) {
     adminId,
     scope: (key: string) => `${prefix}:${key}`,
     resource,
+    connector,
+    connection,
+    sharedConnection,
     person,
     grant,
     withdraw,
@@ -235,10 +446,10 @@ export async function createDelegationWorld(name: string) {
   };
 }
 
-/** Stops an agent service, a resource or one right the way an administrator does. */
+/** Stops an agent service, a connector, a resource or one right the way an administrator does. */
 export async function halt(
   createdBy: string,
-  target: { machineClientId?: string; resourceId?: string; scopeId?: string },
+  target: { machineClientId?: string; connectorId?: string; resourceId?: string; scopeId?: string },
 ) {
   const id = randomUUID();
   await db.agentHalt.create({ data: { id, createdBy, ...target } });

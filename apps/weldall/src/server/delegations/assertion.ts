@@ -15,7 +15,8 @@ export const DELEGATION_GRANT_PROFILE: MachineAssertionProfile = {
   proofKey: "assertion",
 };
 
-const MAX_SCOPES = 50;
+/** As many as a resource can list. */
+const MAX_SCOPES = 100;
 const scopeToken = z.string().regex(/^[\x21\x23-\x5b\x5d-\x7e]{1,160}$/);
 
 const claimsSchema = z.object({

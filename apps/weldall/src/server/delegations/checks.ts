@@ -5,10 +5,14 @@ import {
   LOGIN_SCOPE_KEY,
   type Prisma,
 } from "@weldall/db";
+import type { AgentRightMode } from "@prisma/client";
+import { getConnectorRequiredScopeKeys, connectorScopeInclude } from "../connectors/access";
 import { preparePersonRights, type PersonRights } from "../policy/resources";
-import { openScopes } from "./contracts";
-import { endDelegationsOfOwner } from "./end";
+import type { ScopeKey } from "../policy/scope-key";
+import { limitingScopes, openScopes } from "./contracts";
+import { endDelegationsOfOwner, recordedDelegation } from "./end";
 import { DelegationError, type DelegationReason } from "./errors";
+import { statusOf } from "./state";
 
 type Tx = Prisma.TransactionClient;
 
@@ -18,14 +22,20 @@ export interface RequestedRight {
   scopes: readonly string[];
 }
 
+/** What an agent asks for: rights at resources, and connectors by their keys. */
+export interface RequestedParts {
+  rights: readonly RequestedRight[];
+  connectors: readonly string[];
+}
+
 /**
- * Check 1: administrators let this machine run agents, and nobody stopped it, the resource or the
- * right. A halt is read without a lock: it counts for every check that starts after its commit.
+ * Check 1: administrators let this machine run agents, and nobody stopped it, a resource, a right or
+ * a connector. A halt is read without a lock: it counts for every check that starts after its commit.
  */
 export async function assertAgentService(
   client: Tx,
   machineId: string,
-  rights: readonly RequestedRight[],
+  { rights, connectors }: RequestedParts,
 ): Promise<void> {
   const stopped = (detail: string) => new DelegationError("service_stopped", detail);
   const [machine, halts] = await Promise.all([
@@ -48,14 +58,16 @@ export async function assertAgentService(
             resource: { resourceIdentifier: resource },
             OR: [{ scopeId: null }, { scope: { key: { in: [...scopes] } } }],
           })),
+          { connector: { key: { in: [...connectors] } } },
         ],
       },
-      select: { machineClientId: true, scopeId: true },
+      select: { machineClientId: true, connectorId: true, scopeId: true },
     }),
   ]);
   if (!machine?.enabled || machine.deactivatedAt) throw stopped("service_disabled");
   if (!machine.allowedScopes.length) throw stopped("scope_missing");
   if (halts.some(({ machineClientId }) => machineClientId)) throw stopped("halted_service");
+  if (halts.some(({ connectorId }) => connectorId)) throw stopped("halted_connector");
   if (halts.some(({ scopeId }) => !scopeId)) throw stopped("halted_resource");
   if (halts.length) throw stopped("halted_right");
 }
@@ -69,6 +81,61 @@ export const newestAccount = {
   },
 } satisfies Prisma.UserSelect;
 
+/** The delegation if it belongs to this machine. Another machine's looks like none at all. */
+export function findDelegation(client: Tx, where: { id: string; machineClientId: string }) {
+  return client.agentDelegation.findFirst({
+    where,
+    include: {
+      ...recordedDelegation,
+      owner: { select: { id: true, name: true, email: true, ...newestAccount } },
+    },
+  });
+}
+export type FoundDelegation = NonNullable<Awaited<ReturnType<typeof findDelegation>>>;
+
+/** Check 2: the person allowed the agent, still does, and is still the same person. */
+export function assertActive(row: FoundDelegation | null): asserts row is FoundDelegation {
+  if (!row) throw new DelegationError("delegation_ended", "unknown");
+  const { status, endedBy } = statusOf(row, new Date());
+  if (status === "ENDED")
+    throw new DelegationError("delegation_ended", endedBy === "EXPIRED" ? "expired" : "ended");
+  if (status === "OPEN") throw new DelegationError("confirmation_required", "open");
+  if (row.owner.accounts[0]?.id !== row.ownerAccountId)
+    throw new DelegationError("delegation_ended", "identity_changed");
+}
+
+/** Runs the checks and ends what the person had allowed once somebody else is behind the account. */
+export async function endingChangedIdentity<T>(
+  row: Pick<FoundDelegation, "ownerId"> | null,
+  requestId: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (row && error instanceof DelegationError && error.detail === "identity_changed")
+      await db.$transaction((tx) =>
+        endDelegationsOfOwner(tx, {
+          ownerId: row.ownerId,
+          endedBy: "IDENTITY_CHANGED",
+          requestId,
+        }),
+      );
+    throw error;
+  }
+}
+
+/** The scopes that the person confirmed at a resource, and what they were told about each. */
+export const confirmedModes = (
+  { scopes }: Pick<FoundDelegation, "scopes">,
+  resourceIdentifier: string,
+): Map<string, AgentRightMode> =>
+  new Map(
+    scopes
+      .filter(({ resource }) => resource.resourceIdentifier === resourceIdentifier)
+      .map(({ scope, mode }) => [scope.key, mode]),
+  );
+
 /** What a resource opens for the agents of one service. */
 export interface OpenTarget {
   id: string;
@@ -77,14 +144,23 @@ export interface OpenTarget {
   downstreamClientId: string;
   maxDays: number;
   scopes: ReturnType<typeof openScopes>;
+  /** The limiting scopes: an agent gets those that its person holds. */
+  narrowedBy: string[];
 }
 
-/** Check 3: administrators open each of the scopes today, and to this service. */
+const refused = (detail: string) => new DelegationError("not_delegable", detail);
+
+/**
+ * Check 3: administrators open each of the scopes today, and to this service. With what the person
+ * `confirmed`, a scope is refused that is open in full by now, but was called reading to them.
+ */
 export async function assertOpenRights(
   client: Tx,
-  input: RequestedRight & { machine: { clientId: string } },
+  input: RequestedRight & {
+    machine: { clientId: string };
+    confirmed?: ReadonlyMap<string, AgentRightMode>;
+  },
 ): Promise<OpenTarget> {
-  const refused = (detail: string) => new DelegationError("not_delegable", detail);
   const resource = await client.downstreamResource.findUnique({
     where: { resourceIdentifier: input.resource },
     include: { scopes: { include: { scope: { select: { key: true, description: true } } } } },
@@ -103,9 +179,47 @@ export async function assertOpenRights(
     scopes: input.scopes.map((key) => {
       const scope = open.get(key);
       if (!scope) throw refused("closed");
+      if (scope.mode === "FULL" && input.confirmed?.get(key) === "READ")
+        throw refused("mode_changed");
       return scope;
     }),
+    narrowedBy: limitingScopes(resource),
   };
+}
+
+/** What a connector opens for the agents of one service. */
+export interface OpenConnector {
+  id: string;
+  key: string;
+  name: string;
+  maxDays: number;
+  /** What the person must hold to use any connection there. */
+  requiredScopes: string[];
+}
+
+/** Check 3 for connectors: administrators open each of them today, and to this service. */
+export async function assertOpenConnectors(
+  client: Tx,
+  input: { connectors: readonly string[]; machine: { clientId: string } },
+): Promise<OpenConnector[]> {
+  if (!input.connectors.length) return [];
+  const connectors = await client.connector.findMany({
+    where: { key: { in: [...input.connectors] } },
+    include: connectorScopeInclude,
+  });
+  return input.connectors.map((key) => {
+    const connector = connectors.find((row) => row.key === key);
+    if (!connector?.enabled || !connector.delegationMaxDays) throw refused("closed");
+    if (!connector.delegationServices.includes(input.machine.clientId))
+      throw refused("service_not_allowed");
+    return {
+      id: connector.id,
+      key,
+      name: connector.name,
+      maxDays: connector.delegationMaxDays,
+      requiredScopes: getConnectorRequiredScopeKeys(connector),
+    };
+  });
 }
 
 /** What a person must hold to have any agent act for them. */
@@ -170,13 +284,17 @@ export async function replaceRememberedDirectory(tx: Tx, from: string, to: strin
     });
 }
 
-/** Check 4: the person holds every scope now. "Nobody can tell" is not "no". */
+/**
+ * Check 4: the person holds every scope now. "Nobody can tell" is not "no". Returns all that they
+ * hold, and which of the `narrowing` scopes: an agent never sees more than its person.
+ */
 export async function assertPersonHolds(
   client: Tx,
   person: AskedPerson,
   scopes: readonly string[],
-): Promise<void> {
-  const [{ uncertain, missing }, current] = await Promise.all([
+  narrowing: readonly string[] = [],
+): Promise<{ scopeKeys: ScopeKey[]; narrowing: string[] }> {
+  const [{ uncertain, missing, scopes: scopeKeys }, current] = await Promise.all([
     person.rights.read(client, [...PERSON_RIGHTS, ...scopes]),
     client.user.findUnique({
       where: { id: person.id },
@@ -193,4 +311,6 @@ export async function assertPersonHolds(
       `The person does not hold ${missing.join(", ")} at the moment.`,
     );
   if (!current.emailVerified) throw new DelegationError("right_withdrawn", "unverified");
+  const held = new Set<string>(scopeKeys);
+  return { scopeKeys, narrowing: narrowing.filter((key) => held.has(key)) };
 }

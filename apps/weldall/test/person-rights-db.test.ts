@@ -106,7 +106,11 @@ describe("the rights of a person who is away", () => {
     expect(rights.accountInactive).toBe(false);
     await expect(
       db.$transaction((tx) => rights.read(tx, [otherKey, directKey, groupKey, LOGIN_SCOPE_KEY])),
-    ).resolves.toEqual({ uncertain: false, missing: [otherKey] });
+    ).resolves.toEqual({
+      uncertain: false,
+      scopes: [directKey, groupKey, LOGIN_SCOPE_KEY].sort(),
+      missing: [otherKey],
+    });
   });
 
   it("reports an inactive account despite a direct grant", async () => {
@@ -128,7 +132,9 @@ describe("the rights of a person who is away", () => {
     unreachable.add(partner.origin);
     const rights = await prepare(alice);
     expect(rights.accountInactive).toBe(false);
-    await expect(db.$transaction((tx) => rights.read(tx, [directKey, otherKey]))).resolves.toEqual({
+    await expect(
+      db.$transaction((tx) => rights.read(tx, [directKey, otherKey])),
+    ).resolves.toMatchObject({
       uncertain: true,
       missing: [otherKey],
     });
@@ -143,7 +149,7 @@ describe("the rights of a person who is away", () => {
           where: { id: main.id },
           data: { version: { increment: 1 } },
         });
-        await expect(rights.read(tx, [directKey])).resolves.toEqual({
+        await expect(rights.read(tx, [directKey])).resolves.toMatchObject({
           uncertain: true,
           missing: [],
         });
@@ -163,7 +169,10 @@ describe("the rights of a person who is away", () => {
       await expect(
         db.$transaction(async (tx) => {
           await tx.groupProvider.update({ where: { id: partner.id }, data: change });
-          await expect(rights.read(tx, [groupKey])).resolves.toEqual({ uncertain, missing: [] });
+          await expect(rights.read(tx, [groupKey])).resolves.toMatchObject({
+            uncertain,
+            missing: [],
+          });
           throw rollback;
         }),
       ).rejects.toBe(rollback);
@@ -185,7 +194,7 @@ describe("the rights of a person who is away", () => {
     await expect(
       db.$transaction(async (tx) => {
         await tx.scope.update({ where: { key: LOGIN_SCOPE_KEY }, data: { isSystem: false } });
-        await expect(rights.read(tx, [LOGIN_SCOPE_KEY])).resolves.toEqual({
+        await expect(rights.read(tx, [LOGIN_SCOPE_KEY])).resolves.toMatchObject({
           uncertain: false,
           missing: [LOGIN_SCOPE_KEY],
         });
