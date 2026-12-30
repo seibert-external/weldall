@@ -575,6 +575,101 @@ test("denies CLI login without weldall:login while preserving browser authentica
   });
 });
 
+test("runs a delegated agent until the person ends it", async ({ page, request: apiRequest }) => {
+  test.setTimeout(600_000);
+
+  await prewarmWeldallRoutes(apiRequest, [
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-protected-resource/api",
+    "/consent",
+    "/api/auth/oauth2/userinfo",
+  ]);
+
+  const login = startCli(["login"], 150_000);
+  await openDevelopmentLogin(page, login, "carol@example.com");
+  await page.getByRole("button", { name: "Approve" }).click();
+  const loginResult = await login.result;
+  expect(loginResult, loginResult.stderr).toMatchObject({ code: 0 });
+  const whoami = await runCli("whoami", "--json");
+  expect(whoami, whoami.stderr).toMatchObject({ code: 0 });
+  const { subject } = JSON.parse(whoami.stdout) as { subject: string };
+
+  // Carol hands an agent over to the service that runs it, which answers with a link for her.
+  const agentsUrl = "https://agent-runner.seibert.localdev/api/agents";
+  const pushed = await runCli(
+    "request",
+    "--method",
+    "POST",
+    "--scope",
+    "agents:push",
+    "--json",
+    JSON.stringify({
+      id: "expense-watch",
+      title: "Expense watch",
+      resource: "https://expenses.seibert.localdev/api",
+      scopes: ["expenses:read"],
+      url: "https://expenses.seibert.localdev/api/expenses",
+    }),
+    agentsUrl,
+  );
+  expect(pushed, pushed.stderr).toMatchObject({ code: 0 });
+  const { confirm } = JSON.parse(pushed.stdout) as { confirm: string };
+  const readAgent = async () => {
+    const result = await runCli("request", "--scope", "agents:push", `${agentsUrl}/expense-watch`);
+    expect(result, result.stderr).toMatchObject({ code: 0 });
+    return JSON.parse(result.stdout) as unknown;
+  };
+  // The runner looks for a delegation every two seconds, but it gets no token without one.
+  expect(await readAgent()).toEqual({
+    agent: "expense-watch",
+    title: "Expense watch",
+    status: "waiting",
+  });
+
+  await page.goto(confirm);
+  await expect(
+    page.getByRole("heading", { name: "May this agent work in your name?" }),
+  ).toBeVisible();
+  await expect(page.getByText("Expense watch")).toBeVisible();
+  await expect(page.getByText("Read your expenses")).toBeVisible();
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(page.getByText(/You allowed this until /)).toBeVisible();
+
+  // The first scenario saved the expenses resource in the administration UI, so this also proves
+  // that its opening for agents survives a save. The service itself sees nobody but Carol.
+  await expect.poll(readAgent, { timeout: 60_000, intervals: [1_000] }).toMatchObject({
+    status: "active",
+    lastRun: {
+      outcome: "succeeded",
+      result: {
+        expenses: [{ id: "expense-1" }],
+        identityType: "user",
+        subject,
+        email: "carol@example.com",
+      },
+    },
+  });
+
+  await page.goto("https://weldall.seibert.localdev/delegations");
+  await expect(page.getByRole("heading", { name: "Running in your name" })).toBeVisible();
+  await expect(page.getByText("Expense watch")).toBeVisible();
+  const endDialog = page.getByRole("alertdialog");
+  // The list comes from the server, so a click before React has hydrated it does nothing.
+  await expect(async () => {
+    await page.getByRole("button", { name: "End", exact: true }).click();
+    await expect(endDialog).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(endDialog).toContainText("End this permission?");
+  await endDialog.getByRole("button", { name: "End permission" }).click();
+  await expect(endDialog).toBeHidden();
+
+  await expect.poll(readAgent, { timeout: 60_000, intervals: [1_000] }).toMatchObject({
+    status: "stopped",
+    reason: "delegation_ended",
+    lastRun: { outcome: "refused", reason: "delegation_ended" },
+  });
+});
+
 test("publishes metadata and rejects unauthenticated or unsupported requests", async ({
   request,
 }) => {

@@ -38,7 +38,7 @@ trap 'exit 130' INT TERM
 # until the job times out.
 set +e
 "${compose[@]}" up --build --wait --wait-timeout 900 \
-  postgres bootstrap caddy trust dev-idp expenses reports catcher weldall 2>&1 | tee "$log_file"
+  postgres bootstrap caddy trust dev-idp expenses reports agent-runner catcher weldall 2>&1 | tee "$log_file"
 stack_status=${PIPESTATUS[0]}
 set -e
 if (( stack_status != 0 )); then
@@ -64,14 +64,14 @@ if [[ ! -f "$junit_report" ]]; then
   printf 'E2E test report is missing.\n' >&2
   report_status=1
 else
-  # Coverage gate: the suite is exactly the three system scenarios and none of them
+  # Coverage gate: the suite is exactly the four system scenarios and none of them
   # may be skipped or lost. A run that is green only because assertions were
   # narrowed away produces the same exit code, so check the report shape.
   test_cases=$(grep -c "<testcase" "$junit_report" || true)
   skipped_cases=$(grep -c "<skipped" "$junit_report" || true)
   failed_cases=$(grep -c "<failure\\|<error" "$junit_report" || true)
-  if (( test_cases != 3 )); then
-    printf 'E2E coverage changed: expected 3 test cases in %s, found %d.\n' \
+  if (( test_cases != 4 )); then
+    printf 'E2E coverage changed: expected 4 test cases in %s, found %d.\n' \
       "$junit_report" "$test_cases" >&2
     report_status=1
   fi

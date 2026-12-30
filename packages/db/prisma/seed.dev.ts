@@ -4,7 +4,13 @@ import { encrypt } from "../../../apps/weldall/src/server/connectors/encryption.
 import { seal } from "../../../apps/weldall/src/server/auth/oidc-credentials.js";
 import { reviewExpensesSkill } from "../../../apps/expenses/src/review-skill.js";
 import { Prisma, PrismaClient } from "@prisma/client";
-import { AUDIT_SCOPE_KEY, STATISTICS_SCOPE_KEY } from "../src/system-scopes.js";
+import {
+  AUDIT_SCOPE_KEY,
+  DELEGATE_SCOPE_KEY,
+  DELEGATIONS_SCOPE_KEY,
+  LOGIN_SCOPE_KEY,
+  STATISTICS_SCOPE_KEY,
+} from "../src/system-scopes.js";
 import { DEVELOPMENT_SKILL_SCOPE_KEYS, seedDevelopmentSkills } from "./seed.dev-skills.js";
 import {
   DEVELOPMENT_USERS,
@@ -15,6 +21,19 @@ import {
 
 const db = new PrismaClient();
 const actor = "development-seed";
+
+/** examples/agent-runner, registered only where that service runs, as in the E2E stack. */
+const agentRunner = process.env.DEV_AGENT_RUNNER_SIGNING_PUBLIC_JWK
+  ? {
+      publicJwk: parseDevelopmentMachinePublicJwk("DEV_AGENT_RUNNER_SIGNING_PUBLIC_JWK"),
+      kid: parseDevelopmentMachineKid("DEV_AGENT_RUNNER_SIGNING_KID"),
+      resource: {
+        key: "agent-runner",
+        name: "Agent Runner",
+        scopes: [["agents:push", "Hand agents over to the agent runner."]],
+      } as const,
+    }
+  : null;
 
 try {
   const resourceDefinitions = [
@@ -101,13 +120,14 @@ try {
     );
   }
 
-  const resourceKeys = resourceDefinitions.map(({ key }) => key);
+  const seededResources = [...resourceDefinitions, ...(agentRunner ? [agentRunner.resource] : [])];
+  const resourceKeys = seededResources.map(({ key }) => key);
   await db.downstreamResource.deleteMany({
     where: { createdBy: actor, key: { notIn: resourceKeys } },
   });
 
   const resources = new Map<string, { id: string; version: number }>();
-  for (const definition of resourceDefinitions) {
+  for (const definition of seededResources) {
     for (const [key, description] of definition.scopes) {
       await db.scope.upsert({
         where: { key },
@@ -206,32 +226,14 @@ try {
   for (const [normalizedEmail, key] of [
     ["jane.adams@example.com", STATISTICS_SCOPE_KEY],
     ["omar.haddad@example.com", AUDIT_SCOPE_KEY],
-  ] as const) {
-    const scope = await db.scope.findUniqueOrThrow({ where: { key }, select: { id: true } });
-    const assignment = await db.emailScopeAssignment.upsert({
-      where: { normalizedEmail },
-      create: { normalizedEmail, createdBy: actor, updatedBy: actor },
-      update: {},
-    });
-    await db.emailScopeGrant.upsert({
-      where: { assignmentId_scopeId: { assignmentId: assignment.id, scopeId: scope.id } },
-      create: { assignmentId: assignment.id, scopeId: scope.id, createdBy: actor },
-      update: {},
-    });
-  }
+  ] as const)
+    await seedDevelopmentGrant(normalizedEmail, key);
 
-  const publicJwk = parseDevelopmentMachinePublicJwk(process.env.DEV_M2M_SIGNING_PUBLIC_JWK);
-  const kid = parseDevelopmentMachineKid(process.env.DEV_M2M_SIGNING_KID);
-  const thumbprint = createHash("sha256")
-    .update(
-      JSON.stringify({
-        crv: publicJwk.crv,
-        kty: publicJwk.kty,
-        x: publicJwk.x,
-        y: publicJwk.y,
-      }),
-    )
-    .digest("base64url");
+  if (agentRunner) await seedDevelopmentAgentRunner(agentRunner, expenses.id);
+
+  const publicJwk = parseDevelopmentMachinePublicJwk("DEV_M2M_SIGNING_PUBLIC_JWK");
+  const kid = parseDevelopmentMachineKid("DEV_M2M_SIGNING_KID");
+  const thumbprint = thumbprintOf(publicJwk);
   const expensesReadScope = await db.scope.findUniqueOrThrow({
     where: { key: "expenses:read" },
     select: { id: true },
@@ -302,6 +304,65 @@ try {
   });
 } finally {
   await db.$disconnect();
+}
+
+async function seedDevelopmentGrant(normalizedEmail: string, key: string) {
+  const scope = await db.scope.findUniqueOrThrow({ where: { key }, select: { id: true } });
+  const assignment = await db.emailScopeAssignment.upsert({
+    where: { normalizedEmail },
+    create: { normalizedEmail, createdBy: actor, updatedBy: actor },
+    update: {},
+  });
+  await db.emailScopeGrant.upsert({
+    where: { assignmentId_scopeId: { assignmentId: assignment.id, scopeId: scope.id } },
+    create: { assignmentId: assignment.id, scopeId: scope.id, createdBy: actor },
+    update: {},
+  });
+}
+
+/** Lets agents of the runner read expenses, and Carol hand agents over. */
+async function seedDevelopmentAgentRunner(
+  { publicJwk, kid }: NonNullable<typeof agentRunner>,
+  expensesId: string,
+) {
+  const service = {
+    clientId: "agent-runner",
+    name: "Development agent runner",
+    enabled: true,
+    deactivatedAt: null,
+    updatedBy: actor,
+  };
+  const { id: machineClientId } = await db.machineClient.upsert({
+    where: { clientId: service.clientId },
+    create: { id: "machine-client-agent-runner", ...service, createdBy: actor },
+    update: service,
+  });
+  await db.machineClientKey.deleteMany({ where: { machineClientId, kid: { not: kid } } });
+  const key = { publicJwk, thumbprint: thumbprintOf(publicJwk) };
+  await db.machineClientKey.upsert({
+    where: { machineClientId_kid: { machineClientId, kid } },
+    create: { id: "machine-key-agent-runner", machineClientId, kid, ...key, createdBy: actor },
+    update: { ...key, revokedAt: null, revokedBy: null },
+  });
+  const { id: scopeId } = await db.scope.findUniqueOrThrow({
+    where: { key: DELEGATIONS_SCOPE_KEY },
+  });
+  await db.machineAllowedScope.upsert({
+    where: { machineClientId_scopeId: { machineClientId, scopeId } },
+    create: { machineClientId, scopeId },
+    update: {},
+  });
+
+  await db.downstreamResource.update({
+    where: { id: expensesId },
+    data: { delegationMaxDays: 30, delegationServices: [service.clientId] },
+  });
+  await db.resourceScope.updateMany({
+    where: { resourceId: expensesId, scope: { key: "expenses:read" } },
+    data: { delegationSays: "Read your expenses" },
+  });
+  for (const key of [LOGIN_SCOPE_KEY, DELEGATE_SCOPE_KEY, "agents:push", "expenses:read"])
+    await seedDevelopmentGrant("carol@example.com", key);
 }
 
 async function seedDevelopmentResourceSkill(
@@ -664,17 +725,24 @@ async function upsertDevelopmentEncryptedValue(input: {
   });
 }
 
-function parseDevelopmentMachinePublicJwk(value: string | undefined): Prisma.InputJsonObject {
+function thumbprintOf({ crv, kty, x, y }: DevelopmentPublicJwk): string {
+  return createHash("sha256").update(JSON.stringify({ crv, kty, x, y })).digest("base64url");
+}
+
+type DevelopmentPublicJwk = { kty: "EC"; crv: "P-256"; x: string; y: string };
+
+function parseDevelopmentMachinePublicJwk(name: string): DevelopmentPublicJwk {
+  const value = process.env[name];
   if (!value) {
     throw new Error(
-      "DEV_M2M_SIGNING_PUBLIC_JWK is required for development seeds. Generate .env with pnpm secrets:generate.",
+      `${name} is required for development seeds. Generate .env with pnpm secrets:generate.`,
     );
   }
   let jwk: unknown;
   try {
     jwk = JSON.parse(value);
   } catch {
-    throw new Error("DEV_M2M_SIGNING_PUBLIC_JWK must be valid JSON.");
+    throw new Error(`${name} must be valid JSON.`);
   }
   if (
     !jwk ||
@@ -690,14 +758,15 @@ function parseDevelopmentMachinePublicJwk(value: string | undefined): Prisma.Inp
     typeof jwk.y !== "string" ||
     "d" in jwk
   ) {
-    throw new Error("DEV_M2M_SIGNING_PUBLIC_JWK must be a public ES256 P-256 JWK.");
+    throw new Error(`${name} must be a public ES256 P-256 JWK.`);
   }
   return { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y };
 }
 
-function parseDevelopmentMachineKid(value: string | undefined): string {
+function parseDevelopmentMachineKid(name: string): string {
+  const value = process.env[name];
   if (!value || !/^[A-Za-z0-9._:-]{1,128}$/.test(value)) {
-    throw new Error("DEV_M2M_SIGNING_KID must be a valid machine key ID.");
+    throw new Error(`${name} must be a valid machine key ID.`);
   }
   return value;
 }
