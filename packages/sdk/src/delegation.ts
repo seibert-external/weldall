@@ -5,8 +5,12 @@ import { isSha256JwkThumbprint } from "./crypto.js";
 import { WeldallAuthError } from "./errors.js";
 import {
   absoluteUrl,
+  assertInput,
+  digestPattern,
   grantAddresses,
+  identifierPattern,
   postAssertionGrant,
+  refusalOf,
   signAsMachine,
   uniqueTokens,
   type MachineCredentials,
@@ -28,8 +32,6 @@ export const DELEGATION_HEADER = "x-weldall-delegation";
 export const DELEGATION_RUN_HEADER = "x-weldall-run";
 export const DELEGATION_DEFINITION_HEADER = "x-weldall-definition-hash";
 
-const identifierPattern = /^[A-Za-z0-9._:-]{1,128}$/;
-const digestPattern = /^[a-f0-9]{64}$/;
 const connectorKeyPattern = /^[a-z0-9][a-z0-9._-]{0,119}$/;
 const REQUEST_LIFETIME_SECONDS = 15 * 60;
 /** What a link carries through common proxies. It is reached long before the counts below. */
@@ -38,10 +40,6 @@ const MAX_RESOURCES = 50;
 const MAX_SCOPES = 100;
 const MAX_CONNECTORS = 50;
 const MAX_DAYS = 365;
-
-function assertInput(condition: boolean, message: string): asserts condition {
-  if (!condition) throw new TypeError(message);
-}
 
 /**
  * Signs the request that lets a person allow an agent, and builds the link they open. Hand it only
@@ -201,13 +199,12 @@ export async function requestDelegatedIdJag(
     parameters: { grant_type: AGENT_DELEGATION_GRANT },
   });
   if (!response.ok) {
-    const reason = response.headers.get("x-weldall-error") ?? "";
-    const retryAfter = response.headers.get("retry-after") ?? "";
+    const refusal = refusalOf(response);
     throw new DelegationRefusedError(
       typeof body?.error === "string" ? body.error : "server_error",
       response.status,
-      /^[a-z_]{1,64}$/.test(reason) ? reason : undefined,
-      /^\d{1,6}$/.test(retryAfter) ? Number(retryAfter) : undefined,
+      refusal.code,
+      refusal.retryAfter,
     );
   }
   if (

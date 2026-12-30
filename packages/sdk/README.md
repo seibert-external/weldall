@@ -511,6 +511,35 @@ try {
 }
 ```
 
+A request can also name connectors, for example `connectors: ["google"]`. The person then chooses which of their connections the agent may use, and the agent can do everything with them that the person can do, except what administrators forbid. It needs no ID-JAG for that: call the provider through Weldall with a machine token for Weldall itself.
+
+```ts
+import { connectorFetch, listDelegatedConnections, requestMachineToken } from "@weldall/sdk";
+
+const issuer = "https://weldall.example.com";
+const { accessToken } = await requestMachineToken({
+  issuer,
+  clientId: "agent-runner",
+  kid: process.env.MACHINE_SIGNING_KID!,
+  key,
+  resource: `${issuer}/api`,
+  scopes: ["weldall:delegations"],
+});
+const agent = { issuer, accessToken, key, run: { delegationId, runId, definitionHash } };
+const [connection] = await listDelegatedConnections(agent);
+const response = await connectorFetch({
+  ...agent,
+  connectorKey: "google",
+  connection: connection.id,
+  method: "POST",
+  url: "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(event),
+});
+```
+
+`connectorFetch` returns what the provider answers, whatever the status, and throws `DelegationRefusedError` when Weldall refuses the call. For connections whose `capabilities` contain `mcp`, pass the same `run` to `createWeldallMcpClient`; its `WeldallMcpError` then has a `delegationReason`, too. Neither repeats a request, because it may already have changed something.
+
 The [documentation](https://docs.weldall.ai/agent-delegations/) covers the setup, the state of delegations and the reasons for refusal. [`examples/agent-runner`](https://github.com/seibert-external/weldall/tree/main/examples/agent-runner) is a complete small service.
 
 ## Publishing skills

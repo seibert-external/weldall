@@ -11,6 +11,13 @@ export * from "./id-jag.js";
 export * from "./resource-as.js";
 export * from "./machine.js";
 export * from "./delegation.js";
+export {
+  connectorFetch,
+  listDelegatedConnections,
+  type DelegatedCaller,
+  type DelegatedConnection,
+  type DelegationRun,
+} from "./delegated-calls.js";
 export { createWeldallMcpClient, WeldallMcpError } from "./mcp/client.js";
 export * from "./resource-registry.js";
 export * from "./skills.js";

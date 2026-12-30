@@ -7,9 +7,15 @@ import type { DpopKeyPair } from "./types.js";
 export const PRIVATE_KEY_JWT_ASSERTION_TYPE =
   "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
+export const identifierPattern = /^[A-Za-z0-9._:-]{1,128}$/;
+export const digestPattern = /^[a-f0-9]{64}$/;
 const scopePattern = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 const clientPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 const kidPattern = /^[A-Za-z0-9._:-]{1,128}$/;
+
+export function assertInput(condition: boolean, message: string): asserts condition {
+  if (!condition) throw new TypeError(message);
+}
 
 export function uniqueTokens(values: readonly string[], label: string): string[] {
   if (
@@ -103,5 +109,15 @@ export async function postAssertionGrant(input: {
   return {
     response,
     body: (await response.json().catch(() => null)) as Record<string, unknown> | null,
+  };
+}
+
+/** The code with which Weldall itself refused a request, and the seconds to wait if it named them. */
+export function refusalOf({ headers }: Response): { code?: string; retryAfter?: number } {
+  const code = headers.get("x-weldall-error") ?? "";
+  const retryAfter = headers.get("retry-after") ?? "";
+  return {
+    ...(/^[a-z_]{1,64}$/.test(code) && { code }),
+    ...(/^\d{1,6}$/.test(retryAfter) && { retryAfter: Number(retryAfter) }),
   };
 }
