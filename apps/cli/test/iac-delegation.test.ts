@@ -135,6 +135,46 @@ describe("rights for agents in the manifest", () => {
     expect(resourceDelegationSchema.parse(sent)).toEqual(sent);
   });
 
+  it("sends what is forbidden as the server keeps it", async () => {
+    const files = "https://www.googleapis.com/drive/v3/files/*";
+    const except = [
+      { url: files, method: "DELETE" },
+      "mail.send",
+      { tool: "send_*" },
+      { tool: "delete_*" },
+      { method: "*", url: files },
+      { method: "DELETE", url: files },
+      "mail.send",
+    ];
+    const { manifest, lock } = await workspace(
+      { ...full, except: ["goals:write", "goals:own-team", "goals:write"] },
+      { delegation: { ...full, agentServices: ["agent-runner"], except } },
+    );
+    const { resources, connectors } = serverManifest(manifest, lock!);
+    expect(connectors!.jira.delegation.except).toEqual([
+      { method: "*", url: files },
+      { method: "DELETE", url: files },
+      { tool: "delete_*" },
+      { tool: "send_*" },
+      "mail.send",
+    ]);
+    expect(connectorDelegationSchema.parse(connectors!.jira.delegation)).toEqual(
+      connectors!.jira.delegation,
+    );
+    expect(resources.goals.delegation.except).toEqual(["goals:own-team", "goals:write"]);
+    expect(resourceDelegationSchema.parse(resources.goals.delegation)).toEqual(
+      resources.goals.delegation,
+    );
+    // The server knows which actions there are, and later ones may know more kinds.
+    const later = await workspace(undefined, {
+      delegation: { ...full, except: ["chat.send", { path: "/a" }] },
+    });
+    expect(serverManifest(later.manifest, later.lock!).connectors!.jira.delegation.except).toEqual([
+      { path: "/a" },
+      "chat.send",
+    ]);
+  });
+
   it("refuses a block of the wrong shape and leaves the rules to the server", async () => {
     for (const invalid of [
       null,
@@ -151,11 +191,21 @@ describe("rights for agents in the manifest", () => {
       { ...delegation, access: "full" },
       { ...full, access: true },
       { ...full, narrowedBy: "goals:region" },
+      { ...full, except: "goals:write" },
+      { ...full, except: [{ tool: "a" }] },
     ])
       await expect(workspace(invalid), JSON.stringify(invalid)).rejects.toThrow(
         "Invalid resources.delegation",
       );
-    for (const invalid of [null, { ...full, access: undefined }, { ...full, maxDays: "90" }])
+    for (const invalid of [
+      null,
+      { ...full, access: undefined },
+      { ...full, maxDays: "90" },
+      { ...full, except: "mail.send" },
+      { ...full, except: [1] },
+      { ...full, except: [["mail.send"]] },
+      { ...full, except: [{ tool: 1 }] },
+    ])
       await expect(
         workspace(undefined, { delegation: invalid }),
         JSON.stringify(invalid),
@@ -186,6 +236,8 @@ describe("rights for agents in the manifest", () => {
     const { delegation: opened } = schema.properties.connectors.additionalProperties.properties;
     expect(opened.required).toEqual(Object.keys(full));
     expect(opened.additionalProperties).toBe(false);
+    expect(opened.properties.except).toMatchObject({ minItems: 1, maxItems: 50 });
+    expect(block.properties.except).toMatchObject({ minItems: 1, maxItems: 50 });
     expect(schema.properties.connectors.additionalProperties.required).not.toContain("delegation");
   });
 });

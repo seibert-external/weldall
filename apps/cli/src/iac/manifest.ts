@@ -336,8 +336,14 @@ function validateMicrosoftConfiguration(value: unknown) {
  * opened and says why not.
  */
 function validateDelegation(section: "connectors" | "resources", value: unknown) {
-  const isTextList = (list: unknown) =>
-    Array.isArray(list) && list.every((item) => typeof item === "string");
+  const isText = (item: unknown) => typeof item === "string";
+  const isTextList = (list: unknown) => Array.isArray(list) && list.every(isText);
+  /** A connector also forbids addresses and tools, each written as an object of texts. */
+  const isExcept = (list: unknown) =>
+    section === "resources"
+      ? isTextList(list)
+      : Array.isArray(list) &&
+        list.every((item) => isText(item) || (isRecord(item) && Object.values(item).every(isText)));
   const isRight = (right: unknown) =>
     isRecord(right) &&
     typeof right.mode === "string" &&
@@ -351,12 +357,13 @@ function validateDelegation(section: "connectors" | "resources", value: unknown)
     typeof value.maxDays !== "number" ||
     !isTextList(value.agentServices) ||
     (value.narrowedBy !== undefined && !isTextList(value.narrowedBy)) ||
+    (value.except !== undefined && !isExcept(value.except)) ||
     !isOpen(value)
   )
     throw new CliError(
       `Invalid ${section}.delegation: maxDays, agentServices and access: full${
         section === "resources" ? " or scopes with a mode" : ""
-      } are required`,
+      } are required, and except is a list of what stays forbidden`,
     );
 }
 
@@ -754,6 +761,15 @@ export function serverManifest(manifest: Manifest, lock: Lockfile) {
 export function canonicalServerManifest(manifest: Record<string, any>) {
   const canonicalSet = (values: unknown) =>
     [...new Set((values as string[]) ?? [])].sort((left, right) => left.localeCompare(right));
+  /** What is forbidden at a connector is a set of names and objects. */
+  const canonicalExcept = (entries: unknown[]) =>
+    [
+      ...new Map(
+        entries.map((entry) => [typeof entry === "string" ? entry : canonicalJson(entry), entry]),
+      ).entries(),
+    ]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, entry]) => entry);
   /** As the server keeps it: sets sorted, sentences trimmed, and nothing added. */
   const canonicalDelegation = (delegation: any) =>
     delegation
@@ -762,6 +778,7 @@ export function canonicalServerManifest(manifest: Record<string, any>) {
             ...delegation,
             agentServices: canonicalSet(delegation.agentServices),
             ...(delegation.narrowedBy ? { narrowedBy: canonicalSet(delegation.narrowedBy) } : {}),
+            ...(delegation.except ? { except: canonicalExcept(delegation.except) } : {}),
             ...(delegation.scopes
               ? {
                   scopes: Object.fromEntries(
