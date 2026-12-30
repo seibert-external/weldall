@@ -5,7 +5,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { authClient } from "@/lib/auth-client";
 import { queueOperationSuccess, useOperationToast } from "../_components/use-operation-toast";
 
-export function SignOutButton() {
+export function SignOutButton({ returnTo = "/login" }: { returnTo?: string }) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const operationToast = useOperationToast();
 
@@ -20,7 +20,7 @@ export function SignOutButton() {
         return;
       }
       queueOperationSuccess("Logged out", "auth-logout");
-      window.location.assign("/login");
+      window.location.assign(returnTo);
     } catch (error) {
       operationToast.error("Could not log out", error, "auth-logout");
       setIsLoggingOut(false);

@@ -1,0 +1,47 @@
+import { useSyncExternalStore } from "react";
+import type { DelegationView } from "@/server/delegations/lifecycle";
+
+type FormatDate = (value: string) => string;
+const renderedDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+const localDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const subscribeToNothing = () => () => undefined;
+
+/**
+ * Dates in the language and time zone of the reader. The server knows neither, so the browser
+ * replaces its dates right after it took over the page.
+ */
+export function useFormatDate(): FormatDate {
+  const isInBrowser = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
+  return (value) => (isInBrowser ? localDate : renderedDate).format(new Date(value));
+}
+
+/** How a request or a permission ended, told to the person who gave it. */
+export function endingOf(view: DelegationView, formatDate: FormatDate): string {
+  const { endedBy, confirmedAt, service } = view;
+  const what = confirmedAt ? "permission" : "request";
+  const on = `on ${formatDate(view.endedAt ?? view.expiresAt)}`;
+  switch (endedBy) {
+    case "DECLINED":
+      return "You declined this request.";
+    case "OWNER":
+      return `You ended this ${what} ${on}.`;
+    case "ADMIN":
+      return `An administrator ended this ${what} ${on}.`;
+    case "SERVICE":
+      return `${service.name} gave this ${what} back ${on}.`;
+    case "REPLACED":
+      return `A newer permission for this agent replaced this one ${on}.`;
+    case "ACCOUNT_DISABLED":
+      return `This ${what} ended ${on}, because a directory reported your account as disabled.`;
+    case "IDENTITY_CHANGED":
+      return `This ${what} ended ${on}, because another account signed in with your address.`;
+    default:
+      return confirmedAt
+        ? `This permission expired ${on}.`
+        : "This request was not answered in time.";
+  }
+}
