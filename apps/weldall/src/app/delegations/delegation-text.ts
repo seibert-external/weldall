@@ -46,8 +46,9 @@ export function endingOf(view: DelegationView, formatDate: FormatDate): string {
     case "IDENTITY_CHANGED":
       return `This ${what} ended ${on}, because another account signed in with your address.`;
     default:
-      return confirmedAt
-        ? `This permission expired ${on}.`
-        : "This request was not answered in time.";
+      if (!confirmedAt) return "This request was not answered in time.";
+      return view.canReturn
+        ? `An administrator shortened this permission, so it expired ${on}. It works again if they allow more days, unless you end it.`
+        : `This permission expired ${on}.`;
   }
 }

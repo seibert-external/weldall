@@ -755,8 +755,8 @@ enum AgentDelegationEnd {
   IDENTITY_CHANGED
 }
 
-/// A person lets one agent, run by one machine, use the listed rights until `expiresAt`. The row
-/// never changes after the confirmation except to end. Expiry is the date, not a status.
+/// A person lets one agent, run by one machine, use the listed rights until `expiresAt`. After the
+/// confirmation the rights and sentences never change. Expiry is the date, not a status.
 model AgentDelegation {
   id              String                 @id
   ownerId         String
@@ -771,7 +771,8 @@ model AgentDelegation {
   requestJti      String
   status          AgentDelegationStatus  @default(OPEN)
   openUntil       DateTime
-  /// Fixed when the request is opened, so that the person confirms the date they were shown.
+  /// Fixed when the request is opened, so that the person confirms the date they were shown. Only a
+  /// closed or deleted resource changes it later: to its last limit, if that is earlier.
   expiresAt       DateTime
   confirmedAt     DateTime?
   /// The owner's newest linked `Account` when they confirmed; without a relation, so that unlinking

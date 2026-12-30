@@ -3,7 +3,7 @@ import type { AgentDelegationEnd } from "@prisma/client";
 import type { Prisma } from "@weldall/db";
 import { storeAuditEvent } from "../audit/store";
 import { delegationAuditMetadata } from "./audit-metadata";
-import { statusOf } from "./state";
+import { isOver, validUntil } from "./state";
 
 // Signing in ends delegations, and the development seed runs the same code before the SDK is
 // built: import neither @weldall/sdk nor audit/service.ts here.
@@ -148,7 +148,10 @@ export async function endDelegationsOfOwner(
   return endRunning(tx, { rows, actor, endedBy: input.endedBy, now });
 }
 
-/** Ends those that still run. What has expired stays: its record must not name another end. */
+/**
+ * Ends those that are not over, also what only a lowered `maxDays` stops: it could come back. What
+ * has expired stays: its record must not name another end.
+ */
 async function endRunning(
   tx: Prisma.TransactionClient,
   input: {
@@ -159,7 +162,7 @@ async function endRunning(
   },
 ): Promise<number> {
   const { rows, ...end } = input;
-  const running = rows.filter((row) => statusOf(row, end.now).status !== "ENDED");
+  const running = rows.filter((row) => !isOver(row, end.now));
   for (const row of running) await endDelegationRow(tx, { ...end, row });
   return running.length;
 }
@@ -169,9 +172,9 @@ export type DelegationPart =
   { machineClientId: string } | { resourceId: string } | { scopeId: string };
 
 /**
- * Ends the delegations that have no right left once this machine, resource or scope is deleted.
- * Call it before the deletion: the rows go or become empty with it, and without a record the
- * history would show a permission that never ended.
+ * Ends the delegations that have no right left once this machine, resource or scope is deleted, and
+ * keeps the limits of the others. Call it before the deletion: the rows go or become empty with it,
+ * and without a record the history would show a permission that never ended.
  */
 export async function endDelegationsWithout(
   tx: Prisma.TransactionClient,
@@ -186,5 +189,46 @@ export async function endDelegationsWithout(
     include: recordedDelegation,
     orderBy: { id: "asc" },
   });
-  return endRunning(tx, { rows, actor, endedBy: "ADMIN", now: new Date() });
+  const ended = await endRunning(tx, { rows, actor, endedBy: "ADMIN", now: new Date() });
+  if ("machineClientId" in part) return ended;
+  const resources = await tx.downstreamResource.findMany({
+    where: { agentDelegations: { some: part } },
+    select: { id: true, delegationMaxDays: true },
+    orderBy: { id: "asc" },
+  });
+  for (const resource of resources) await keepLimit(tx, resource, part);
+  return ended;
+}
+
+/**
+ * Stores the end date that this resource sets, for the delegations that lose the resource because it
+ * is closed or deleted, or with the scope that is deleted. The limit goes with it, and what is
+ * stricter for a resource must not let an agent run longer elsewhere, or again.
+ */
+export async function keepLimit(
+  tx: Prisma.TransactionClient,
+  resource: { id: string; delegationMaxDays: number | null },
+  lost: { resourceId: string } | { scopeId: string },
+): Promise<void> {
+  if (resource.delegationMaxDays === null) return;
+  const { id: resourceId } = resource;
+  const rows = await tx.agentDelegation.findMany({
+    where: {
+      status: { not: "ENDED" },
+      scopes: {
+        some: { resourceId },
+        ...("scopeId" in lost ? { none: { resourceId, NOT: lost } } : {}),
+      },
+    },
+    select: { id: true, createdAt: true, expiresAt: true },
+    orderBy: { id: "asc" },
+  });
+  for (const { id, ...dates } of rows) {
+    const expiresAt = validUntil({ ...dates, scopes: [{ resource }] });
+    if (expiresAt < dates.expiresAt)
+      await tx.agentDelegation.updateMany({
+        where: { id, status: { not: "ENDED" } },
+        data: { expiresAt },
+      });
+  }
 }

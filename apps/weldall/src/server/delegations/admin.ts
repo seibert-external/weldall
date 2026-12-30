@@ -1,7 +1,7 @@
 import { db, DELEGATIONS_SCOPE_KEY, type Prisma } from "@weldall/db";
 import type { AdminActor } from "../admin/service";
 import { endDelegation, haltOf, shownDelegation, type DelegationView } from "./lifecycle";
-import { statusFilters, statusOf, validUntil } from "./state";
+import { canReturn, statusFilters, statusOf, validUntil } from "./state";
 
 /** A delegation as administrators see it: without the title, which can reveal private matters. */
 export interface AdminDelegation extends Pick<
@@ -15,6 +15,7 @@ export interface AdminDelegation extends Pick<
   | "expiresAt"
   | "endedAt"
   | "halted"
+  | "canReturn"
 > {
   person: { id: string; email: string };
   rights: { resource: { key: string; name: string }; scopes: string[] }[];
@@ -87,6 +88,7 @@ export async function listDelegationsForAdmin(
         expiresAt: validUntil(row).toISOString(),
         endedAt: row.endedAt?.toISOString() ?? null,
         halted: haltOf(row),
+        canReturn: canReturn(row, now),
       };
     }),
   };

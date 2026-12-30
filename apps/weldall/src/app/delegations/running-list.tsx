@@ -26,7 +26,10 @@ export interface Automation {
 }
 type Entry = { type: "agent" | "automation"; id: string; title: string };
 
-/** Agents and automations of the person, each with its end; what ended stays below, closed. */
+/**
+ * Agents and automations of the person, each with its end; what ended stays below, closed. What only
+ * a lowered `maxDays` stops is listed there with an end, too, because it could work again.
+ */
 export function RunningList({
   delegations,
   automations,
@@ -118,13 +121,23 @@ export function RunningList({
         >
           <ul className="m-0 mt-3 flex list-none flex-col gap-3 p-0">
             {ended.map((delegation) => (
-              <li key={delegation.id} className="grid gap-1">
-                <Text as="p" className="wrap-anywhere">
-                  {JSON.stringify(delegation.title)}
-                </Text>
-                <Text as="p" color="secondary">
-                  {endingOf(delegation, formatDate)}
-                </Text>
+              <li key={delegation.id} className="flex flex-wrap items-start justify-between gap-4">
+                <div className="grid min-w-0 flex-1 basis-64 gap-1">
+                  <Text id={`title-${delegation.id}`} as="p" className="wrap-anywhere">
+                    {JSON.stringify(delegation.title)}
+                  </Text>
+                  <Text as="p" color="secondary">
+                    {endingOf(delegation, formatDate)}
+                  </Text>
+                </div>
+                {delegation.canReturn && (
+                  <EndButton
+                    id={delegation.id}
+                    onClick={() =>
+                      askToEnd({ type: "agent", id: delegation.id, title: delegation.title })
+                    }
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -172,17 +185,21 @@ function Row({
         </div>
         {children}
       </div>
-      {onEnd && (
-        <Button
-          aria-describedby={`title-${id}`}
-          label="End"
-          onClick={onEnd}
-          size="sm"
-          type="button"
-          variant="secondary"
-        />
-      )}
+      {onEnd && <EndButton id={id} onClick={onEnd} />}
     </li>
+  );
+}
+
+function EndButton({ id, onClick }: { id: string; onClick: () => void }) {
+  return (
+    <Button
+      aria-describedby={`title-${id}`}
+      label="End"
+      onClick={onClick}
+      size="sm"
+      type="button"
+      variant="secondary"
+    />
   );
 }
 

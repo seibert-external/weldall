@@ -135,6 +135,9 @@ export function DelegationsTable() {
                 {delegation.halted === "all" ? "Halted" : "Partly halted"}
               </Text>
             )}
+            {delegation.canReturn && (
+              <Text color="secondary">Works again if maxDays is raised</Text>
+            )}
           </div>
         ),
       },
@@ -165,7 +168,7 @@ export function DelegationsTable() {
               size="sm"
               variant="ghost"
             />
-            {row.original.status === "ACTIVE" && (
+            {(row.original.status === "ACTIVE" || row.original.canReturn) && (
               <Button
                 label="End"
                 onClick={() => {

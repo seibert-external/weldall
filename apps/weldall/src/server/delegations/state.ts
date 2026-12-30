@@ -9,7 +9,7 @@ type Dated = Pick<AgentDelegation, "createdAt" | "expiresAt"> & {
 
 /**
  * When a delegation stops working: on the date the person was shown, or earlier where one of its
- * resources allows less by now. A closed resource does not count, because it refuses anyway.
+ * resources allows less by now. A closed resource has no limit; `keepLimit` stored the one it had.
  */
 export function validUntil({ createdAt, expiresAt, scopes }: Dated): Date {
   const limits = scopes.flatMap(({ resource: { delegationMaxDays: days } }) =>
@@ -27,6 +27,18 @@ export function statusOf(
     return { status: "ENDED", endedBy: "EXPIRED" };
   return { status: row.status, endedBy: row.endedBy };
 }
+
+/** Whether a delegation is over for good, unlike one that only today's `maxDays` stops. */
+export function isOver(
+  row: Pick<AgentDelegation, "status" | "openUntil" | "expiresAt">,
+  now: Date,
+): boolean {
+  return row.status === "ENDED" || (row.status === "OPEN" ? row.openUntil : row.expiresAt) <= now;
+}
+
+/** Shown as expired, but it works again once `maxDays` is raised. Until then it can be ended. */
+export const canReturn = (row: Parameters<typeof statusOf>[0], now: Date): boolean =>
+  statusOf(row, now).status === "ENDED" && !isOver(row, now);
 
 /** The rule of `statusOf` for queries. */
 export async function statusFilters(

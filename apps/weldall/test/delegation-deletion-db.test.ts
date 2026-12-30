@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { db } from "@weldall/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { deleteResource, deleteScope } from "../src/server/admin/service";
+import {
+  deleteResource,
+  deleteScope,
+  getResource,
+  updateResource,
+} from "../src/server/admin/service";
 import { listDelegationsForOwner } from "../src/server/delegations/lifecycle";
 import { deleteMachineClient } from "../src/server/machines/service";
 import {
@@ -18,6 +23,7 @@ vi.mock("../src/server/auth/auth", () => ({
   auth: { handler: vi.fn(async () => new Response(null, { status: 500 })) },
 }));
 
+const DAY = 86_400_000;
 let world: DelegationWorld;
 let service: TestMachine;
 let goals: TestResource;
@@ -74,6 +80,11 @@ const removeResource = async ({ id }: TestResource) => {
   const { version } = await db.downstreamResource.findUniqueOrThrow({ where: { id } });
   return deleteResource({ id, expectedVersion: version }, actor());
 };
+const removeScope = async (resource: TestResource, key: string) => {
+  const id = resource.scopes[key]!;
+  await db.resourceScope.deleteMany({ where: { scopeId: id } });
+  await deleteScope({ id, expectedVersion: 1 }, actor());
+};
 const removeMachine = async () => {
   const { id, version } = await db.machineClient.findUniqueOrThrow({ where: { id: service.id } });
   return deleteMachineClient({ id, expectedVersion: version }, actor());
@@ -123,9 +134,7 @@ describe("deleting what a delegation depends on", () => {
   it("ends a delegation with its last scope", async () => {
     const one = await allow([{ resource: goals, scopes: [read] }]);
     const two = await allow([{ resource: goals, scopes: [read, list] }]);
-    const id = goals.scopes[read]!;
-    await db.resourceScope.deleteMany({ where: { scopeId: id } });
-    await deleteScope({ id, expectedVersion: 1 }, actor());
+    await removeScope(goals, read);
     expect(await events(one)).toEqual(ended());
     expect(await events(two)).toEqual([]);
     expect(
@@ -168,5 +177,87 @@ describe("deleting what a delegation depends on", () => {
     await expect(
       db.downstreamResource.findUniqueOrThrow({ where: { id: goals.id } }),
     ).resolves.toMatchObject({ enabled: true });
+  });
+});
+
+describe("a lowered maxDays", () => {
+  const limit = ({ id }: TestResource, delegationMaxDays: number) =>
+    db.downstreamResource.update({ where: { id }, data: { delegationMaxDays } });
+  /** What an administrator's save in the UI does when it takes the last scope away. */
+  const close = async ({ id, identifier }: TestResource) => {
+    const { version: expectedVersion, ...current } = await getResource(id);
+    const change = { scopeIds: [], requestPrefixes: [identifier] };
+    await updateResource({ ...current, ...change, expectedVersion }, actor());
+  };
+  /** A delegation from some days ago, for 90 days. */
+  const allowBefore = (days: number, rights: Rights) => {
+    const createdAt = new Date(Date.now() - days * DAY);
+    return allow(rights, { createdAt, expiresAt: new Date(createdAt.getTime() + 90 * DAY) });
+  };
+  const goalsToken = async (delegationId: string) => {
+    const right = { resource: goals.identifier, scopes: [read] };
+    const { reason, status } = await requestGrant({ service, delegationId, ...right });
+    return reason ?? status;
+  };
+  /** Status, the days it works for, and whether a higher limit brings it back. */
+  const shown = async (id: string) => {
+    const view = (await listDelegationsForOwner(alice.id)).find((each) => each.id === id)!;
+    const { createdAt } = await db.agentDelegation.findUniqueOrThrow({ where: { id } });
+    const days = (new Date(view.expiresAt).getTime() - createdAt.getTime()) / DAY;
+    return [view.endedBy ?? view.status, days, view.canReturn];
+  };
+
+  it("does not hide from the record that the last right went", async () => {
+    const id = await allowBefore(20, [{ resource: goals, scopes: [read] }]);
+    await limit(goals, 10);
+    expect(await shown(id)).toEqual(["EXPIRED", 10, true]);
+    await removeResource(goals);
+    expect(await events(id)).toEqual(ended());
+    await expect(listDelegationsForOwner(alice.id)).resolves.toMatchObject([
+      { id, status: "ENDED", endedBy: "ADMIN", canReturn: false },
+    ]);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["closed", () => close(wiki)],
+    ["deleted", () => removeResource(wiki)],
+    ["deleted by its last scope", () => removeScope(wiki, search)],
+  ])("still counts after its resource was %s", async (_name, change) => {
+    const both = [
+      { resource: goals, scopes: [read] },
+      { resource: wiki, scopes: [search] },
+    ];
+    const [over, running, without] = [
+      await allowBefore(20, both),
+      await allowBefore(5, both),
+      await allowBefore(20, [both[0]!]),
+    ];
+    await limit(wiki, 10);
+    expect(await shown(over)).toEqual(["EXPIRED", 10, true]);
+    expect(await goalsToken(over)).toBe("delegation_ended");
+
+    await change();
+    // Stricter than before, so nothing runs longer or again, also with a higher limit later.
+    for (const delegationMaxDays of [null, 90]) {
+      if (delegationMaxDays)
+        await db.downstreamResource.updateMany({
+          where: { id: wiki.id },
+          data: { delegationMaxDays },
+        });
+      expect(await shown(over)).toEqual(["EXPIRED", 10, false]);
+      expect(await goalsToken(over)).toBe("delegation_ended");
+      expect(await shown(running)).toEqual(["ACTIVE", 10, false]);
+      expect(await goalsToken(running)).toBe(200);
+      expect(await shown(without)).toEqual(["ACTIVE", 90, false]);
+    }
+  });
+
+  it("goes up again while another scope of the resource is left", async () => {
+    const id = await allowBefore(5, [{ resource: goals, scopes: [read, list] }]);
+    await limit(goals, 10);
+    await removeScope(goals, list);
+    expect(await shown(id)).toEqual(["ACTIVE", 10, false]);
+    await limit(goals, 90);
+    expect(await shown(id)).toEqual(["ACTIVE", 90, false]);
   });
 });

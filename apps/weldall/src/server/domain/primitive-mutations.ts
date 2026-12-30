@@ -19,7 +19,7 @@ import {
   storedDelegation,
   type ResourceDelegation,
 } from "../delegations/contracts";
-import { endDelegationsWithout, type DelegationPart } from "../delegations/end";
+import { endDelegationsWithout, keepLimit, type DelegationPart } from "../delegations/end";
 import { liftHaltsOf } from "../delegations/halts";
 import {
   CLIENT_POLICY_FIELDS,
@@ -524,6 +524,8 @@ export async function mutateResource(
     },
   });
   if (write.count !== 1) conflict("resource");
+  // After the write: issuing an ID-JAG for an agent locks the resource before the delegation.
+  if (!delegation) await keepLimit(tx, current, { resourceId: current.id });
   if (
     parsed.skillDiscoveryEnabled ||
     parsed.agentDiscoveryEnabled ||

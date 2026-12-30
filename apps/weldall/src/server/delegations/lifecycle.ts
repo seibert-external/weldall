@@ -18,7 +18,7 @@ import {
   type RecordedDelegation,
 } from "./end";
 import { verifyStartRequest } from "./start-request";
-import { statusFilters, statusOf, validUntil } from "./state";
+import { canReturn, isOver, statusFilters, statusOf, validUntil } from "./state";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -50,6 +50,8 @@ export interface DelegationView extends DelegationStatus {
   replaces: { expiresAt: string } | null;
   /** An administrator's halt stops all of it or some of its rights at the moment. */
   halted: "all" | "part" | null;
+  /** Expired only because of a lowered `maxDays`: it works again once that is raised, unless ended. */
+  canReturn: boolean;
 }
 
 /** A delegation as the machine API answers it to the service that runs the agent. */
@@ -155,6 +157,7 @@ async function viewOf(
         ? { expiresAt: validUntil(earlier).toISOString() }
         : null,
     halted: haltOf(row),
+    canReturn: canReturn(row, now),
   };
 }
 
@@ -335,7 +338,8 @@ export async function decideDelegation(
 
 /**
  * Ends a delegation or an open request for its owner, an administrator or the service that runs
- * the agent. Ending what is over changes nothing and records nothing.
+ * the agent. Ending what is over changes nothing and records nothing. What only a lowered `maxDays`
+ * stops is not over: whoever ends it must not see it run again later.
  */
 export async function endDelegation(
   actor: DelegationActor,
@@ -353,7 +357,7 @@ export async function endDelegation(
     const row = await find();
     if (!row) throw notFound();
     const now = new Date();
-    if (statusOf(row, now).status === "ENDED") return viewOf(tx, row, now);
+    if (isOver(row, now)) return viewOf(tx, row, now);
     await endDelegationRow(tx, { row, actor, endedBy: by, now });
     return viewOf(tx, (await find())!, now);
   });

@@ -65,6 +65,7 @@ const agent = (change: Partial<DelegationView> = {}): DelegationView => ({
   endedAt: null,
   replaces: null,
   halted: null,
+  canReturn: false,
   ...change,
 });
 const lease = (change: object = {}) => ({
@@ -219,6 +220,22 @@ describe("what runs in a person's name", () => {
     );
     expect(text).toContain('"Weekly digest"\nYou declined this request.');
     expect(endButtons(html)).toHaveLength(0);
+  });
+});
+
+describe("a permission that an administrator shortened", () => {
+  it("can still be ended for good, because it may work again", async () => {
+    const expired = { status: "ENDED", endedBy: "EXPIRED", canReturn: true } as const;
+    mocks.delegations.mockResolvedValue([
+      agent(expired),
+      agent({ ...expired, id: "delegation-2", canReturn: false }),
+    ]);
+    const html = await render();
+    expect(textOf(html)).toContain(
+      '"Monday report"\nAn administrator shortened this permission, so it expired on Apr 4, 2027. It works again if they allow more days, unless you end it.\nEnd\n',
+    );
+    expect(textOf(html)).toContain("\nThis permission expired on Apr 4, 2027.\n");
+    expect(endButtons(html)).toHaveLength(1);
   });
 });
 

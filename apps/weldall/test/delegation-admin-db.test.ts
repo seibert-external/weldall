@@ -136,6 +136,7 @@ describe("administrators and delegations", () => {
         expiresAt: expect.any(String),
         endedAt: null,
         halted: null,
+        canReturn: false,
       },
     ]);
     const everything = await caller().delegations.list({ pageSize: 200 });

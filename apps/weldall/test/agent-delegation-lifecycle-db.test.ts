@@ -200,6 +200,7 @@ describe("opening the link", () => {
       endedAt: null,
       replaces: null,
       halted: null,
+      canReturn: false,
     });
     // The wiki allows 30 days only, and the whole delegation has one date.
     const day = (new Date(view.expiresAt).getTime() - before) / DAY;
@@ -568,6 +569,53 @@ describe("a resource that allows less by now", () => {
     // Only the date counts: a slip in the manifest does not end anything for good.
     expect(await status(long)).toEqual(["ACTIVE", 89]);
   });
+
+  it.each(["OWNER", "ADMIN", "SERVICE", "ACCOUNT_DISABLED"] as const)(
+    "does not keep what it stops from ending for good: %s",
+    async (endedBy) => {
+      const { listDelegationsForAdmin } = await import("../src/server/delegations/admin.js");
+      const id = await world.delegation({
+        owner: alice,
+        service,
+        rights: [
+          { resource: goals, scopes: [read] },
+          { resource: wiki, scopes: [search] },
+        ],
+        data: { createdAt: new Date(Date.now() - 20 * DAY) },
+      });
+      const limit = (delegationMaxDays: number) =>
+        db.downstreamResource.update({ where: { id: wiki.id }, data: { delegationMaxDays } });
+      const page = { page: 1, pageSize: 1, person: alice.email };
+      try {
+        await limit(10);
+        const stopped = { id, status: "ENDED", endedBy: "EXPIRED", canReturn: true };
+        await expect(listDelegationsForOwner(alice.id)).resolves.toMatchObject([stopped]);
+        expect((await listDelegationsForAdmin(page)).items).toMatchObject([stopped]);
+        if (endedBy === "ACCOUNT_DISABLED") {
+          const link = await startRequest();
+          directory.inactive = alice.email;
+          await expect(openDelegation(as(alice), link)).rejects.toMatchObject({
+            detail: "account_disabled",
+          });
+          directory.inactive = "";
+          expireCachedMemberships();
+        } else {
+          const actor = { OWNER: as(alice), ADMIN: admin(), SERVICE: asService(service) }[endedBy];
+          await expect(endDelegation(actor, id, endedBy)).resolves.toMatchObject({
+            status: "ENDED",
+            endedBy,
+          });
+        }
+      } finally {
+        await limit(30);
+      }
+      expect(await issue(id)).toMatchObject({ reason: "delegation_ended" });
+      const ended = { id, status: "ENDED", endedBy, canReturn: false };
+      await expect(listDelegationsForOwner(alice.id)).resolves.toMatchObject([ended]);
+      expect((await listDelegationsForAdmin(page)).items).toMatchObject([ended]);
+      expect(await events(id)).toEqual(["agent_delegation.ended", "id_jag.denied"]);
+    },
+  );
 });
 
 describe("allowing an agent again", () => {
@@ -684,6 +732,7 @@ describe("ending", () => {
     await expect(endDelegation(as(alice), id, "OWNER")).resolves.toMatchObject({
       status: "ENDED",
       endedBy: "EXPIRED",
+      canReturn: false,
     });
     expect(await events(id)).toEqual(["agent_delegation.granted"]);
   });

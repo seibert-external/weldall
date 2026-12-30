@@ -51,6 +51,7 @@ const request: DelegationView = {
   endedAt: null,
   replaces: null,
   halted: null,
+  canReturn: false,
 };
 const date = (value: string) =>
   new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value));

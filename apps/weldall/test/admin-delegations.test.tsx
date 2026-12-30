@@ -99,6 +99,7 @@ const delegation: AdminDelegation = {
   expiresAt: "2027-04-04T12:00:00.000Z",
   endedAt: null,
   halted: null,
+  canReturn: false,
 };
 const halt: HaltView = {
   id: "halt-1",
@@ -172,6 +173,14 @@ describe("administration of agent delegations", () => {
     expect(text).toContain(`\n${words}\n`);
     expect(text).toContain("\nHistory\n");
     expect(text).not.toContain("\nEnd\n");
+  });
+
+  it("offers the end of one that only a lowered maxDays stops", () => {
+    const change = { status: "ENDED", endedBy: "EXPIRED", canReturn: true } as const;
+    mocks.data.list = { items: [{ ...delegation, ...change }], total: 1 };
+    const text = textOf(page());
+    expect(text).toContain("\nExpired\nWorks again if maxDays is raised\n");
+    expect(text).toContain("\nEnd\n");
   });
 
   it("says which active ones a halt stops", () => {
