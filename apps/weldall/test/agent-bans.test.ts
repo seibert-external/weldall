@@ -1,0 +1,683 @@
+import { describe, expect, it } from "vitest";
+import { findBan, HIDDEN_CALL } from "../src/server/connectors/core/agent-bans.js";
+import { getConnectorProvider } from "../src/server/connectors/registry.js";
+import { writeScopes } from "../src/server/connectors/providers/microsoft/setup.js";
+import type { AgentBan } from "../src/server/delegations/bans.js";
+
+const google = getConnectorProvider("google");
+const microsoft = getConnectorProvider("microsoft");
+const atlassian = getConnectorProvider("atlassian");
+const mcp = getConnectorProvider("mcp");
+
+const http = (
+  provider: typeof google,
+  bans: AgentBan[],
+  method: string,
+  url: string,
+  headers: Record<string, string> = {},
+) => findBan(provider, bans, { method, url: new URL(url), headers: new Headers(headers) });
+const tool = (bans: AgentBan[], name: string) => findBan(mcp, bans, { tool: name });
+
+const gmail = "https://gmail.googleapis.com/gmail/v1/users/me";
+const graph = "https://graph.microsoft.com/v1.0";
+const jira = "https://api.atlassian.com/ex/jira/6f0c2a4e-0000-4000-8000-000000000000";
+
+describe("without a ban", () => {
+  it("nothing is forbidden, not even what can hide other calls", () => {
+    expect(http(google, [], "POST", `${gmail}/messages/send`)).toBeNull();
+    expect(http(google, [], "POST", "https://www.googleapis.com/batch/gmail/v1")).toBeNull();
+    expect(http(microsoft, [], "POST", `${graph}/me/sendMail`)).toBeNull();
+    expect(
+      http(atlassian, [], "POST", `${jira}/rest/api/3/issue`, { "x-http-method": "DELETE" }),
+    ).toBeNull();
+    expect(tool([], "delete_issue")).toBeNull();
+  });
+});
+
+describe("mail.send at Google", () => {
+  const banned = (method: string, url: string) => http(google, ["mail.send"], method, url);
+
+  // Every method of the Gmail API that is not a GET, from its discovery document (December 2026).
+  it.each([
+    ["POST", "messages/send"],
+    ["POST", "messages/import"],
+    ["POST", "drafts/send"],
+    ["PUT", "settings/autoForwarding"],
+    ["PUT", "settings/language"],
+    ["PUT", "settings/imap"],
+    ["PUT", "settings/pop"],
+    ["PUT", "settings/vacation"],
+    ["POST", "settings/filters"],
+    ["DELETE", "settings/filters/1"],
+    ["POST", "settings/forwardingAddresses"],
+    ["DELETE", "settings/forwardingAddresses/bob@example.com"],
+    ["POST", "settings/delegates"],
+    ["DELETE", "settings/delegates/bob@example.com"],
+    ["POST", "settings/sendAs"],
+    ["PUT", "settings/sendAs/bob@example.com"],
+    ["PATCH", "settings/sendAs/bob@example.com"],
+    ["DELETE", "settings/sendAs/bob@example.com"],
+    ["POST", "settings/sendAs/bob@example.com/verify"],
+    ["POST", "settings/sendAs/bob@example.com/smimeInfo"],
+    ["POST", "settings/sendAs/bob@example.com/smimeInfo/1/setDefault"],
+    ["DELETE", "settings/sendAs/bob@example.com/smimeInfo/1"],
+    ["POST", "settings/cse/identities"],
+    ["PATCH", "settings/cse/identities/alice@example.com"],
+    ["DELETE", "settings/cse/identities/alice@example.com"],
+    ["POST", "settings/cse/keypairs"],
+    ["POST", "settings/cse/keypairs/1:enable"],
+    ["POST", "settings/cse/keypairs/1:disable"],
+    ["POST", "settings/cse/keypairs/1:obliterate"],
+    // What the API does not have, or not yet.
+    ["POST", "messages/1/forward"],
+    ["POST", "messages/1:send"],
+    ["POST", "drafts/1/send"],
+    ["POST", "drafts:send"],
+    ["PATCH", "drafts/1"],
+    ["PURGE", "messages/1"],
+    ["POST", ""],
+  ])("refuses %s %s, however it is spelled", (method, path) => {
+    for (const url of [
+      `${gmail}/${path}`,
+      `https://gmail.googleapis.com/gmail/v1/users/alice@example.com/${path}`,
+      `https://gmail.googleapis.com/gmail/v1/users/alice%40example.com/${path}`,
+      `https://www.googleapis.com/gmail/v1/users/me/${path}`,
+      `https://calendar.googleapis.com/gmail/v1/users/me/${path}`,
+      `https://gmail.googleapis.com/upload/gmail/v1/users/me/${path}?uploadType=media`,
+      `https://www.googleapis.com/upload/gmail/v1/users/me/${path}?uploadType=multipart`,
+      `https://gmail.googleapis.com/resumable/upload/gmail/v1/users/me/${path}`,
+      `https://www.googleapis.com/resumable/upload/gmail/v1/users/me/${path}`,
+      `https://gmail.googleapis.com/gmail/v2/users/me/${path}`,
+      `https://gmail.googleapis.com/v1/users/me/${path}`,
+      `https://www.googleapis.com//gmail//v1/users/me/${path}`,
+      `https://www.googleapis.com/Gmail/v1/users/me/${path}`,
+      `https://www.googleapis.com/%67mail/v1/users/me/${path}`,
+      `https://www.googleapis.com/gmail;x=1/v1/users/me/${path}`,
+      `${gmail}/${path}/`,
+      `${gmail}/${path};x=1`,
+      `${gmail}/${path.replace("send", "%73end").replace("settings", "%73ettings")}`,
+      `${gmail}/${path}?alt=json&prettyPrint=false`,
+    ])
+      expect(banned(method, url), url).toBe("Send mail");
+  });
+
+  it.each([
+    ["POST", "drafts"],
+    ["PUT", "drafts/1"],
+    ["DELETE", "drafts/1"],
+    ["POST", "labels"],
+    ["PUT", "labels/1"],
+    ["PATCH", "labels/1"],
+    ["DELETE", "labels/1"],
+    ["POST", "messages/1/modify"],
+    ["POST", "messages/1/trash"],
+    ["POST", "messages/1/untrash"],
+    ["POST", "messages/batchModify"],
+    ["POST", "messages/batchDelete"],
+    ["DELETE", "messages/1"],
+    // Google: "Does not send a message."
+    ["POST", "messages"],
+    ["POST", "threads/1/modify"],
+    ["POST", "threads/1/trash"],
+    ["POST", "threads/1/untrash"],
+    ["DELETE", "threads/1"],
+    ["POST", "watch"],
+    ["POST", "stop"],
+    ["GET", "messages"],
+    ["GET", "messages/1/attachments/2"],
+    ["GET", "settings/filters"],
+    ["HEAD", "profile"],
+  ])("leaves %s %s to the agent", (method, path) => {
+    for (const url of [
+      `${gmail}/${path}`,
+      `https://www.googleapis.com/gmail/v1/users/alice%40example.com/${path}?fields=id`,
+      `https://gmail.googleapis.com/upload/gmail/v1/users/me/${path}?uploadType=media`,
+    ])
+      expect(banned(method, url), url).toBeNull();
+  });
+
+  it.each([
+    ["POST", "https://www.googleapis.com/calendar/v3/calendars/primary/events"],
+    ["POST", "https://calendar.googleapis.com/calendar/v3/calendars/alice@gmail.com/events"],
+    ["DELETE", "https://www.googleapis.com/drive/v3/files/1"],
+    ["PATCH", "https://www.googleapis.com/upload/drive/v3/files/1?uploadType=media"],
+    ["POST", "https://bigquery.googleapis.com/bigquery/v2/projects/p/queries"],
+    ["POST", "https://sheets.googleapis.com/v4/spreadsheets/1:batchUpdate"],
+    ["POST", "https://docs.googleapis.com/v1/documents"],
+    ["POST", "https://chat.googleapis.com/v1/spaces/1/messages"],
+    ["POST", "https://googleads.googleapis.com/v21/customers/1/campaigns:mutate"],
+    ["DELETE", "https://tasks.googleapis.com/tasks/v1/users/@me/lists/1"],
+    ["POST", "https://www.googleapis.com/tasks/v1/lists/1/tasks"],
+  ])("does not touch %s %s", (method, url) => {
+    expect(banned(method, url)).toBeNull();
+  });
+
+  it("refuses writes at addresses of no API it knows", () => {
+    for (const url of [
+      "https://www.googleapis.com/mail/v1/users/me/messages/send",
+      "https://www.googleapis.com/v1/users/me/messages/send",
+      "https://www.googleapis.com/",
+      "https://docs.googleapis.com/v1/gmail/users/me/messages/send",
+    ])
+      expect(banned("POST", url), url).toBe("Send mail");
+  });
+});
+
+describe("mail.send at Microsoft", () => {
+  const banned = (method: string, url: string) => http(microsoft, ["mail.send"], method, url);
+  /** The person in every form that Graph takes. */
+  const people = [
+    "me",
+    "ME",
+    "users/alice@example.com",
+    "users/alice%40example.com",
+    "Users/6f0c2a4e-0000-4000-8000-000000000001",
+    "users('alice@example.com')",
+    "users(%27alice@example.com%27)",
+    "directoryObjects/6f0c2a4e-0000-4000-8000-000000000001/microsoft.graph.user",
+    "me/microsoft.graph.user",
+    "me/manager/microsoft.graph.user",
+    "groups/1/members/2/microsoft.graph.user",
+  ];
+
+  // Every action and property of the v1.0 metadata (December 2026) that can send mail, now or later.
+  it.each([
+    ["POST", "sendMail"],
+    ["POST", "messages/1/send"],
+    ["POST", "messages/1/reply"],
+    ["POST", "messages/1/replyAll"],
+    ["POST", "messages/1/forward"],
+    ["POST", "mailFolders/inbox/messages/1/send"],
+    ["POST", "mailFolders/1/childFolders/2/childFolders/3/messages/4/forward"],
+    ["POST", "mailFolders/inbox/messageRules"],
+    ["PATCH", "mailFolders/inbox/messageRules/1"],
+    ["PATCH", "mailboxSettings"],
+    ["PATCH", "mailboxSettings/automaticRepliesSetting"],
+    ["PUT", "mailboxSettings"],
+    ["POST", "inferenceClassification/overrides"],
+    ["POST", "messages/1/microsoft.graph.calendarSharingMessage/accept"],
+    ["POST", "mailFolders/outbox/messages"],
+    ["POST", "messages/1/reportMessage"],
+    ["POST", "messages/1/move"],
+    ["POST", "events/1/forward"],
+    ["POST", "calendar/events/1/forward"],
+    ["POST", "calendars/1/events/2/forward"],
+    ["POST", "calendarGroups/1/calendars/2/events/3/forward"],
+    ["POST", "calendarView/1/forward"],
+    ["POST", "events/1/instances/2/forward"],
+    ["POST", "events/1/attachments/2/microsoft.graph.itemAttachment/item/send"],
+    ["PATCH", ""],
+    ["POST", "messages/1/sendLater"],
+    ["PURGE", "messages/1"],
+  ])("refuses %s %s, however it is spelled", (method, path) => {
+    const last = path.split("/").at(-1)!;
+    const before = path.slice(0, path.length - last.length);
+    const forms = [
+      path,
+      path.toUpperCase(),
+      `${path}/`,
+      `/${path}`,
+      `${before}microsoft.graph.${last}`,
+      `${before}Microsoft.Graph.${last}`,
+      `${before}graph.${last}`,
+      `${path}()`,
+      `${before}microsoft.graph.${last}()`,
+      path.replace(/^(\w+)\/([^/]+)/, "$1('$2')"),
+      path.replace("s", "%73").replace("f", "%66").replace("r", "%72"),
+      `${path};x=1`,
+      `${path}?$select=id`,
+    ];
+    for (const person of people)
+      for (const form of path ? forms : [""])
+        expect(banned(method, `${graph}/${person}/${form}`), `${person}/${form}`).toBe("Send mail");
+  });
+
+  it("refuses mail through groups, files and members", () => {
+    for (const path of [
+      "groups/1/conversations",
+      "groups/1/threads",
+      "groups/1/threads/2/reply",
+      "groups/1/threads/2/posts/3/reply",
+      "groups/1/threads/2/posts/3/forward",
+      "groups/1/conversations/2/threads/3/posts/4/microsoft.graph.forward",
+      "groups/1/events/2/forward",
+      "groups/1/calendar/events/2/forward",
+      "groups('1')/threads('2')/reply",
+      "drives/1/items/2/createdByUser/sendMail",
+      "me/drive/root/lastModifiedByUser/microsoft.graph.sendMail",
+      "me/drive/root:/a.txt:/createdByUser/sendMail",
+      "sites/root/createdByUser/messages",
+      "chats/1/members/2/microsoft.graph.aadUserConversationMember/user/sendMail",
+      "teams/1/group/threads",
+      "users",
+      "invitations",
+      "deviceManagement/notificationMessageTemplates/1/sendTestMessage",
+      "solutions/bookingBusinesses/1/appointments/2/cancel",
+      "somethingNew/sendMail",
+    ])
+      expect(banned("POST", `${graph}/${path}`), path).toBe("Send mail");
+  });
+
+  it.each([
+    ["POST", "messages"],
+    ["PATCH", "messages/1"],
+    ["DELETE", "messages/1"],
+    ["POST", "messages/1/createReply"],
+    ["POST", "messages/1/createReplyAll"],
+    ["POST", "messages/1/createForward"],
+    ["POST", "messages/1/attachments"],
+    ["POST", "messages/1/attachments/createUploadSession"],
+    ["DELETE", "messages/1/attachments/2"],
+    ["PATCH", "mailFolders/inbox/messages/1"],
+    ["PATCH", "mailFolders/1/childFolders/2/messages/3"],
+    ["POST", "mailFolders"],
+    ["POST", "mailFolders/1/childFolders"],
+    ["PATCH", "mailFolders/1"],
+    ["POST", "mailFolders/1/updateAllMessagesReadState"],
+    ["POST", "getMailTips"],
+    ["POST", "findMeetingTimes"],
+    ["GET", "messages"],
+    ["GET", "mailboxSettings"],
+    ["GET", "mailFolders/inbox/messageRules"],
+    ["HEAD", "messages/1"],
+    // Outlook sends invitations and answers by itself. That is not covered.
+    ["POST", "events"],
+    ["PATCH", "events/1"],
+    ["POST", "events/1/cancel"],
+    ["POST", "events/1/accept"],
+    ["POST", "calendars/1/events"],
+    ["POST", "calendar/getSchedule"],
+    ["PUT", "drive/items/1/content"],
+    ["PUT", "drive/root:/Group/User/forward/sendMail:/content"],
+    ["PUT", "drive/items/1:/reply:/content"],
+    ["POST", "drive/items/1/invite"],
+    ["POST", "chats/1/messages"],
+    ["POST", "todo/lists/1/tasks"],
+    ["PATCH", "planner/tasks/1"],
+  ])("leaves %s %s to the agent", (method, path) => {
+    for (const person of ["me", "users/alice@example.com", "users('alice@example.com')"])
+      expect(banned(method, `${graph}/${person}/${path}`), `${person}/${path}`).toBeNull();
+  });
+
+  it.each([
+    ["POST", "chats/19:abc@thread.v2/messages"],
+    ["POST", "teams/1/channels/2/messages"],
+    ["POST", "teams/1/channels/2/messages/3/replies"],
+    ["POST", "sites/contoso.sharepoint.com,1,2/lists/Group/items"],
+    ["PATCH", "sites/root/lists/User/items/1/fields"],
+    ["POST", "drives/1/items/2/workbook/tables/Message/rows/add"],
+    ["POST", "planner/tasks"],
+    ["PATCH", "planner/tasks/1/details"],
+    ["POST", "groups/1/events"],
+    ["POST", "search/query"],
+  ])("does not touch %s %s", (method, path) => {
+    expect(banned(method, `${graph}/${path}`)).toBeNull();
+  });
+});
+
+describe("calls that can hide others", () => {
+  const files = "https://www.googleapis.com/drive/v3/files";
+  const ban: AgentBan[] = [{ method: "DELETE", url: `${files}/*` }];
+
+  it("are refused as soon as anything is forbidden", () => {
+    for (const url of [
+      "https://www.googleapis.com/batch",
+      "https://www.googleapis.com/batch/drive/v3",
+      "https://gmail.googleapis.com/batch/gmail/v1",
+      "https://sheets.googleapis.com/Batch",
+      "https://www.googleapis.com/%62atch/drive/v3",
+      "https://www.googleapis.com/upload/batch/drive/v3",
+      "https://www.googleapis.com/rpc",
+      "https://www.googleapis.com/$rpc/google.drive.v3.Files/Delete",
+      "https://sheets.googleapis.com/google.apps.sheets.v4.Spreadsheets/BatchUpdate",
+    ])
+      expect(http(google, ban, "POST", url), url).toBe(HIDDEN_CALL);
+    for (const path of ["$batch", "%24batch", "me/$batch", "me/messages/$query", "$entity"])
+      expect(http(microsoft, ["mail.send"], "POST", `${graph}/${path}`), path).toBe(HIDDEN_CALL);
+  });
+
+  it("by overriding the method, are refused in headers and queries", () => {
+    for (const name of [
+      "X-HTTP-Method-Override",
+      "X-HTTP-Method",
+      "X-Method-Override",
+      "X-Original-URL",
+      "X-Rewrite-URL",
+    ])
+      for (const provider of [google, microsoft, atlassian])
+        expect(
+          http(provider, ["mail.send"], "GET", "https://example.com/a", { [name]: "DELETE" }),
+          name,
+        ).toBe(HIDDEN_CALL);
+    for (const query of [
+      "$httpMethod=DELETE",
+      "%24http%4Dethod=DELETE",
+      "x-http-method-override=DELETE",
+      "a=1&X-HTTP-Method=DELETE",
+      "a=1;_method=DELETE",
+      "$httpHeaders=X-HTTP-Method-Override%3ADELETE",
+    ])
+      expect(http(google, ban, "GET", `${files}/1?${query}`), query).toBe(HIDDEN_CALL);
+  });
+
+  it("are not suspected in an ordinary value", () => {
+    expect(http(google, ban, "GET", `${files}?q=name='method'&fields=files(id)`)).toBeNull();
+    expect(http(google, ban, "PATCH", `${files}/batch`)).toBeNull();
+    expect(
+      http(microsoft, ["mail.send"], "PUT", `${graph}/me/drive/root:/batch/$rpc/a:/content`),
+    ).toBeNull();
+  });
+});
+
+describe("a forbidden address at Google", () => {
+  const files = "https://www.googleapis.com/drive/v3/files";
+
+  it("covers every spelling, version and origin of it", () => {
+    const ban: AgentBan[] = [{ method: "DELETE", url: `${files}/*` }];
+    for (const url of [
+      `${files}/1`,
+      `${files}/1/`,
+      `${files}//1`,
+      `${files}/1?supportsAllDrives=true`,
+      `${files}/trash`,
+      "https://www.googleapis.com/drive/v2/files/1",
+      "https://www.googleapis.com/drive/v3beta1/files/1",
+      "https://www.googleapis.com/Drive/V3/Files/1",
+      "https://www.googleapis.com/%64rive/v3/file%73/1",
+      "https://www.googleapis.com/upload/drive/v3/files/1",
+      "https://www.googleapis.com/resumable/upload/drive/v3/files/1",
+      "https://gmail.googleapis.com/drive/v3/files/1",
+      `${files};a=b/1;c=d`,
+    ])
+      expect(http(google, ban, "DELETE", url), url).toBe(
+        "DELETE www.googleapis.com/drive/v3/files/*",
+      );
+    // A method that nobody lists could be a further name for DELETE.
+    expect(http(google, ban, "PURGE", `${files}/1`)).not.toBeNull();
+    for (const [method, url] of [
+      ["GET", `${files}/1`],
+      ["PATCH", `${files}/1`],
+      ["DELETE", files],
+      ["DELETE", `${files}/1/permissions/2`],
+      ["DELETE", "https://www.googleapis.com/calendar/v3/calendars/1/events/2"],
+    ] as const)
+      expect(http(google, ban, method, url), `${method} ${url}`).toBeNull();
+  });
+
+  it("with any method and everything below", () => {
+    const everything = (url: string): AgentBan[] => [{ method: "*", url }];
+    const sheet = everything("https://sheets.googleapis.com/v4/spreadsheets/secret/**");
+    for (const [method, url] of [
+      ["GET", "https://sheets.googleapis.com/v4/spreadsheets/secret"],
+      ["POST", "https://sheets.googleapis.com/v4/spreadsheets/secret:batchUpdate"],
+      ["POST", "https://sheets.googleapis.com/v4/spreadsheets/secret%3AbatchUpdate"],
+      ["PUT", "https://sheets.googleapis.com/v4/spreadsheets/secret/values/A1:B2"],
+      ["PUT", "https://www.googleapis.com/v4/spreadsheets/secret/values/A1"],
+      ["PUT", "https://docs.googleapis.com/v4/spreadsheets/secret/values/A1"],
+      ["PUT", "https://www.googleapis.com/sheets/v4/spreadsheets/secret/values/A1"],
+    ] as const)
+      expect(http(google, sheet, method, url), url).toBe(
+        "Every call to sheets.googleapis.com/v4/spreadsheets/secret/**",
+      );
+    expect(
+      http(google, sheet, "GET", "https://sheets.googleapis.com/v4/spreadsheets/other"),
+    ).toBeNull();
+
+    const sheets = everything("https://sheets.googleapis.com/**");
+    expect(
+      http(google, sheets, "GET", "https://sheets.googleapis.com/v4/spreadsheets/1"),
+    ).not.toBeNull();
+    expect(
+      http(google, sheets, "GET", "https://www.googleapis.com/v4/spreadsheets/1"),
+    ).not.toBeNull();
+    expect(http(google, sheets, "GET", "https://docs.googleapis.com/v1/documents/1")).toBeNull();
+    expect(http(google, sheets, "GET", `${files}/1`)).toBeNull();
+
+    const mail = everything("https://gmail.googleapis.com/**");
+    for (const url of [`${gmail}/messages`, "https://www.googleapis.com/gmail/v1/users/me/labels"])
+      expect(http(google, mail, "GET", url), url).not.toBeNull();
+    const all = everything("https://www.googleapis.com/**");
+    expect(http(google, all, "GET", `${gmail}/messages`)).not.toBeNull();
+  });
+
+  it("covers GET also as HEAD", () => {
+    const ban: AgentBan[] = [{ method: "GET", url: `${files}/*` }];
+    expect(http(google, ban, "HEAD", `${files}/1`)).not.toBeNull();
+    expect(http(google, ban, "POST", `${files}/1`)).toBeNull();
+  });
+
+  it("covers a person's own mailbox and calendar under every name", () => {
+    const events = (calendar: string) =>
+      `https://www.googleapis.com/calendar/v3/calendars/${calendar}/events`;
+    const forbids = (banned: string, called: string) =>
+      http(google, [{ method: "POST", url: banned }], "POST", called) !== null;
+    expect(forbids(events("primary"), events("alice@example.com"))).toBe(true);
+    expect(forbids(events("alice@example.com"), events("primary"))).toBe(true);
+    expect(forbids(events("alice%40example.com"), events("alice@example.com"))).toBe(true);
+    expect(forbids(events("team*"), events("team-lead@example.com"))).toBe(true);
+    expect(forbids(events("*"), events("primary"))).toBe(true);
+    // A calendar with an address of its own is nobody's first calendar.
+    const team = "team1@group.calendar.google.com";
+    expect(forbids(events(team), events(team))).toBe(true);
+    expect(forbids(events(team), events("primary"))).toBe(false);
+    expect(forbids(events("primary"), events(team))).toBe(false);
+    expect(
+      forbids(`${gmail}/drafts`, "https://gmail.googleapis.com/gmail/v1/users/a@b.example/drafts"),
+    ).toBe(true);
+    const lists = (id: string) => `https://tasks.googleapis.com/tasks/v1/lists/${id}/tasks`;
+    expect(forbids(lists("@default"), lists("MTIz"))).toBe(true);
+    expect(forbids(lists("MTIz"), lists("@default"))).toBe(true);
+  });
+});
+
+describe("a forbidden address at Microsoft", () => {
+  const forbids = (banned: string, called: string, method = "POST") =>
+    http(
+      microsoft,
+      [{ method: "POST", url: `${graph}/${banned}` }],
+      method,
+      `${graph}/${called}`,
+    ) !== null;
+
+  it("covers every spelling of it", () => {
+    for (const called of [
+      "me/events/1/cancel",
+      "ME/Events/1/CANCEL",
+      "me/events/1/cancel/",
+      "me/events('1')/cancel",
+      "me/events(%271%27)/cancel()",
+      "me/events(id='1')/cancel",
+      "me/events/1/microsoft.graph.cancel",
+      "me/events/1/graph.cancel()",
+      "me/events/1/microsoft.graph.event/cancel",
+      "me/events/1/%63ancel",
+      "users/alice@example.com/events/1/cancel",
+      "users('alice@example.com')/events/1/cancel",
+      "me/calendar/events/1/cancel",
+      "me/calendars/2/events/1/cancel",
+      "me/calendarGroups/3/calendars/2/events/1/cancel",
+      "me/calendarView/1/cancel",
+      "me/events/9/instances/1/cancel",
+    ]) {
+      expect(forbids("me/events/*/cancel", called), called).toBe(true);
+      expect(forbids("users/*/events/*/cancel", called), called).toBe(true);
+      expect(forbids("me/calendars/*/events/*/cancel", called), called).toBe(true);
+      expect(forbids("me/events('*')/microsoft.graph.cancel", called), called).toBe(true);
+    }
+    expect(forbids("me/events/*/cancel", "me/events/1/accept")).toBe(false);
+    expect(forbids("me/events/*/cancel", "me/messages/1/cancel")).toBe(false);
+  });
+
+  it("covers the other addresses of the same mail, file, chat and task", () => {
+    for (const [banned, called] of [
+      ["me/messages/*/createReply", "me/mailFolders/inbox/messages/1/createReply"],
+      ["me/messages/*/createReply", "me/mailFolders/a/childFolders/b/messages/1/createReply"],
+      ["me/mailFolders/*/messages/*/createReply", "me/messages/1/createReply"],
+      [
+        "me/mailFolders/a/childFolders/*/messages/*/createReply",
+        "users/x/mailFolders/b/messages/1/createReply",
+      ],
+      ["me/messages", "me/messages/microsoft.graph.eventMessage"],
+      ["me/drive/items/*/content", "drives/1/items/2/content"],
+      ["me/drive/items/*/content", "me/drive/root:/folder/name.txt:/content"],
+      ["me/drive/items/*/content", "drives('1')/root:/Reports (old)/name.txt:/content"],
+      ["me/drive/items/*/content", "me/drive/items/1:/name.txt:/content"],
+      ["me/drive/items/*/content", "me/drive/root:/a%E2%80%A8b.txt:/content"],
+      ["me/drive/items/*/content", "sites/contoso.sharepoint.com:/sites/a:/drive/items/2/content"],
+      ["me/drive/items/*/content", "sites/s,1,2/drives/1/items/2/content"],
+      ["drives/*/items/*/content", "me/drive/items/2/content"],
+      ["drives/*/items/*/content", "groups/1/drive/items/2/content"],
+      ["drives/*/items/*/content", "sites/s,1,2/drive/items/2/content"],
+      ["me/drive/items/*/content", "shares/u!abc/driveItem/content"],
+      ["drives/*/items/*/content", "sites/s,1,2/lists/3/items/4/driveItem/content"],
+      ["me/drive/items/*/content", "me/drive/items/1/children/2/content"],
+      ["me/drive/root:/secret/*:/content", "drives/1/items/2/content"],
+      ["me/drive/root/children", "drives/1/items/2/children"],
+      ["drives/*/items/*/invite", "me/drive/items/1/microsoft.graph.invite"],
+      ["sites/s,1,2/**", "drives/1/items/2/content"],
+      ["sites/s,1,2/lists/*/items", "sites/root/lists/3/items"],
+      ["sites/*/lists/*/items/*/fields", "drives/1/items/2/listItem/fields"],
+      ["sites/s,1,2/lists/Salaries/items", "sites/s,1,2/lists/Other/items"],
+      ["sites/s,1,2/drive/**", "sites/s,1,2/lists/3/items/4/fields"],
+      ["sites/s,1,2/**", "groups/1/sites/s,1,2/lists/3/items"],
+      ["groups/1/sites/s,1,2/**", "sites/s,1,2/lists/3/items"],
+      ["groups/1/**", "sites/s,1,2/lists/3/items"],
+      ["drives/1/**", "me/drive/items/2/content"],
+      ["me/drive/**", "sites/contoso-my.sharepoint.com,1,2/drive/items/3/content"],
+      ["me/drive/**", "drives/1/root:/a.txt:/content"],
+      ["me/**", "drives/1/items/2/content"],
+      ["chats/*/messages", "me/chats/1/messages"],
+      ["me/chats/*/messages", "chats/1/messages"],
+      ["teams/*/channels/*/messages", "groups/1/team/channels/2/messages"],
+      ["teams/*/channels/*/messages", "me/joinedTeams/1/channels/2/messages"],
+      ["teams/*/channels/*/messages", "teams/1/primaryChannel/messages"],
+      ["planner/tasks/*/details", "me/planner/tasks/1/details"],
+      ["planner/tasks/*/details", "planner/plans/1/buckets/2/tasks/3/details"],
+      ["planner/plans/*/tasks/*/details", "planner/tasks/3/details"],
+      ["users/**", "me/events"],
+      ["**", "planner/tasks"],
+    ] as const)
+      expect(forbids(banned, called), `${banned} <- ${called}`).toBe(true);
+    for (const [banned, called] of [
+      ["me/drive/items/*/content", "me/drive/items/1/invite"],
+      // Whatever the address says about the place is believed.
+      ["sites/s,1,2/**", "sites/s,1,3/lists/1/items"],
+      ["sites/s,1,2/**", "sites/s,1,3/lists/1/items/4/fields"],
+      ["sites/s,1,2/**", "sites/s,1,3/drive/items/4/content"],
+      ["sites/s,1,2/**", "me/drive/items/4/content"],
+      ["me/drive/**", "sites/s,1,3/lists/1/items/4/fields"],
+      ["me/drive/**", "groups/1/drive/items/4/content"],
+      ["drives/1/**", "drives/2/items/3/content"],
+      ["groups/1/drive/**", "me/drive/items/3/content"],
+      ["chats/19:a/messages", "chats/19:b/messages"],
+      ["teams/1/**", "teams/2/channels/3/messages"],
+      ["planner/tasks", "planner/buckets"],
+      ["me/calendar/events", "me/messages"],
+    ] as const)
+      expect(forbids(banned, called), `${banned} <- ${called}`).toBe(false);
+  });
+});
+
+describe("the rules of the providers", () => {
+  it("know every permission to write that a Microsoft connector offers", () => {
+    // Without an example here, a new permission would be useless next to `mail.send`.
+    const allowed: Record<string, [string, string] | null> = {
+      "Files.ReadWrite": ["PUT", "me/drive/items/1/content"],
+      "Files.ReadWrite.All": ["PUT", "drives/1/items/2/content"],
+      "Sites.Selected": ["POST", "sites/s,1,2/lists/3/items"],
+      "Mail.ReadWrite": ["POST", "me/messages"],
+      "Mail.Send": null,
+      "Calendars.ReadWrite": ["POST", "me/events"],
+      "ChatMessage.Send": ["POST", "chats/1/messages"],
+      "ChannelMessage.Send": ["POST", "teams/1/channels/2/messages"],
+      "Tasks.ReadWrite": ["PATCH", "planner/tasks/1"],
+    };
+    expect(Object.keys(allowed).sort()).toEqual([...writeScopes].sort());
+    for (const [method, path] of Object.values(allowed).flatMap((call) => (call ? [call] : [])))
+      expect(http(microsoft, ["mail.send"], method, `${graph}/${path}`), path).toBeNull();
+  });
+
+  it("know every API that a Google connector reaches", () => {
+    for (const base of google.bans!.bases) {
+      if (/(www|gmail)\./.test(base)) continue;
+      expect(http(google, ["mail.send"], "POST", `${base}v1/anything`), base).toBeNull();
+    }
+  });
+
+  it("read the longest address without delay", () => {
+    const started = performance.now();
+    for (const part of [
+      "children/a/",
+      "items/a/children/",
+      "drive/items/",
+      "drives/a/items/b/",
+      "sites/a/",
+      "sites/a:/b:/",
+      "childFolders/a/",
+      "mailFolders/a/childFolders/",
+      "planner/plans/a/buckets/",
+      "microsoft.graph.a/",
+      "a(",
+      "root:/a:/",
+    ]) {
+      const url = `${graph}/me/${part.repeat(8_000 / part.length)}`;
+      http(microsoft, [{ method: "*", url: `${graph}/teams/*/x` }, "mail.send"], "POST", url);
+    }
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe("a forbidden address at Atlassian", () => {
+  const forbids = (banned: string, called: string) =>
+    http(atlassian, [{ method: "POST", url: banned }], "POST", called) !== null;
+
+  it("covers every version of it", () => {
+    expect(forbids(`${jira}/rest/api/3/issue`, `${jira}/rest/api/2/issue`)).toBe(true);
+    expect(
+      forbids(`${jira}/rest/api/2/issue/*/comment`, `${jira}/rest/api/3/issue/A-1/comment`),
+    ).toBe(true);
+    expect(
+      forbids(
+        "https://api.atlassian.com/ex/jira/*/rest/agile/1.0/sprint",
+        `${jira}/rest/agile/1.0/sprint`,
+      ),
+    ).toBe(true);
+    expect(forbids(`${jira}/rest/api/3/issue`, `${jira}/rest/api/3/issue/A-1/comment`)).toBe(false);
+  });
+
+  it("covers an issue whose number says nothing about its project", () => {
+    const hr = "https://api.atlassian.com/ex/jira/*/rest/api/3/issue/HR-*/**";
+    expect(forbids(hr, `${jira}/rest/api/3/issue/HR-1/comment`)).toBe(true);
+    expect(forbids(hr, `${jira}/rest/api/3/issue/hr-1/comment`)).toBe(true);
+    expect(forbids(hr, `${jira}/rest/api/3/issue/10001/comment`)).toBe(true);
+    expect(forbids(hr, `${jira}/rest/api/3/issue/OPS-1/comment`)).toBe(false);
+  });
+});
+
+describe("a forbidden tool", () => {
+  it("is found by the name that is sent", () => {
+    const bans: AgentBan[] = [{ tool: "delete_*" }, { tool: "sendMessage" }, { tool: "*admin*" }];
+    expect(tool(bans, "delete_issue")).toBe("Tool delete_*");
+    expect(tool(bans, "delete_")).toBe("Tool delete_*");
+    expect(tool(bans, "Delete_Issue")).toBe("Tool delete_*");
+    expect(tool(bans, " sendmessage ")).toBe("Tool sendMessage");
+    expect(tool(bans, "admin")).toBe("Tool *admin*");
+    expect(tool(bans, "list_admins")).toBe("Tool *admin*");
+    for (const name of ["undelete_issue", "sendMessages", "get_issue"])
+      expect(tool(bans, name), name).toBeNull();
+  });
+});
+
+describe("a ban that this version does not know", () => {
+  it("forbids everything", () => {
+    const unknown = ["calendar.write", { path: "/a" }, null] as unknown as AgentBan[];
+    for (const ban of unknown) {
+      expect(http(google, [ban], "GET", `${gmail}/messages`)).not.toBeNull();
+      expect(tool([ban], "get_issue")).not.toBeNull();
+    }
+    // Named actions exist only where the provider defines them.
+    expect(http(atlassian, ["mail.send"], "GET", `${jira}/rest/api/3/myself`)).not.toBeNull();
+    expect(tool(["mail.send"], "get_issue")).not.toBeNull();
+    expect(http(mcp, [{ tool: "a" }], "GET", "https://mcp.example.com/mcp")).not.toBeNull();
+  });
+});

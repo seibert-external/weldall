@@ -175,21 +175,21 @@ export function rebuildLeaseQuery(url: URL) {
 
 /**
  * Linear time: a regular expression with several `*` in one segment backtracks exponentially, and
- * the caller chooses the segment. The leftmost place for each fixed part is the right one.
+ * the caller chooses the segment. The leftmost place for each fixed part is the right one. Each `*`
+ * takes at least `least` characters.
  */
-function matchesSegment(pattern: string, segment: string) {
+export function matchesSegment(pattern: string, segment: string, least = 1) {
   const parts = pattern.split("*");
   if (parts.length === 1) return pattern === segment;
   const last = parts.pop()!;
   if (!segment.startsWith(parts[0]!)) return false;
   let at = parts[0]!.length;
   for (const part of parts.slice(1)) {
-    // Each * takes at least one character.
-    const found = segment.indexOf(part, at + 1);
-    if (found < at + 1) return false;
+    const found = segment.indexOf(part, at + least);
+    if (found < at + least) return false;
     at = found + part.length;
   }
-  return segment.length - last.length >= at + 1 && segment.endsWith(last);
+  return segment.length - last.length >= at + least && segment.endsWith(last);
 }
 
 // Graph reads these in an ID position as the whole collection or as a cast of it (graph. is the

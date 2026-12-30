@@ -21,6 +21,7 @@ import { parseMicrosoftGrant, validateMicrosoftGrant } from "./credentials";
 import { resolveMicrosoftUpstreamUrl } from "./urls";
 import { removeDownloadAddresses } from "./responses";
 import { leaseRules } from "../../core/lease-policy";
+import { microsoftBans } from "./bans";
 import { microsoftLeaseReads, microsoftLeaseWrites, microsoftReadAny } from "./leases";
 
 const attemptSchema = z
@@ -257,6 +258,7 @@ export const microsoftProvider = {
     });
   },
   leases: leaseRules(microsoftLeaseWrites, microsoftLeaseReads, microsoftReadAny),
+  bans: microsoftBans,
   /** Only the adapter adds provider authorization; method overrides are removed. */
   buildUpstreamRequest({ credentials, request, signal }) {
     const headers = new Headers(request.headers);
