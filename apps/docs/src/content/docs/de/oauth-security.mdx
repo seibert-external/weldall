@@ -92,7 +92,7 @@ Weldall begrenzt, was passieren kann:
 ### Was das nicht verhindert
 
 - **Ein verleiteter Agent** tut, was er ohnehin darf. Keine Prüfung von Weldall kann einen falschen Aufruf von einem richtigen unterscheiden.
-- **Ein Verbot für eine Adresse** gilt auch für die anderen Adressen derselben Sache, die Weldall kennt. Ein Provider kann aber weitere haben. Für das, was nie passieren darf, verbiete eine benannte Aktion wie `mail.send`, oder gib dem Connector die Berechtigung des Providers dafür gar nicht erst.
+- **Ein Verbot für eine Adresse ist keine Garantie.** Es gilt auch für andere Adressen derselben Sache, soweit Weldall sie kennt. Ein Provider kann aber weitere haben. Für das, was nie passieren darf, verbiete eine benannte Aktion wie `mail.send` oder das Tool eines MCP-Servers, lass den Scope geschlossen, oder gib dem Connector die Berechtigung des Providers dafür gar nicht erst.
 - **Ein übernommener Agent-Dienst** kann alle seine aktiven Delegationen nutzen. Den Schaden begrenzen ihr Umfang, das Enddatum, ein Halt und die Aufzeichnung jedes Aufrufs und jedes ausgestellten ID-JAG. Ein Halt stoppt Aufrufe über Connectors und neue Tokens sofort.
 - **Angebundene Dienste können Agenten weder erkennen noch ablehnen.** Für sie sieht der Request eines Agenten aus wie einer der Person. Welche Dienste Agenten erreichen, entscheidet allein, was Administratoren öffnen.
 - **Lauf-ID und Definition Hash sind Angaben des Agent-Dienstes.** Weldall hält sie fest, kann sie aber nicht prüfen. Dasselbe gilt für den Titel, den die Person liest.

@@ -135,15 +135,15 @@ connectors:
 
 An entry counts for every agent at this connector from the next call on, also for delegations that exist already. It never affects people, connection leases or machines that work for themselves. The person reads what is forbidden before they allow an agent, and Weldall refuses the call with `not_delegable`. The audit record names the entry that matched.
 
-A ban on an address covers this address in every spelling, and the other addresses for the same thing that Weldall knows. These are, for example, other versions of an API, `users/{address}` next to `me`, an event through any calendar, a file through a sharing link, a SharePoint list or a Teams channel, and a page in both versions of the Confluence API. In Google Drive, `PUT` and `PATCH` count as one method, because the two versions use them for the same change. In Microsoft 365, a ban on reading also covers what a call reads along with `$expand`.
+A ban on an address covers this address in every spelling, and other addresses for the same thing where Weldall knows them. This is no guarantee, because a provider can offer the same thing elsewhere.
 
-Where Weldall cannot tell, it refuses more rather than less: once anything is forbidden at a connector, batch calls and calls that name another method or address in a header or a query are refused, too. An address does not say whether a SharePoint list holds files, so a ban on deleting or sharing files, or on their permissions or versions, counts for the entries of every list. A ban for one mailbox or for one person's own calendar counts for all of them. In Jira, a ban on certain issues refuses every issue that a call names by its number; issue keys keep working.
+Where Weldall cannot tell, it refuses more rather than less: once anything is forbidden at a connector, batch calls and calls that name another method or address in a header or a query are refused, too. An address does not say whether a SharePoint list holds files. So a ban on a file itself, on sharing it, or on its permissions, versions or statistics also counts for the entries of every list, and a ban on list entries counts for files in the same way. A ban for one person's mailbox, own calendar or OneDrive counts for those of everyone. In Google Drive, `PUT` and `PATCH` count as one method, because the two versions of its API use them for the same change. In Jira, a ban on certain issues refuses every issue that a call names by its number; issue keys keep working.
 
 <Aside type="caution" title="For what must never happen">
-  A provider can offer the same thing at an address that Weldall does not know. If something must
-  never happen, use a named action: `mail.send` refuses every write in a mailbox that is not known
-  to send nothing. Or do not give the connector the provider's permission for it at all. That then
-  holds for people as well.
+  Do not rely on a ban on an address for this. Use a named action: `mail.send` refuses every write
+  in a mailbox that is not known to send nothing. Forbid the tool at an MCP server, and keep the
+  scope closed at a connected service. Or do not give the connector the provider's permission for it
+  at all. That then holds for people as well.
 </Aside>
 
 Five things an entry does not cover:
