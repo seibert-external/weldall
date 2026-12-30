@@ -1,10 +1,14 @@
 import { pathParts, type BanRules } from "../../core/agent-bans";
 
-/** `messages('1')` is `messages/1`, `delta()` is `delta`, and `me` is one of the users. */
+/**
+ * `messages('1')` is `messages/1` and `delta()` is `delta`. A key with another name than `id`, as in
+ * `groups(uniqueName='staff')`, does not say which id it stands for.
+ */
 const splitKey = (part: string): string[] => {
   const [, name, argument] = /^([^(]+)\((.*)\)$/.exec(part) ?? [];
   if (name === undefined) return [part];
-  const [, key] = /^(?:\w+=)?'(.*)'$/.exec(argument!) ?? [];
+  const [, keyName, key] = /^(?:(\w+)=)?'(.*)'$/.exec(argument!) ?? [];
+  if (keyName && keyName !== "id") return [name, "?"];
   const id = key?.replaceAll("''", "'") ?? argument;
   return id ? [name, id] : [name];
 };
@@ -60,8 +64,9 @@ const shortened = (path: string): string =>
       /^(?:groups\/[^/]+\/|users\/\?\/followed)?sites\/(?:[^/]+\/sites\/)*(?!\*\*)/,
       "sites/",
     )
-    // `root` and a host name are further names of a site, as its title is one of a list.
-    .replace(/^sites\/(?!\*)[^/,]+(?=\/|$)/, "sites/?")
+    // The id of a site has three parts: host, collection and site. Anything else is another name for
+    // it, as the title is one of a list.
+    .replace(/^sites\/(?![^/]*\*|(?:[^/,]+,){2}[^/,]+(?:\/|$))[^/]+/, "sites/?")
     .replace(/^sites\/[^/]+\/getbypath\/[^/]+/, "sites/?")
     .replace(/^(sites\/[^/]+\/lists)\/(?!\*|[\da-f-]{36}(?:\/|$))[^/]+/, "$1/?");
 

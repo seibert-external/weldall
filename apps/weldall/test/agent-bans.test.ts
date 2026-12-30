@@ -592,6 +592,9 @@ describe("a forbidden address at Microsoft", () => {
       ["sites/s,1,2/**", "groups/1/sites/s,1,2/lists/3/items"],
       ["groups/1/sites/s,1,2/**", "sites/s,1,2/lists/3/items"],
       ["groups/1/**", "sites/s,1,2/lists/3/items"],
+      ["groups/1/drive/**", "groups(uniqueName='hr')/drive/items/3/content"],
+      ["sites/s,1,2/**", "sites/1,2/lists/3/items"],
+      ["sites/contoso.sharepoint.com,*/**", "sites/contoso.sharepoint.com,1,2/lists/3/items"],
       ["drives/1/**", "me/drive/items/2/content"],
       ["me/drive/**", "sites/contoso-my.sharepoint.com,1,2/drive/items/3/content"],
       ["me/drive/**", "drives/1/root:/a.txt:/content"],
@@ -613,6 +616,7 @@ describe("a forbidden address at Microsoft", () => {
       ["me/drive/items/*/content", "me/drive/items/1/invite"],
       // Whatever the address says about the place is believed.
       ["sites/s,1,2/**", "sites/s,1,3/lists/1/items"],
+      ["sites/contoso.sharepoint.com,*/**", "sites/other.sharepoint.com,1,2/lists/3/items"],
       ["sites/s,1,2/**", "sites/s,1,3/lists/1/items/4/fields"],
       ["sites/s,1,2/**", "sites/s,1,3/drive/items/4/content"],
       ["sites/s,1,2/**", "me/drive/items/4/content"],
