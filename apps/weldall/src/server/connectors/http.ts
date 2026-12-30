@@ -15,6 +15,7 @@ import { ConnectorError, type AuthorizedConnectorActor } from "./contracts";
 import { readBoundedBody } from "./core/transport";
 import { connectionDenied } from "./core/connection-access";
 import type { StoredLeaseCall } from "./core/lease-calls";
+import { DelegationError, RETRY_AFTER_SECONDS } from "../delegations/errors";
 
 export const privateHeaders = {
   "cache-control": "no-store",
@@ -185,6 +186,17 @@ export function createJsonResponse(value: unknown) {
 }
 /** Maps connector and Weldall authentication failures onto the stable private HTTP error contract. */
 export function createConnectorErrorResponse(error: unknown) {
+  if (error instanceof DelegationError) {
+    const later = error.status === 503;
+    return createConnectorErrorResponse(
+      new ConnectorError(
+        error.delegationReason,
+        error.message,
+        later ? 503 : 403,
+        later ? RETRY_AFTER_SECONDS : undefined,
+      ),
+    );
+  }
   if (error instanceof ConnectorError)
     return Response.json(
       { error: error.code, error_description: error.message },

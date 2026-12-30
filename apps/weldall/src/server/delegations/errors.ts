@@ -13,6 +13,9 @@ export const DELEGATION_REASONS = {
   directory_unavailable: ["temporarily_unavailable", 503],
 } as const satisfies Record<DelegationReason, readonly [code: string, status: number]>;
 
+/** After how many seconds it is worth asking again while a directory gives no answer. */
+export const RETRY_AFTER_SECONDS = 30;
+
 const DESCRIPTIONS: Record<DelegationReason, string> = {
   service_stopped: "Agents of this service may not act here at the moment.",
   // The same for unknown ids and for those of other services.
@@ -43,3 +46,13 @@ export class ForbiddenToAgents extends DelegationError {
     super("not_delegable", "forbidden", "Administrators do not allow agents to do this here.");
   }
 }
+
+/** What the audit keeps of a refusal, next to the run. */
+export const recordedRefusal = (error: unknown) =>
+  error instanceof DelegationError
+    ? {
+        reason: error.delegationReason,
+        detail: error.detail,
+        ...(error instanceof ForbiddenToAgents ? { ban: error.ban } : {}),
+      }
+    : {};

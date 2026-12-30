@@ -10,9 +10,9 @@ import {
   type AuditReasonCode,
 } from "../../lib/audit";
 import {
+  agentRunMetadata,
   delegationAuditMetadata,
   haltAuditMetadata,
-  idJagDelegationMetadata,
 } from "../delegations/audit-metadata";
 import { requestIdentifiers } from "../observability/http";
 import { CLIENT_POLICY_FIELDS } from "../policy/client-policy";
@@ -40,7 +40,7 @@ const idJagRequestedMetadata = {
   audience: z.string().max(2_000).nullable(),
   resource: z.string().max(2_000).nullable(),
   requestedScopes: scopeArray,
-  delegation: idJagDelegationMetadata.optional(),
+  delegation: agentRunMetadata.optional(),
 };
 const idJagIssuedMetadata = z
   .object({
@@ -363,7 +363,8 @@ const connectorMetadata = z
       .strict()
       .nullable()
       .optional(),
-    actorType: z.enum(["user", "machine"]).optional(),
+    delegation: agentRunMetadata.optional(),
+    actorType: z.enum(["user", "machine", "agent"]).optional(),
     actorId: z.string().max(191).optional(),
     clientId: z.string().max(191).optional(),
     keyId: z.string().max(191).optional(),

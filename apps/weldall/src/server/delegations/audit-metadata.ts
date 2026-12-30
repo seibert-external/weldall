@@ -46,8 +46,8 @@ export const delegationAuditMetadata = z
   })
   .strict();
 
-/** Marks an ID-JAG event as an agent's; the delegation and the run are columns of the event. */
-export const idJagDelegationMetadata = z
+/** Marks an event as an agent's; the delegation and the run are columns of the event. */
+export const agentRunMetadata = z
   .object({
     agentId: agentId.nullable(),
     /** The digest presented for this run. */
@@ -68,11 +68,13 @@ export const idJagDelegationMetadata = z
       .string()
       .regex(/^[a-z_]{1,64}$/)
       .optional(),
+    /** What administrators forbid and the agent tried, in words. */
+    ban: z.string().min(1).max(550).optional(),
   })
   .strict();
 
-/** Why an agent got no token. Agent services act on these words, so they never change. */
-export type DelegationReason = NonNullable<z.infer<typeof idJagDelegationMetadata>["reason"]>;
+/** Why an agent was refused. Agent services act on these words, so they never change. */
+export type DelegationReason = NonNullable<z.infer<typeof agentRunMetadata>["reason"]>;
 
 export const haltAuditMetadata = z.discriminatedUnion("target", [
   z.object({ target: z.literal("service"), machineClientId: clientId }).strict(),

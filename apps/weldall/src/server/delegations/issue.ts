@@ -28,7 +28,7 @@ import {
   type FoundDelegation,
   type OpenTarget,
 } from "./checks";
-import { DelegationError, type DelegationReason } from "./errors";
+import { DelegationError, recordedRefusal, type DelegationReason } from "./errors";
 import { validUntil } from "./state";
 
 /** The service redeems the ID-JAG at once, so it need not live as long as a person's. */
@@ -260,9 +260,7 @@ export async function auditDelegatedFailure(
       requestedScopes: context.claims?.scopes ?? [],
       delegation: {
         ...recordedRun(context),
-        ...(error instanceof DelegationError
-          ? { reason: error.delegationReason, detail: error.detail }
-          : {}),
+        ...recordedRefusal(error),
       },
     },
   };

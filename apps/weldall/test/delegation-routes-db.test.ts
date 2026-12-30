@@ -262,7 +262,7 @@ describe("browser API for delegations", () => {
       // Not "unauthorized": signing in again would lead straight back here.
       for (const answer of [await decide(id, "allow"), await open(await link())])
         expect(answer).toMatchObject({
-          status: 409,
+          status: 403,
           reason: "right_withdrawn",
           body: { error_description: expect.stringContaining(LOGIN_SCOPE_KEY) },
         });
@@ -411,17 +411,17 @@ describe("browser API for delegations", () => {
     const refusals: [string, number, () => Promise<unknown>, () => Promise<unknown>][] = [
       [
         "right_withdrawn",
-        409,
+        403,
         () => world.withdraw(alice.email, read),
         () => world.grant(alice.email, [read]),
       ],
       [
         "right_withdrawn",
-        409,
+        403,
         () => world.withdraw(alice.email, DELEGATE_SCOPE_KEY),
         () => world.grant(alice.email, [DELEGATE_SCOPE_KEY]),
       ],
-      ["not_delegable", 409, () => openFor(null), () => openFor(90)],
+      ["not_delegable", 403, () => openFor(null), () => openFor(90)],
     ];
     for (const [reason, status, change, back] of refusals) {
       await change();
@@ -434,8 +434,8 @@ describe("browser API for delegations", () => {
     }
     const lift = await halt(world.adminId, { machineClientId: service.id });
     try {
-      expect(await decide(id, "allow")).toMatchObject({ status: 409, reason: "service_stopped" });
-      expect(await open(await link())).toMatchObject({ status: 409, reason: "service_stopped" });
+      expect(await decide(id, "allow")).toMatchObject({ status: 403, reason: "service_stopped" });
+      expect(await open(await link())).toMatchObject({ status: 403, reason: "service_stopped" });
     } finally {
       await lift();
     }
