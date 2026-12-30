@@ -74,16 +74,18 @@ machines:
     scopes: [weldall:delegations]
 ```
 
-| Feld            | Bedeutung                                                                                                                                                                                                                                           |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `access`        | `full` ist der einzige Wert und muss ausgeschrieben werden. An einem Connector öffnet er alles, was eine Person mit ihrer Verbindung kann, an einer Ressource jeden Scope, den die Ressource nennt.                                                 |
-| `except`        | Was neben `access: full` verboten bleibt, siehe [Einzelnes verbieten](#einzelnes-verbieten).                                                                                                                                                        |
-| `maxDays`       | Längste Delegation in Tagen, von 1 bis 365. Ein kleinerer Wert verkürzt auch Delegationen, die es schon gibt, siehe unten.                                                                                                                          |
-| `agentServices` | Client-IDs der Agent-Dienste, für die das gilt. Die Liste ist Pflicht, damit ein neuer Dienst nichts erbt.                                                                                                                                          |
-| `scopes`        | Nur an einer Ressource, statt `access`: die geöffneten Scopes, bis zu 100. Jeder muss auch in den `scopes` der Ressource stehen.                                                                                                                    |
-| `mode`          | Bei `read` lesen Personen, dass der Agent mit diesem Scope nichts ändern kann, bei `full`, dass er es kann. Ein Scope, dessen Name `write`, `create`, `edit`, `update`, `delete`, `remove` oder `send` enthält, lässt sich nicht mit `read` öffnen. |
-| `says`          | Der Satz, den Personen lesen, bevor sie einen Agenten erlauben, 10 bis 160 Zeichen. Ohne ihn lesen sie die Beschreibung des Scopes.                                                                                                                 |
-| `narrowedBy`    | Nur an einer Ressource: Scopes, die einengen, was die anderen erlauben, etwa „nur Ziele des eigenen Teams“. Ein Agent erhält immer die, die seine Person hat, auch wenn sein Dienst sie nicht angefragt hat. So sieht er nie mehr als die Person.   |
+| Feld            | Bedeutung                                                                                                                                                                                                                                                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access`        | `full` ist der einzige Wert und muss ausgeschrieben werden. An einem Connector öffnet er alles, was eine Person mit ihrer Verbindung kann, an einer Ressource jeden Scope, den die Ressource nennt.                                                                                                                         |
+| `except`        | Was neben `access: full` verboten bleibt, siehe [Einzelnes verbieten](#einzelnes-verbieten).                                                                                                                                                                                                                                |
+| `maxDays`       | Längste Delegation in Tagen, von 1 bis 365. Ein kleinerer Wert verkürzt auch Delegationen, die es schon gibt, siehe unten.                                                                                                                                                                                                  |
+| `agentServices` | Client-IDs der Agent-Dienste, für die das gilt. Die Liste ist Pflicht, damit ein neuer Dienst nichts erbt.                                                                                                                                                                                                                  |
+| `scopes`        | Nur an einer Ressource, statt `access`: die geöffneten Scopes, bis zu 100. Jeder muss auch in den `scopes` der Ressource stehen.                                                                                                                                                                                            |
+| `mode`          | Bei `read` lesen Personen, dass der Agent mit diesem Scope nichts ändern kann, bei `full`, dass er es kann. Ein Scope, dessen Name `write`, `create`, `edit`, `update`, `delete`, `remove` oder `send` enthält oder auf ein Wort wie `approve`, `publish`, `manage` oder `admin` endet, lässt sich nicht mit `read` öffnen. |
+| `says`          | Der Satz, den Personen lesen, bevor sie einen Agenten erlauben, 10 bis 160 Zeichen. Ohne ihn lesen sie die Beschreibung des Scopes.                                                                                                                                                                                         |
+| `narrowedBy`    | Nur an einer Ressource: Scopes, die einengen, was die anderen erlauben, etwa „nur Ziele des eigenen Teams“. Ein Agent erhält immer die, die seine Person hat, auch wenn sein Dienst sie nicht angefragt hat. So sieht er nie mehr als die Person.                                                                           |
+
+Sollen Agenten irgendwo nur lesen, öffne einzelne Scopes mit `mode: read`. Bei `access: full` lesen Personen **Full access** und dass der Agent etwas ändern kann, auch wenn er nur einen lesenden Scope anfragt.
 
 `weldall plan` zeigt, was eine Änderung öffnet. `weldall up` wendet sie nur mit `--acknowledge-authority <digest>` an; `--yes` allein öffnet nie etwas für Agenten. Ohne den Block ist ein Connector oder eine Ressource geschlossen, und wer ihn entfernt, schließt sie wieder. Beide lassen sich nur im Manifest öffnen; beim Speichern in der Administrationsoberfläche bleibt offen, was offen ist. Weldalls eigene Scopes (`weldall:*`) lassen sich nie delegieren, denn damit könnte sich ein Agent selbst mehr Rechte geben.
 
@@ -92,7 +94,7 @@ Unter **Open for agents** auf der Seite [Agent delegations](../admin-ui/#agent-d
 Eine Änderung am Manifest gibt einem Agenten nie mehr, als seine Person gelesen hat:
 
 - Ein Scope, den du an einer Ressource mit `access: full` ergänzt, ist nur für neue Anfragen offen.
-- Änderst du `mode` von `read` auf `full`, können Agenten diesen Scope erst wieder nutzen, wenn die Person sie erneut erlaubt.
+- Änderst du `mode` von `read` auf `full` oder ersetzt du einzelne Scopes, die mit `read` offen waren, durch `access: full`, können Agenten diese Scopes erst wieder nutzen, wenn die Person sie erneut erlaubt.
 - Was `except` an einem Connector oder `narrowedBy` nannte, als die Person den Agenten erlaubt hat, gilt für diese Delegation weiter, auch wenn du den Eintrag entfernst, bis sie den Agenten erneut erlaubt.
 
 Was etwas wegnimmt, gilt sofort für alle Delegationen: ein geschlossener Dienst, ein entfernter Agent-Dienst, ein neuer Eintrag in `except` oder `narrowedBy`.
@@ -209,7 +211,9 @@ Der Link hat die Form `https://weldall.example.com/delegations/start?request=<JW
 
 Die Person meldet sich bei Weldall an und sieht den Titel, den Agent-Dienst, was der Agent bei jedem Dienst kann, was Administratoren ihm dort verbieten, und das Enddatum. Ist etwas in vollem Umfang offen, sagt die Seite zuerst, dass der Agent in ihrem Namen ändern, senden und löschen kann, ohne noch einmal zu fragen, und kennzeichnet jeden Dienst mit **Full access** oder **Read only**. Nur die in `sub` genannte Person kann den Link öffnen. Sie hat 15 Minuten Zeit für **Allow** oder **Decline**; bei vollem Zugriff heißt die Schaltfläche **Allow full access**. Das Enddatum ergibt sich aus den angefragten Tagen, höchstens dem kleinsten `maxDays`, gerechnet ab dem ersten Öffnen der Seite. Administratoren können für niemanden bestätigen.
 
-Für jeden Connector wählt die Person, welche der Verbindungen, die sie nutzen kann, der Agent erhält, eigene oder geteilte. Gibt es nur eine, nimmt die Seite diese. Gibt es keine, führt die Seite zum Verbinden eines Kontos und zurück zur Anfrage. Der Agent-Dienst kann keine Verbindung nennen oder vorauswählen. Eine, die die Person später anlegt, erhält er nicht: Dafür braucht er eine neue Anfrage.
+Für jeden Connector wählt die Person, welche der Verbindungen, die sie nutzen kann, der Agent erhält, eigene oder geteilte. Gibt es nur eine, nimmt die Seite diese. Gibt es keine, führt die Seite zum Verbinden eines Kontos und zurück zur Anfrage. Eine Verbindung, die erneuert werden muss, ist gekennzeichnet, und ihre eigene kann die Person direkt dort erneuern. Eine geteilte kann nur ein Administrator erneuern. Der Agent-Dienst kann keine Verbindung nennen oder vorauswählen. Eine, die die Person später anlegt, erhält er nicht: Dafür braucht er eine neue Anfrage.
+
+Lässt sich die Anfrage gerade nicht erlauben, etwa weil ein Administrator einen Connector angehalten hat, nennt die Seite den Grund. Lesen und ablehnen kann die Person die Anfrage trotzdem.
 
 Um eine Delegation zu verlängern oder ihren Umfang zu ändern, signierst du eine neue Anfrage mit derselben Agent-ID. Die frühere Delegation gilt weiter, bis die Person die neue erlaubt. Die neue hat eine eigene ID.
 
@@ -304,7 +308,7 @@ Content-Type: application/json
 <Body für den Provider>
 ```
 
-Mit denselben drei Headern für Delegation, Lauf und Definitions-Hash nennen `GET /api/me/connectors` und `GET /api/me/connections`, was die Person gewählt hat und der Agent gerade nutzen darf, und nichts anderes. Eine Verbindung mit dem `status` `RECONNECT_REQUIRED` funktioniert wieder, sobald die Person sie erneuert hat.
+Mit denselben drei Headern für Delegation, Lauf und Definitions-Hash nennen `GET /api/me/connectors` und `GET /api/me/connections`, was die Person gewählt hat und der Agent gerade nutzen darf, und nichts anderes. Eine Verbindung mit dem `status` `RECONNECT_REQUIRED` funktioniert wieder, sobald die Person sie erneuert hat, zum Beispiel unter **Running in your name**.
 
 Für **MCP-Server** gibst du dem MCP-Client `run` mit. Er zeigt die Tools, die der Agent aufrufen darf, und ruft sie auf:
 
@@ -312,12 +316,15 @@ Für **MCP-Server** gibst du dem MCP-Client `run` mit. Er zeigt die Tools, die d
 import { createWeldallMcpClient } from "@weldall/sdk/mcp";
 
 const mcp = createWeldallMcpClient(agent);
-const selection = { connectorKey: "tickets-mcp", connection: "work" };
+const tickets = connections.find(({ connectorKey }) => connectorKey === "tickets-mcp")!;
+const selection = { connectorKey: "tickets-mcp", connection: tickets.id };
 const { tools } = await mcp.listTools(selection);
 const result = await mcp.callTool({ ...selection, name: "create_ticket", arguments: { title } });
 ```
 
-Der Aufruf durchläuft dieselben Prüfungen wie einer der Person, mit dem, was sie in diesem Moment darf, und teilt sich je Verbindung [ihr Anfragelimit](../connectors/#anfragelimits). Der Provider sieht das Konto der Person. Weldall wiederholt keinen Aufruf, und das SDK auch nicht: Geht eine Antwort verloren, kann der Provider die Anfrage trotzdem ausgeführt haben.
+Wähle eine Verbindung wie hier über ihre `id`. Lehnt Weldall ab, wirft der MCP-Client einen `WeldallMcpError` und keinen `DelegationRefusedError`, mit denselben Feldern `delegationReason` und `retryAfter`.
+
+Jeder Aufruf durchläuft dieselben Prüfungen wie einer der Person, mit dem, was sie in diesem Moment darf, und teilt sich je Verbindung [ihr Anfragelimit](../connectors/#anfragelimits). Der Provider sieht das Konto der Person. Weldall wiederholt keinen Aufruf, und das SDK auch nicht: Geht eine Antwort verloren, kann der Provider die Anfrage trotzdem ausgeführt haben.
 
 Ein Agent kann Verbindungen weder anlegen, erneuern, umbenennen noch löschen, und er kann weder Verbindungsfreigaben noch Delegationen anfordern. Löscht die Person eine gewählte Verbindung, verliert der Agent sie, und die Delegation endet, wenn sonst nichts übrig ist. Erneuert sie die Verbindung mit demselben Konto, ändert sich für den Agenten nichts.
 
@@ -402,7 +409,20 @@ Die MCP-Tools eines angebundenen Dienstes nehmen dasselbe Access Token an.
 
 ## Wenn Weldall ablehnt
 
-Bei jedem einzelnen Aufruf und jedem Token prüft Weldall den Agent-Dienst, die Delegation, was für Agenten offen ist und was die Person jetzt darf. Es schreibt dazu einen Audit-Eintrag; ohne Eintrag gibt es kein Token. Eine Ablehnung nennt einen von sechs Gründen im Header `x-weldall-error`, den das SDK in `DelegationRefusedError.delegationReason` übernimmt:
+Bei jedem einzelnen Aufruf und jedem Token prüft Weldall den Agent-Dienst, die Delegation, was für Agenten offen ist und was die Person jetzt darf. Es schreibt dazu einen Audit-Eintrag; ohne Eintrag gibt es kein Token. Eine Ablehnung nennt einen von sechs Gründen im Header `x-weldall-error`. Das SDK übernimmt ihn in das Feld `delegationReason` des Fehlers, den es wirft: `connectorFetch`, `listDelegatedConnections` und `requestDelegatedIdJag` werfen einen `DelegationRefusedError`, der MCP-Client einen `WeldallMcpError`. Behandle beide:
+
+```ts
+import { DelegationRefusedError } from "@weldall/sdk";
+import { WeldallMcpError } from "@weldall/sdk/mcp";
+
+try {
+  await runAgent();
+} catch (error) {
+  if (!(error instanceof DelegationRefusedError || error instanceof WeldallMcpError)) throw error;
+  if (error.delegationReason !== "delegation_ended") throw error;
+  await stopAgent();
+}
+```
 
 | Grund                   | Bedeutung                                                                                                                                                                                                                                                                | Was der Dienst tut                                          |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |

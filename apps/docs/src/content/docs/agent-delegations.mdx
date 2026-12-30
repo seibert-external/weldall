@@ -74,16 +74,18 @@ machines:
     scopes: [weldall:delegations]
 ```
 
-| Field           | Meaning                                                                                                                                                                                                                                  |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `access`        | `full` is the only value, and you have to write it out. At a connector it opens everything that a person can do with their connection, at a resource every scope that the resource lists.                                                |
-| `except`        | What stays forbidden next to `access: full`, see [Forbid single actions](#forbid-single-actions).                                                                                                                                        |
-| `maxDays`       | Longest delegation in days, from 1 to 365. Lowering it also shortens delegations that already exist, see below.                                                                                                                          |
-| `agentServices` | Client IDs of the agent services that this opens for. The list is required, so a new service inherits nothing.                                                                                                                           |
-| `scopes`        | Only at a resource, instead of `access`: the opened scopes, up to 100. Each must be listed in the resource's own `scopes`.                                                                                                               |
-| `mode`          | With `read`, people read that the agent can change nothing with this scope, with `full` that it can. A scope whose name contains `write`, `create`, `edit`, `update`, `delete`, `remove` or `send` cannot be opened with `read`.         |
-| `says`          | The sentence people read before they allow an agent, 10 to 160 characters. Without it they read the description of the scope.                                                                                                            |
-| `narrowedBy`    | Only at a resource: scopes that narrow what the others allow, such as "only goals of your own team". An agent always gets those that its person holds, even if its service did not ask for them, so it never sees more than this person. |
+| Field           | Meaning                                                                                                                                                                                                                                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access`        | `full` is the only value, and you have to write it out. At a connector it opens everything that a person can do with their connection, at a resource every scope that the resource lists.                                                                                                                |
+| `except`        | What stays forbidden next to `access: full`, see [Forbid single actions](#forbid-single-actions).                                                                                                                                                                                                        |
+| `maxDays`       | Longest delegation in days, from 1 to 365. Lowering it also shortens delegations that already exist, see below.                                                                                                                                                                                          |
+| `agentServices` | Client IDs of the agent services that this opens for. The list is required, so a new service inherits nothing.                                                                                                                                                                                           |
+| `scopes`        | Only at a resource, instead of `access`: the opened scopes, up to 100. Each must be listed in the resource's own `scopes`.                                                                                                                                                                               |
+| `mode`          | With `read`, people read that the agent can change nothing with this scope, with `full` that it can. A scope whose name contains `write`, `create`, `edit`, `update`, `delete`, `remove` or `send`, or ends with a word such as `approve`, `publish`, `manage` or `admin`, cannot be opened with `read`. |
+| `says`          | The sentence people read before they allow an agent, 10 to 160 characters. Without it they read the description of the scope.                                                                                                                                                                            |
+| `narrowedBy`    | Only at a resource: scopes that narrow what the others allow, such as "only goals of your own team". An agent always gets those that its person holds, even if its service did not ask for them, so it never sees more than this person.                                                                 |
+
+If agents only need to read somewhere, open single scopes with `mode: read`. With `access: full` people read **Full access** and that the agent can change things, even if it asks for a scope that only reads.
 
 `weldall plan` lists what a change opens. `weldall up` applies it only with `--acknowledge-authority <digest>`; `--yes` alone never opens anything for agents. Without the block a connector or a resource is closed, and removing the block closes it again. Both can be opened in the manifest only; saving them in the administration interface keeps what is open. Weldall's own scopes (`weldall:*`) can never be delegated, because an agent could give itself more rights with them.
 
@@ -92,7 +94,7 @@ Under **Open for agents** on the page [Agent delegations](../admin-ui/#agent-del
 A change of the manifest never gives an agent more than its person read:
 
 - A scope that you add to a resource with `access: full` is open for new requests only.
-- If you change `mode` from `read` to `full`, agents cannot use this scope until the person allows them again.
+- If you change `mode` from `read` to `full`, or replace single scopes that were open with `read` by `access: full`, agents cannot use these scopes until the person allows them again.
 - What `except` at a connector or `narrowedBy` named when the person allowed the agent stays in force for this delegation, even if you remove the entry, until they allow the agent again.
 
 What takes something away applies to all delegations at once: a closed service, a removed agent service, a new entry in `except` or `narrowedBy`.
@@ -209,7 +211,9 @@ The link has the form `https://weldall.example.com/delegations/start?request=<JW
 
 The person signs in to Weldall and sees the title, the agent service, what the agent can do at each service, what administrators forbid it there, and the end date. If anything is open in full, the page says first that the agent can change, send and delete in their name without asking again, and marks each service with **Full access** or **Read only**. Only the person named in `sub` can open the link. They have 15 minutes to choose **Allow** or **Decline**; with full access the button says **Allow full access**. The end date is the requested number of days, at most the smallest `maxDays`, counted from the moment the page is first opened. Administrators cannot confirm for anyone.
 
-For each connector the person chooses which of the connections they can use the agent gets, their own or shared ones. If there is only one, the page takes that. If there is none, the page leads to connecting an account and back to the request. The agent service cannot name or preselect a connection. It never gets one that the person makes later: for that it needs a new request.
+For each connector the person chooses which of the connections they can use the agent gets, their own or shared ones. If there is only one, the page takes that. If there is none, the page leads to connecting an account and back to the request. A connection that must be reconnected is marked, and the person can reconnect their own right there. Only an administrator can renew a shared one. The agent service cannot name or preselect a connection. It never gets one that the person makes later: for that it needs a new request.
+
+If the request cannot be allowed at the moment, for example because an administrator halted a connector, the page says why. The person can still read it and decline it.
 
 To extend a delegation or to change what it covers, sign a new request with the same agent ID. The earlier delegation keeps working until the person allows the new one, which has its own ID.
 
@@ -304,7 +308,7 @@ Content-Type: application/json
 <body for the provider>
 ```
 
-With the same three headers for delegation, run and definition hash, `GET /api/me/connectors` and `GET /api/me/connections` list what the person chose and the agent may use right now, and nothing else. A connection with the `status` `RECONNECT_REQUIRED` works again once the person has reconnected it.
+With the same three headers for delegation, run and definition hash, `GET /api/me/connectors` and `GET /api/me/connections` list what the person chose and the agent may use right now, and nothing else. A connection with the `status` `RECONNECT_REQUIRED` works again once the person has reconnected it, for example under **Running in your name**.
 
 For **MCP servers**, pass `run` to the MCP client. It lists the tools that the agent may call and calls them:
 
@@ -312,12 +316,15 @@ For **MCP servers**, pass `run` to the MCP client. It lists the tools that the a
 import { createWeldallMcpClient } from "@weldall/sdk/mcp";
 
 const mcp = createWeldallMcpClient(agent);
-const selection = { connectorKey: "tickets-mcp", connection: "work" };
+const tickets = connections.find(({ connectorKey }) => connectorKey === "tickets-mcp")!;
+const selection = { connectorKey: "tickets-mcp", connection: tickets.id };
 const { tools } = await mcp.listTools(selection);
 const result = await mcp.callTool({ ...selection, name: "create_ticket", arguments: { title } });
 ```
 
-The call passes the same checks as one of the person, with what they may do at that moment, and shares [their request limit](../connectors/#request-limits) per connection. The provider sees the person's account. Weldall never repeats a call, and neither does the SDK: after a lost answer the provider may have done what it was asked.
+Select a connection by its `id`, as here. If Weldall refuses, the MCP client throws `WeldallMcpError` and not `DelegationRefusedError`, with the same `delegationReason` and `retryAfter`.
+
+Every call passes the same checks as one of the person, with what they may do at that moment, and shares [their request limit](../connectors/#request-limits) per connection. The provider sees the person's account. Weldall never repeats a call, and neither does the SDK: after a lost answer the provider may have done what it was asked.
 
 An agent cannot connect, reconnect, rename or delete connections, and it cannot request leases or delegations. If the person deletes a chosen connection, the agent loses it, and the delegation ends if nothing else is left. Reconnecting the same account changes nothing for the agent.
 
@@ -402,7 +409,20 @@ The MCP tools of a connected service accept the same access token.
 
 ## When Weldall refuses
 
-For every single call and every token, Weldall checks the agent service, the delegation, what is open for agents and what the person may do now. It writes an audit record, too; without the record there is no token. A refusal names one of six reasons in the header `x-weldall-error`, which the SDK puts into `DelegationRefusedError.delegationReason`:
+For every single call and every token, Weldall checks the agent service, the delegation, what is open for agents and what the person may do now. It writes an audit record, too; without the record there is no token. A refusal names one of six reasons in the header `x-weldall-error`. The SDK puts it into the `delegationReason` of the error it throws: a `DelegationRefusedError` from `connectorFetch`, `listDelegatedConnections` and `requestDelegatedIdJag`, a `WeldallMcpError` from the MCP client. Handle both:
+
+```ts
+import { DelegationRefusedError } from "@weldall/sdk";
+import { WeldallMcpError } from "@weldall/sdk/mcp";
+
+try {
+  await runAgent();
+} catch (error) {
+  if (!(error instanceof DelegationRefusedError || error instanceof WeldallMcpError)) throw error;
+  if (error.delegationReason !== "delegation_ended") throw error;
+  await stopAgent();
+}
+```
 
 | Reason                  | Meaning                                                                                                                                                                                                                                     | What the service does                                |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
