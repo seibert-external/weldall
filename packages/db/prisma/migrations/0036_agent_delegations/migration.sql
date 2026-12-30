@@ -1,20 +1,31 @@
--- Agent delegations: a person lets one agent, run by one machine, use the rights they were shown.
+-- Agent delegations: a person lets one agent, run by one machine, use the rights and connections they
+-- were shown.
 -- CreateEnum
 CREATE TYPE "AgentDelegationStatus" AS ENUM ('OPEN', 'ACTIVE', 'ENDED');
 
 -- CreateEnum
 CREATE TYPE "AgentDelegationEnd" AS ENUM ('DECLINED', 'OWNER', 'ADMIN', 'SERVICE', 'REPLACED', 'ACCOUNT_DISABLED', 'IDENTITY_CHANGED');
 
+-- CreateEnum
+CREATE TYPE "AgentRightMode" AS ENUM ('READ', 'FULL');
+
 -- AlterTable
 ALTER TABLE "AuditEvent" ADD COLUMN     "delegationId" TEXT,
 ADD COLUMN     "runId" TEXT;
 
 -- AlterTable
-ALTER TABLE "DownstreamResource" ADD COLUMN     "delegationMaxDays" INTEGER,
+ALTER TABLE "Connector" ADD COLUMN     "delegationMaxDays" INTEGER,
 ADD COLUMN     "delegationServices" TEXT[] DEFAULT ARRAY[]::TEXT[];
 
 -- AlterTable
-ALTER TABLE "ResourceScope" ADD COLUMN     "delegationSays" TEXT;
+ALTER TABLE "DownstreamResource" ADD COLUMN     "delegationFull" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "delegationMaxDays" INTEGER,
+ADD COLUMN     "delegationNarrowedBy" TEXT[] DEFAULT ARRAY[]::TEXT[],
+ADD COLUMN     "delegationServices" TEXT[] DEFAULT ARRAY[]::TEXT[];
+
+-- AlterTable
+ALTER TABLE "ResourceScope" ADD COLUMN     "delegationMode" "AgentRightMode",
+ADD COLUMN     "delegationSays" TEXT;
 
 -- CreateTable
 CREATE TABLE "AgentDelegation" (
@@ -44,8 +55,19 @@ CREATE TABLE "AgentDelegationScope" (
     "resourceId" TEXT NOT NULL,
     "scopeId" TEXT NOT NULL,
     "says" TEXT NOT NULL,
+    "mode" "AgentRightMode" NOT NULL,
 
     CONSTRAINT "AgentDelegationScope_pkey" PRIMARY KEY ("delegationId","resourceId","scopeId")
+);
+
+-- CreateTable
+CREATE TABLE "AgentDelegationConnection" (
+    "id" TEXT NOT NULL,
+    "delegationId" TEXT NOT NULL,
+    "connectorId" TEXT NOT NULL,
+    "connectionId" TEXT,
+
+    CONSTRAINT "AgentDelegationConnection_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -54,6 +76,7 @@ CREATE TABLE "AgentHalt" (
     "machineClientId" TEXT,
     "resourceId" TEXT,
     "scopeId" TEXT,
+    "connectorId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdBy" TEXT NOT NULL,
 
@@ -74,6 +97,15 @@ CREATE INDEX "AgentDelegationScope_resourceId_idx" ON "AgentDelegationScope"("re
 
 -- CreateIndex
 CREATE INDEX "AgentDelegationScope_scopeId_idx" ON "AgentDelegationScope"("scopeId");
+
+-- CreateIndex
+CREATE INDEX "AgentDelegationConnection_connectorId_idx" ON "AgentDelegationConnection"("connectorId");
+
+-- CreateIndex
+CREATE INDEX "AgentDelegationConnection_connectionId_idx" ON "AgentDelegationConnection"("connectionId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AgentDelegationConnection_delegationId_connectorId_connecti_key" ON "AgentDelegationConnection"("delegationId", "connectorId", "connectionId");
 
 -- CreateIndex
 CREATE INDEX "AgentHalt_resourceId_idx" ON "AgentHalt"("resourceId");
@@ -97,6 +129,15 @@ ALTER TABLE "AgentDelegationScope" ADD CONSTRAINT "AgentDelegationScope_resource
 ALTER TABLE "AgentDelegationScope" ADD CONSTRAINT "AgentDelegationScope_scopeId_fkey" FOREIGN KEY ("scopeId") REFERENCES "Scope"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "AgentDelegationConnection" ADD CONSTRAINT "AgentDelegationConnection_delegationId_fkey" FOREIGN KEY ("delegationId") REFERENCES "AgentDelegation"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AgentDelegationConnection" ADD CONSTRAINT "AgentDelegationConnection_connectorId_fkey" FOREIGN KEY ("connectorId") REFERENCES "Connector"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AgentDelegationConnection" ADD CONSTRAINT "AgentDelegationConnection_connectionId_fkey" FOREIGN KEY ("connectionId") REFERENCES "Connection"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_machineClientId_fkey" FOREIGN KEY ("machineClientId") REFERENCES "MachineClient"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -105,20 +146,26 @@ ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_resourceId_fkey" FOREIGN KEY (
 -- AddForeignKey
 ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_scopeId_fkey" FOREIGN KEY ("scopeId") REFERENCES "Scope"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
+-- AddForeignKey
+ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_connectorId_fkey" FOREIGN KEY ("connectorId") REFERENCES "Connector"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
 
 -- Not representable in Prisma's schema.
 CREATE UNIQUE INDEX "AgentDelegation_live_key" ON "AgentDelegation"("ownerId", "machineClientId", "agentId") WHERE "status" = 'ACTIVE';
 ALTER TABLE "AgentDelegation" ADD CONSTRAINT "AgentDelegation_active_is_confirmed" CHECK ("status" <> 'ACTIVE' OR ("confirmedAt" IS NOT NULL AND "ownerAccountId" IS NOT NULL));
 ALTER TABLE "AgentDelegation" ADD CONSTRAINT "AgentDelegation_end_is_complete" CHECK (("status" = 'ENDED') = ("endedAt" IS NOT NULL AND "endedBy" IS NOT NULL));
-ALTER TABLE "AgentDelegation" ADD CONSTRAINT "AgentDelegation_expiry" CHECK ("expiresAt" <= "createdAt" + INTERVAL '90 days');
-ALTER TABLE "DownstreamResource" ADD CONSTRAINT "DownstreamResource_delegationMaxDays" CHECK ("delegationMaxDays" BETWEEN 1 AND 90);
+ALTER TABLE "AgentDelegation" ADD CONSTRAINT "AgentDelegation_expiry" CHECK ("expiresAt" <= "createdAt" + INTERVAL '365 days');
+ALTER TABLE "DownstreamResource" ADD CONSTRAINT "DownstreamResource_delegationMaxDays" CHECK ("delegationMaxDays" BETWEEN 1 AND 365);
+ALTER TABLE "Connector" ADD CONSTRAINT "Connector_delegationMaxDays" CHECK ("delegationMaxDays" BETWEEN 1 AND 365);
 
--- A halt is for one machine, or for one resource and optionally one of its scopes; each target once.
+-- A halt is for one machine, one connector, or one resource and optionally one of its scopes; each
+-- target once.
 ALTER TABLE "AgentHalt" ADD CONSTRAINT "AgentHalt_target" CHECK (
-  ("machineClientId" IS NULL) <> ("resourceId" IS NULL)
+  num_nonnulls("machineClientId", "resourceId", "connectorId") = 1
   AND ("scopeId" IS NULL OR "resourceId" IS NOT NULL)
 );
 CREATE UNIQUE INDEX "AgentHalt_machine_key" ON "AgentHalt"("machineClientId") WHERE "machineClientId" IS NOT NULL;
+CREATE UNIQUE INDEX "AgentHalt_connector_key" ON "AgentHalt"("connectorId") WHERE "connectorId" IS NOT NULL;
 CREATE UNIQUE INDEX "AgentHalt_resource_key" ON "AgentHalt"("resourceId") WHERE "scopeId" IS NULL;
 CREATE UNIQUE INDEX "AgentHalt_right_key" ON "AgentHalt"("resourceId", "scopeId") WHERE "scopeId" IS NOT NULL;
 

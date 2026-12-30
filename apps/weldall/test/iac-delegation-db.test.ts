@@ -265,6 +265,7 @@ describe("rights for agents from the manifest to the database", () => {
             resourceId,
             scopeId: scopes.find(({ scope }) => scope.key === read)!.scopeId,
             says,
+            mode: "READ",
           },
         },
       },

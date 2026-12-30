@@ -23,24 +23,17 @@ describe.skipIf(!server)("connection lease groups migration (isolated real Postg
       const owner = await upgrade.user.create({
         data: { id: randomUUID(), name: "Anna", email: "anna@example.com", emailVerified: true },
       });
-      const connector = await upgrade.connector.create({
-        data: {
-          key: "microsoft-365",
-          name: "Microsoft 365",
-          providerType: "microsoft",
-          providerConfig: {},
-          envelopeProvider: "LOCAL_ENV",
-          leaseMaxDays: 90,
-          createdBy: "test",
-          updatedBy: "test",
-        },
-        // Columns from later migrations do not exist yet in this schema.
-        omit: { personalDataReportedAt: true },
-      });
+      const connectorId = randomUUID();
+      // The client already writes delegationServices, which this schema lacks.
+      await upgrade.$executeRaw`
+        INSERT INTO "Connector" ("id", "key", "name", "providerType", "providerConfig",
+          "envelopeProvider", "leaseMaxDays", "createdBy", "updatedBy", "updatedAt")
+        VALUES (${connectorId}, 'microsoft-365', 'Microsoft 365', 'microsoft', '{}', 'LOCAL_ENV',
+          90, 'test', 'test', now())`;
       const connection = await upgrade.connection.create({
         data: {
           ownerId: owner.id,
-          connectorId: connector.id,
+          connectorId,
           name: "work",
           accountId: "work",
           accountName: "anna@example.com",

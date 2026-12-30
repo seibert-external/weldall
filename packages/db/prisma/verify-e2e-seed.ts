@@ -84,7 +84,8 @@ const expensesResource = await db.downstreamResource.findUnique({
     requestPrefixes: { select: { urlPrefix: true } },
     delegationMaxDays: true,
     delegationServices: true,
-    scopes: { select: { delegationSays: true, scope: { select: { key: true } } } },
+    delegationFull: true,
+    scopes: { select: { delegationMode: true, scope: { select: { key: true } } } },
   },
 });
 const agentOwnerAssignment = await db.emailScopeAssignment.findUnique({
@@ -225,10 +226,11 @@ check(
 check(
   `seed.dev must open expenses:read, and nothing else, for ${AGENT_SERVICE_CLIENT_ID}`,
   expensesResource?.delegationMaxDays === 30 &&
+    !expensesResource.delegationFull &&
     isDeepStrictEqual(expensesResource.delegationServices, [AGENT_SERVICE_CLIENT_ID]) &&
     isDeepStrictEqual(
       expensesResource.scopes
-        .filter(({ delegationSays }) => delegationSays !== null)
+        .filter(({ delegationMode }) => delegationMode !== null)
         .map(({ scope }) => scope.key),
       ["expenses:read"],
     ),

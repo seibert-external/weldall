@@ -193,6 +193,10 @@ model DownstreamResource {
   delegationMaxDays     Int?
   /// Client IDs of the machines whose agents may act here.
   delegationServices    String[]                 @default([])
+  /// Every scope of the resource is open in full, also one that is added later.
+  delegationFull        Boolean                  @default(false)
+  /// Scopes that narrow what others allow. An agent always gets those that its person holds.
+  delegationNarrowedBy  String[]                 @default([])
   version               Int                      @default(1)
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @updatedAt
@@ -382,7 +386,9 @@ model DiscoveredSkill {
 model ResourceScope {
   resourceId     String
   scopeId        String
-  /// What the scope lets an agent do, for the person who allows it; null keeps it closed for agents.
+  /// How far the scope is open for agents; null keeps it closed, unless the resource is open in full.
+  delegationMode AgentRightMode?
+  /// What it lets an agent do, for the person who allows it; null shows the scope's description.
   delegationSays String?
   resource       DownstreamResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   scope          Scope              @relation(fields: [scopeId], references: [id], onDelete: Restrict)
@@ -575,6 +581,10 @@ model Connector {
   encryptedProviderSecrets String?
   /// Set while connection leases are on: the longest lease in days.
   leaseMaxDays             Int?
+  /// Longest agent delegation that works with it; null keeps the connector closed for agents.
+  delegationMaxDays        Int?
+  /// Client IDs of the machines whose agents may use connections of people here.
+  delegationServices       String[]                  @default([])
   /// Atlassian only: when the accounts of its connections were last reported to Atlassian.
   personalDataReportedAt   DateTime?
   version                  Int                       @default(1)
@@ -587,6 +597,8 @@ model Connector {
   requiredScopes           ConnectorRequiredScope[]
   iacBinding               IacObjectBinding?
   registration             ConnectorRegistration?
+  agentDelegations         AgentDelegationConnection[]
+  agentHalts               AgentHalt[]
 }
 
 /// DCR state; contains no user token. A claimed registration is never automatically reclaimed
@@ -666,6 +678,7 @@ model Connection {
   credential        EncryptedValue?           @relation(fields: [credentialId], references: [id], onDelete: Restrict)
   attempts          ConnectionAuthorization[]
   leases            ConnectionLease[]
+  agentDelegations  AgentDelegationConnection[]
 
   @@index([ownerId, name])
   @@index([connectorId, status])
@@ -755,8 +768,14 @@ enum AgentDelegationEnd {
   IDENTITY_CHANGED
 }
 
-/// A person lets one agent, run by one machine, use the listed rights until `expiresAt`. After the
-/// confirmation the rights and sentences never change. Expiry is the date, not a status.
+/// `READ` tells people that an agent can change nothing with the scope, `FULL` that it may.
+enum AgentRightMode {
+  READ
+  FULL
+}
+
+/// A person lets one agent, run by one machine, use the listed rights and connections until
+/// `expiresAt`. After the confirmation nothing is added to them. Expiry is the date, not a status.
 model AgentDelegation {
   id              String                 @id
   ownerId         String
@@ -772,7 +791,7 @@ model AgentDelegation {
   status          AgentDelegationStatus  @default(OPEN)
   openUntil       DateTime
   /// Fixed when the request is opened, so that the person confirms the date they were shown. Only a
-  /// closed or deleted resource changes it later: to its last limit, if that is earlier.
+  /// closed or deleted resource or connector changes it later: to its last limit, if that is earlier.
   expiresAt       DateTime
   confirmedAt     DateTime?
   /// The owner's newest linked `Account` when they confirmed; without a relation, so that unlinking
@@ -785,6 +804,7 @@ model AgentDelegation {
   endedBy         AgentDelegationEnd?
   createdAt       DateTime
   scopes          AgentDelegationScope[]
+  connections     AgentDelegationConnection[]
 
   @@unique([machineClientId, requestJti])
   @@index([machineClientId, agentId, status])
@@ -798,6 +818,8 @@ model AgentDelegationScope {
   scopeId      String
   /// The sentence the person was shown.
   says         String
+  /// What the person was told about the scope.
+  mode         AgentRightMode
   delegation   AgentDelegation    @relation(fields: [delegationId], references: [id], onDelete: Cascade)
   resource     DownstreamResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   scope        Scope              @relation(fields: [scopeId], references: [id], onDelete: Cascade)
@@ -807,10 +829,27 @@ model AgentDelegationScope {
   @@index([scopeId])
 }
 
-/// An administrator's stop of new agent tokens for one machine, one resource or one scope at a
-/// resource. Outside the manifest, so that no apply lifts it, and a row of its own, so that setting
-/// it never waits for the row locks of running issuances. What is halted cannot be deleted under the
-/// halt: whoever deletes it moves or lifts the halt first, and records that.
+/// A connector the agent asked for: one row without a connection until the person answers, then one
+/// for each connection they chose. A deleted connection leaves its row, so that the person sees what
+/// is missing.
+model AgentDelegationConnection {
+  id           String          @id
+  delegationId String
+  connectorId  String
+  connectionId String?
+  delegation   AgentDelegation @relation(fields: [delegationId], references: [id], onDelete: Cascade)
+  connector    Connector       @relation(fields: [connectorId], references: [id], onDelete: Cascade)
+  connection   Connection?     @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+
+  @@unique([delegationId, connectorId, connectionId])
+  @@index([connectorId])
+  @@index([connectionId])
+}
+
+/// An administrator's stop of what agents do for one machine, one connector, one resource or one
+/// scope at a resource. Outside the manifest, so that no apply lifts it, and a row of its own, so that
+/// setting it never waits for the row locks of running issuances. What is halted cannot be deleted
+/// under the halt: whoever deletes it moves or lifts the halt first, and records that.
 model AgentHalt {
   id              String              @id
   machineClientId String?
@@ -820,6 +859,8 @@ model AgentHalt {
   /// Only together with `resourceId`.
   scopeId         String?
   scope           Scope?              @relation(fields: [scopeId], references: [id], onDelete: Restrict)
+  connectorId     String?
+  connector       Connector?          @relation(fields: [connectorId], references: [id], onDelete: Restrict)
   createdAt       DateTime            @default(now())
   createdBy       String
 

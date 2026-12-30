@@ -75,6 +75,7 @@ export async function createDelegationWorld(name: string) {
         ...createdBy,
         scopes: {
           create: options.scopes.map((scope) => ({
+            delegationMode: "READ" as const,
             delegationSays: `Read with ${scope}`,
             scope: {
               create: { key: `${prefix}:${scope}`, description: scope, ...createdBy },
@@ -176,7 +177,12 @@ export async function createDelegationWorld(name: string) {
         ...input.data,
         scopes: {
           create: input.rights.flatMap(({ resource: { id: resourceId, scopes }, scopes: keys }) =>
-            keys.map((key) => ({ resourceId, scopeId: scopes[key]!, says: `Read with ${key}` })),
+            keys.map((key) => ({
+              resourceId,
+              scopeId: scopes[key]!,
+              says: `Read with ${key}`,
+              mode: "READ" as const,
+            })),
           ),
         },
       },

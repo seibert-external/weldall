@@ -359,7 +359,7 @@ async function seedDevelopmentAgentRunner(
   });
   await db.resourceScope.updateMany({
     where: { resourceId: expensesId, scope: { key: "expenses:read" } },
-    data: { delegationSays: "Read your expenses" },
+    data: { delegationMode: "READ", delegationSays: "Read your expenses" },
   });
   for (const key of [LOGIN_SCOPE_KEY, DELEGATE_SCOPE_KEY, "agents:push", "expenses:read"])
     await seedDevelopmentGrant("carol@example.com", key);
