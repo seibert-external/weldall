@@ -337,6 +337,18 @@ describe("what a manifest forbids agents", () => {
       { method: "GET", url: "https://graph.microsoft.com/beta/me/messages" },
       "https://graph.microsoft.com/v1.0/",
     ],
+    [
+      "an address that is refused anyway",
+      "google",
+      { method: "POST", url: "https://www.googleapis.com/batch/drive/v3" },
+      "Leave this address out",
+    ],
+    [
+      "a batch of Graph",
+      "microsoft",
+      { method: "POST", url: "https://graph.microsoft.com/v1.0/$batch" },
+      "Leave this address out",
+    ],
     ["no method", "google", { url: files }, "method"],
     ["a method in small letters", "google", { method: "delete", url: files }, "method"],
     ["a method that is none", "google", { method: "HEAD", url: files }, "method"],

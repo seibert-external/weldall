@@ -249,6 +249,10 @@ describe("mail.send at Microsoft", () => {
       "sites/root/createdByUser/messages",
       "chats/1/members/2/microsoft.graph.aadUserConversationMember/user/sendMail",
       "teams/1/group/threads",
+      "teams/1/channels/2/filesFolder/createdByUser/messages",
+      "sites/root/getByPath(path='a')/createdByUser/sendMail",
+      "myOrganization/me/sendMail",
+      "contoso.com/users/alice@example.com/sendMail",
       "users",
       "invitations",
       "deviceManagement/notificationMessageTemplates/1/sendTestMessage",
@@ -332,7 +336,15 @@ describe("calls that can hide others", () => {
       "https://sheets.googleapis.com/google.apps.sheets.v4.Spreadsheets/BatchUpdate",
     ])
       expect(http(google, ban, "POST", url), url).toBe(HIDDEN_CALL);
-    for (const path of ["$batch", "%24batch", "me/$batch", "me/messages/$query", "$entity"])
+    for (const path of [
+      "$batch",
+      "%24batch",
+      "me/$batch",
+      "me/messages/$query",
+      "$entity",
+      // Graph may read the argument as one part, others as three.
+      "sites/root/getByPath(path='/sites/a')/lists",
+    ])
       expect(http(microsoft, ["mail.send"], "POST", `${graph}/${path}`), path).toBe(HIDDEN_CALL);
   });
 
@@ -467,6 +479,16 @@ describe("a forbidden address at Google", () => {
     const lists = (id: string) => `https://tasks.googleapis.com/tasks/v1/lists/${id}/tasks`;
     expect(forbids(lists("@default"), lists("MTIz"))).toBe(true);
     expect(forbids(lists("MTIz"), lists("@default"))).toBe(true);
+    // A project has a number as well.
+    const jobs = (project: string) =>
+      `https://bigquery.googleapis.com/bigquery/v2/projects/${project}/jobs`;
+    expect(forbids(jobs("secret-project"), jobs("123456789012"))).toBe(true);
+    expect(forbids(jobs("123456789012"), jobs("secret-project"))).toBe(true);
+    expect(forbids(jobs("secret-project"), jobs("other-project"))).toBe(false);
+    const drives = "https://www.googleapis.com/drive/v3/drives";
+    expect(
+      forbids(`${drives}/*/hide`, "https://www.googleapis.com/drive/v3/teamdrives/1/hide"),
+    ).toBe(true);
   });
 });
 
@@ -519,6 +541,34 @@ describe("a forbidden address at Microsoft", () => {
       ],
       ["me/messages", "me/messages/microsoft.graph.eventMessage"],
       ["me/drive/items/*/content", "drives/1/items/2/content"],
+      ["me/drive/items/*/content", "myOrganization/me/drive/items/2/content"],
+      [
+        "me/drive/items/*/content",
+        "6f0c2a4e-0000-4000-8000-000000000000/users/x/drive/items/2/content",
+      ],
+      ["me/drive/items/*/content", "contoso.com/users/x/drive/items/2/content"],
+      ["drives/*/items/*/content", "teams/1/channels/2/filesFolder/content"],
+      ["drives/*/items/*/content", "me/drive/following/1/content"],
+      ["drives/*/items/*/content", "drives/1/bundles/2/content"],
+      ["sites/s,1,2/lists/*/items", "sites/root/getByPath(path='a')/lists/3/items"],
+      ["sites/*/lists/*/items/*/fields", "sites/s,1,2/items/4/microsoft.graph.listItem/fields"],
+      [
+        "drives/*/items/*/workbook/tables/*/rows/add",
+        "me/drive/items/1/workbook/tables('T')/rows/add",
+      ],
+      [
+        "drives/*/items/*/workbook/tables/*/rows/add",
+        "me/drive/items/1/workbook/tables/itemAt(index=0)/rows/add",
+      ],
+      [
+        "drives/*/items/*/workbook/tables/*/rows/add",
+        "me/drive/items/1/workbook/worksheets/2/tables/3/rows/add",
+      ],
+      [
+        "drives/*/items/*/workbook/worksheets/*/tables/*/rows/add",
+        "me/drive/items/1/workbook/tables/3/rows/add",
+      ],
+      ["me/onlineMeetings/*/transcripts", "communications/onlineMeetings/1/transcripts"],
       ["me/drive/items/*/content", "me/drive/root:/folder/name.txt:/content"],
       ["me/drive/items/*/content", "drives('1')/root:/Reports (old)/name.txt:/content"],
       ["me/drive/items/*/content", "me/drive/items/1:/name.txt:/content"],
@@ -551,6 +601,7 @@ describe("a forbidden address at Microsoft", () => {
       ["teams/*/channels/*/messages", "groups/1/team/channels/2/messages"],
       ["teams/*/channels/*/messages", "me/joinedTeams/1/channels/2/messages"],
       ["teams/*/channels/*/messages", "teams/1/primaryChannel/messages"],
+      ["teams/1/**", "me/teamwork/associatedTeams/1/team/channels/2/messages"],
       ["planner/tasks/*/details", "me/planner/tasks/1/details"],
       ["planner/tasks/*/details", "planner/plans/1/buckets/2/tasks/3/details"],
       ["planner/plans/*/tasks/*/details", "planner/tasks/3/details"],

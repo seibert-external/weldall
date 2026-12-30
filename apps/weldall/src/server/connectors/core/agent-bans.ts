@@ -36,9 +36,11 @@ export function banProblem(
     return rules?.actions[ban] ? undefined : `${ban} cannot be forbidden ${at}. ${instead}`;
   if ("tool" in ban) return rules ? `There are no tools ${at}. ${instead}` : undefined;
   if (!rules) return `There are no addresses ${at}. ${instead}`;
-  return rules.bases.some((base) => ban.url.startsWith(base) && ban.url !== base)
-    ? undefined
-    : `An address ${at} starts with ${rules.bases.join(" or ")}`;
+  if (!rules.bases.some((base) => ban.url.startsWith(base) && ban.url !== base))
+    return `An address ${at} starts with ${rules.bases.join(" or ")}`;
+  return rules.carriesCalls(new URL(ban.url))
+    ? "Leave this address out. Calls that can hide others are refused once anything is forbidden"
+    : undefined;
 }
 
 /** Stands in the audit for the ban when a call was refused because it can hide another one. */

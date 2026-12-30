@@ -35,6 +35,9 @@ function readAddress(url: URL): string[][] {
     const before = parts[index - 1];
     if (part === "**") return part;
     if (before === "users" || part === "@default") return "?";
+    // A project has a name and a number.
+    if (before === "projects" && /^\d+$/.test(part)) return "?";
+    if (api === "drive" && part === "teamdrives") return "drives";
     if (api === "drive" && before === "files" && part === "root") return "?";
     // Everyone's first calendar has their mail address; `primary` is a second name for it.
     if (before === "calendars" || before === "calendarlist")

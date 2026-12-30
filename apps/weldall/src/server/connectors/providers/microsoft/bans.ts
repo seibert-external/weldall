@@ -16,12 +16,17 @@ const SITE_BY_PATH = /((?:^|\/)sites\/)[^/]+:(?:\/.*?(?::(?=\/|$)|$)|$)/;
 const unknownItem = (found: string, before: string, item = "?") =>
   `${before}${item}${found.endsWith("/**") ? "/**" : ""}`;
 
+/** Graph takes the tenant before the resource, by an alias, its id or a domain. */
+const TENANT =
+  /^(?:myorganization|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|[^/.]+(?:\.[^/.]+)+)\/(?=.)/;
+
 /** The path after the version, with ids as parts of their own and without names chosen by people. */
 const plainPath = (url: URL): string =>
   pathParts(url)
     .slice(1)
     .flatMap(splitKey)
     .join("/")
+    .replace(TENANT, "")
     .replace(DRIVE_ITEM_BY_PATH, (found, before) => unknownItem(found, before, "items/?"))
     .replace(SITE_BY_PATH, (found, before) => unknownItem(found, before))
     .replace(/^(?:me|(?:users|directoryobjects)\/(?!\*\*)[^/]+)(?=\/|$)/, "users/?");
@@ -47,16 +52,23 @@ const shortened = (path: string): string =>
     )
     .replace(/((?:^|\/)(?:drive|drives\/[^/]+))\/(?:root|special\/[^/*]+)(?=\/|$)/, "$1/items/?")
     .replace(
+      /((?:^|\/)(?:drive|drives\/[^/]+))\/(?:bundles|following)\/(?!\*\*)([^/]+)/,
+      "$1/items/$2",
+    )
+    .replace(/\/itemat\/[^/]+/g, "/?")
+    .replace(
       /^(?:groups\/[^/]+\/|users\/\?\/followed)?sites\/(?:[^/]+\/sites\/)*(?!\*\*)/,
       "sites/",
     )
     // `root` and a host name are further names of a site, as its title is one of a list.
     .replace(/^sites\/(?!\*)[^/,]+(?=\/|$)/, "sites/?")
+    .replace(/^sites\/[^/]+\/getbypath\/[^/]+/, "sites/?")
     .replace(/^(sites\/[^/]+\/lists)\/(?!\*|[\da-f-]{36}(?:\/|$))[^/]+/, "$1/?");
 
 const calendars = ["", "/calendar", "/calendars/?", "/calendargroups/?/calendars/?"];
 const owners = ["", "users/?/", "groups/?/", "sites/?/", "sites/?/lists/?/"];
 const ownDrive = ["drive$1", "users/?/drive$1", "users/?/drives/?$1"];
+const onlineMeetings = ["users/?/onlinemeetings$1", "communications/onlinemeetings$1"];
 
 /**
  * Where else Graph knows what stands at an address, in steps that build on each other. Its reference
@@ -65,9 +77,17 @@ const ownDrive = ["drive$1", "users/?/drive$1", "users/?/drives/?$1"];
  */
 const SAME_THING: readonly (readonly [RegExp, readonly string[]])[][] = [
   [
-    // A file by a link, by its entry in a list, and that entry by the file.
+    [/^(sites\/[^/]+)\/items\/[^/]+(\/.*)?$/, ["$1/lists/?/items/?$2", "$1/drive/items/?$2"]],
+    [/^users\/\?\/teamwork\/associatedteams\/([^/]+)\/team(\/.*)?$/, ["teams/$1$2"]],
+    [/^(?:users\/\?|communications)\/onlinemeetings(\/.*)?$/, onlineMeetings],
+    [/^(.*)\/workbook\/worksheets\/[^/]+\/tables(\/.*)?$/, ["$1/workbook/tables$2"]],
+    [/^(.*)\/workbook\/tables(\/.*)?$/, ["$1/workbook/worksheets/?/tables$2"]],
+  ],
+  [
+    // A file by a link, by the folder of a channel, by its entry in a list, and that entry by it.
     [/^shares\/[^/]+\/(?:driveitem|root)(\/.*)?$/, ["drives/?/items/?$1"]],
     [/^shares\/[^/]+\/(items\/.*)$/, ["drives/?/$1"]],
+    [/^.*\/filesfolder(\/.*)?$/, ["drives/?/items/?$1"]],
     [/^(?:.*\/)?drives?\/(?:.*\/)?items\/[^/]+\/listitem(\/.*)?$/, ["sites/?/lists/?/items/?$1"]],
     [/^(?:.*\/)?(?:drive|drives\/[^/]+)\/list(\/.*)?$/, ["sites/?/lists/?$1"]],
     [/^(sites\/[^/]+)\/lists\/[^/]+\/items\/[^/]+\/driveitem(\/.*)?$/, ["$1/drive/items/?$2"]],
@@ -135,7 +155,7 @@ const NOT_MAIL = new Map<string, RegExp>([
     (area) => [area, /^((created|lastmodified)byuser|sendmail)$/] as const,
   ),
   ...["chats", "joinedteams", "team", "teams"].map(
-    (area) => [area, /^(user|group|sendmail)$/] as const,
+    (area) => [area, /^(user|group|(created|lastmodified)byuser|sendmail)$/] as const,
   ),
   ...["calendar", "calendargroups", "calendars", "calendarview", "events"].map(
     (area) => [area, /^(forward|item|sendmail)/] as const,
@@ -174,9 +194,14 @@ export const microsoftBans: BanRules = {
   bases: ["https://graph.microsoft.com/v1.0/"],
   actions: { "mail.send": maySendMail },
   readAddress,
-  // `$batch`, `$query`, `$entity` and `$crossjoin` name the real call somewhere else.
+  // `$batch`, `$query`, `$entity` and `$crossjoin` name the real call somewhere else, and a slash
+  // between brackets separates parts for some readers only.
   carriesCalls: (url) =>
     plainPath(url)
       .split("/")
-      .some((part) => part.startsWith("$") && !["$value", "$count", "$ref"].includes(part)),
+      .some(
+        (part) =>
+          (part.startsWith("$") && !["$value", "$count", "$ref"].includes(part)) ||
+          part.includes("(") !== part.includes(")"),
+      ),
 };

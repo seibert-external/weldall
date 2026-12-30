@@ -408,7 +408,7 @@
                       "enum": ["mail.send"]
                     },
                     {
-                      "description": "An address, for connectors with HTTP calls. * stands for characters within one part, /** at the end for everything below.",
+                      "description": "An address without a query, for connectors with HTTP calls, in every spelling the provider takes. * stands for characters within one part; /** at the end covers the address before it and everything below.",
                       "type": "object",
                       "additionalProperties": false,
                       "required": ["method", "url"],
