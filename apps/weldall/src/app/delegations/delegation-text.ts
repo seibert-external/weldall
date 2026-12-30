@@ -19,10 +19,14 @@ export function useFormatDate(): FormatDate {
   return (value) => (isInBrowser ? localDate : renderedDate).format(new Date(value));
 }
 
+/** Whether the agent can also change, send and delete somewhere. */
+export const isFullAccess = ({ connectors, rights }: DelegationView): boolean =>
+  connectors.length > 0 || rights.some(({ scopes }) => scopes.some(({ mode }) => mode === "FULL"));
+
 /** What a halt means for a permission that is active otherwise. */
 export const haltWords = {
   all: "An administrator has stopped this for now.",
-  part: "An administrator has stopped some of these rights for now.",
+  part: "An administrator has stopped some of this for now.",
 } satisfies Record<NonNullable<DelegationView["halted"]>, string>;
 
 /** How a request or a permission ended, told to the person who gave it. */

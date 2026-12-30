@@ -10,23 +10,41 @@ import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList"
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { DelegationView } from "@/server/delegations/lifecycle";
+import { useEffect, useState, type ReactNode } from "react";
+import { banWords } from "@/server/delegations/bans";
+import type { DelegationView, OpenedDelegation } from "@/server/delegations/lifecycle";
 import { SignOutButton } from "../../access-denied/sign-out-button";
 import { send, type Refusal } from "../browser-api";
-import { endingOf, useFormatDate } from "../delegation-text";
+import { endingOf, isFullAccess, useFormatDate } from "../delegation-text";
+import { forgetRequest } from "../pending-request";
+import { ConnectionChoices, COVERS_SHOWN, presetConnections } from "./connection-choices";
 
 /** Lets the person an agent service asked allow or decline exactly what Weldall stored. */
 export function StartForm({ request, email }: { request: string; email: string }) {
   const formatDate = useFormatDate();
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  useEffect(() => void forgetRequest(), []);
   // A POST, because it stores the request; opening the same link again finds the same one.
-  const opened = useQuery<DelegationView, Refusal>({
+  const opened = useQuery<OpenedDelegation, Refusal>({
     queryKey: ["delegation-request", request],
     retry: false,
     queryFn: () => send("/api/delegations/requests", { request }),
   });
+  const choices = opened.data?.choices;
+  const offered = Object.values(choices ?? {});
+  // Without those that are gone since the person ticked them.
+  const chosen = new Set(
+    (picked
+      ? offered.flat().filter(({ id }) => picked.has(id))
+      : offered.flatMap(presetConnections)
+    ).map(({ id }) => id),
+  );
   const decide = useMutation<DelegationView, Refusal, "allow" | "decline">({
     mutationFn: (decision) =>
-      send(`/api/delegations/${encodeURIComponent(opened.data!.id)}/decision`, { decision }),
+      send(`/api/delegations/${encodeURIComponent(opened.data!.id)}/decision`, {
+        decision,
+        ...(decision === "allow" ? { connections: [...chosen] } : {}),
+      }),
   });
   if (opened.isPending) return <Text color="secondary">Loading…</Text>;
   if (opened.error) return <Unavailable refusal={opened.error} request={request} email={email} />;
@@ -34,7 +52,20 @@ export function StartForm({ request, email }: { request: string; email: string }
   const delegation = decide.data ?? opened.data;
   if (delegation.status !== "OPEN") return <Decided delegation={delegation} />;
 
-  const { service, rights, replaces, expiresAt } = delegation;
+  const { service, rights, connectors, replaces, expiresAt } = delegation;
+  const isFull = isFullAccess(delegation);
+  const readOnly = rights.filter(({ scopes }) => scopes.every(({ mode }) => mode === "READ"));
+  const obstacles = choices
+    ? connectors.flatMap(({ connector: { key, name } }) => {
+        const connections = choices[key] ?? [];
+        if (connections.some(({ id }) => chosen.has(id))) return [];
+        return connections.length
+          ? `Choose at least one connection for ${name}.`
+          : `Connect your account to ${name} first.`;
+      })
+    : [
+        "Weldall cannot check your rights at the moment, so it cannot show your connections. Reload this page in a few minutes to allow the agent.",
+      ];
   return (
     <VStack gap={5} hAlign="stretch">
       <VStack gap={2} hAlign="stretch">
@@ -46,33 +77,62 @@ export function StartForm({ request, email }: { request: string; email: string }
           This title comes from {service.name}.
         </Text>
       </VStack>
+      {isFull && (
+        <Banner
+          status="warning"
+          title="This agent can change, send and delete in your name"
+          description={`It does so without asking you again, and not everything it does can be undone.${readOnly.length ? " This applies wherever you see “Full access” below." : ""}`}
+        />
+      )}
       <Text as="p" className="wrap-anywhere">
         It runs at {service.name} ({service.clientId}), also when you are away.
       </Text>
-      {rights.map(({ resource, scopes }) => (
-        <section key={resource.key} className="border-t border-[var(--color-border)] pt-5">
-          <VStack gap={2} hAlign="stretch">
-            <Heading level={2}>{resource.name}</Heading>
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
-              {scopes.map(({ key, says }) => (
-                <li key={key}>
-                  <Text className="wrap-anywhere">{says}</Text>
-                </li>
-              ))}
-            </ul>
-          </VStack>
-        </section>
+      {connectors.map(({ connector, except }) => (
+        <Part key={connector.key} name={connector.name} isFull>
+          <Reach connector={connector} except={except} />
+          {choices && (
+            <ConnectionChoices
+              connector={connector}
+              choices={choices[connector.key] ?? []}
+              chosen={chosen}
+              onChange={(id, isChosen) =>
+                setPicked(new Set(isChosen ? [...chosen, id] : [...chosen].filter((o) => o !== id)))
+              }
+              request={request}
+            />
+          )}
+        </Part>
+      ))}
+      {rights.map((right) => (
+        <Part
+          key={right.resource.key}
+          name={right.resource.name}
+          isFull={!readOnly.includes(right)}
+        >
+          <Rights right={right} />
+          {isFull && readOnly.includes(right) && <Text as="p">{READ_ONLY}</Text>}
+        </Part>
       ))}
       <VStack gap={3} hAlign="stretch" className="border-t border-[var(--color-border)] pt-5">
-        <Text as="p">
-          With this permission it cannot change, create, delete or send anything there.
-        </Text>
-        <Text as="p">
-          A language model may decide what it reads. What it reads goes to {service.name}. To these
-          services it looks as if you were accessing them yourself; only Weldall records that it was
-          your agent. Title and instructions come from {service.name}. Allow this only if you handed
-          the agent over yourself.
-        </Text>
+        {isFull ? (
+          <Text as="p">
+            A language model may decide what it does, and text that others wrote, such as an e-mail,
+            can mislead it. What it reads goes to {service.name}. To these services it looks as if
+            you were doing it yourself; only Weldall records that it was your agent. Title and
+            instructions come from {service.name}. Allow this only if you handed the agent over
+            yourself.
+          </Text>
+        ) : (
+          <>
+            <Text as="p">{READ_ONLY}</Text>
+            <Text as="p">
+              A language model may decide what it reads. What it reads goes to {service.name}. To
+              these services it looks as if you were accessing them yourself; only Weldall records
+              that it was your agent. Title and instructions come from {service.name}. Allow this
+              only if you handed the agent over yourself.
+            </Text>
+          </>
+        )}
         {replaces && (
           <Text as="p">
             Your earlier permission for this agent works until {formatDate(replaces.expiresAt)}.
@@ -83,8 +143,15 @@ export function StartForm({ request, email }: { request: string; email: string }
           Works until {formatDate(expiresAt)}. You can end it any time under Running in your name.
         </Text>
       </VStack>
-      <Details delegation={delegation} />
+      <Details delegation={delegation} choices={choices} />
       {decide.error && <Refused title="Cannot continue" refusal={decide.error} request={request} />}
+      <div id="cannot-allow" role="status" className="empty:hidden">
+        {obstacles.map((obstacle, index) => (
+          <Text key={index} as="p" color="secondary">
+            {obstacle}
+          </Text>
+        ))}
+      </div>
       <HStack gap={2} hAlign="end">
         <Button
           type="button"
@@ -96,10 +163,11 @@ export function StartForm({ request, email }: { request: string; email: string }
         />
         <Button
           type="button"
-          label="Allow"
+          label={isFull ? "Allow full access" : "Allow"}
           variant="primary"
           isLoading={decide.isPending && decide.variables === "allow"}
-          isDisabled={decide.isPending}
+          isDisabled={decide.isPending || obstacles.length > 0}
+          aria-describedby="cannot-allow"
           onClick={() => decide.mutate("allow")}
         />
       </HStack>
@@ -107,14 +175,89 @@ export function StartForm({ request, email }: { request: string; email: string }
   );
 }
 
+const READ_ONLY = "With this permission it cannot change, create, delete or send anything there.";
+
+/** One service or connector, and whether the agent can only read there. */
+function Part({ name, isFull, children }: { name: string; isFull: boolean; children: ReactNode }) {
+  return (
+    <section className="border-t border-[var(--color-border)] pt-5">
+      <VStack gap={2} hAlign="stretch">
+        <div className="flex flex-wrap items-center gap-2">
+          <Heading level={2}>{name}</Heading>
+          <Badge
+            label={isFull ? "Full access" : "Read only"}
+            variant={isFull ? "warning" : "neutral"}
+          />
+        </div>
+        {children}
+      </VStack>
+    </section>
+  );
+}
+
+function Bullets({ items }: { items: string[] }) {
+  return (
+    <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
+      {items.map((item, index) => (
+        <li key={index}>
+          <Text className="wrap-anywhere">{item}</Text>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What the agent can do through a connector: everything but what administrators forbid. */
+function Reach({
+  connector,
+  except,
+}: Pick<DelegationView["connectors"][number], "connector" | "except">) {
+  const all = connector.capabilities.includes("mcp")
+    ? "It can use every tool there that you can use with your connection, also those that create, change, send and delete"
+    : "It can do everything there that you can do with your connection: read, create, change, send and delete";
+  return (
+    <>
+      <Text as="p">
+        {all}
+        {except.length ? ", except:" : "."}
+      </Text>
+      {except.length > 0 && <Bullets items={except} />}
+      {except.includes(banWords("mail.send")) && (
+        <Text as="p" color="secondary">
+          Mail that the service sends by itself, such as invitations and notices about shared files,
+          is not covered.
+        </Text>
+      )}
+    </>
+  );
+}
+
+/** What the agent may do at one service, with what it can change before what it can only read. */
+function Rights({ right: { scopes, limits } }: { right: DelegationView["rights"][number] }) {
+  const lists = (["FULL", "READ"] as const)
+    .map((mode) => ({ mode, says: scopes.filter((s) => s.mode === mode).map(({ says }) => says) }))
+    .filter(({ says }) => says.length);
+  return (
+    <>
+      {lists.map(({ mode, says }) => (
+        <VStack key={mode} gap={1} hAlign="stretch">
+          {lists.length > 1 && (
+            <Text as="p">{mode === "FULL" ? "It can read and change:" : "It can only read:"}</Text>
+          )}
+          <Bullets items={says} />
+        </VStack>
+      ))}
+      {limits.length > 0 && (
+        <Text as="p" color="secondary" className="wrap-anywhere">
+          What limits you there also limits the agent: {limits.join("; ")}.
+        </Text>
+      )}
+    </>
+  );
+}
+
 /** The service's words, in quotes that they cannot close. */
-function Title({
-  delegation,
-  children,
-}: {
-  delegation: DelegationView;
-  children?: React.ReactNode;
-}) {
+function Title({ delegation, children }: { delegation: DelegationView; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Text weight="semibold" className="wrap-anywhere">
@@ -205,10 +348,25 @@ function Unavailable({
 }
 
 /** What support and the agent service need: ids, addresses and the names of the rights. */
-function Details({ delegation }: { delegation: DelegationView }) {
+function Details({
+  delegation,
+  choices,
+}: {
+  delegation: DelegationView;
+  choices?: OpenedDelegation["choices"] | undefined;
+}) {
   const rows = [
     ["Agent ID", delegation.agentId],
     ["Permission ID", delegation.id],
+    ...delegation.connectors.map(({ connector: { key, name }, connections }) => [
+      name,
+      [key, ...connections.map(({ name, id }) => `${name} (${id})`)].join(", "),
+    ]),
+    ...delegation.connectors.flatMap(({ connector: { key } }) =>
+      (choices?.[key] ?? [])
+        .filter(({ covers }) => covers.length > COVERS_SHOWN)
+        .map(({ name, covers }) => [`“${name}” covers`, covers.join(", ")]),
+    ),
     ...delegation.rights.map(({ resource, scopes }) => [
       resource.name,
       `${scopes.map(({ key }) => key).join(", ")} at ${resource.identifier}`,

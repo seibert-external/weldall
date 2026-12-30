@@ -14,7 +14,7 @@ import { useState, type ReactNode } from "react";
 import type { DelegationView } from "@/server/delegations/lifecycle";
 import { useOperationToast } from "../_components/use-operation-toast";
 import { send, type Refusal } from "./browser-api";
-import { endingOf, haltWords, useFormatDate } from "./delegation-text";
+import { endingOf, haltWords, isFullAccess, useFormatDate } from "./delegation-text";
 
 /** The active leases that a person allowed together for one automation. */
 export interface Automation {
@@ -24,7 +24,27 @@ export interface Automation {
   expiresAt: string;
   connections: string[];
 }
-type Entry = { type: "agent" | "automation"; id: string; title: string };
+type Entry =
+  | ({ type: "agent" } & Pick<DelegationView, "id" | "title" | "rights" | "connectors">)
+  | { type: "automation"; id: string; title: string };
+
+/** What an agent uses at one connector, and what is gone there. */
+function connectorLines(
+  { connector: { name }, connections, except, lost }: DelegationView["connectors"][number],
+  isActive: boolean,
+): string[] {
+  const forbidden = except.length ? `, except: ${except.join("; ")}` : "";
+  const using = connections.map((connection) => connection.name).join(", ");
+  return [
+    ...(!isActive ? [`${name}: asks for full access${forbidden}`] : []),
+    ...(isActive && using ? [`${name}: full access with ${using}${forbidden}`] : []),
+    ...(lost
+      ? [
+          `${name}: ${using ? "a" : "the"} connection was deleted, so the agent cannot use it any more.`,
+        ]
+      : []),
+  ];
+}
 
 /**
  * Agents and automations of the person, each with its end; what ended stays below, closed. What only
@@ -59,36 +79,53 @@ export function RunningList({
       )}
       {agents.length > 0 && (
         <Section title="Agents">
-          {agents.map(({ id, title, status, service, rights, expiresAt, halted }) => (
-            <Row
-              key={id}
-              id={id}
-              title={title}
-              badge={
-                status === "ACTIVE" ? (
-                  <Badge label="Active" variant="success" />
-                ) : (
-                  <Badge label="Waiting for your answer" variant="warning" />
-                )
-              }
-              onEnd={status === "ACTIVE" ? () => askToEnd({ type: "agent", id, title }) : null}
-            >
-              <Text as="p" className="wrap-anywhere">
-                Runs at {service.name} ({service.clientId})
-              </Text>
-              {rights.map(({ resource, scopes }) => (
-                <Text key={resource.key} as="p" className="wrap-anywhere">
-                  {resource.name}: {scopes.map(({ says }) => says).join("; ")}
+          {agents.map((agent) => {
+            const { id, title, status, service, rights, connectors, expiresAt, halted } = agent;
+            const isActive = status === "ACTIVE";
+            return (
+              <Row
+                key={id}
+                id={id}
+                title={title}
+                badge={
+                  isActive ? (
+                    <>
+                      <Badge label="Active" variant="success" />
+                      {isFullAccess(agent) && <Badge label="Full access" variant="warning" />}
+                    </>
+                  ) : (
+                    <Badge label="Waiting for your answer" variant="warning" />
+                  )
+                }
+                onEnd={isActive ? () => askToEnd({ type: "agent", ...agent }) : null}
+              >
+                <Text as="p" className="wrap-anywhere">
+                  Runs at {service.name} ({service.clientId})
                 </Text>
-              ))}
-              {status === "ACTIVE" && halted && <Text as="p">{haltWords[halted]}</Text>}
-              <Text as="p" color="secondary">
-                {status === "ACTIVE"
-                  ? `Works until ${formatDate(expiresAt)}`
-                  : `Open the link from ${service.name} again to answer.`}
-              </Text>
-            </Row>
-          ))}
+                {connectors
+                  .flatMap((entry) => connectorLines(entry, isActive))
+                  .map((line, index) => (
+                    <Text key={index} as="p" className="wrap-anywhere">
+                      {line}
+                    </Text>
+                  ))}
+                {rights.map(({ resource, scopes }) => (
+                  <Text key={resource.key} as="p" className="wrap-anywhere">
+                    {resource.name}:{" "}
+                    {scopes
+                      .map(({ says, mode }) => (mode === "FULL" ? `${says} (can change)` : says))
+                      .join("; ")}
+                  </Text>
+                ))}
+                {isActive && halted && <Text as="p">{haltWords[halted]}</Text>}
+                <Text as="p" color="secondary">
+                  {isActive
+                    ? `Works until ${formatDate(expiresAt)}`
+                    : `Open the link from ${service.name} again to answer.`}
+                </Text>
+              </Row>
+            );
+          })}
         </Section>
       )}
       {automations.length > 0 && (
@@ -133,9 +170,7 @@ export function RunningList({
                 {delegation.canReturn && (
                   <EndButton
                     id={delegation.id}
-                    onClick={() =>
-                      askToEnd({ type: "agent", id: delegation.id, title: delegation.title })
-                    }
+                    onClick={() => askToEnd({ type: "agent", ...delegation })}
                   />
                 )}
               </li>
@@ -203,6 +238,18 @@ function EndButton({ id, onClick }: { id: string; onClick: () => void }) {
   );
 }
 
+/** Calls through connections ask Weldall each time; tokens for services stay valid for minutes. */
+function whenEnded(entry: Entry): string {
+  if (entry.type === "automation")
+    return "can no longer use any of your connections. To let it work for you again, request and allow it again.";
+  const stops = !entry.connectors.length
+    ? "gets no further access. Access it already has stops within about 11 minutes."
+    : entry.rights.length
+      ? "gets no further access. Through your connections it stops at once, at connected services within about 11 minutes."
+      : "gets no further access and stops at once.";
+  return `${stops} To let it work for you again, ask its service for a new link.`;
+}
+
 /** Asks once more and ends one permission; for leases, with all connections allowed with it. */
 export function EndDialog({
   entry,
@@ -215,7 +262,6 @@ export function EndDialog({
 }) {
   const router = useRouter();
   const operationToast = useOperationToast();
-  const title = JSON.stringify(entry.title);
   const id = encodeURIComponent(entry.id);
   const end = useMutation<unknown, Refusal>({
     mutationFn: () =>
@@ -234,11 +280,7 @@ export function EndDialog({
   return (
     <AlertDialog
       actionLabel="End permission"
-      description={
-        entry.type === "agent"
-          ? `${title} gets no further access. Access it already has stops within about 11 minutes. To let it work for you again, ask its service for a new link.`
-          : `${title} can no longer use any of your connections. To let it work for you again, request and allow it again.`
-      }
+      description={`${JSON.stringify(entry.title)} ${whenEnded(entry)}`}
       isActionLoading={end.isPending}
       isOpen={isOpen}
       onAction={() => end.mutate()}

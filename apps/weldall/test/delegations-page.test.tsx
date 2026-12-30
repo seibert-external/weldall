@@ -54,11 +54,13 @@ const agent = (change: Partial<DelegationView> = {}): DelegationView => ({
     {
       resource: { key: "goals", name: "Goals", identifier: "https://goals.example.com/api" },
       scopes: [
-        { key: "goals:list", says: "List the goals of your teams" },
-        { key: "goals:read", says: "Read goals and activities of colleagues" },
+        { key: "goals:list", says: "List the goals of your teams", mode: "READ" },
+        { key: "goals:read", says: "Read goals and activities of colleagues", mode: "READ" },
       ],
+      limits: [],
     },
   ],
+  connectors: [],
   openUntil: "2027-01-04T07:15:00.000Z",
   expiresAt: "2027-04-04T12:00:00.000Z",
   confirmedAt: "2027-01-04T07:05:00.000Z",
@@ -66,6 +68,18 @@ const agent = (change: Partial<DelegationView> = {}): DelegationView => ({
   replaces: null,
   halted: null,
   canReturn: false,
+  ...change,
+});
+const google = (
+  change: Partial<DelegationView["connectors"][number]> = {},
+): DelegationView["connectors"][number] => ({
+  connector: { key: "google", name: "Google Workspace", capabilities: ["http"] },
+  connections: [
+    { id: "connection-home", name: "home", accountName: "alice@home.example", shared: false },
+    { id: "connection-work", name: "work", accountName: "alice@example.com", shared: false },
+  ],
+  lost: false,
+  except: [],
   ...change,
 });
 const lease = (change: object = {}) => ({
@@ -148,15 +162,76 @@ describe("what runs in a person's name", () => {
     expect(endButtons(html)).toHaveLength(1);
   });
 
+  it("tells full access from reading", async () => {
+    mocks.delegations.mockResolvedValue([agent()]);
+    expect(await read()).not.toMatch(/Full access|full access|can change/);
+
+    const [goals] = agent().rights;
+    const write = { key: "goals:write", says: "Write goals", mode: "FULL" as const };
+    mocks.delegations.mockResolvedValue([
+      agent({ rights: [{ ...goals!, scopes: [...goals!.scopes, write] }] }),
+    ]);
+    const text = await read();
+    expect(text).toContain("\nActive\nFull access\n");
+    expect(text).toContain(
+      "Goals: List the goals of your teams; Read goals and activities of colleagues; Write goals (can change)",
+    );
+  });
+
+  it("names the connections that an agent uses, and what is forbidden there", async () => {
+    mocks.delegations.mockResolvedValue([agent({ rights: [], connectors: [google()] })]);
+    const text = await read();
+    expect(text).toContain("\nActive\nFull access\n");
+    expect(text).toContain("\nGoogle Workspace: full access with home, work\n");
+
+    mocks.delegations.mockResolvedValue([
+      agent({ connectors: [google({ except: ["Send mail", "Tool delete_*"] })] }),
+    ]);
+    expect(await read()).toContain(
+      "\nGoogle Workspace: full access with home, work, except: Send mail; Tool delete_*\n",
+    );
+  });
+
+  it("says when a connection that an agent used is gone", async () => {
+    mocks.delegations.mockResolvedValue([
+      agent({ connectors: [google({ connections: [], lost: true })] }),
+    ]);
+    const text = await read();
+    expect(text).toContain(
+      "\nGoogle Workspace: the connection was deleted, so the agent cannot use it any more.\n",
+    );
+    expect(text).not.toContain("full access with");
+
+    const [home] = google().connections;
+    mocks.delegations.mockResolvedValue([
+      agent({ connectors: [google({ connections: [home!], lost: true })] }),
+    ]);
+    expect(await read()).toContain(
+      "\nGoogle Workspace: full access with home\nGoogle Workspace: a connection was deleted, so the agent cannot use it any more.\n",
+    );
+  });
+
+  it("does not claim access where the person has not answered yet", async () => {
+    mocks.delegations.mockResolvedValue([
+      agent({
+        status: "OPEN",
+        confirmedAt: null,
+        connectors: [google({ connections: [] })],
+      }),
+    ]);
+    const text = await read();
+    expect(text).toContain("\nWaiting for your answer\n");
+    expect(text).toContain("\nGoogle Workspace: asks for full access\n");
+    expect(text).not.toMatch(/\nFull access\n|full access with/);
+  });
+
   it("says when an administrator has stopped an agent for now", async () => {
     mocks.delegations.mockResolvedValue([agent({ halted: "all" })]);
     expect(await read()).toContain(
       "\nAn administrator has stopped this for now.\nWorks until Apr 4, 2027\n",
     );
     mocks.delegations.mockResolvedValue([agent({ halted: "part" })]);
-    expect(await read()).toContain(
-      "\nAn administrator has stopped some of these rights for now.\n",
-    );
+    expect(await read()).toContain("\nAn administrator has stopped some of this for now.\n");
     for (const change of [{}, { status: "OPEN" as const, halted: "all" as const }]) {
       mocks.delegations.mockResolvedValue([agent(change)]);
       expect(await read()).not.toContain("An administrator");
@@ -250,19 +325,29 @@ describe("ending one", () => {
   };
 
   it("stays in the page when it closes, so that the focus returns to the button", () => {
-    const entry = { type: "agent" as const, id: "delegation-1", title: "Monday report" };
-    renderToStaticMarkup(<EndDialog entry={entry} isOpen={false} onClose={onClose} />);
+    renderToStaticMarkup(
+      <EndDialog entry={{ type: "agent", ...agent() }} isOpen={false} onClose={onClose} />,
+    );
     expect(mocks.dialog).toHaveBeenLastCalledWith(expect.objectContaining({ isOpen: false }));
+  });
+
+  it.each([
+    [
+      { rights: [], connectors: [google()] },
+      '"Monday report" gets no further access and stops at once. To let it work for you again, ask its service for a new link.',
+    ],
+    [
+      { connectors: [google()] },
+      '"Monday report" gets no further access. Through your connections it stops at once, at connected services within about 11 minutes. To let it work for you again, ask its service for a new link.',
+    ],
+  ])("says when an agent with connections stops: %#", (change, description) => {
+    expect(open({ type: "agent", ...agent(change) }).dialog.description).toBe(description);
   });
 
   it("says what ending an agent does and does it for exactly this one", async () => {
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json(agent()));
     vi.stubGlobal("fetch", fetch);
-    const { dialog, mutation } = open({
-      type: "agent",
-      id: "delegation-1",
-      title: "Monday report",
-    });
+    const { dialog, mutation } = open({ type: "agent", ...agent() });
     expect(dialog).toMatchObject({
       isOpen: true,
       title: "End this permission?",
@@ -301,7 +386,7 @@ describe("ending one", () => {
 
   it("keeps the dialog open and says why when it did not work", async () => {
     vi.stubGlobal("fetch", async () => Response.json({ error: "unauthorized" }, { status: 401 }));
-    const { mutation } = open({ type: "agent", id: "delegation-1", title: "Monday report" });
+    const { mutation } = open({ type: "agent", ...agent() });
     const error = await mutation.mutationFn().catch((reason: Error) => reason);
     mutation.onError(error);
     expect(mocks.toast.error).toHaveBeenCalledWith(

@@ -16,11 +16,14 @@ const refusals: Record<DelegationReason, string> & Record<string, string> = {
     "This permission has ended. Ask the service that runs the agent for a new link.",
   confirmation_required: "You have not allowed this agent yet.",
   not_delegable:
-    "Something this agent asks for is not open for agents of this service. Only an administrator can open it.",
+    "Something this agent asks for is not open for agents of this service, or was opened differently since. Ask the service for a new link, or ask your administrator.",
   right_withdrawn:
     "You do not hold everything this agent asks for. Ask your administrator for what is missing.",
   directory_unavailable:
     "Weldall cannot check your rights at the moment. Try again in a few minutes.",
+  connection_changed: "Your connections have changed. Reload this page and choose again.",
+  connection_required: "Choose a connection for every service listed above.",
+  rate_limit: "You started too many connections. Wait ten minutes, then try again.",
 };
 
 /** A refused request; `message` is what the person reads. */
