@@ -19,6 +19,15 @@ export interface BanRules {
    * provider knows it. `?` stands for a part that Weldall cannot tell, and in a ban for any part.
    */
   readAddress(url: URL): string[][];
+  /**
+   * What the address of a ban can mean, as parts to compare with `readAddress` of a call: a `*` may
+   * stand for something that is spelled in another way there, such as `me`.
+   */
+  readBan(url: URL): string[][];
+  /** Further methods with which the provider offers the same change at one of its addresses. */
+  sameMethods?(method: string, url: URL): readonly string[];
+  /** What the query of a call makes it read as well, as addresses of their own. */
+  readsAlong?(url: URL): string[][];
   /** Whether other calls can travel in a call to this address, as in a batch. */
   carriesCalls(url: URL): boolean;
 }
@@ -38,16 +47,22 @@ export function banProblem(
   if (!rules) return `There are no addresses ${at}. ${instead}`;
   if (!rules.bases.some((base) => ban.url.startsWith(base) && ban.url !== base))
     return `An address ${at} starts with ${rules.bases.join(" or ")}`;
-  return rules.carriesCalls(new URL(ban.url))
-    ? "Leave this address out. Calls that can hide others are refused once anything is forbidden"
-    : undefined;
+  const url = new URL(ban.url);
+  if (rules.carriesCalls(url))
+    return "Leave this address out. Calls that can hide others are refused once anything is forbidden";
+  try {
+    rules.readBan(url);
+  } catch {
+    return "Weldall cannot read this address. Write a shorter way to the same thing";
+  }
+  return undefined;
 }
 
 /** Stands in the audit for the ban when a call was refused because it can hide another one. */
 export const HIDDEN_CALL = "Calls that can hide others";
 
 /** One form of each letter: some servers ignore case or take a look-alike for the same letter. */
-const fold = (text: string) => text.normalize("NFKC").toUpperCase().toLowerCase();
+export const fold = (text: string) => text.normalize("NFKC").toUpperCase().toLowerCase();
 
 /**
  * The parts of a path, decoded and folded. What some servers cut off goes: empty parts, `;` with what
@@ -94,9 +109,40 @@ function coversAddress(ban: readonly string[], address: readonly string[]): bool
   });
 }
 
-/** The address of a ban, where a part that Weldall cannot tell stands for all. */
-const bannedAddress = (rules: BanRules, url: string) =>
-  rules.readAddress(new URL(url))[0]!.map((part) => (part === "?" ? "*" : part));
+/** The address as it stands there. A ban always covers what it says, however a provider reads it. */
+const asWritten = (url: URL) => [url.host, ...pathParts(url)];
+
+/** All that the address of a ban can mean to the provider, as patterns. */
+const bannedAddresses = (rules: BanRules, url: URL) =>
+  rules.readBan(url).map((parts) => parts.map((part) => (part === "?" ? "*" : part)));
+
+/** Whether every address that fits the pattern `narrow` fits `wide`, too. */
+function coversPattern(wide: readonly string[], narrow: readonly string[]): boolean {
+  const below = wide.at(-1) === "**";
+  const parts = below ? wide.slice(0, -1) : wide;
+  if (below ? narrow.length < parts.length : narrow.length !== parts.length) return false;
+  // Whatever stands for a `*` of the narrower part, the `*` of the wider one takes it as well.
+  return parts.every(
+    (part, index) => (below || narrow[index] !== "**") && matchesSegment(part, narrow[index]!, 0),
+  );
+}
+
+/** Whether all that `ban` forbids stays forbidden by `other`. */
+function coversBan(rules: BanRules | undefined, other: AgentBan, ban: AgentBan): boolean {
+  if (typeof other === "string" || typeof ban === "string") return other === ban;
+  if ("tool" in other || "tool" in ban)
+    return "tool" in other && "tool" in ban && matchesSegment(other.tool, ban.tool, 0);
+  if (!rules || (other.method !== "*" && other.method !== ban.method)) return false;
+  const [wide, narrow] = [other, ban].map(({ url }) => bannedAddresses(rules, new URL(url)));
+  return narrow!.every((parts) => wide!.some((pattern) => coversPattern(pattern, parts)));
+}
+
+/** The bans that are gone or narrower: agents can do there again what these forbade. */
+export const liftedBans = (
+  { bans: rules }: Pick<ConnectorProvider, "bans">,
+  before: readonly AgentBan[] = [],
+  after: readonly AgentBan[] = [],
+): AgentBan[] => before.filter((ban) => !after.some((other) => coversBan(rules, other, ban)));
 
 /**
  * The ban that forbids the call, in the words people read, or null. Without a ban nothing is
@@ -126,21 +172,33 @@ function forbidsRequest(
   { method, url, headers }: Exclude<AgentCall, { tool: string }>,
 ): "hidden" | ((ban: AgentBan) => boolean) {
   if (!rules) return () => true;
-  let addresses: string[][];
+  let calls: { methods: readonly string[]; addresses: string[][] }[];
   try {
     if (overrides(url, headers) || rules.carriesCalls(url)) return "hidden";
-    addresses = rules.readAddress(url);
+    calls = [
+      { methods: rules.sameMethods?.(method, url) ?? [method], addresses: rules.readAddress(url) },
+      { methods: ["GET"], addresses: rules.readsAlong?.(url) ?? [] },
+    ];
   } catch {
-    // An address that cannot be decoded reads differently to everyone.
+    // An address that cannot be read here reads differently to everyone.
     return "hidden";
   }
+  const written = asWritten(url);
   return (ban) => {
     if (typeof ban === "string") return rules.actions[ban]?.(method, url) ?? true;
     if (!ban || !("url" in ban)) return true;
-    const banned = bannedAddress(rules, ban.url);
-    return (
-      coversMethod(ban.method, method) &&
-      addresses.some((address) => coversAddress(banned, address))
+    const banUrl = new URL(ban.url);
+    if (coversMethod(ban.method, method) && coversAddress(asWritten(banUrl), written)) return true;
+    let banned: string[][];
+    try {
+      banned = bannedAddresses(rules, banUrl);
+    } catch {
+      return true;
+    }
+    return calls.some(
+      ({ methods, addresses }) =>
+        methods.some((name) => coversMethod(ban.method, name)) &&
+        addresses.some((address) => banned.some((parts) => coversAddress(parts, address))),
     );
   };
 }

@@ -15,11 +15,11 @@ import {
 import type { ConnectorConfig } from "../connectors/contracts";
 import { buildConnectorState, tokenHoldingAttemptStatuses } from "../connectors/configuration";
 import { connectorScopeInclude } from "../connectors/access";
+import { liftedBans } from "../connectors/core/agent-bans";
 import { banWords } from "../delegations/bans";
 import {
   delegationState,
   isWeldallScope,
-  liftedBans,
   type ConnectorDelegation,
   type ResourceDelegation,
 } from "../delegations/contracts";
@@ -274,7 +274,7 @@ export function createPlan(manifest: DesiredState, current: PlanningState): IacP
         : action.kind === "connector"
           ? accessOpened(
               (before as ConnectorConfig | undefined)?.delegation,
-              (after as ConnectorConfig).delegation,
+              after as ConnectorConfig,
             )
           : [];
     if (!opened.length) continue;
@@ -312,12 +312,12 @@ function widens(
 /** What agents can do at a connector after the change but could not before. */
 function accessOpened(
   before: ConnectorDelegation | undefined,
-  after: ConnectorDelegation | undefined,
+  { type, delegation: after }: Pick<ConnectorConfig, "type" | "delegation">,
 ): string[] {
   if (!after) return [];
   return [
     ...(widens(before, after) ? ["full access"] : []),
-    ...liftedBans(before?.except, after.except).map(
+    ...liftedBans(getConnectorProvider(type), before?.except, after.except).map(
       (ban) => `${banWords(ban)} (no longer forbidden)`,
     ),
   ];

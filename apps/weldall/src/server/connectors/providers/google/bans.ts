@@ -1,4 +1,5 @@
 import { pathParts, type BanRules } from "../../core/agent-bans";
+import { matchesSegment } from "../../core/lease-calls";
 import { allowedOrigins } from "./urls";
 
 // `*` also stands for a version in a ban, as in `v*`.
@@ -20,10 +21,11 @@ function callParts(url: URL): string[] {
   return first < 0 ? [] : parts.slice(first);
 }
 
+/** What Drive v2 has calls of its own for, and v3 does with a change of the file. */
+const DRIVE_V2_PARTS = /^(trash|untrash|touch|children|parents|properties)$/;
+
 /** The name of the API first, whichever origin serves it, then its version, then the rest. */
-function readAddress(url: URL): string[][] {
-  const [label] = url.hostname.split(".") as [string];
-  const parts = callParts(url);
+function readParts(label: string, [...parts]: string[]): string[][] {
   const isNamed = parts[0] !== undefined && parts[0] !== "**" && !VERSION.test(parts[0]);
   const api = isNamed
     ? parts.shift()!
@@ -31,6 +33,7 @@ function readAddress(url: URL): string[][] {
   if (label === "www" && api === "?" && parts[0] === "**") return [parts];
   // Drive v2 deletes the same files as v3.
   if (parts[0] && VERSION.test(parts[0])) parts[0] = "v";
+  else if (parts[0]?.includes("*") && parts[0] !== "**") parts[0] = "*";
   const known = parts.map((part, index) => {
     const before = parts[index - 1];
     if (part === "**") return part;
@@ -44,10 +47,43 @@ function readAddress(url: URL): string[][] {
       return part.includes("@") && !/[@.]calendar\.google\.com$/.test(part) ? "primary" : part;
     return part;
   });
+  const [version, collection, file, part] = known;
+  const isPartOfFile =
+    api === "drive" && collection === "files" && part !== undefined && DRIVE_V2_PARTS.test(part);
   return [
     [api, ...known],
     [api, ...parts],
+    // The file that goes into a folder stands in the content of the call.
+    ...(isPartOfFile ? [[api, version!, collection, part === "children" ? "?" : file!]] : []),
   ];
+}
+
+const labelOf = (url: URL) => url.hostname.split(".")[0]!;
+const readAddress = (url: URL) => readParts(labelOf(url), callParts(url));
+
+/** Origins that serve a single API, whose addresses begin with its version. */
+const UNNAMED = new Set(API_OF.values());
+
+/** In a ban, `*` as the first part can stand for the version or for the name of the API. */
+function readBan(url: URL): string[][] {
+  const label = labelOf(url);
+  const [first, ...rest] = callParts(url);
+  if (!first?.includes("*") || first === "**" || VERSION.test(first)) return [readAddress(url)[0]!];
+  // All origins but www already say which API it is.
+  const api = label !== "www" && matchesSegment(first, label, 0) ? label : first;
+  const canBeVersion = UNNAMED.has(label) || /^[v\d*]+$/.test(first);
+  return [...(canBeVersion ? ["v1"] : []), ...(UNNAMED.has(label) ? [] : [api])].map(
+    (start) => readParts(label, [start, ...rest])[0]!,
+  );
+}
+
+/** Drive v2 changes with PUT what v3 changes with PATCH. */
+function sameMethods(method: string, url: URL): readonly string[] {
+  const [[api], , asFile] = readAddress(url) as [string[], string[], string[]?];
+  const isChange =
+    api === "drive" &&
+    (["PUT", "PATCH"].includes(method) || (asFile && method !== "GET" && method !== "HEAD"));
+  return isChange ? [method, "PUT", "PATCH"] : [method];
 }
 
 const id = "[^/:;]+";
@@ -83,6 +119,8 @@ export const googleBans: BanRules = {
   bases: [...allowedOrigins].map((origin) => `${origin}/`),
   actions: { "mail.send": maySendMail },
   readAddress,
+  readBan,
+  sameMethods,
   // Batches, and the calls that name a method instead of an address.
   carriesCalls: (url) => /^(batch|\$?rpc|google\..*)$/.test(callParts(url)[0] ?? ""),
 };

@@ -680,6 +680,31 @@ describe("what administrators forbid", () => {
     });
   });
 
+  it("refuses what is forbidden with a `*` for the version, and in the other version of Drive", async () => {
+    const sheets = "https://sheets.googleapis.com/*/spreadsheets/secret/**";
+    const files = "https://www.googleapis.com/drive/v3/files/*";
+    const delegationExcept: AgentBan[] = [
+      { method: "*", url: sheets },
+      { method: "PATCH", url: files },
+    ];
+    await during(setConnector({ delegationExcept }), async () => {
+      const values = "https://sheets.googleapis.com/v4/spreadsheets/secret/values/A1";
+      for (const url of [values, values.replace("sheets.", "www.")])
+        expect(await refused({ url }), url).toEqual(
+          forbidden(`Every call to ${sheets.replace("https://", "")}`),
+        );
+      for (const url of [
+        driveFile.replace("v3", "v2"),
+        driveFile.replace("drive/v3", "upload/drive/v2"),
+      ])
+        expect(await refused({ method: "PUT", url, body: "{}" }), url).toEqual(
+          forbidden(`PATCH ${files.replace("https://", "")}`),
+        );
+      expect(provider).not.toHaveBeenCalled();
+      expect((await call({ url: values.replace("secret", "open") })).status).toBe(200);
+    });
+  });
+
   it("does not forbid people and leases anything", async () => {
     await during(
       setConnector({

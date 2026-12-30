@@ -1,6 +1,6 @@
 import type { AgentRightMode } from "@prisma/client";
 import { z } from "zod";
-import { HIDDEN_TEXT, matchesSegment } from "../connectors/core/lease-calls";
+import { HIDDEN_TEXT } from "../connectors/core/lease-calls";
 import { parseCanonicalHttps } from "../connectors/core/transport";
 import { scopeKeySchema } from "../policy/scope-key";
 import { BAN_ACTIONS, BAN_METHODS, canonicalBans, storedBans, type AgentBan } from "./bans";
@@ -278,27 +278,6 @@ export function connectorDelegationState(row: {
     },
   };
 }
-
-/** Whether all that `ban` forbids stays forbidden by `other`. */
-function covers(other: AgentBan, ban: AgentBan): boolean {
-  if (typeof other === "string" || typeof ban === "string") return other === ban;
-  if ("tool" in other || "tool" in ban)
-    // Whatever stands for a `*` of the narrower name, the `*` of the wider one takes it as well.
-    return "tool" in other && "tool" in ban && matchesSegment(other.tool, ban.tool, 0);
-  if (other.method !== "*" && other.method !== ban.method) return false;
-  const [wide, narrow] = [other.url.split("/"), ban.url.split("/")];
-  const below = wide.at(-1) === "**" && wide.pop();
-  if (below ? narrow.length < wide.length : narrow.length !== wide.length) return false;
-  return wide.every(
-    (part, index) => (below || narrow[index] !== "**") && matchesSegment(part, narrow[index]!, 0),
-  );
-}
-
-/** The bans that are gone or narrower: agents can do there again what these forbade. */
-export const liftedBans = (
-  before: readonly AgentBan[] = [],
-  after: readonly AgentBan[] = [],
-): AgentBan[] => before.filter((ban) => !after.some((other) => covers(other, ban)));
 
 /** What stays open when only these scopes are left at the resource; undefined when nothing does. */
 export function withScopesLeft(

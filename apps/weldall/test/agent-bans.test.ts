@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { findBan, HIDDEN_CALL } from "../src/server/connectors/core/agent-bans.js";
+import {
+  banProblem,
+  findBan,
+  HIDDEN_CALL,
+  liftedBans,
+} from "../src/server/connectors/core/agent-bans.js";
 import { getConnectorProvider } from "../src/server/connectors/registry.js";
 import { writeScopes } from "../src/server/connectors/providers/microsoft/setup.js";
 import type { AgentBan } from "../src/server/delegations/bans.js";
@@ -452,6 +457,54 @@ describe("a forbidden address at Google", () => {
     expect(http(google, all, "GET", `${gmail}/messages`)).not.toBeNull();
   });
 
+  it("covers a change in Drive in both versions, which use other methods for it", () => {
+    const forbids = (banned: AgentBan, method: string, path: string) =>
+      http(google, [banned], method, `https://www.googleapis.com/${path}`) !== null;
+    const patch: AgentBan = { method: "PATCH", url: `${files}/*` };
+    const put: AgentBan = { method: "PUT", url: "https://www.googleapis.com/drive/v2/files/*" };
+    for (const ban of [patch, put])
+      for (const [method, path] of [
+        ["PATCH", "drive/v3/files/1"],
+        ["PUT", "drive/v2/files/1"],
+        ["PATCH", "drive/v2/files/1"],
+        ["PUT", "upload/drive/v2/files/1?uploadType=media"],
+        ["PUT", "resumable/upload/drive/v2/files/1"],
+        // What v3 does with a change of the file has calls of its own in v2.
+        ["POST", "drive/v2/files/1/trash"],
+        ["POST", "drive/v2/files/1/untrash"],
+        ["POST", "drive/v2/files/1/touch"],
+        ["POST", "drive/v2/files/folder/children"],
+        ["DELETE", "drive/v2/files/folder/children/1"],
+        ["POST", "drive/v2/files/1/parents"],
+        ["DELETE", "drive/v2/files/1/parents/folder"],
+        ["PUT", "drive/v2/files/1/properties/key"],
+      ] as const)
+        expect(forbids(ban, method, path), `${method} ${path}`).toBe(true);
+    const share: AgentBan = { method: "PATCH", url: `${files}/*/permissions/*` };
+    expect(forbids(share, "PUT", "drive/v2/files/1/permissions/2")).toBe(true);
+    expect(forbids(share, "PUT", "drive/v2/files/1")).toBe(false);
+    const drives: AgentBan = {
+      method: "PATCH",
+      url: "https://www.googleapis.com/drive/v3/drives/*",
+    };
+    expect(forbids(drives, "PUT", "drive/v2/teamdrives/1")).toBe(true);
+
+    for (const [method, path] of [
+      ["GET", "drive/v2/files/1"],
+      ["GET", "drive/v2/files/1/parents"],
+      ["POST", "drive/v3/files"],
+      ["POST", "drive/v2/files/1/copy"],
+      ["DELETE", "drive/v3/files/1"],
+      ["PUT", "drive/v2/files/1/comments/2"],
+    ] as const)
+      expect(forbids(patch, method, path), `${method} ${path}`).toBe(false);
+    // Elsewhere the reference lists both methods at the same address.
+    const event = "calendar/v3/calendars/primary/events/1";
+    expect(
+      forbids({ method: "PATCH", url: `https://www.googleapis.com/${event}` }, "PUT", event),
+    ).toBe(false);
+  });
+
   it("covers GET also as HEAD", () => {
     const ban: AgentBan[] = [{ method: "GET", url: `${files}/*` }];
     expect(http(google, ban, "HEAD", `${files}/1`)).not.toBeNull();
@@ -489,6 +542,122 @@ describe("a forbidden address at Google", () => {
     expect(
       forbids(`${drives}/*/hide`, "https://www.googleapis.com/drive/v3/teamdrives/1/hide"),
     ).toBe(true);
+  });
+});
+
+describe("a `*` in a forbidden address", () => {
+  const every = (url: string): AgentBan[] => [{ method: "*", url }];
+
+  it("covers its own address, whatever stands in its place", () => {
+    const filled = ["1", "v1", "v4", "me", "root", "primary", "page"];
+    for (const [provider, url] of [
+      [google, "https://sheets.googleapis.com/*/spreadsheets/secret/**"],
+      [google, "https://www.googleapis.com/*/*/files/*"],
+      [google, "https://www.googleapis.com/drive/*3/files/*"],
+      [google, "https://www.googleapis.com/*/drive/v3/files/*"],
+      [google, "https://gmail.googleapis.com/gmail/v1/*/*/messages"],
+      [microsoft, `${graph}/*/messages`],
+      [microsoft, `${graph}/m*/messages/**`],
+      [microsoft, `${graph}/*/me/messages`],
+      [microsoft, `${graph}/me/drive/*/children`],
+      [microsoft, `${graph}/me/drive/special/*/children`],
+      [microsoft, `${graph}/me/*/*/messages/*`],
+      [microsoft, `${graph}/sites/*/lists/*/items/*/driveItem`],
+      [microsoft, `${graph}/shares/*/list/items/*`],
+      [atlassian, "https://api.atlassian.com/ex/jira/*/rest/*/3/issue/*"],
+      [atlassian, "https://api.atlassian.com/ex/confluence/*/wiki/*/*/pages/*"],
+      [atlassian, "https://api.atlassian.com/ex/confluence/*/wiki/rest/api/*/1"],
+    ] as const)
+      for (const text of filled) {
+        const called = url.replace("**", "a/b").replaceAll("*", text);
+        expect(http(provider, every(url), "GET", called), `${url} <- ${called}`).not.toBeNull();
+      }
+  });
+
+  it("stands for the version at Google, in every spelling of the address", () => {
+    for (const [banned, method, called] of [
+      [
+        "sheets.googleapis.com/*/spreadsheets/secret/**",
+        "GET",
+        "sheets.googleapis.com/v4/spreadsheets/secret/values/A1",
+      ],
+      [
+        "sheets.googleapis.com/*/spreadsheets/secret/**",
+        "GET",
+        "www.googleapis.com/v4/spreadsheets/secret/values/A1",
+      ],
+      [
+        "sheets.googleapis.com/*/spreadsheets/secret/**",
+        "GET",
+        "www.googleapis.com/sheets/v4/spreadsheets/secret/values/A1",
+      ],
+      ["sheets.googleapis.com/**", "GET", "sheets.googleapis.com/v4/spreadsheets/secret"],
+      ["sheets.googleapis.com/*/**", "GET", "www.googleapis.com/v4/spreadsheets/secret"],
+      ["docs.googleapis.com/*/documents/*", "GET", "docs.googleapis.com/v1/documents/1"],
+      ["docs.googleapis.com/*/documents/*", "GET", "www.googleapis.com/docs/v1/documents/1"],
+      ["chat.googleapis.com/*/spaces/**", "POST", "chat.googleapis.com/v1/spaces/1/messages"],
+      [
+        "googleads.googleapis.com/*/customers/*/campaigns:mutate",
+        "POST",
+        "googleads.googleapis.com/v21/customers/1/campaigns:mutate",
+      ],
+      ["www.googleapis.com/drive/*/files/*", "GET", "gmail.googleapis.com/drive/v3/files/1"],
+      ["www.googleapis.com/*/v3/files/*", "GET", "gmail.googleapis.com/drive/v3/files/1"],
+      [
+        "www.googleapis.com/cal*/**",
+        "GET",
+        "calendar.googleapis.com/calendar/v3/calendars/primary",
+      ],
+    ] as const)
+      expect(
+        http(google, every(`https://${banned}`), method, `https://${called}`),
+        `${banned} <- ${called}`,
+      ).not.toBeNull();
+    // And for nothing beyond the API that the address names.
+    for (const [banned, called] of [
+      ["sheets.googleapis.com/*/**", "gmail.googleapis.com/gmail/v1/users/me/messages"],
+      ["gmail.googleapis.com/*/**", "www.googleapis.com/drive/v3/files"],
+      ["www.googleapis.com/cal*/**", "www.googleapis.com/drive/v3/files"],
+      ["docs.googleapis.com/*/documents/*", "sheets.googleapis.com/v4/spreadsheets/1"],
+    ] as const)
+      expect(
+        http(google, every(`https://${banned}`), "GET", `https://${called}`),
+        `${banned} <- ${called}`,
+      ).toBeNull();
+  });
+
+  it("stands for the person at Microsoft, in every form that Graph takes", () => {
+    for (const [banned, called] of [
+      ["*/messages", "messages"],
+      ["m*/messages", "messages"],
+      ["me*/messages/**", "messages/1"],
+      ["*/*/messages", "messages"],
+      ["*/events/*/cancel", "events/1/cancel"],
+      ["*/events/*/cancel", "calendars/2/events/1/cancel"],
+      ["*/drive/*/children", "drive/root/children"],
+      ["me/drive/*/children", "drive/root/children"],
+      ["me/drive/special/*/children", "drive/special/documents/children"],
+    ] as const)
+      for (const person of [
+        "me",
+        "ME",
+        "users/alice@example.com",
+        "users('alice@example.com')",
+        "myorganization/me",
+      ])
+        expect(
+          http(microsoft, every(`${graph}/${banned}`), "POST", `${graph}/${person}/${called}`),
+          `${banned} <- ${person}/${called}`,
+        ).not.toBeNull();
+    for (const [banned, called] of [
+      ["me*/**", "search/query"],
+      ["*/messages", "me/events"],
+      ["u*/*/messages", "me/events"],
+    ] as const)
+      expect(
+        http(microsoft, every(`${graph}/${banned}`), "POST", `${graph}/${called}`),
+        `${banned} <- ${called}`,
+      ).toBeNull();
   });
 });
 
@@ -633,6 +802,251 @@ describe("a forbidden address at Microsoft", () => {
   });
 });
 
+describe("addresses that the reference of Microsoft Graph lists together", () => {
+  const bans = (
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "*",
+    path: string,
+  ): AgentBan[] => [{ method, url: `${graph}/${path}` }];
+
+  /** Each line is one thing, by all its addresses: a ban on any of them covers the others. */
+  const same: [method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", ...addresses: string[]][] = [
+    // calendar-get.md, calendar-update.md, calendar-delete.md
+    [
+      "GET",
+      "me/calendar",
+      "users/a@example.com/calendar",
+      "me/calendars/*",
+      "me/calendarGroups/*/calendars/*",
+      "me/events/*/calendar",
+    ],
+    ["PATCH", "me/calendar", "me/calendars/*", "me/calendarGroups/*/calendars/*"],
+    ["DELETE", "me/calendars/*", "me/calendarGroups/*/calendars/*"],
+    // calendargroup-post-calendars.md, calendargroup-list-calendars.md
+    ["POST", "me/calendars", "me/calendarGroups/*/calendars"],
+    ["GET", "me/calendars", "me/calendarGroups/*/calendars"],
+    // calendar-getschedule.md, calendar-list-calendarpermissions.md
+    [
+      "POST",
+      "me/calendar/getSchedule",
+      "me/calendars/*/getSchedule",
+      "me/calendarGroups/*/calendars/*/getSchedule",
+    ],
+    [
+      "GET",
+      "me/calendar/calendarPermissions",
+      "me/calendars/*/calendarPermissions",
+      "me/events/*/calendar/calendarPermissions",
+      "me/calendarView/*/calendar/calendarPermissions",
+    ],
+    [
+      "GET",
+      "groups/1/calendar/calendarPermissions",
+      "groups/1/events/*/calendar/calendarPermissions",
+    ],
+    // event-list-instances.md, event-cancel.md
+    [
+      "GET",
+      "me/events/*/instances",
+      "me/calendar/events/*/instances",
+      "me/calendars/*/events/*/instances",
+      "me/calendarGroups/*/calendars/*/events/*/instances",
+    ],
+    [
+      "POST",
+      "me/events/*/cancel",
+      "me/calendar/events/*/cancel",
+      "me/events/*/calendar/events/*/cancel",
+    ],
+    // eventmessage-get.md
+    [
+      "GET",
+      "me/messages/*",
+      "me/messages/*/$value",
+      "me/mailFolders/*/messages/*",
+      "me/mailFolders/*/childFolders/*/messages/*/$value",
+    ],
+    ["GET", "me/events/*", "me/messages/*/microsoft.graph.eventMessage/event"],
+    // driveitem-put-content.md, shares-get.md, driveitem-get.md, listitem-get.md
+    [
+      "PUT",
+      "me/drive/items/*/content",
+      "me/drive/root/content",
+      "me/drive/list/items/*/driveItem/content",
+      "drives/*/items/*/content",
+      "drives/*/list/items/*/driveItem/content",
+      "shares/*/driveItem/content",
+      "shares/*/list/items/*/driveItem/content",
+    ],
+    [
+      "PUT",
+      "drives/*/items/*/content",
+      "sites/*/drive/items/*/content",
+      "drives/*/list/items/*/driveItem/content",
+      "sites/*/lists/*/items/*/driveItem/content",
+      "sites/*/lists/*/items/*/driveItem/children/*/content",
+      "shares/*/driveItem/content",
+      "shares/*/root/content",
+      "shares/*/items/*/content",
+      "shares/*/list/items/*/driveItem/content",
+      "shares/*/listItem/driveItem/content",
+      "shares/*/site/drive/items/*/content",
+      "teams/*/channels/*/filesFolder/children/*/content",
+      "drives/*/items/*/analytics/itemActivityStats/*/activities/*/driveItem/content",
+    ],
+    [
+      "PATCH",
+      "sites/*/lists/*/items/*/fields",
+      "drives/*/list/items/*/fields",
+      "drives/*/items/*/listItem/fields",
+      "drives/*/root/listItem/fields",
+      "shares/*/list/items/*/fields",
+      "shares/*/listItem/fields",
+      "shares/*/items/*/listItem/fields",
+      "shares/*/driveItem/listItem/fields",
+      "shares/*/site/lists/*/items/*/fields",
+      "sites/*/lists/*/items/*/driveItem/listItem/fields",
+    ],
+    [
+      "POST",
+      "sites/*/lists/*/items",
+      "drives/*/list/items",
+      "shares/*/list/items",
+      "shares/*/site/lists/*/items",
+    ],
+    [
+      "PATCH",
+      "me/drive/list/items/*/fields",
+      "me/drive/items/*/listItem/fields",
+      "drives/*/list/items/*/fields",
+      "shares/*/listItem/fields",
+    ],
+    ["GET", "sites/*", "shares/*/site", "groups/*/sites/*", "me/followedSites/*"],
+    ["POST", "teams/1/channels/*/messages", "teams/1/primaryChannel/messages"],
+    ["POST", "groups/1/threads/*/reply", "groups/1/conversations/*/threads/*/reply"],
+    [
+      "DELETE",
+      "drives/*/items/*/permissions/*",
+      "me/drive/items/*/permissions/*",
+      "shares/*/permission",
+    ],
+  ];
+
+  it.each(same)("%s %s", (method, ...addresses) => {
+    for (const banned of addresses)
+      for (const address of addresses) {
+        const called = address.replace("sites/*", "sites/s,1,2").replaceAll("*", "7");
+        expect(
+          http(microsoft, bans(method, banned), method, `${graph}/${called}`),
+          `${banned} <- ${called}`,
+        ).not.toBeNull();
+      }
+  });
+
+  it("covers everything in SharePoint, also behind a link", () => {
+    for (const called of [
+      "shares/u!x/site",
+      "shares/u!x/site/lists",
+      "shares/u!x/list",
+      "shares/u!x/list/items",
+      "shares/u!x/listItem",
+      "shares/u!x/driveItem/content",
+      "drives/1/list/items/7/driveItem/content",
+      "groups/1/drive/items/2/content",
+      "teams/1/channels/2/filesFolder:/a.txt:/content",
+    ])
+      expect(
+        http(microsoft, bans("*", "sites/**"), "GET", `${graph}/${called}`),
+        called,
+      ).not.toBeNull();
+    // The own OneDrive is not one of the sites that people mean.
+    expect(http(microsoft, bans("*", "sites/**"), "GET", `${graph}/me/drive/items/1`)).toBeNull();
+  });
+
+  it("believes the calendar, site and list that an address names", () => {
+    for (const [method, banned, called] of [
+      ["PATCH", "me/calendars/a", "me/calendars/b"],
+      ["PATCH", "me/calendars/a", "me/calendarGroups/1/calendars/b"],
+      ["POST", "me/calendars", "me/calendars/1/events"],
+      ["PATCH", "me/calendars/*", "me/calendarGroups/1"],
+      ["GET", "groups/1/calendar", "groups/2/events/3/calendar"],
+      ["GET", "groups/1/calendar", "me/calendar"],
+      ["PUT", "sites/s,1,2/drive/items/*/content", "sites/s,1,3/lists/1/items/2/driveItem/content"],
+      ["PUT", "me/drive/items/*/content", "groups/1/drive/list/items/2/driveItem/content"],
+      ["GET", "shares/*/site", "shares/u!x/driveItem"],
+    ] as const)
+      expect(
+        http(microsoft, bans(method, banned), method, `${graph}/${called}`),
+        `${banned} <- ${called}`,
+      ).toBeNull();
+  });
+
+  it("covers what a call reads along with `$expand`", () => {
+    const items = "sites/*/lists/*/items/**";
+    for (const [banned, called] of [
+      [items, "sites/s,1,2/lists/3?expand=items(expand=fields)"],
+      [
+        items,
+        "sites/s,1,2/lists/3?$expand=columns,items($expand=fields($select=Title,Name);$top=5)",
+      ],
+      [items, "sites/s,1,2/lists/3?%24EXPAND=Items%28%24expand%3Dfields%29"],
+      [items, "sites/s,1,2/lists?$select=id&$expand=items"],
+      [items, "drives/1/list?expand=items"],
+      ["sites/*/lists/*/items/*/fields", "sites/s,1,2/lists/3?expand=items(expand=fields)"],
+      ["sites/*/lists/*/items/*/fields", "sites/s,1,2/lists/3/items?$expand=fields"],
+      ["sites/*/lists/*/items/*/fields", "me/drive/root/children?$expand=listItem($expand=fields)"],
+      ["me/mailFolders/*/messages", "me/mailFolders/inbox?$expand=messages"],
+      ["me/messages/*", "me/mailFolders?$expand=messages($top=10)"],
+      ["me/messages/*/attachments", "me/messages/1?$expand=attachments"],
+      ["me/messages/*/attachments", "me/messages/1?$expand=*"],
+      ["me/messages/*/attachments/*", "me/messages/1?$expand=*"],
+      ["me/events/*", "me/messages/1?$expand=microsoft.graph.eventMessage/event"],
+      ["me/drive/items/*/children", "me/drive/root?$expand=children"],
+      ["drives/*/items/*", "shares/u!x?$expand=driveItem"],
+    ] as const) {
+      expect(
+        http(microsoft, bans("GET", banned), "GET", `${graph}/${called}`),
+        `${banned} <- ${called}`,
+      ).not.toBeNull();
+      expect(
+        http(microsoft, bans("*", banned), "GET", `${graph}/${called}`),
+        `* ${banned} <- ${called}`,
+      ).not.toBeNull();
+    }
+    for (const [method, banned, called] of [
+      ["GET", items, "sites/s,1,2/lists/3?$expand=columns"],
+      ["GET", items, "sites/s,1,2/lists/3?$select=items"],
+      ["GET", "me/messages/*/attachments", "me/events/1?$expand=attachments"],
+      [
+        "GET",
+        "me/messages",
+        "sites/s,1,2/lists/3/items?$expand=fields($select=Title,Name)&$filter=fields/Name eq 'a(b'",
+      ],
+      // It only reads, so it touches no other ban.
+      ["DELETE", "me/messages/*/attachments", "me/messages/1?$expand=attachments"],
+      [
+        "GET",
+        "me/messages/*/attachments",
+        "me/messages/1?$expand=singleValueExtendedProperties($filter=id eq 'String {1} Name ,);(')",
+      ],
+    ] as const)
+      expect(
+        http(microsoft, bans(method, banned), "GET", `${graph}/${called}`),
+        `${banned} <- ${called}`,
+      ).toBeNull();
+    // What cannot be read could be anything.
+    for (const query of [
+      "$expand=items(",
+      "$expand=items)",
+      "$expand=a(b",
+      `$expand=${"a,".repeat(60)}a`,
+      "$expand='",
+    ])
+      expect(http(microsoft, bans("GET", items), "GET", `${graph}/me?${query}`), query).toBe(
+        HIDDEN_CALL,
+      );
+  });
+});
+
 describe("the rules of the providers", () => {
   it("know every permission to write that a Microsoft connector offers", () => {
     // Without an example here, a new permission would be useless next to `mail.send`.
@@ -674,6 +1088,12 @@ describe("the rules of the providers", () => {
       "microsoft.graph.a/",
       "a(",
       "root:/a:/",
+      "listItem/driveItem/",
+      "list/drive/",
+      "list/items/a/driveItem/",
+      "events/a/calendar/",
+      "calendars/a/",
+      "shares/a/",
     ]) {
       const url = `${graph}/me/${part.repeat(8_000 / part.length)}`;
       http(microsoft, [{ method: "*", url: `${graph}/teams/*/x` }, "mail.send"], "POST", url);
@@ -700,12 +1120,114 @@ describe("a forbidden address at Atlassian", () => {
     expect(forbids(`${jira}/rest/api/3/issue`, `${jira}/rest/api/3/issue/A-1/comment`)).toBe(false);
   });
 
+  it("covers an issue also as a request of the service desk and in the agile API", () => {
+    const api = `${jira}/rest/api/3/issue`;
+    const desk = `${jira}/rest/servicedeskapi/request`;
+    for (const [one, other] of [
+      [api, desk],
+      [`${api}/A-1/comment`, `${desk}/A-1/comment`],
+      [`${api}/A-1/transitions`, `${desk}/A-1/transition`],
+      [`${api}/A-1/attachments`, `${desk}/A-1/attachment`],
+      [`${api}/A-1`, `${jira}/rest/agile/1.0/issue/A-1`],
+    ] as const) {
+      expect(forbids(one, other), `${one} <- ${other}`).toBe(true);
+      expect(forbids(other, one), `${other} <- ${one}`).toBe(true);
+    }
+    expect(forbids(`${api}/A-1/comment`, `${desk}/A-2/comment`)).toBe(false);
+    expect(forbids(`${api}/A-1/comment`, `${desk}/A-1/transition`)).toBe(false);
+    expect(forbids(api, `${jira}/rest/servicedeskapi/servicedesk/1/customer`)).toBe(false);
+  });
+
   it("covers an issue whose number says nothing about its project", () => {
     const hr = "https://api.atlassian.com/ex/jira/*/rest/api/3/issue/HR-*/**";
     expect(forbids(hr, `${jira}/rest/api/3/issue/HR-1/comment`)).toBe(true);
     expect(forbids(hr, `${jira}/rest/api/3/issue/hr-1/comment`)).toBe(true);
     expect(forbids(hr, `${jira}/rest/api/3/issue/10001/comment`)).toBe(true);
     expect(forbids(hr, `${jira}/rest/api/3/issue/OPS-1/comment`)).toBe(false);
+  });
+});
+
+describe("a forbidden address at Confluence", () => {
+  const wiki = "https://api.atlassian.com/ex/confluence/6f0c2a4e-0000-4000-8000-000000000000/wiki";
+  const forbids = (
+    banned: string,
+    called: string,
+    method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
+  ) =>
+    http(atlassian, [{ method, url: `${wiki}/${banned}` }], method, `${wiki}/${called}`) !== null;
+
+  /** Each line is one thing in both versions of the API, first v1. */
+  const same: ["GET" | "POST" | "PUT" | "DELETE", v1: string, v2: string][] = [
+    ["DELETE", "rest/api/content/*", "api/v2/pages/*"],
+    ["DELETE", "rest/api/content/*", "api/v2/blogposts/*"],
+    ["DELETE", "rest/api/content/*", "api/v2/footer-comments/*"],
+    ["DELETE", "rest/api/content/*", "api/v2/inline-comments/*"],
+    ["DELETE", "rest/api/content/*", "api/v2/attachments/*"],
+    ["DELETE", "rest/api/content/*", "api/v2/custom-content/*"],
+    ["DELETE", "rest/api/content/*", "api/v2/whiteboards/*"],
+    ["PUT", "rest/api/content/*", "api/v2/pages/*"],
+    ["PUT", "rest/api/content/*", "api/v2/pages/*/title"],
+    ["POST", "rest/api/content", "api/v2/pages"],
+    ["POST", "rest/api/content", "api/v2/footer-comments"],
+    ["GET", "rest/api/content", "api/v2/pages"],
+    ["GET", "rest/api/content/*", "api/v2/pages/*"],
+    ["GET", "rest/api/content/*/label", "api/v2/pages/*/labels"],
+    ["GET", "rest/api/content/*/property/*", "api/v2/pages/*/properties/*"],
+    ["GET", "rest/api/content/*/version/*", "api/v2/blogposts/*/versions/*"],
+    ["GET", "rest/api/content/*/child/page", "api/v2/pages/*/children"],
+    ["GET", "rest/api/content/*/child/attachment", "api/v2/pages/*/attachments"],
+    ["GET", "rest/api/content/*/child/comment", "api/v2/pages/*/footer-comments"],
+    ["GET", "rest/api/content/*/descendant", "api/v2/pages/*/descendants"],
+    ["GET", "rest/api/content/*/child/attachment/*", "api/v2/attachments/*"],
+    ["GET", "rest/api/space", "api/v2/spaces"],
+    ["GET", "rest/api/space/*", "api/v2/spaces/*"],
+    ["GET", "rest/api/space/*/content/page", "api/v2/spaces/*/pages"],
+    ["GET", "rest/api/space/*/property", "api/v2/spaces/*/properties"],
+    ["PUT", "rest/api/inlinetasks/*", "api/v2/tasks/*"],
+    ["GET", "rest/api/inlinetasks/search", "api/v2/tasks"],
+  ];
+
+  it.each(same)("%s %s is the same as %s", (method, v1, v2) => {
+    const called = (path: string) => path.replaceAll("*", "123");
+    expect(forbids(v1, called(v2), method), `${v1} <- ${v2}`).toBe(true);
+    expect(forbids(v2, called(v1), method), `${v2} <- ${v1}`).toBe(true);
+    expect(forbids(v1, called(v1), method)).toBe(true);
+    expect(forbids(v2, called(v2), method)).toBe(true);
+  });
+
+  it("covers a page also with all that is below it", () => {
+    for (const banned of ["api/v2/pages/*", "rest/api/content/*"])
+      expect(forbids(banned, "rest/api/content/1/pageTree", "DELETE"), banned).toBe(true);
+    for (const banned of ["api/v2/pages/*", "rest/api/content/*"])
+      expect(forbids(banned, "rest/api/content/1/move/append/2", "PUT"), banned).toBe(true);
+    // A key in one version and a number in the other.
+    expect(forbids("rest/api/space/HR/**", "api/v2/spaces/123/pages")).toBe(true);
+    expect(forbids("api/v2/spaces/123/**", "rest/api/space/HR/content/page")).toBe(true);
+    expect(forbids("**", "api/v2/pages/1")).toBe(true);
+    expect(forbids("rest/api/**", "api/v2/pages/1")).toBe(true);
+    expect(forbids("api/v2/pages/**", "rest/api/content/1/label")).toBe(true);
+  });
+
+  it("leaves everything else open", () => {
+    for (const [method, banned, called] of [
+      // v1 has no version in its addresses: these are different collections.
+      ["GET", "rest/api/audit", "rest/api/search?cql=type%3Dpage"],
+      ["GET", "rest/api/audit", "rest/api/content"],
+      ["GET", "rest/api/audit", "rest/api/space"],
+      ["PUT", "rest/api/content/*", "rest/api/template/1"],
+      ["PUT", "rest/api/content/*", "rest/api/space/1"],
+      ["PUT", "rest/api/content/*", "api/v2/tasks/1"],
+      ["DELETE", "api/v2/pages/*", "rest/api/space/HR"],
+      ["DELETE", "api/v2/pages/*", "rest/api/content/1/label/a"],
+      ["DELETE", "api/v2/pages/*", "rest/api/content/1/restriction"],
+      ["DELETE", "api/v2/pages/*", "api/v2/footer-comments/1"],
+      ["DELETE", "api/v2/spaces/*", "rest/api/content/1"],
+      ["GET", "api/v2/pages/*", "rest/api/search?cql=type%3Dpage"],
+      ["GET", "api/v2/pages/*/labels", "rest/api/content/1"],
+      ["GET", "api/v2/pages/1", "rest/api/content/2"],
+      ["GET", "api/v2/pages/1", "api/v2/pages/2"],
+    ] as const)
+      expect(forbids(banned, called, method), `${banned} <- ${called}`).toBe(false);
   });
 });
 
@@ -723,6 +1245,32 @@ describe("a forbidden tool", () => {
   });
 });
 
+describe("a ban that is replaced", () => {
+  const lifted = (provider: typeof google, before: string, after: string) =>
+    liftedBans(provider, [{ method: "PATCH", url: before }], [{ method: "PATCH", url: after }])
+      .length === 1;
+
+  it("is lifted unless the new one forbids all of it, as the provider reads both", () => {
+    const sheet = (version: string) =>
+      `https://sheets.googleapis.com/${version}/spreadsheets/secret/**`;
+    expect(lifted(google, sheet("v4"), sheet("*"))).toBe(false);
+    expect(lifted(google, sheet("v3"), sheet("v4"))).toBe(false);
+    expect(lifted(google, sheet("v4"), "https://sheets.googleapis.com/v4/spreadsheets/1/**")).toBe(
+      true,
+    );
+    expect(lifted(microsoft, `${graph}/me/messages/*`, `${graph}/*/messages/*`)).toBe(false);
+    expect(lifted(microsoft, `${graph}/me/messages/*`, `${graph}/users/*/messages/*`)).toBe(false);
+    expect(lifted(microsoft, `${graph}/me/messages/*`, `${graph}/me/messages/1`)).toBe(true);
+    // `root` is an item, but `*` is one part of an address, and an item has two.
+    expect(
+      lifted(microsoft, `${graph}/me/drive/root/children`, `${graph}/me/drive/*/children`),
+    ).toBe(true);
+    expect(lifted(atlassian, `${jira}/rest/api/2/issue/*`, `${jira}/rest/api/3/issue/**`)).toBe(
+      false,
+    );
+  });
+});
+
 describe("a ban that this version does not know", () => {
   it("forbids everything", () => {
     const unknown = ["calendar.write", { path: "/a" }, null] as unknown as AgentBan[];
@@ -730,6 +1278,10 @@ describe("a ban that this version does not know", () => {
       expect(http(google, [ban], "GET", `${gmail}/messages`)).not.toBeNull();
       expect(tool([ban], "get_issue")).not.toBeNull();
     }
+    // It could mean anything.
+    const circles = `${graph}/sites/a/${"getByPath(path='a')/".repeat(20)}lists`;
+    expect(http(microsoft, [{ method: "PUT", url: circles }], "PUT", `${graph}/me`)).not.toBeNull();
+    expect(banProblem(microsoft, { method: "PUT", url: circles })).toMatch(/shorter/);
     // Named actions exist only where the provider defines them.
     expect(http(atlassian, ["mail.send"], "GET", `${jira}/rest/api/3/myself`)).not.toBeNull();
     expect(tool(["mail.send"], "get_issue")).not.toBeNull();
