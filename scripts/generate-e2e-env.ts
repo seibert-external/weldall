@@ -12,7 +12,8 @@ const generateEs256KeyPair = async () => {
   const publicJwk = await exportJWK(publicKey);
   return { privateJwk, publicJwk, jkt: await calculateJwkThumbprint(publicJwk) };
 };
-const [weldall, expenses, devIdp, machine] = await Promise.all([
+const [weldall, expenses, devIdp, machine, agentRunner] = await Promise.all([
+  generateEs256KeyPair(),
   generateEs256KeyPair(),
   generateEs256KeyPair(),
   generateEs256KeyPair(),
@@ -38,13 +39,20 @@ const devUsers = JSON.stringify([
     name: "Bob E2E",
     emailVerified: true,
   },
+  {
+    sub: "dev-carol",
+    email: "carol@example.com",
+    name: "Carol E2E",
+    emailVerified: true,
+  },
 ]);
 
-// apps/e2e/test/system.spec.ts logs in as alice (administrator path) and as bob
-// (login-denied path) by typing these addresses on the development IdP form.
+// apps/e2e/test/system.spec.ts logs in as alice (administrator path), as bob
+// (login-denied path) and as carol (owner of an agent) by typing these addresses
+// on the development IdP form.
 // Generating an identity set without them would only show up later as a failing
 // form fill, so reject it here, before any container starts.
-const requiredDevEmails = ["alice@example.com", "bob@example.com"];
+const requiredDevEmails = ["alice@example.com", "bob@example.com", "carol@example.com"];
 const generatedDevEmails = new Set(
   (JSON.parse(devUsers) as { email: string }[]).map((user) => user.email.toLowerCase()),
 );
@@ -67,6 +75,8 @@ const files: Record<string, Record<string, string>> = {
     DEV_IDP_CLIENT_SECRET: devIdpClientSecret,
     DEV_M2M_SIGNING_PUBLIC_JWK: JSON.stringify(machine.publicJwk),
     DEV_M2M_SIGNING_KID: "dev-m2m-e2e",
+    DEV_AGENT_RUNNER_SIGNING_PUBLIC_JWK: JSON.stringify(agentRunner.publicJwk),
+    DEV_AGENT_RUNNER_SIGNING_KID: "agent-runner-e2e",
   },
   "weldall/env.sh": {
     POSTGRES_URL: postgresUrl,
@@ -85,6 +95,11 @@ const files: Record<string, Record<string, string>> = {
     EXPENSES_SIGNING_KID: "expenses-e2e",
     WELDALL_SIGNING_PUBLIC_JWK: JSON.stringify(weldall.publicJwk),
     WELDALL_SIGNING_KID: "weldall-e2e",
+  },
+  "agent-runner/env.sh": {
+    MACHINE_SIGNING_PRIVATE_JWK: JSON.stringify(agentRunner.privateJwk),
+    MACHINE_SIGNING_PUBLIC_JWK: JSON.stringify(agentRunner.publicJwk),
+    MACHINE_SIGNING_KID: "agent-runner-e2e",
   },
   "dev-idp/env.sh": {
     DEV_IDP_ISSUER: "https://dev-idp.seibert.localdev",

@@ -40,7 +40,11 @@ import {
 } from "../connectors/configuration";
 import { ConnectorError } from "../connectors/contracts";
 import { connectorScopeInclude } from "../connectors/access";
+import { replaceRememberedDirectory } from "../delegations/checks";
+import { delegationState, withScopesLeft, type ResourceDelegation } from "../delegations/contracts";
+import { takeHaltsOff } from "../delegations/halts";
 import type { DefaultClientPolicy } from "../policy/client-policy";
+import { isSerializationFailure, retrySerializationFailure } from "../serialization";
 import { modelAccessProblem } from "../policy/model-access";
 import {
   clientPolicyAudit,
@@ -234,21 +238,6 @@ export async function applyIac(
   }
 }
 
-const isSerializationFailure = (error: unknown) =>
-  error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
-
-/** PostgreSQL rolls a serialization failure back completely, so the transaction can run again. */
-async function retrySerializationFailure<T>(transaction: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await transaction();
-    } catch (error) {
-      if (attempt === 3 || !isSerializationFailure(error)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, Math.random() * 50 * attempt));
-    }
-  }
-}
-
 /** Applies the ordered declarative object graph, including connector dependency safety. */
 async function executeDesiredState({
   tx,
@@ -301,6 +290,7 @@ async function executeDesiredState({
     state?: unknown;
   }) => {
     let existing = bindings.find((binding) => binding.address === item.address);
+    let putHaltsBack: Awaited<ReturnType<typeof takeHaltsOff>> | undefined;
     const replaceGroupProvider =
       existing?.kind === "GROUP_PROVIDER" &&
       item.kind === "groupProvider" &&
@@ -313,6 +303,10 @@ async function executeDesiredState({
         // Keep the old provider until all desired assignments have moved to its replacement.
         if (existing.groupProviderId) retiredGroupProviderIds.push(existing.groupProviderId);
       } else {
+        if (existing.machineClientId && item.kind === "machine")
+          putHaltsBack = await takeHaltsOff(tx, { machineClientId: existing.machineClientId });
+        if (existing.connectorId && item.kind === "connector")
+          putHaltsBack = await takeHaltsOff(tx, { connectorId: existing.connectorId });
         await deleteBoundObject({ tx, binding: existing, actor: mutationActor(actor) });
         await tx.iacObjectBinding.delete({ where: { id: existing.id } });
         bindings.splice(bindings.indexOf(existing), 1);
@@ -327,6 +321,11 @@ async function executeDesiredState({
       actor,
       preparedLogins,
     });
+    await putHaltsBack?.(
+      item.kind === "connector" ? { connectorId: objectId } : { machineClientId: objectId },
+    );
+    if (replaceGroupProvider && existing?.groupProviderId)
+      await replaceRememberedDirectory(tx, existing.groupProviderId, objectId);
     const target = {
       ...bindingTarget({ kind: item.kind, id: objectId }),
       naturalIdentity: item.identity,
@@ -402,12 +401,15 @@ async function executeDesiredState({
           },
         });
       } else if (kind === "resource" && replacementScopes.size) {
-        const state = item.state as { scopes: string[] };
+        const state = item.state as { scopes: string[]; delegation?: ResourceDelegation };
+        const { delegation } = state;
         await reconcileObject({
           item,
           state: {
             ...(item.state as object),
             scopes: withoutReplacedScopes(state.scopes),
+            delegation:
+              delegation && withScopesLeft(delegation, (key) => !replacedScopeIdentities.has(key)),
           },
         });
       } else if (kind === "machine" && (replacementResources.size || replacementScopes.size)) {
@@ -476,6 +478,10 @@ async function executeDesiredState({
           ? replacementScopes.has(binding.naturalIdentity)
           : replacementResources.has(binding.naturalIdentity);
       if (!replacement) continue;
+      const replaced = binding.scopeId
+        ? { scopeId: binding.scopeId }
+        : { resourceId: binding.resourceId! };
+      const putHaltsBack = await takeHaltsOff(tx, replaced);
       await deleteBoundObject({ tx, binding, actor: mutationActor(actor) });
       const objectId = await upsertObject({
         tx,
@@ -484,6 +490,7 @@ async function executeDesiredState({
         binding: { ...binding, ...nullBindingTarget(kind) },
         actor,
       });
+      await putHaltsBack(kind === "scope" ? { scopeId: objectId } : { resourceId: objectId });
       const data = {
         kind: toDbKind(kind),
         naturalIdentity: item.identity,
@@ -734,6 +741,8 @@ async function upsertObject({
       automationDiscoveryEnabled: state.automationDiscoveryEnabled === true,
       scopeKeys: state.scopes,
       requestPrefixes: state.requestPrefixes,
+      // The manifest is the only place that opens rights for agents, so leaving them out closes them.
+      delegation: state.delegation ?? null,
     };
     return (
       await mutateResource(
@@ -1679,6 +1688,7 @@ async function findNatural({
                     ...(row.automationDiscoveryEnabled ? { automationDiscoveryEnabled: true } : {}),
                     requestPrefixes: row.requestPrefixes.map((item: any) => item.urlPrefix).sort(),
                     scopes: row.scopes.map((item: any) => item.scope.key).sort(),
+                    ...delegationState(row),
                   }
                 : kind === "machine"
                   ? {

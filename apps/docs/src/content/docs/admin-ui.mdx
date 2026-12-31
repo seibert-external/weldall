@@ -81,6 +81,7 @@ The audit log records sign-ins, issued and denied tokens, connector requests, an
 
 - **Sign-ins** are `login.succeeded` and `login.denied`; those through the CLI or the desktop app carry a `clientId`. Weldall records a refusal once the login provider has identified the person, with the cause in `errorCode`. The actor of a refused browser sign-in is the provider's ID for the person, with the email only if the provider verified it. Token refreshes are not recorded.
 - **Refused connector requests** name the cause in `errorCode`. `denied` means that access to the connection, tool or resource was refused, or that a connection lease did not allow the call; `failed` is every other cause, for example `rate_limit` or `invalid_method`. Requests refused before Weldall looks up the connection, for example for a failed authentication, are not recorded.
+- **Agents that act without the person** have the actor type `agent`. The actor is the person, `clientId` is the agent service, and `delegationId` and `runId` name the delegation and the run. The page of a person shows these records too. A call through a connector is a connector request with the method or the tool's name, and a refused one names the reason in `errorCode`. `agent_delegation.granted`, `agent_delegation.declined` and `agent_delegation.ended` record what happened to a delegation, `agent_halt.set` and `agent_halt.lifted` a halt.
 - **Opening the log page** is recorded as `audit.viewed`, but not opening a user page or querying the API directly.
 
 Weldall keeps audit records until you delete them from the database.
@@ -94,7 +95,7 @@ The `weldall:audit` scope opens the log at `/audit`, without any other part of t
 With `WELDALL_AUDIT_STDOUT=true`, Weldall also writes every record to standard output as one JSON line, where your log collector can pick it up:
 
 ```text
-{"event":"audit.recorded","service":"weldall","id":"cmxz0lh5u000dh0bj148gp1no","schemaVersion":1,"eventType":"login.denied","occurredAt":"2026-12-22T18:05:45.378Z","actorType":"user","actorId":"248289761001","actorEmail":"jane.adams@example.com","clientId":null,"requestId":"d828d8df-2daf-4ac3-93c3-ac611240b7f7","correlationId":null,"deduplicationKey":null,"outcome":"denied","reasonCode":"invalid_grant","subjectType":"login-provider","subjectId":"00000000-0000-4000-8000-000000000001","metadata":{"errorCode":"email_domain_denied"},"createdAt":"2026-12-22T18:05:45.378Z"}
+{"event":"audit.recorded","service":"weldall","id":"cmxz0lh5u000dh0bj148gp1no","schemaVersion":1,"eventType":"login.denied","occurredAt":"2026-12-22T18:05:45.378Z","actorType":"user","actorId":"248289761001","actorEmail":"jane.adams@example.com","clientId":null,"requestId":"d828d8df-2daf-4ac3-93c3-ac611240b7f7","correlationId":null,"deduplicationKey":null,"outcome":"denied","reasonCode":"invalid_grant","subjectType":"login-provider","subjectId":"00000000-0000-4000-8000-000000000001","delegationId":null,"runId":null,"metadata":{"errorCode":"email_domain_denied"},"createdAt":"2026-12-22T18:05:45.378Z"}
 ```
 
 The lines contain email addresses, which Weldall masks in its other log output, so they are off by default. `LOG_LEVEL` does not affect them.
@@ -120,6 +121,14 @@ Client secrets are write-only and never part of IaC. Saving a secret does not en
 This page lists every connection: personal connections that employees created, and shared connections. Filter by access, status and connector, and open a connection for its scopes, permissions and usage.
 
 **Add shared connection** creates a connection with an Atlassian service account API key on an Atlassian MCP connector. It requires at least one Weldall use scope. Create it disabled, provision the API key, then enable it. Deleting a connection removes it from Weldall only; revoke the key or access at the provider as well.
+
+## Agent delegations
+
+This page shows which agents work in the name of which people: the person, the agent service, the agent's ID, the connectors, services and rights, the status and the end date. **Full access** marks delegations whose agent can also change, send and delete, and at each connector you see what `except` forbids. Filter by person, agent service, service or connector, right and status. An active delegation that a halt stops is marked **Halted** or **Partly halted**. **End** ends a delegation for good. It is also there for an expired one marked **Works again if maxDays is raised**, which only a lowered limit stops. **History** opens its audit records. The page shows neither agent titles, because they can reveal private matters, nor the accounts that people chose, and you cannot allow an agent for anyone.
+
+**Open for agents** shows at one glance every connector and service that the manifest opens: what agents may do there, what is forbidden, which scopes limit them, for which agent services, for how many days at most, and whether it is halted or disabled. What is missing there is closed. The list only shows: you open, close and forbid in the manifest.
+
+A **halt** stops one agent service, one connector, one service or one right at once: agents get no new tokens there, and calls through connectors are refused. Delegations stay as they are and work again when you select **Lift**. A halt is not part of the manifest, so `weldall up` leaves it in place. It goes only when you lift it or delete what it stops. [Agent delegations](../agent-delegations/) explains the feature and how to open services for agents.
 
 ## Login providers
 

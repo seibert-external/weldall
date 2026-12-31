@@ -13,6 +13,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { TableBody, TableCell, TableContext, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Token } from "@astryxdesign/core/Token";
 import { useQuery } from "@tanstack/react-query";
 import {
   flexRender,
@@ -53,19 +54,22 @@ const emptyAuditEvents: AuditRow[] = [];
 export function AuditEventsTable({ userId }: { userId?: string } = {}) {
   const trpc = useTRPC();
   const [selectedEvent, setSelectedEvent] = useState<AuditRow | null>(null);
-  const [{ from, to, eventType, outcome, actorEmail, page, sort: sorting }, setTableQuery] =
-    useQueryStates(
-      {
-        from: parseAsString.withDefault(""),
-        to: parseAsString.withDefault(""),
-        eventType: parseAsString.withDefault(""),
-        outcome: parseAsString.withDefault(""),
-        actorEmail: parseAsString.withDefault(""),
-        page: parseAsInteger.withDefault(1),
-        sort: sortingParser,
-      },
-      { history: "replace", shallow: true },
-    );
+  const [
+    { from, to, eventType, outcome, actorEmail, delegation, page, sort: sorting },
+    setTableQuery,
+  ] = useQueryStates(
+    {
+      from: parseAsString.withDefault(""),
+      to: parseAsString.withDefault(""),
+      eventType: parseAsString.withDefault(""),
+      outcome: parseAsString.withDefault(""),
+      actorEmail: parseAsString.withDefault(""),
+      delegation: parseAsString.withDefault(""),
+      page: parseAsInteger.withDefault(1),
+      sort: sortingParser,
+    },
+    { history: "replace", shallow: true },
+  );
   const selectedEventType = AUDIT_EVENT_TYPES.includes(eventType as AuditEventType)
     ? (eventType as AuditEventType)
     : undefined;
@@ -100,6 +104,7 @@ export function AuditEventsTable({ userId }: { userId?: string } = {}) {
       ...(selectedEventType ? { eventType: selectedEventType } : {}),
       ...(selectedOutcome ? { outcome: selectedOutcome } : {}),
       ...(userId ? { userId } : actorEmail ? { email: actorEmail } : {}),
+      ...(delegation ? { delegationId: delegation } : {}),
       sort: sortingToAuditSort(sorting),
     }),
   );
@@ -135,9 +140,15 @@ export function AuditEventsTable({ userId }: { userId?: string } = {}) {
         minSize: 200,
         maxSize: 560,
         enableSorting: false,
-        cell: ({ getValue }) => {
+        cell: ({ row, getValue }) => {
           const actor = getValue<string>();
-          return <OverflowFade title={actor}>{actor}</OverflowFade>;
+          return (
+            <div className="flex items-center gap-2">
+              <OverflowFade title={actor}>{actor}</OverflowFade>
+              {/* The person stands here for their agent too, which acted while they were away. */}
+              {row.original.actorType === "agent" ? <Badge label="Agent" variant="purple" /> : null}
+            </div>
+          );
         },
       },
       {
@@ -240,6 +251,13 @@ export function AuditEventsTable({ userId }: { userId?: string } = {}) {
             startIcon="search"
             value={actorEmail}
             width={280}
+          />
+        ) : null}
+        {delegation ? (
+          <Token
+            label={`Delegation ${delegation}`}
+            onRemove={() => void setTableQuery({ delegation: null, page: 1 })}
+            size="lg"
           />
         ) : null}
       </div>

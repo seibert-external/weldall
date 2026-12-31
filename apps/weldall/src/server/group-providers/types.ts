@@ -10,6 +10,11 @@ export interface GroupProviderUserSummary {
   id: string;
   email: string;
   active: boolean;
+  /**
+   * Set when `active: false` does not mean that anyone disabled the account: a guest, whose home is
+   * another directory, or an enabled account that the directory does not call a member.
+   */
+  external?: true;
   /** Absolute HTTPS avatar URL reported by the provider, when it reports a usable one. */
   avatarUrl?: string;
 }

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { DpopKeyPair } from "../types.js";
+import { delegationReasonOf, runHeaders, type DelegationRun } from "../delegated-calls.js";
 import { createDpopProof, normalizeHtu } from "../dpop.js";
+import { refusalOf } from "../machine-grant.js";
 import {
   MCP_LIMITS,
   assertMcpJson,
@@ -22,6 +24,10 @@ export class WeldallMcpError extends Error {
     readonly code:
       "invalid_request" | "invalid_response" | "request_failed" | "timeout" | "cancelled",
     readonly status?: number,
+    /** Why Weldall refused an agent, as in `DelegationRefusedError`. */
+    readonly delegationReason?: string,
+    /** Seconds after which the same request can succeed. */
+    readonly retryAfter?: number,
   ) {
     super(`Weldall MCP ${code}. No request was retried; execution may already have occurred.`);
     this.name = "WeldallMcpError";
@@ -33,7 +39,10 @@ export function createWeldallMcpClient(input: {
   accessToken: string;
   key: DpopKeyPair;
   fetch?: typeof globalThis.fetch;
+  /** Makes the calls those of an agent that a person allowed, for one run. */
+  run?: DelegationRun;
 }) {
+  const agentHeaders = input.run ? runHeaders(input.run) : {};
   const origin = new URL(normalizeHtu(input.issuer));
   if (
     origin.pathname !== "/" ||
@@ -70,13 +79,19 @@ export function createWeldallMcpClient(input: {
             accessToken: input.accessToken,
           }),
           accept: "application/json",
+          ...agentHeaders,
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new WeldallMcpError("request_failed", response.status);
+        throw new WeldallMcpError(
+          "request_failed",
+          response.status,
+          delegationReasonOf(response),
+          refusalOf(response).retryAfter,
+        );
       }
       const maximum = operation ? MCP_LIMITS.resultBytes : MCP_LIMITS.definitionsBytes;
       if (Number(response.headers.get("content-length") ?? 0) > maximum) {

@@ -305,6 +305,8 @@ app.get("/api/expenses", weldall.protect({ scopes: ["expenses-b:read"] }), (cont
 
 Machine tokens never contain a user's email address and cannot impersonate a user. A machine with `weldall:automations` uses a person's connection only through a [connection lease](../connection-leases/) that the person confirmed.
 
+A machine with `weldall:delegations` runs agents. If a person allowed one of them through an [agent delegation](../agent-delegations/), the machine can also call connectors and MCP tools with the connections that this person chose, and it gets a short-lived ID-JAG of the person for connected services. The provider or service then sees the person as the caller, not the machine.
+
 ## Rotate or revoke a key
 
 Register the new public key before deploying its private counterpart. Keep both keys active during the rollout, switch the machine to the new `kid`, and then revoke the old key.

@@ -130,6 +130,7 @@ components:
           plannedRevision: { type: integer, minimum: 0 },
           configDigest: { $ref: "#/components/schemas/Digest" },
           planDigest: { $ref: "#/components/schemas/Digest" },
+          authorityConfirmation: { $ref: "#/components/schemas/Digest" },
           operationId: { $ref: "#/components/schemas/OperationId" },
         }
     ImportRequest:
@@ -190,6 +191,9 @@ components:
           irreversible: { type: boolean },
           keyId: { type: string, maxLength: 128 },
           keyThumbprint: { type: string, maxLength: 100 },
+          requiresAuthorityConfirmation: { type: boolean },
+          opensForAgents:
+            { type: array, maxItems: 100, items: { type: string, minLength: 1, maxLength: 550 } },
         }
     Blocker:
       type: object

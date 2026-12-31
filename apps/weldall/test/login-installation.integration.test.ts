@@ -1042,23 +1042,12 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
           emailVerified: true,
         },
       });
-      const connector = await upgrade.connector.create({
-        data: {
-          id: connectorId,
-          key: "migration",
-          name: "Migration",
-          providerType: "google",
-          enabled: true,
-          providerConfig: {},
-          envelopeProvider: "LOCAL_ENV",
-          encryptedProviderSecrets: "unchanged-connector-ciphertext",
-          version: 7,
-          createdBy: "test",
-          updatedBy: "test",
-        },
-        // Columns from later migrations do not exist yet in this schema.
-        omit: { leaseMaxDays: true, personalDataReportedAt: true },
-      });
+      // The generated client already writes delegationServices; raw SQL targets the prior schema.
+      await upgrade.$executeRaw`INSERT INTO "Connector" ("id", "key", "name", "providerType", "enabled", "providerConfig", "envelopeProvider", "encryptedProviderSecrets", "version", "createdBy", "updatedBy", "updatedAt")
+        VALUES (${connectorId}, 'migration', 'Migration', 'google', true, '{}', 'LOCAL_ENV', 'unchanged-connector-ciphertext', 7, 'test', 'test', NOW())`;
+      const [connector] = await upgrade.$queryRaw<
+        Array<Record<string, unknown>>
+      >`SELECT * FROM "Connector" WHERE "id" = ${connectorId}`;
       const group = await upgrade.groupProvider.create({
         data: {
           key: "migration",
@@ -1103,9 +1092,12 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
       const credentials = await upgrade.encryptedValue.findMany({ orderBy: { id: "asc" } });
       deployMigrations(databaseUrl);
       deployMigrations(databaseUrl);
-      expect(await upgrade.connector.findUniqueOrThrow({ where: { id: connector.id } })).toEqual({
+      expect(await upgrade.connector.findUniqueOrThrow({ where: { id: connectorId } })).toEqual({
         ...connector,
         leaseMaxDays: null,
+        delegationMaxDays: null,
+        delegationServices: [],
+        delegationExcept: [],
         personalDataReportedAt: null,
       });
       expect(await upgrade.groupProvider.findUniqueOrThrow({ where: { id: group.id } })).toEqual({
@@ -1305,6 +1297,8 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
           outcome: "success",
           metadata: {},
         },
+        // Columns from later migrations do not exist yet in this schema.
+        omit: { delegationId: true, runId: true },
       });
       deployMigrations(databaseUrl);
       expect(await upgrade.auditEvent.count()).toBe(1);

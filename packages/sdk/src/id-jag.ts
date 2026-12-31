@@ -21,10 +21,16 @@ export async function issueIdJag(input: {
   kid: string;
   privateJwk: JWK;
   now?: number;
+  /** Seconds the assertion is valid: 300 by default, which is also the most that resources accept. */
+  lifetimeSeconds?: number;
 }): Promise<string> {
   const now = input.now ?? Math.floor(Date.now() / 1000);
+  const lifetime = input.lifetimeSeconds ?? 300;
   const scope = [...new Set(input.scopes)].sort().join(" ");
   if (
+    !Number.isInteger(lifetime) ||
+    lifetime < 1 ||
+    lifetime > 300 ||
     !input.subject ||
     !hasVerifiedEmail({ email: input.email, email_verified: true }) ||
     !isSha256JwkThumbprint(input.jkt) ||
@@ -45,7 +51,7 @@ export async function issueIdJag(input: {
     cnf: { jkt: input.jkt },
     jti: randomUUID(),
     iat: now,
-    exp: now + 300,
+    exp: now + lifetime,
     "urn:weldall:id-jag-draft": ID_JAG_DRAFT,
   };
   return signEs256(claims, { ...input, typ: "oauth-id-jag+jwt" });

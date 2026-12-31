@@ -1,10 +1,12 @@
 import type { Prisma } from "@weldall/db";
+import { endDelegationsWithout, endingActor } from "../../delegations/end";
 import type { ConnectorActor } from "../contracts";
 import { writeConnectorAuditLog } from "../audit";
 
 /**
  * Removes local connection state without provider I/O or decryption. The caller must use a
  * serializable transaction; foreign keys and callback/refresh claims fence concurrent writers.
+ * Delegations of agents that have nothing left without these connections end with them.
  * Connector deletion also removes setup attempts that have not produced a connection yet.
  * Administrators must separately revoke provider-side grants. When retiring a connector, they must
  * also delete its OAuth client at the provider, accounting for other integrations sharing that client
@@ -31,7 +33,9 @@ export async function deleteConnectionState({
   await tx.connectionAuthorization.deleteMany({
     where: { id: { in: attempts.map(({ id }) => id) } },
   });
-  await tx.connection.deleteMany({ where: { id: { in: connections.map(({ id }) => id) } } });
+  const connectionIds = connections.map(({ id }) => id);
+  await endDelegationsWithout(tx, { connectionIds }, endingActor(actor));
+  await tx.connection.deleteMany({ where: { id: { in: connectionIds } } });
   const encryptedIds = [
     ...connections.map(({ credentialId }) => credentialId),
     ...attempts.map(({ payloadId }) => payloadId),

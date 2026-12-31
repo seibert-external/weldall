@@ -2,6 +2,8 @@ import type { PrismaClient } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import {
   db,
+  DELEGATE_SCOPE_KEY,
+  DELEGATIONS_SCOPE_KEY,
   ensureSystemScopes,
   GROUPS_CHECK_SCOPE_KEY,
   GROUPS_LIST_SCOPE_KEY,
@@ -58,6 +60,21 @@ describe("built-in system scope provisioning", () => {
         ).toThrow(/machine-only/);
       }
     }
+  });
+
+  it("defines one scope for agent services and one for the people who allow agents", () => {
+    expect(SYSTEM_SCOPE_DEFINITIONS).toContainEqual({
+      id: "scope-weldall-delegations",
+      key: DELEGATIONS_SCOPE_KEY,
+      description: "Run agents that people allow to act for them.",
+    });
+    expect(SYSTEM_SCOPE_DEFINITIONS).toContainEqual({
+      id: "scope-weldall-delegate",
+      key: DELEGATE_SCOPE_KEY,
+      description: "Allow agents to act in your name.",
+    });
+    expect(isMachineOnlySystemScope(DELEGATIONS_SCOPE_KEY)).toBe(true);
+    expect(isMachineOnlySystemScope(DELEGATE_SCOPE_KEY)).toBe(false);
   });
 
   it("creates missing system scopes and reruns without granting login", async () => {

@@ -4,6 +4,13 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ConnectorError } from "../src/server/connectors/errors";
 import { createConnectorErrorResponse } from "../src/server/connectors/http";
+import {
+  DELEGATION_REASONS,
+  DelegationError,
+  ForbiddenToAgents,
+  type DelegationReason,
+} from "../src/server/delegations/errors";
+import { delegationErrorResponse } from "../src/server/delegations/http";
 import { mcpErrorResponse } from "../src/server/mcp/http";
 
 describe("connector error answers", () => {
@@ -33,6 +40,32 @@ describe("connector error answers", () => {
     expect(unknown.status).toBe(503);
     expect(unknown.headers.get("x-weldall-error")).toBe("connector_unavailable");
     expect((await unknown.json()).error).toBe("connector_unavailable");
+  });
+
+  it("names the six reasons for agents", async () => {
+    // The browser routes and the routes for calls answer alike.
+    for (const respond of [
+      createConnectorErrorResponse,
+      mcpErrorResponse,
+      delegationErrorResponse,
+    ]) {
+      for (const reason of Object.keys(DELEGATION_REASONS) as DelegationReason[]) {
+        const answer = respond(new DelegationError(reason, "for_the_audit_only"));
+        const later = reason === "directory_unavailable";
+        expect(answer.status, reason).toBe(later ? 503 : 403);
+        expect(answer.headers.get("x-weldall-error")).toBe(reason);
+        expect(answer.headers.get("retry-after")).toBe(later ? "30" : null);
+        expect(answer.headers.get("cache-control")).toBe("no-store");
+        const body = await answer.text();
+        expect(JSON.parse(body)).toEqual({ error: reason, error_description: expect.any(String) });
+        expect(body).not.toContain("for_the_audit_only");
+      }
+      const forbidden = respond(new ForbiddenToAgents("Send mail"));
+      expect(await forbidden.json()).toEqual({
+        error: "not_delegable",
+        error_description: "Administrators do not allow agents to do this here.",
+      });
+    }
   });
 
   it("names the code of the MCP connector routes' own refusals", () => {

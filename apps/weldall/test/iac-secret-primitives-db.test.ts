@@ -656,11 +656,34 @@ describe.skipIf(!approved)("UI-only IaC secret primitives on disposable PostgreS
     const m = manifest();
     await apply(m);
     const before = await provision(m);
+    const now = new Date();
+    const { id: delegationId } = await db.agentDelegation.create({
+      data: {
+        id: randomUUID(),
+        owner: { connect: { id: admin.id } },
+        machineClient: { connect: { clientId: actor.clientId } },
+        agentId: "monday-report",
+        title: "Monday report",
+        definitionHash: "a".repeat(64),
+        requestJti: randomUUID(),
+        status: "ACTIVE",
+        createdAt: now,
+        openUntil: now,
+        expiresAt: new Date(now.getTime() + 3600_000),
+        confirmedAt: now,
+        ownerAccountId: "account",
+        directoryIds: [before.group.id, "another-directory"],
+      },
+    });
     m.groupProviders!.directory!.key += "-renamed";
     m.groupAssignments.group!.provider = m.groupProviders!.directory!.key;
     await apply(m);
     const after = await rows(m);
     expect(after.group.id).not.toBe(before.group.id);
+    // A person who is gone from the directory is noticed under its new key, too.
+    await expect(
+      db.agentDelegation.findUniqueOrThrow({ where: { id: delegationId } }),
+    ).resolves.toMatchObject({ directoryIds: [after.group.id, "another-directory"] });
     expect(after.group.encryptedToken).toBeNull();
     expect(await db.groupProvider.findUnique({ where: { id: before.group.id } })).toBeNull();
     expect(await db.groupScopeAssignment.count({ where: { providerId: after.group.id } })).toBe(1);

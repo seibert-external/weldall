@@ -2,7 +2,9 @@ import {
   authenticateConnectorActor,
   authenticateConnectorLeaseActor,
   createConnectorErrorResponse,
+  namesDelegation,
 } from "@/server/connectors/http";
+import { authenticateDelegatedActor } from "@/server/delegations/connector-calls";
 import { executeConnectionRequest } from "@/server/connectors/core/execution";
 
 type Context = { params: Promise<{ key: string }> };
@@ -11,9 +13,11 @@ type Context = { params: Promise<{ key: string }> };
 async function handleConnectorRoute({ request, context }: { request: Request; context: Context }) {
   try {
     const { key } = await context.params;
-    const actor = request.headers.has("x-weldall-lease")
-      ? await authenticateConnectorLeaseActor({ request, connectorKey: key })
-      : await authenticateConnectorActor({ request });
+    const actor = namesDelegation(request)
+      ? await authenticateDelegatedActor(request)
+      : request.headers.has("x-weldall-lease")
+        ? await authenticateConnectorLeaseActor({ request, connectorKey: key })
+        : await authenticateConnectorActor({ request });
     return await executeConnectionRequest({
       request,
       actor,

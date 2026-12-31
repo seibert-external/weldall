@@ -1,0 +1,464 @@
+---
+title: Delegationen für Agenten
+description: Einen Dienst einen Agenten im Namen einer Person ausführen lassen, mit dem Zugriff, den sie erlaubt hat, und bis zu dem Datum, das sie gesehen hat.
+sidebar:
+  label: Delegationen für Agenten
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Eine Mitarbeiterin baut einen Agenten, der jeden Montag die Ziele ihres Teams durchgeht und für die offenen Zeit im Kalender einträgt. Er soll auch laufen, wenn ihr Rechner aus ist. Deshalb übergibt sie ihn an einen Dienst, der Agenten ausführt. Mit einer Delegation arbeitet dieser **Agent-Dienst** in ihrem Namen: nur dort, wo sie es für genau diesen Agenten erlaubt hat, nur bis zu dem Enddatum, das sie gesehen hat, und nie mit mehr, als sie in diesem Moment selbst darf.
+
+Es gibt zwei Wege, für eine Person zu arbeiten. Eine Delegation kann beide enthalten:
+
+| Wo                                                                                                                                                  | Was die Person erlaubt                                                                                                            | Wie der Agent dort arbeitet                                                                     |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [Connectors](../connectors/): Google, Microsoft 365, Jira, Confluence und [MCP-Server](../mcp/)                                                     | Eine oder mehrere ihrer Verbindungen, mit allem, was sie dort selbst kann: lesen, anlegen, ändern, senden, löschen und alle Tools | Der Agent-Dienst ruft Weldall auf, und Weldall fügt die Zugangsdaten hinzu                      |
+| [Angebundene Dienste](../service-configuration/), auch [ihre MCP-Tools](../mcp/#tools-auf-einer-nativen-resource-aufrufen), etwa eine Zieldatenbank | Einzelne Scopes, jeder nur zum Lesen oder in vollem Umfang                                                                        | Für jeden Lauf erhält der Agent-Dienst ein kurzlebiges Token der Person für genau diesen Dienst |
+
+Für diese Dienste ist der Agent die Person. Sie müssen nichts ändern und können beide nicht unterscheiden. Dass ein Agent gehandelt hat, hält nur Weldall fest.
+
+<Aside type="caution" title="Voller Zugriff ist wörtlich gemeint">
+  Ein Agent mit vollem Zugriff kann dort alles tun, was die Person kann, ohne noch einmal zu fragen.
+  Lies [was das bedeutet](../oauth-security/#was-voller-zugriff-bedeutet), bevor du einen Dienst
+  öffnest. Für eine Automation mit wenigen festen Aufrufen ist eine
+  [Verbindungsfreigabe](../connection-leases/) die engere Wahl.
+</Aside>
+
+## Einrichten
+
+Solange ein Administrator die ersten drei Schritte nicht abgeschlossen hat, lehnt Weldall jede Anfrage eines Agent-Dienstes ab.
+
+### 1. Agent-Dienst registrieren
+
+Registriere den Dienst als [Machine Client](../machine-authentication/#aufrufenden-service-registrieren) und gib ihm den System-Scope `weldall:delegations`. Gib ihm keine fachlichen Scopes: Damit könnte er eigene Tokens ohne eine Person anfordern.
+
+### 2. Dienste im Manifest öffnen
+
+Ein Block `delegation` im [Manifest](../infrastructure-as-code/) öffnet einen Connector oder eine Ressource für die Agenten der Dienste, die er nennt. Alles andere bleibt geschlossen:
+
+```yaml
+connectors:
+  google:
+    # ...
+    delegation:
+      access: full
+      except: [mail.send] # kein Agent verschickt je E-Mails
+      maxDays: 90
+      agentServices: [agent-runner]
+
+resources:
+  goals: # alle Scopes der Ressource bis auf einen
+    # ...
+    scopes: [goals:read, goals:write, goals:delete, goals:own-team]
+    delegation:
+      access: full
+      except: [goals:delete]
+      narrowedBy: [goals:own-team]
+      maxDays: 90
+      agentServices: [agent-runner]
+  wiki: # einzelne Scopes
+    # ...
+    scopes: [wiki:read, wiki:write, wiki:admin]
+    delegation:
+      maxDays: 90
+      agentServices: [agent-runner]
+      scopes:
+        wiki:read: { mode: read, says: "Read articles you can read" }
+        wiki:write: { mode: full, says: "Write, move and delete articles" }
+
+machines:
+  agent_runner:
+    # ...
+    clientId: agent-runner
+    scopes: [weldall:delegations]
+```
+
+| Feld            | Bedeutung                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access`        | `full` ist der einzige Wert und muss ausgeschrieben werden. An einem Connector öffnet er alles, was eine Person mit ihrer Verbindung kann, an einer Ressource jeden Scope, den die Ressource nennt.                                                                                                                                                                                   |
+| `except`        | Was neben `access: full` verboten bleibt, siehe [Einzelnes verbieten](#einzelnes-verbieten).                                                                                                                                                                                                                                                                                          |
+| `maxDays`       | Längste Delegation in Tagen, von 1 bis 365. Ein kleinerer Wert verkürzt auch Delegationen, die es schon gibt, siehe unten.                                                                                                                                                                                                                                                            |
+| `agentServices` | Client-IDs der Agent-Dienste, für die das gilt. Die Liste ist Pflicht, damit ein neuer Dienst nichts erbt.                                                                                                                                                                                                                                                                            |
+| `scopes`        | Nur an einer Ressource, statt `access`: die geöffneten Scopes, bis zu 100. Jeder muss auch in den `scopes` der Ressource stehen.                                                                                                                                                                                                                                                      |
+| `mode`          | Bei `read` lesen Personen, dass der Agent mit diesem Scope nichts ändern kann, bei `full`, dass er es kann. Ein Scope, dessen Name `write`, `create`, `edit`, `update`, `delete`, `remove` oder `send` enthält oder dessen Aktion ein Wort wie `approve`, `publish`, `manage` oder `admin` ist, etwa `contracts:approve_all` oder `manage:users`, lässt sich nicht mit `read` öffnen. |
+| `says`          | Der Satz, den Personen lesen, bevor sie einen Agenten erlauben, 10 bis 160 Zeichen. Ohne ihn lesen sie die Beschreibung des Scopes.                                                                                                                                                                                                                                                   |
+| `narrowedBy`    | Nur an einer Ressource: Scopes, die einengen, was die anderen erlauben, etwa „nur Ziele des eigenen Teams“. Ein Agent erhält immer die, die seine Person hat, auch wenn sein Dienst sie nicht angefragt hat. So sieht er nie mehr als die Person.                                                                                                                                     |
+
+Sollen Agenten irgendwo nur lesen, öffne einzelne Scopes mit `mode: read`. Bei `access: full` lesen Personen **Full access** und dass der Agent etwas ändern kann, auch wenn er nur einen lesenden Scope anfragt.
+
+`weldall plan` und `weldall up` zeigen, was eine Änderung öffnet. `weldall up --yes` wendet sie ohne weitere Rückfrage an. Prüfe eine Änderung am Manifest deshalb, bevor eine Pipeline sie anwendet. Ohne den Block ist ein Connector oder eine Ressource geschlossen, und wer ihn entfernt, schließt sie wieder. Beide lassen sich nur im Manifest öffnen; beim Speichern in der Administrationsoberfläche bleibt offen, was offen ist. Weldalls eigene Scopes (`weldall:*`) lassen sich nie delegieren, denn damit könnte sich ein Agent selbst mehr Rechte geben.
+
+Unter **Open for agents** auf der Seite [Agent delegations](../admin-ui/#agent-delegations) sehen Administratoren alles, was offen ist, und was dort verboten ist.
+
+Eine Änderung am Manifest gibt einem Agenten nie mehr, als seine Person gelesen hat:
+
+- Ein Scope, den du an einer Ressource mit `access: full` ergänzt, ist nur für neue Anfragen offen.
+- Änderst du `mode` von `read` auf `full` oder ersetzt du einzelne Scopes, die mit `read` offen waren, durch `access: full`, können Agenten diese Scopes erst wieder nutzen, wenn die Person sie erneut erlaubt.
+- Was `except` an einem Connector oder `narrowedBy` nannte, als die Person den Agenten erlaubt hat, gilt für diese Delegation weiter, auch wenn du den Eintrag entfernst, bis sie den Agenten erneut erlaubt.
+
+Was etwas wegnimmt, gilt sofort für alle Delegationen: ein geschlossener Dienst, ein entfernter Agent-Dienst, ein neuer Eintrag in `except` oder `narrowedBy`.
+
+Ist ein einengender Scope angehalten oder verboten, nachdem die Person den Agenten erlaubt hat, bekommen die Agenten aller, die ihn haben, an dieser Ressource kein Token: Ohne die Grenze könnten sie mehr als ihre Person. Ein Manifest kann denselben Scope nicht in `except` und `narrowedBy` nennen.
+
+Das kleinste `maxDays` ihrer Connectors und Ressourcen begrenzt eine Delegation als Ganzes, gerechnet ab dem Tag, an dem die Person die Anfrage geöffnet hat. Nach dem Verkleinern sehen die Person, die Administration und der Agent-Dienst das frühere Enddatum, und danach gilt die Delegation als abgelaufen. Erhöhst du den Wert wieder, gilt wieder das ursprüngliche Enddatum. Bis dahin können die Person, die Administration und der Agent-Dienst eine solche Delegation weiterhin endgültig beenden. Schließt oder löschst du einen Connector oder eine Ressource, behalten die Delegationen, die sie genutzt haben, deren letzte Grenze. Ihre übrigen Teile gelten also nicht länger als vorher.
+
+<Aside type="caution" title="Bevor du einen Dienst öffnest">
+  Frage die Verantwortlichen. Sie können Agenten in ihrem Dienst weder erkennen noch ablehnen.
+  Prüfe, ob `says` alles nennt, was ein Scope erlaubt. Nenne jeden Scope, der den Zugriff einengt,
+  in `narrowedBy`: Sonst könnte ein Agent, der ihn nicht anfragt, mehr sehen als die Person.
+</Aside>
+
+#### Einzelnes verbieten
+
+Von sich aus ist nichts verboten. Mit `except` verbietest du allen Agenten einzelne Dinge, bis zu 50 je Connector oder Ressource:
+
+```yaml
+connectors:
+  google:
+    delegation:
+      access: full
+      except:
+        - mail.send
+        - { method: DELETE, url: "https://www.googleapis.com/drive/v3/files/*" }
+      maxDays: 90
+      agentServices: [agent-runner]
+  tickets_mcp:
+    delegation:
+      { access: full, except: [{ tool: "delete_*" }], maxDays: 90, agentServices: [agent-runner] }
+```
+
+| Eintrag           | Wo                                         | Was er verbietet                                                                                                                                                                                                                                |
+| ----------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mail.send`       | Google und Microsoft 365                   | Jeden Weg des Providers, E-Mails zu verschicken: senden, antworten, weiterleiten, einen Entwurf senden, dazu Regeln, Weiterleitungen und automatische Antworten. Lesen, Entwürfe schreiben, Labels ändern und löschen kann ein Agent weiterhin. |
+| `{ method, url }` | Google, Microsoft 365, Jira und Confluence | Aufrufe mit dieser Methode, bei `"*"` mit jeder, an diese Adresse, mit jeder Query. `*` steht für Zeichen innerhalb eines Teils der Adresse. `/**` am Ende umfasst die Adresse davor und alles darunter.                                        |
+| `{ tool }`        | Connectors für MCP-Server                  | Tools mit diesem Namen, wobei `*` für beliebige Zeichen steht. Sie fehlen auch in der Tool-Liste des Agenten.                                                                                                                                   |
+| Ein Scope         | Ressourcen mit `access: full`              | Dieser Scope bleibt geschlossen.                                                                                                                                                                                                                |
+
+Ein Eintrag gilt ab dem nächsten Aufruf für jeden Agenten an diesem Connector, auch bei Delegationen, die es schon gibt. Personen, Verbindungsfreigaben und Machine Clients, die für sich selbst arbeiten, betrifft er nie. Die Person liest, was verboten ist, bevor sie einen Agenten erlaubt, und Weldall lehnt den Aufruf mit `not_delegable` ab. Das Audit-Log nennt den Eintrag, der gegriffen hat.
+
+Ein Verbot für eine Adresse gilt für diese Adresse in jeder Schreibweise und für andere Adressen derselben Sache, soweit Weldall sie kennt. Eine Garantie ist das nicht, denn ein Provider kann dasselbe auch an anderer Stelle anbieten.
+
+Wo Weldall etwas nicht erkennen kann, lehnt es eher zu viel ab als zu wenig: Sobald an einem Connector etwas verboten ist, sind auch Sammelaufrufe verboten und Aufrufe, die in einem Header oder einer Query eine andere Methode oder Adresse nennen. Einer Adresse ist nicht anzusehen, ob eine SharePoint-Liste Dateien enthält. Ein Verbot für eine Datei selbst, für das Teilen oder für ihre Berechtigungen, Versionen oder Statistiken gilt deshalb auch für die Listeneinträge an der Stelle, die es nennt, und ein Verbot für Listeneinträge gilt ebenso für die Dateien dort. Nennt ein Verbot ein Laufwerk über seine ID oder eine Gruppe, kann Weldall nicht erkennen, zu welcher Site es gehört, und das Verbot gilt für jede Site. Ein Verbot für Dateien in den eigenen Laufwerken der Personen erreicht die Sites nicht. Ein Verbot für das Postfach, den eigenen Kalender oder das OneDrive einer Person gilt für die aller Personen. In Google Drive zählen `PUT` und `PATCH` als eine Methode, weil die beiden Versionen der API sie für dieselbe Änderung nutzen. In Jira trifft ein Verbot bestimmter Vorgänge jeden Vorgang, den ein Aufruf über seine Nummer nennt; mit dem Vorgangsschlüssel geht es weiterhin.
+
+<Aside type="caution" title="Für das, was nie passieren darf">
+  Verlass dich dafür nicht auf ein Verbot für eine Adresse. Nutze eine benannte Aktion: `mail.send`
+  lehnt jede Änderung in einem Postfach ab, von der nicht bekannt ist, dass sie nichts verschickt.
+  Verbiete bei einem MCP-Server das Tool und lass bei einem angebundenen Dienst den Scope
+  geschlossen. Oder gib dem Connector die Berechtigung des Providers dafür gar nicht erst. Das gilt
+  dann auch für Personen.
+</Aside>
+
+Fünf Dinge deckt ein Eintrag nicht ab:
+
+- **E-Mails, die ein Provider von selbst verschickt**, etwa Einladungen, Absagen und Hinweise auf geteilte Dateien. Sie können Text des Agenten an jede Adresse tragen. Darf das nicht passieren, verbiete auch die Adressen für Termine und Freigaben.
+- **Dieselbe Wirkung durch einen anderen Aufruf.** Weldall prüft Methode und Adresse, nie den Inhalt. Wer das Lesen einer BigQuery-Tabelle verbietet, verhindert keine Abfrage, die diese Tabelle nennt, und wer das Ändern einzelner Jira-Vorgänge verbietet, keine Massenänderung.
+- **Was ein Provider in die Antwort auf einen anderen Aufruf legt.** Ein Jira-Vorgang enthält seine Kommentare, ein Gmail-Thread seine Nachrichten.
+- **Weitere IDs für dieselbe Sache**, die der Provider kennt und Weldall nicht. Verbiete eher einen Bereich mit `*` oder `/**` als eine einzelne Stelle.
+- **Das Lesen von MCP-Ressourcen.** Ein Eintrag mit `tool` nennt nur Tools. Was ein MCP-Server als Ressource anbietet, kann ein Agent weiterhin lesen.
+
+### 3. Personen das Delegieren erlauben
+
+Eine Person braucht `weldall:login`, den System-Scope `weldall:delegate`, jeden Scope, den der Agent nutzt, und die Scopes, die die Connectors verlangen. Weise sie wie andere Scopes über die E-Mail-Adresse oder eine Gruppe zu.
+
+### 4. Dienst anbinden
+
+Der Rest dieser Seite beschreibt, was der Agent-Dienst tut. [`examples/agent-runner`](https://github.com/seibert-external/weldall/tree/main/examples/agent-runner) ist ein kleiner Dienst ohne Sprachmodell, der alle Schritte zeigt. In TypeScript signiert das SDK die Anfragen; andere Sprachen nutzen die unten gezeigten Formate.
+
+Weldall kündigt die Funktion in den Metadaten des Authorization Servers an: `weldall_agent_delegation` nennt die Adressen, und `features` enthält `agent-delegation-v1`.
+
+## Die Person fragen
+
+Übergibt eine Person einen Agenten, signiert der Dienst eine Anfrage mit seinem Maschinenschlüssel und gibt den Link dieser Person:
+
+```ts
+import { createDelegationRequest } from "@weldall/sdk";
+
+const { confirmUrl } = await createDelegationRequest({
+  issuer: "https://weldall.example.com",
+  clientId: "agent-runner",
+  kid: process.env.MACHINE_SIGNING_KID!,
+  privateJwk: key.privateJwk,
+  subject: auth.subject, // die Person, die den Agenten übergeben hat
+  agent: { id: "monday-report", title: "Monday report", definitionHash },
+  rights: [{ resource: "https://goals.example.com/api", scopes: ["goals:read"] }],
+  connectors: ["google"],
+  days: 90,
+});
+```
+
+`rights` nennt Scopes bei angebundenen Diensten, `connectors` die Schlüssel von Connectors. Eines von beiden genügt. `subject` ist das `sub` aus dem geprüften Access Token der Person. Der Agent-Dienst sollte deshalb selbst ein [angebundener Dienst](../service-configuration/) sein. `definitionHash` ist ein SHA-256-Digest über alles, was bestimmt, was der Agent tut, in 64 Hexadezimalziffern. Den Titel sieht nur die Person; er steht weder im Audit-Log noch in der Administration.
+
+Der Link hat die Form `https://weldall.example.com/delegations/start?request=<JWT>`. Das JWT ist mit ES256 signiert, hat im Header den `typ` `weldall-delegation-request+jwt`, höchstens 6.000 Zeichen und diese Claims:
+
+```json
+{
+  "iss": "agent-runner",
+  "sub": "<Weldall-Benutzer-ID>",
+  "aud": "https://weldall.example.com",
+  "iat": 1798617600,
+  "exp": 1798618500,
+  "jti": "<eindeutige ID>",
+  "agent": {
+    "id": "monday-report",
+    "title": "Monday report",
+    "definition_hash": "<64 Hexadezimalziffern>"
+  },
+  "rights": [{ "resource": "https://goals.example.com/api", "scopes": ["goals:read"] }],
+  "connectors": ["google"],
+  "days": 90
+}
+```
+
+`exp` liegt höchstens 15 Minuten nach `iat`. Eine Anfrage nennt bis zu 50 Ressourcen mit je bis zu 100 Scopes und bis zu 50 Connectors. Vorher greift die Länge des Links: 6.000 Zeichen reichen zum Beispiel für 10 Dienste mit je 8 Scopes und 20 Connectors.
+
+Die Person meldet sich bei Weldall an und sieht den Titel, den Agent-Dienst, was der Agent bei jedem Dienst kann, was Administratoren ihm dort verbieten, und das Enddatum. Ist etwas in vollem Umfang offen, sagt die Seite zuerst, dass der Agent in ihrem Namen ändern, senden und löschen kann, ohne noch einmal zu fragen, und kennzeichnet jeden Dienst mit **Full access** oder **Read only**. Nur die in `sub` genannte Person kann den Link öffnen. Sie hat 15 Minuten Zeit für **Allow** oder **Decline**; bei vollem Zugriff heißt die Schaltfläche **Allow full access**. Das Enddatum ergibt sich aus den angefragten Tagen, höchstens dem kleinsten `maxDays`, gerechnet ab dem ersten Öffnen der Seite. Administratoren können für niemanden bestätigen.
+
+Für jeden Connector wählt die Person, welche der Verbindungen, die sie nutzen kann, der Agent erhält, eigene oder geteilte. Gibt es nur eine, nimmt die Seite diese. Gibt es keine, führt die Seite zum Verbinden eines Kontos und zurück zur Anfrage. Eine Verbindung, die erneuert werden muss, ist gekennzeichnet, und ihre eigene kann die Person direkt dort erneuern. Eine geteilte kann nur ein Administrator erneuern. Der Agent-Dienst kann keine Verbindung nennen oder vorauswählen. Eine, die die Person später anlegt, erhält er nicht: Dafür braucht er eine neue Anfrage.
+
+Lässt sich die Anfrage gerade nicht erlauben, etwa weil ein Administrator einen Connector angehalten hat, nennt die Seite den Grund. Lesen und ablehnen kann die Person die Anfrage trotzdem.
+
+Um eine Delegation zu verlängern oder ihren Umfang zu ändern, signierst du eine neue Anfrage mit derselben Agent-ID. Die frühere Delegation gilt weiter, bis die Person die neue erlaubt. Die neue hat eine eigene ID.
+
+## Die Delegation finden
+
+Der Dienst fragt Weldall, was aus seiner Anfrage geworden ist. Er nutzt ein [Machine Token](../machine-authentication/#token-anfordern) für `https://weldall.example.com/api` mit dem Scope `weldall:delegations` und sieht nur seine eigenen Delegationen.
+
+| Anfrage                                           | Antwort                                                                                                 |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `GET /api/machine/v1/agent-delegations`           | `{ "delegations": [...], "truncated": false }`, höchstens 200 Delegationen.                             |
+| `GET /api/machine/v1/agent-delegations/{id}`      | Eine Delegation. Unbekannte IDs und die anderer Dienste ergeben `404`.                                  |
+| `POST /api/machine/v1/agent-delegations/{id}/end` | Gibt die Delegation zurück, etwa wenn die Person den Agenten löscht. Der Aufruf lässt sich wiederholen. |
+
+Um die Delegation eines Agenten zu finden, hänge `?agentId=<id>&personId=<Weldall-Benutzer-ID>` mit der Person an, die den Agenten übergeben hat. Mehrere Personen können dieselbe Agent-ID verwenden. Die Liste beginnt mit aktiven Delegationen, dann folgen offene Anfragen und zuletzt beendete, jeweils die neuesten zuerst. `truncated` ist `true`, wenn es zu dem Filter mehr als 200 gibt.
+
+```json
+{
+  "id": "6f0c2a4e-6f0b-4c55-9c43-0f2f3a1f7a10",
+  "agentId": "monday-report",
+  "status": "ACTIVE",
+  "endedBy": null,
+  "person": { "id": "<Weldall-Benutzer-ID>", "email": "alice@example.com" },
+  "rights": [{ "resource": "https://goals.example.com/api", "scopes": ["goals:read"] }],
+  "connectors": [
+    { "connector": "google", "connections": ["<Verbindungs-ID>"], "except": ["Send mail"] }
+  ],
+  "definitionHash": "<64 Hexadezimalziffern>",
+  "confirmedAt": "2026-12-28T09:00:00.000Z",
+  "expiresAt": "2027-03-28T09:00:00.000Z",
+  "endedAt": null
+}
+```
+
+`email` fehlt und `connections` ist leer, bis die Person bestätigt hat. `except` nennt in Worten, was Administratoren dort verbieten. `status` ist `OPEN`, `ACTIVE` oder `ENDED`. `endedBy` sagt, wodurch sie endete: `DECLINED`, `OWNER`, `ADMIN`, `SERVICE`, `REPLACED`, `EXPIRED`, `ACCOUNT_DISABLED` oder `IDENTITY_CHANGED`.
+
+<Aside type="caution" title="Person vergleichen">
+  Prüfe vor jedem Lauf, ob `person.id` die Person ist, die den Agenten übergeben hat. Zwei Personen
+  können dieselbe Agent-ID nutzen. Vergleiche auch `definitionHash`, wenn sich der Agent ändern
+  kann: Weldall lehnt einen Lauf mit geändertem Auftrag nicht ab, es hält die Änderung nur fest.
+</Aside>
+
+## Einen Connector aufrufen
+
+Der Agent-Dienst ruft einen Provider über Weldall auf, wie es die [CLI](../connectors/) für eine Person tut. Er meldet sich mit demselben Machine Token an und nennt bei jedem Aufruf Delegation, Lauf und Definitions-Hash:
+
+```ts
+import { connectorFetch, listDelegatedConnections, requestMachineToken } from "@weldall/sdk";
+
+const issuer = "https://weldall.example.com";
+const { accessToken } = await requestMachineToken({
+  issuer,
+  clientId: "agent-runner",
+  kid: process.env.MACHINE_SIGNING_KID!,
+  key, // Maschinenschlüssel
+  resource: `${issuer}/api`,
+  scopes: ["weldall:delegations"],
+});
+const agent = {
+  issuer,
+  accessToken,
+  key,
+  run: { delegationId: delegation.id, runId: "run-42", definitionHash },
+};
+
+const connections = await listDelegatedConnections(agent);
+const google = connections.find(({ connectorKey }) => connectorKey === "google")!;
+const response = await connectorFetch({
+  ...agent,
+  connectorKey: "google",
+  connection: google.id,
+  method: "POST",
+  url: "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(event),
+});
+```
+
+Ohne SDK sendest du die Anfrage an `/connectors/<key>`, mit diesen Headern und einem DPoP-Proof des Maschinenschlüssels:
+
+```http
+POST /connectors/google HTTP/1.1
+Host: weldall.example.com
+Authorization: DPoP <Machine Token>
+DPoP: <Proof des Maschinenschlüssels>
+X-Weldall-Delegation: 6f0c2a4e-6f0b-4c55-9c43-0f2f3a1f7a10
+X-Weldall-Run: run-42
+X-Weldall-Definition-Hash: <64 Hexadezimalziffern>
+X-Weldall-Connection: <Verbindungs-ID>
+X-Weldall-Upstream-Url: https://www.googleapis.com/calendar/v3/calendars/primary/events
+Content-Type: application/json
+
+<Body für den Provider>
+```
+
+Mit denselben drei Headern für Delegation, Lauf und Definitions-Hash nennen `GET /api/me/connectors` und `GET /api/me/connections`, was die Person gewählt hat und der Agent gerade nutzen darf, und nichts anderes. Eine Verbindung mit dem `status` `RECONNECT_REQUIRED` funktioniert wieder, sobald die Person sie erneuert hat, zum Beispiel unter **Running in your name**.
+
+Für **MCP-Server** gibst du dem MCP-Client `run` mit. Er zeigt die Tools, die der Agent aufrufen darf, und ruft sie auf:
+
+```ts
+import { createWeldallMcpClient } from "@weldall/sdk/mcp";
+
+const mcp = createWeldallMcpClient(agent);
+const tickets = connections.find(({ connectorKey }) => connectorKey === "tickets-mcp")!;
+const selection = { connectorKey: "tickets-mcp", connection: tickets.id };
+const { tools } = await mcp.listTools(selection);
+const result = await mcp.callTool({ ...selection, name: "create_ticket", arguments: { title } });
+```
+
+Wähle eine Verbindung wie hier über ihre `id`. Lehnt Weldall ab, wirft der MCP-Client einen `WeldallMcpError` und keinen `DelegationRefusedError`, mit denselben Feldern `delegationReason` und `retryAfter`.
+
+Jeder Aufruf durchläuft dieselben Prüfungen wie einer der Person, mit dem, was sie in diesem Moment darf, und teilt sich je Verbindung [ihr Anfragelimit](../connectors/#anfragelimits). Der Provider sieht das Konto der Person. Weldall wiederholt keinen Aufruf, und das SDK auch nicht: Geht eine Antwort verloren, kann der Provider die Anfrage trotzdem ausgeführt haben.
+
+Ein Agent kann Verbindungen weder anlegen, erneuern, umbenennen noch löschen, und er kann weder Verbindungsfreigaben noch Delegationen anfordern. Löscht die Person eine gewählte Verbindung, verliert der Agent sie, und die Delegation endet, wenn sonst nichts übrig ist. Erneuert sie die Verbindung mit demselben Konto, ändert sich für den Agenten nichts.
+
+## Token für einen angebundenen Dienst holen
+
+Für jeden Lauf erzeugt der Dienst ein neues Schlüsselpaar, hält es im Speicher und fordert einen ID-JAG an, der an diesen Schlüssel gebunden ist:
+
+```ts
+import { DelegationRefusedError, generateEs256KeyPair, requestDelegatedIdJag } from "@weldall/sdk";
+
+const runKey = await generateEs256KeyPair();
+const { idJag } = await requestDelegatedIdJag({
+  issuer: "https://weldall.example.com",
+  clientId: "agent-runner",
+  kid: process.env.MACHINE_SIGNING_KID!,
+  key, // Maschinenschlüssel
+  runKey,
+  delegationId: delegation.id,
+  runId: "run-42",
+  definitionHash,
+  resource: "https://goals.example.com/api",
+  scopes: ["goals:read"],
+});
+```
+
+Der ID-JAG gilt höchstens 60 Sekunden und lässt sich einmal [beim angebundenen Dienst einlösen](#den-id-jag-einlösen).
+
+Ohne SDK sendest du ein Formular an den Token-Endpunkt, zusammen mit einem DPoP-Proof des Laufschlüssels:
+
+```http
+POST /api/auth/oauth2/token HTTP/1.1
+Host: weldall.example.com
+Content-Type: application/x-www-form-urlencoded
+DPoP: <Proof des Laufschlüssels>
+
+grant_type=urn:weldall:grant-type:agent-delegation
+&client_id=agent-runner
+&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+&client_assertion=<JWT>
+```
+
+Weitere Parameter lehnt Weldall ab. Delegation, Lauf und Rechte gehören in die Assertion, die der Maschinenschlüssel mit ES256 und dem Header-`typ` `client-authentication+jwt` signiert:
+
+```json
+{
+  "iss": "agent-runner",
+  "sub": "agent-runner",
+  "aud": "https://weldall.example.com",
+  "iat": 1798617600,
+  "exp": 1798617660,
+  "jti": "<eindeutige ID>",
+  "cnf": { "jkt": "<SHA-256-Thumbprint des Laufschlüssels>" },
+  "weldall_delegation": "6f0c2a4e-6f0b-4c55-9c43-0f2f3a1f7a10",
+  "weldall_run_id": "run-42",
+  "weldall_definition_hash": "<64 Hexadezimalziffern>",
+  "resource": "https://goals.example.com/api",
+  "scope": "goals:read"
+}
+```
+
+Die Assertion gilt höchstens 60 Sekunden und einmal. `aud` ist der Issuer von Weldall, nicht der Token-Endpunkt wie bei einem Machine Token, und der Laufschlüssel muss sich vom Maschinenschlüssel unterscheiden.
+
+Die Antwort enthält den ID-JAG in `access_token`. Ihr `scope` kann mehr enthalten, als der Dienst angefragt hat: die Scopes aus `narrowedBy`, die die Person hat.
+
+### Den ID-JAG einlösen
+
+Tausche den ID-JAG beim Authorization Server des angebundenen Dienstes gegen ein Access Token. Diesen Server nennt der Claim `aud` des ID-JAG. Es ist derselbe Austausch wie bei der CLI. Der Token-Endpunkt steht als `token_endpoint` in den Metadaten dieses Servers, `/.well-known/oauth-authorization-server`:
+
+```http
+POST /oauth/token HTTP/1.1
+Host: goals.example.com
+Content-Type: application/x-www-form-urlencoded
+DPoP: <Proof mit dem Laufschlüssel>
+
+grant_type=urn:ietf:params:oauth:grant-type:jwt-dpop
+&assertion=<ID-JAG>
+```
+
+Sende keinen weiteren Parameter: Dienste mit dem Weldall SDK lehnen zum Beispiel eine `client_id` ab. Ein Dienst mit eigenem Token-Endpunkt darf den Aufrufer keinen Scope des ID-JAG weglassen lassen, denn es kann einer sein, der den Agenten einengt. Die Antwort enthält ein `access_token`, das ebenfalls an den Laufschlüssel gebunden ist. Rufe den Dienst mit `Authorization: DPoP <Access Token>` auf und mit einem neuen DPoP Proof für jeden Request, der in `ath` auch den Hash des Access Tokens enthält.
+
+Die MCP-Tools eines angebundenen Dienstes nehmen dasselbe Access Token an.
+
+## Wenn Weldall ablehnt
+
+Bei jedem einzelnen Aufruf und jedem Token prüft Weldall den Agent-Dienst, die Delegation, was für Agenten offen ist und was die Person jetzt darf. Es schreibt dazu einen Audit-Eintrag; ohne Eintrag gibt es kein Token. Eine Ablehnung nennt einen von sechs Gründen im Header `x-weldall-error`. Das SDK übernimmt ihn in das Feld `delegationReason` des Fehlers, den es wirft: `connectorFetch`, `listDelegatedConnections` und `requestDelegatedIdJag` werfen einen `DelegationRefusedError`, der MCP-Client einen `WeldallMcpError`. Behandle beide:
+
+```ts
+import { DelegationRefusedError } from "@weldall/sdk";
+import { WeldallMcpError } from "@weldall/sdk/mcp";
+
+try {
+  await runAgent();
+} catch (error) {
+  if (!(error instanceof DelegationRefusedError || error instanceof WeldallMcpError)) throw error;
+  if (error.delegationReason !== "delegation_ended") throw error;
+  await stopAgent();
+}
+```
+
+| Grund                   | Bedeutung                                                                                                                                                                                                                                                                | Was der Dienst tut                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| `service_stopped`       | Der Maschine fehlt `weldall:delegations`, oder ein Administrator hat den Agent-Dienst, den Connector, den angebundenen Dienst oder den Scope angehalten.                                                                                                                 | Den Lauf auslassen und den nächsten versuchen.              |
+| `delegation_ended`      | Dieser Dienst hat keine aktive Delegation mit dieser ID. Sie wurde beendet oder ist abgelaufen, auch durch ein kleineres `maxDays`.                                                                                                                                      | Den Agenten stoppen. Eine neuere suchen oder erneut fragen. |
+| `confirmation_required` | Die Person hat noch nicht entschieden.                                                                                                                                                                                                                                   | Auf die Entscheidung warten.                                |
+| `not_delegable`         | Die Person hat diese Verbindung nicht gewählt oder diesen Scope nicht bestätigt, die Verbindung wurde gelöscht, Administratoren verbieten diese Aktion, oder der Connector oder Scope ist für diesen Dienst nicht mehr offen oder anders, als die Person es gelesen hat. | Den Lauf auslassen und dem Betreiber Bescheid geben.        |
+| `right_withdrawn`       | Die Person hat einen der Scopes gerade nicht.                                                                                                                                                                                                                            | Den Lauf auslassen. Kommt der Scope zurück, geht es weiter. |
+| `directory_unavailable` | Ein Group Provider antwortet nicht. Niemand kann sagen, welche Scopes die Person hat.                                                                                                                                                                                    | Die Zeit in `Retry-After` abwarten.                         |
+
+Aufrufe von Connectors und MCP-Tools ergeben den Status `403` mit dem Grund als `error`. Der Token-Endpunkt antwortet mit dem Status `400` und einem OAuth-Code in `error`: `unauthorized_client` bei `service_stopped`, `invalid_scope` bei `not_delegable`, sonst `invalid_grant`. `directory_unavailable` ergibt überall `503`, am Token-Endpunkt mit dem OAuth-Code `temporarily_unavailable`.
+
+Die Gründe sind eine stabile Schnittstelle. Der Text in `error_description` kann sich ändern. Jeden anderen Code in `x-weldall-error` kann an einem Connector auch eine Person erhalten, etwa `rate_limit` oder `reconnect_required`. Eine Antwort ohne diesen Header kommt vom Provider. Am Token-Endpunkt ergeben eine fehlgeschlagene Anmeldung und fehlerhafte Anfragen einen OAuth-Fehler ohne Grund, ein Server ohne diese Funktion antwortet mit `unsupported_grant_type`.
+
+## Beenden, anhalten und nachvollziehen
+
+**Die Person** sieht im Kontomenü unter **Running in your name** alle Agenten neben ihren Verbindungsfreigaben und beendet sie einzeln mit **End**.
+
+**Administratoren** öffnen in der Administration **Agent delegations**. Sie filtern nach Person, Agent-Dienst, Connector oder angebundenem Dienst, Recht und Status und können Delegationen beenden. Sie sehen, welche Connectors ein Agent nutzt, aber nicht mit welchem Konto. Ein **Halt** stoppt Aufrufe, neue Tokens und Bestätigungen für einen Agent-Dienst, einen Connector, einen angebundenen Dienst oder ein einzelnes Recht, ohne eine Delegation zu beenden. Er steht außerhalb des Manifests: `weldall up` hebt ihn nicht auf, und er zieht mit um, wenn ein Manifest das Angehaltene ersetzt, etwa durch einen neuen Schlüssel. Nur wer das Angehaltene löscht, hebt den Halt damit auf; das steht im Audit-Log.
+
+Solange etwas angehalten ist, sehen Personen und Administratoren an jeder Delegation, dass sie ganz oder zum Teil gestoppt ist.
+
+Das Löschen eines Machine Clients, eines Connectors, einer Verbindung, einer Ressource oder eines Scopes beendet die Delegationen, denen danach nichts mehr bleibt.
+
+**Weldall** beendet alle Delegationen einer Person, wenn sich ein anderes Konto mit ihrer Adresse anmeldet, etwa weil jemand die Adresse übernommen hat. Das passiert auch einmal, wenn dieselbe Person einen weiteren Login-Provider nutzt. Meldet ein Group Provider das Konto der Person als deaktiviert, beendet Weldall ihre Delegationen beim nächsten Aufruf, bei der nächsten Token-Anfrage oder Bestätigung. Es fragt jeden aktivierten Group Provider, auch solche ohne Gruppenzuweisungen. Dasselbe geschieht, wenn ein Provider das Konto nicht mehr kennt, der es bei der Bestätigung kannte. Wer in einem von mehreren Entra-ID-Tenants nur Gast ist, verliert dadurch nichts.
+
+Beenden und Anhalten stoppen Aufrufe über Connectors sofort; nur ein Aufruf, der schon unterwegs ist, lässt sich nicht zurückholen. Bei angebundenen Diensten stoppen sie sofort neue Tokens. Ein vorher ausgestellter ID-JAG oder Access Token gilt noch höchstens rund 11 Minuten: 60 Sekunden für den ID-JAG und 10 Minuten für das Access Token eines Dienstes mit dem Weldall SDK.
+
+Jeder Aufruf über einen Connector und jeder ausgestellte oder abgelehnte ID-JAG steht im [Audit-Log](../admin-ui/#audit-logs), mit dem Akteurstyp `agent`, der Person, dem Agent-Dienst, der Delegation und dem Lauf. Ein Aufruf nennt außerdem den Connector, die Verbindung, die Methode oder das Tool und das Ergebnis, aber weder Adresse noch Parameter oder Inhalt. Findet Weldall die Delegation bei diesem Dienst nicht, ist der Akteurstyp `machine`. Ist schon die Token-Anfrage ungültig, etwa wegen der Signatur, des Empfängers oder eines weiteren Parameters, ist er `machine` oder `anonymous`, und der Eintrag nennt keine Delegation; ein ungültiger Aufruf über einen Connector wird nicht erfasst. Auch Bestätigen, Ablehnen und Beenden werden erfasst. Ein Filter nach der Delegation zeigt deshalb ihre ganze Geschichte. Weldall löscht Delegationen 90 Tage nach ihrem Ende; die Audit-Einträge bleiben.
+
+## Grenzen
+
+- Bei angebundenen Diensten sieht Weldall jedes ausgestellte Token, aber nicht die Aufrufe damit. Nutzen eine Person und ihr Agent denselben Dienst zur selben Zeit, kann Weldall nicht sagen, von wem ein bestimmter Aufruf kam.
+- Agent und Person teilen sich die Limits, die Weldall je Verbindung und ein Dienst je Person anwendet.
+- Hilfsfunktionen für Connectors und MCP-Tools gibt es nur im TypeScript SDK. Andere Sprachen senden die oben gezeigten Anfragen.
+- Was voller Zugriff bedeutet, was ein übernommener Agent-Dienst tun könnte und welche Angaben Weldall nicht prüfen kann, steht unter [Sicherheit](../oauth-security/#agenten-die-ohne-die-person-handeln).

@@ -14,7 +14,15 @@ reports.seibert.localdev {
 	reverse_proxy reports:3001
 }
 
+agent-runner.seibert.localdev {
+	reverse_proxy agent-runner:8788
+}
+
 catcher.seibert.localdev {
+	reverse_proxy catcher:3003
+}
+
+www.googleapis.com {
 	reverse_proxy catcher:3003
 }
 

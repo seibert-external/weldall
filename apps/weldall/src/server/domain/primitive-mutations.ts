@@ -1,5 +1,6 @@
 import { skillMcpDependenciesSchema } from "@weldall/sdk/mcp";
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { ADMIN_SCOPE_KEY, isMachineOnlySystemScope, Prisma } from "@weldall/db";
 import {
   assertPublicP256,
@@ -13,6 +14,14 @@ import {
 import { calculateJwkThumbprint, type JWK } from "jose";
 import { z } from "zod";
 import { prismaAuditWriter, type AuditEventType } from "../audit/service";
+import {
+  delegationState,
+  storedDelegation,
+  withScopesLeft,
+  type ResourceDelegation,
+} from "../delegations/contracts";
+import { keepLimit } from "../delegations/end";
+import { releaseFromAgents } from "../delegations/halts";
 import {
   CLIENT_POLICY_FIELDS,
   canonicalPolicyJson,
@@ -219,6 +228,7 @@ export async function mutateScope({
     version: assignment.version,
     beforeScopes: assignment.grants.map(({ scope }) => scope.key).sort(),
   }));
+  await releaseFromAgents(tx, { scopeId: current.id }, actor);
   const deleted = await tx.scope.deleteMany({
     where: { id: current.id, version: input.expectedVersion },
   });
@@ -395,10 +405,14 @@ export async function mutateResource(
         `Resource ${current.key} is selected by machine ${access.client.clientId}. Remove it from machine access first.`,
       );
     await assertNoNativeMcpDependents(tx, current.key);
-    const deleted = await tx.downstreamResource.deleteMany({
+    // Closed first: issuing an ID-JAG for an agent locks the resource before the delegation.
+    const closed = await tx.downstreamResource.updateMany({
       where: { id: current.id, version: input.expectedVersion },
+      data: { enabled: false },
     });
-    if (deleted.count !== 1) conflict("resource");
+    if (closed.count !== 1) conflict("resource");
+    await releaseFromAgents(tx, { resourceId: current.id }, actor);
+    await tx.downstreamResource.delete({ where: { id: current.id } });
     await resourceAudit(tx, actor, "resource_scopes.deleted", current, null);
     return { id: current.id };
   }
@@ -416,6 +430,32 @@ export async function mutateResource(
   }
   if (current && !parsed.enabled) await assertNoNativeMcpDependents(tx, current.key);
   const scopes = await scopesByKeys(tx, parsed.scopeKeys);
+  const delegationBefore = current ? storedDelegation(current) : undefined;
+  const delegation = delegationAfter(input.delegation, delegationBefore, parsed.scopeKeys);
+  const delegationColumns = {
+    delegationMaxDays: delegation?.maxDays ?? null,
+    delegationServices: delegation?.agentServices ?? [],
+    delegationFull: delegation?.access === "full",
+    // A save in the UI can take a limiting or excepted scope away and put it back: then it must
+    // limit, or stay closed, again.
+    ...(delegation && input.delegation === undefined && current
+      ? {
+          delegationNarrowedBy: current.delegationNarrowedBy,
+          delegationExcept: current.delegationExcept,
+        }
+      : {
+          delegationNarrowedBy: delegation?.narrowedBy ?? [],
+          delegationExcept: delegation?.except ?? [],
+        }),
+  };
+  const scopeLink = ({ id: scopeId, key }: { id: string; key: string }) => {
+    const right = delegation?.scopes?.[key];
+    return {
+      scopeId,
+      delegationMode: right ? (right.mode === "full" ? "FULL" : "READ") : null,
+      delegationSays: right?.says ?? null,
+    } as const;
+  };
   await assertPrefixes(
     tx,
     parsed.requestPrefixes,
@@ -435,9 +475,10 @@ export async function mutateResource(
         agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
         appDiscoveryEnabled: parsed.appDiscoveryEnabled,
         automationDiscoveryEnabled: parsed.automationDiscoveryEnabled,
+        ...delegationColumns,
         createdBy: actor.id,
         updatedBy: actor.id,
-        scopes: { create: scopes.map((scope) => ({ scopeId: scope.id })) },
+        scopes: { create: scopes.map(scopeLink) },
         requestPrefixes: {
           create: parsed.requestPrefixes.map((urlPrefix) => ({ urlPrefix, createdBy: actor.id })),
         },
@@ -463,12 +504,17 @@ export async function mutateResource(
     current.appDiscoveryEnabled === parsed.appDiscoveryEnabled &&
     current.automationDiscoveryEnabled === parsed.automationDiscoveryEnabled &&
     same(current.scopes.map(({ scope }) => scope.key).sort(), parsed.scopeKeys) &&
-    same(current.requestPrefixes.map(({ urlPrefix }) => urlPrefix).sort(), parsed.requestPrefixes);
+    same(
+      current.requestPrefixes.map(({ urlPrefix }) => urlPrefix).sort(),
+      parsed.requestPrefixes,
+    ) &&
+    isDeepStrictEqual(delegationBefore, delegation);
   if (unchanged) return current;
+  // The new rows carry what agents may use; delegations refer to the resource and the scope.
   await tx.resourceScope.deleteMany({ where: { resourceId: current.id } });
   if (scopes.length)
     await tx.resourceScope.createMany({
-      data: scopes.map((scope) => ({ resourceId: current.id, scopeId: scope.id })),
+      data: scopes.map((scope) => ({ resourceId: current.id, ...scopeLink(scope) })),
     });
   await tx.resourceRequestPrefix.deleteMany({ where: { resourceId: current.id } });
   await tx.resourceRequestPrefix.createMany({
@@ -489,11 +535,17 @@ export async function mutateResource(
       agentDiscoveryEnabled: parsed.agentDiscoveryEnabled,
       appDiscoveryEnabled: parsed.appDiscoveryEnabled,
       automationDiscoveryEnabled: parsed.automationDiscoveryEnabled,
+      ...delegationColumns,
       version: { increment: 1 },
       updatedBy: actor.id,
     },
   });
   if (write.count !== 1) conflict("resource");
+  // After the write: issuing an ID-JAG for an agent locks the resource before the delegation.
+  if (!delegation)
+    await keepLimit(tx, current.delegationMaxDays, {
+      scopes: { some: { resourceId: current.id } },
+    });
   if (
     parsed.skillDiscoveryEnabled ||
     parsed.agentDiscoveryEnabled ||
@@ -511,6 +563,28 @@ export async function mutateResource(
   });
   await resourceAudit(tx, actor, "resource_scopes.replaced", current, updated);
   return updated;
+}
+
+/** What is open for agents after the change: a right never outlives its scope at the resource. */
+function delegationAfter(
+  requested: ResourceDelegation | null | undefined,
+  before: ResourceDelegation | undefined,
+  scopeKeys: string[],
+): ResourceDelegation | undefined {
+  const delegation = requested === undefined ? before : requested;
+  if (!delegation) return undefined;
+  const isLeft = (key: string) => scopeKeys.includes(key);
+  const named = [
+    ...Object.keys(delegation.scopes ?? {}),
+    ...(delegation.narrowedBy ?? []),
+    ...(delegation.except ?? []),
+  ];
+  if (requested && !named.every(isLeft))
+    throw new PrimitiveMutationError(
+      "INVALID_SCOPE",
+      "Only scopes of the resource can be opened for agents.",
+    );
+  return withScopesLeft(delegation, isLeft);
 }
 
 async function assertNoNativeMcpDependents(tx: Prisma.TransactionClient, resourceKey: string) {
@@ -536,6 +610,8 @@ type ResourceMutableInput = {
   automationDiscoveryEnabled: boolean;
   scopeKeys: string[];
   requestPrefixes: string[];
+  /** What agents may use, set through IaC only: null closes everything, undefined keeps it. */
+  delegation?: ResourceDelegation | null | undefined;
 };
 
 export async function mutateEmailAssignment(
@@ -978,10 +1054,14 @@ export async function deleteMachine(
   const current = await tx.machineClient.findUnique({ where: { id: input.id } });
   if (!current) throw new PrimitiveMutationError("NOT_FOUND", "Machine client not found.");
   assertVersion(current.version, input.expectedVersion, "machine client");
-  const deleted = await tx.machineClient.deleteMany({
+  // Closed first: issuing an ID-JAG for an agent locks the machine before the delegation.
+  const closed = await tx.machineClient.updateMany({
     where: { id: current.id, version: input.expectedVersion },
+    data: { enabled: false },
   });
-  if (deleted.count !== 1) conflict("machine client");
+  if (closed.count !== 1) conflict("machine client");
+  await releaseFromAgents(tx, { machineClientId: current.id }, actor);
+  await tx.machineClient.delete({ where: { id: current.id } });
   await machineAudit(tx, actor, "machine_client.deleted", current);
   return { id: current.id };
 }
@@ -1338,6 +1418,7 @@ async function resourceAudit(
     agentDiscoveryEnabled: item.agentDiscoveryEnabled,
     appDiscoveryEnabled: item.appDiscoveryEnabled,
     automationDiscoveryEnabled: item.automationDiscoveryEnabled,
+    ...delegationState(item),
     ownerId: item.createdBy,
     version: item.version,
   });

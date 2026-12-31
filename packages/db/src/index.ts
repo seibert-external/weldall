@@ -3,6 +3,8 @@ export {
   ADMIN_SCOPE_KEY,
   AUDIT_SCOPE_KEY,
   AUTOMATIONS_SCOPE_KEY,
+  DELEGATE_SCOPE_KEY,
+  DELEGATIONS_SCOPE_KEY,
   GROUPS_CHECK_SCOPE_KEY,
   GROUPS_LIST_SCOPE_KEY,
   IAC_SCOPE_KEY,
@@ -22,6 +24,7 @@ export {
   SkillVisibility,
 } from "@prisma/client";
 export type {
+  MachineClientKey,
   OAuthDeviceRefreshBinding,
   Connector,
   ConnectorRegistration,

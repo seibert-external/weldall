@@ -10,6 +10,10 @@ export const AUDIT_SCOPE_KEY = "weldall:audit";
 export const AUTOMATIONS_SCOPE_KEY = "weldall:automations";
 export const GROUPS_LIST_SCOPE_KEY = "weldall:groups-list";
 export const GROUPS_CHECK_SCOPE_KEY = "weldall:groups-check";
+/** For machines that run agents. It gives no right of its own: each agent needs a delegation. */
+export const DELEGATIONS_SCOPE_KEY = "weldall:delegations";
+/** For people who may let agents act for them. */
+export const DELEGATE_SCOPE_KEY = "weldall:delegate";
 
 export const MACHINE_ONLY_SYSTEM_SCOPE_KEYS = [
   IAC_SCOPE_KEY,
@@ -18,6 +22,7 @@ export const MACHINE_ONLY_SYSTEM_SCOPE_KEYS = [
   AUTOMATIONS_SCOPE_KEY,
   GROUPS_LIST_SCOPE_KEY,
   GROUPS_CHECK_SCOPE_KEY,
+  DELEGATIONS_SCOPE_KEY,
 ] as const;
 
 export function isMachineOnlySystemScope(key: string): boolean {
@@ -74,6 +79,16 @@ export const SYSTEM_SCOPE_DEFINITIONS = [
     id: "scope-weldall-groups-check",
     key: GROUPS_CHECK_SCOPE_KEY,
     description: "Check whether a person is a member of given directory groups.",
+  },
+  {
+    id: "scope-weldall-delegations",
+    key: DELEGATIONS_SCOPE_KEY,
+    description: "Run agents that people allow to act for them.",
+  },
+  {
+    id: "scope-weldall-delegate",
+    key: DELEGATE_SCOPE_KEY,
+    description: "Allow agents to act in your name.",
   },
 ] as const;
 

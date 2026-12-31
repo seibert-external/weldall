@@ -8,7 +8,8 @@ const mocks = vi.hoisted(() => ({
   disconnect: vi.fn(),
   audit: vi.fn(),
 }));
-vi.mock("@weldall/db", () => ({
+vi.mock("@weldall/db", async (original) => ({
+  ...(await original<object>()),
   db: {
     connectionAuthorization: {
       findUnique: mocks.findUnique,

@@ -23,6 +23,11 @@ createServer((request, response) => {
     return;
   }
 
+  if (request.method === "GET" && url.pathname === "/_control/requests") {
+    json(response, 200, capturedRequests);
+    return;
+  }
+
   const chunks = [];
   request.on("data", (chunk) => chunks.push(chunk));
   request.on("end", () => {

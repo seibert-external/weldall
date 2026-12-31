@@ -13,6 +13,7 @@
     "@weldall/docs",
     "@weldall/e2e",
     "@weldall/eslint-config",
+    "@weldall/example-agent-runner",
     "@weldall/example-astro",
     "@weldall/example-basic",
     "@weldall/example-hono",

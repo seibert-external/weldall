@@ -1,7 +1,7 @@
 import { decodeProtectedHeader } from "jose";
 import { authenticateWeldallMachineApiRequest } from "../oauth/machine-api";
 import { scopeKeySchema } from "../policy/scope-key";
-import { MACHINE_TOKEN_TYP, WeldallAuthError } from "@weldall/sdk";
+import { DELEGATION_HEADER, MACHINE_TOKEN_TYP, WeldallAuthError } from "@weldall/sdk";
 import { AUTOMATIONS_SCOPE_KEY, db } from "@weldall/db";
 import { z } from "zod";
 import { auth } from "../auth/auth";
@@ -15,6 +15,8 @@ import { ConnectorError, type AuthorizedConnectorActor } from "./contracts";
 import { readBoundedBody } from "./core/transport";
 import { connectionDenied } from "./core/connection-access";
 import type { StoredLeaseCall } from "./core/lease-calls";
+import { authenticateDelegatedActor } from "../delegations/connector-calls";
+import { DelegationError, RETRY_AFTER_SECONDS } from "../delegations/errors";
 
 export const privateHeaders = {
   "cache-control": "no-store",
@@ -85,12 +87,18 @@ export async function authenticateConnectorLeaseActor({
     },
   };
 }
-/** Token type selects a verifier, never a fallback after failed authentication. */
+/** Whoever names a delegation is an agent service, whatever token comes with it. */
+export const namesDelegation = (request: Request) => request.headers.has(DELEGATION_HEADER);
+/**
+ * The named delegation or else the token type selects a verifier, never a fallback after failed
+ * authentication.
+ */
 export async function authenticateConnectorRuntimeActor({
   request,
 }: {
   request: Request;
 }): Promise<AuthorizedConnectorActor> {
+  if (namesDelegation(request)) return authenticateDelegatedActor(request);
   const authorization = request.headers.get("authorization");
   let machine = false;
   try {
@@ -108,25 +116,33 @@ export async function authenticateConnectorRuntimeActor({
     scopeKeys: actor.scopeKeys.map((key) => scopeKeySchema.parse(key)),
   };
 }
+/**
+ * The session behind a request from one of Weldall's own pages. It says who sent the request, not
+ * what they may do: giving up access needs no permission and must work while a directory is down.
+ */
+export async function authenticateBrowserSession({ request }: { request: Request }) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session?.user.emailVerified)
+    throw new ConnectorError("unauthorized", "Sign in to Weldall to continue setup.", 401);
+  if (!isTrustedBrowserRequest(request))
+    throw new ConnectorError("csrf", "Untrusted browser request.", 403);
+  return session;
+}
 /** Uses the signed Weldall session for both setup and the returning OAuth callback. */
 export async function authenticateConnectorBrowserActor({
   request,
 }: {
   request: Request;
 }): Promise<AuthorizedConnectorActor> {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user.emailVerified)
-    throw new ConnectorError("unauthorized", "Sign in to Weldall to continue setup.", 401);
-  if (!isTrustedBrowserRequest(request))
-    throw new ConnectorError("csrf", "Untrusted browser request.", 403);
-  return authorizeConnectorActor({ request, user: session.user });
+  const { user } = await authenticateBrowserSession({ request });
+  return authorizeConnectorActor({ request, user });
 }
 /**
  * Requires live login permission for either authenticated transport.
  * Offboarding must also revoke access at the provider (e.g. disable the user's Google account and
  * revoke its grants); denying Weldall login alone does not invalidate provider credentials.
  */
-async function authorizeConnectorActor({
+export async function authorizeConnectorActor({
   request,
   user,
 }: {
@@ -177,6 +193,17 @@ export function createJsonResponse(value: unknown) {
 }
 /** Maps connector and Weldall authentication failures onto the stable private HTTP error contract. */
 export function createConnectorErrorResponse(error: unknown) {
+  if (error instanceof DelegationError) {
+    const later = error.status === 503;
+    return createConnectorErrorResponse(
+      new ConnectorError(
+        error.delegationReason,
+        error.message,
+        later ? 503 : 403,
+        later ? RETRY_AFTER_SECONDS : undefined,
+      ),
+    );
+  }
   if (error instanceof ConnectorError)
     return Response.json(
       { error: error.code, error_description: error.message },

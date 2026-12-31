@@ -9,6 +9,8 @@ export async function register(): Promise<void> {
   const { startAtlassianPersonalDataReporting } =
     await import("./server/connectors/providers/atlassian/personal-data");
   startAtlassianPersonalDataReporting();
+  const { startDelegationCleanUp } = await import("./server/delegations/clean-up");
+  startDelegationCleanUp();
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {

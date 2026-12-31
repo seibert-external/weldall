@@ -82,7 +82,7 @@ def contracts(auth=Depends(weldall.require_auth({"scopes": ["contracts:read"]}))
     }
 ```
 
-`register_routes()` adds discovery, signing-key, token, and skill routes. The `require_auth()` dependency checks authorization before FastAPI calls the contract handler. The handler receives the verified identity as `auth`. How you map it to your own user records is up to your application.
+`register_routes()` adds discovery, signing-key, token, and skill routes. The `require_auth()` dependency checks authorization before FastAPI calls the contract handler. The handler receives the verified identity as `auth`. How you map it to your own user records is up to your application. The identity says in whose name the request runs, not that the person is present; see [What the identity tells you](../#what-the-identity-tells-you).
 
 Python options use names such as `public_origin` and `supported_scopes`. Skill fields such as `requiredScopes` keep their wire-format spelling. The skill's visibility setting hides it from employees without `contracts:read`; it does not replace the route's authorization check.
 

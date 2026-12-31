@@ -16,6 +16,9 @@ import {
 import { z } from "zod";
 import { parseCliLogoUrl } from "../branding";
 import { connectorConfig } from "../connectors/contracts";
+import { banProblem } from "../connectors/core/agent-bans";
+import { getConnectorProvider } from "../connectors/registry";
+import { resourceDelegationSchema } from "../delegations/contracts";
 import { clientPolicySchema, defaultClientPolicySchema } from "../policy/client-policy";
 import { skillMcpDependenciesSchema } from "@weldall/sdk/mcp";
 import {
@@ -121,7 +124,22 @@ export const desiredStateSchema = z
       })
       .strict()
       .optional(),
-    connectors: z.record(addressKey, connectorConfig).default({}),
+    connectors: z
+      .record(
+        addressKey,
+        connectorConfig.superRefine(({ type, delegation }, context) =>
+          delegation?.except?.forEach((ban, index) => {
+            const message = banProblem(getConnectorProvider(type), ban);
+            if (message)
+              context.addIssue({
+                code: "custom",
+                path: ["delegation", "except", index],
+                message,
+              });
+          }),
+        ),
+      )
+      .default({}),
     sharedConnections: z.record(addressKey, sharedConnectionConfigSchema).optional(),
     groupProviders: z.record(addressKey, groupProviderConfigSchema).optional(),
     loginProviders: z.record(addressKey, loginProviderConfigSchema).optional(),
@@ -152,8 +170,23 @@ export const desiredStateSchema = z
               .max(IAC_LIMITS.relationItems)
               .transform(canonicalSet),
             scopes: stringSet,
+            /** What agents may use here; without it the resource is closed for them. */
+            delegation: resourceDelegationSchema.optional(),
           })
           .strict()
+          .superRefine(({ scopes, delegation }, context) => {
+            for (const [field, keys] of [
+              ["scopes", Object.keys(delegation?.scopes ?? {})],
+              ["narrowedBy", delegation?.narrowedBy ?? []],
+              ["except", delegation?.except ?? []],
+            ] as const)
+              for (const scope of keys.filter((key) => !scopes.includes(key)))
+                context.addIssue({
+                  code: "custom",
+                  path: ["delegation", field, scope],
+                  message: `${scope} is not a scope of this resource`,
+                });
+          })
           // The canonical form carries these fields only when they are on. A default would change
           // the digest of every manifest without them, and clients that predate agent, app or
           // automation discovery compute that digest themselves.
@@ -341,6 +374,8 @@ export interface IacAction {
   keyId?: string;
   keyThumbprint?: string;
   requiresAuthorityConfirmation?: boolean;
+  /** What agents can use from now on, or for longer, or at another service. */
+  opensForAgents?: string[];
 }
 export interface IacBlocker {
   code: string;

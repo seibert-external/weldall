@@ -79,7 +79,7 @@ app.get("/api/contracts", weldall.protect({ scopes: ["contracts:read"] }), (cont
 serve({ fetch: app.fetch, port: Number(process.env.PORT ?? 8787) });
 ```
 
-`registerRoutes()` adds discovery, signing-key, token, and skill routes. `protect()` checks authorization before the contract handler runs. The handler can then read the verified identity with `getAuth()`. How you map that identity to your own user records is up to your application.
+`registerRoutes()` adds discovery, signing-key, token, and skill routes. `protect()` checks authorization before the contract handler runs. The handler can then read the verified identity with `getAuth()`. How you map that identity to your own user records is up to your application. The identity says in whose name the request runs, not that the person is present; see [What the identity tells you](../#what-the-identity-tells-you).
 
 The skill tells the agent how to call the route. Its visibility setting hides it from employees without `contracts:read`; it does not replace the route's authorization check.
 
@@ -120,12 +120,13 @@ Continue with [registration and permission assignment](../#for-weldall-administr
 
 The [Weldall repository](https://github.com/seibert-external/weldall) includes these example directories. Their READMEs describe how to run them:
 
-| Directory                                                                                  | Use it for                                    |
-| ------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| [`examples/hono`](https://github.com/seibert-external/weldall/tree/main/examples/hono)     | Hono middleware                               |
-| [`examples/basic`](https://github.com/seibert-external/weldall/tree/main/examples/basic)   | A framework-neutral Fetch handler             |
-| [`examples/next`](https://github.com/seibert-external/weldall/tree/main/examples/next)     | Next.js route handlers in the Node.js runtime |
-| [`examples/astro`](https://github.com/seibert-external/weldall/tree/main/examples/astro)   | Astro endpoints and middleware                |
-| [`examples/skills`](https://github.com/seibert-external/weldall/tree/main/examples/skills) | Publishing a skill catalog                    |
+| Directory                                                                                              | Use it for                                    |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| [`examples/hono`](https://github.com/seibert-external/weldall/tree/main/examples/hono)                 | Hono middleware                               |
+| [`examples/basic`](https://github.com/seibert-external/weldall/tree/main/examples/basic)               | A framework-neutral Fetch handler             |
+| [`examples/next`](https://github.com/seibert-external/weldall/tree/main/examples/next)                 | Next.js route handlers in the Node.js runtime |
+| [`examples/astro`](https://github.com/seibert-external/weldall/tree/main/examples/astro)               | Astro endpoints and middleware                |
+| [`examples/skills`](https://github.com/seibert-external/weldall/tree/main/examples/skills)             | Publishing a skill catalog                    |
+| [`examples/agent-runner`](https://github.com/seibert-external/weldall/tree/main/examples/agent-runner) | Running agents in a person's name             |
 
 The Hono, Next.js, and Astro examples use an expenses API rather than this guide's contracts API. Use the resource, client ID, and scopes from the example you choose when registering it in Weldall.

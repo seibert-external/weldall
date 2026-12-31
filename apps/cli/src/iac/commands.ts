@@ -42,8 +42,11 @@ export const printPlan = (plan: any) => {
     .filter((item: any) => item.action !== "noop")
     .sort((left: any, right: any) =>
       `${left.address}:${left.action}`.localeCompare(`${right.address}:${right.action}`),
-    ))
+    )) {
     printLine(`${action.action.padEnd(12)} ${action.address} (${action.identity})`);
+    if (action.opensForAgents?.length)
+      printLine(`${" ".repeat(12)} opens for agents: ${action.opensForAgents.join(", ")}`);
+  }
   for (const blocker of [...plan.blockers].sort((left: any, right: any) =>
     `${left.address ?? "workspace"}:${left.code ?? ""}`.localeCompare(
       `${right.address ?? "workspace"}:${right.code ?? ""}`,

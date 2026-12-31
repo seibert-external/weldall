@@ -7,6 +7,7 @@ import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { MCP_LIMITS, McpBoundaryError, assertMcpJson } from "@weldall/sdk/mcp";
 import { createPinnedFetch } from "../connectors/core/secure-fetch";
 import { ConnectorError } from "../connectors/errors";
+import { DelegationError } from "../delegations/errors";
 import type { AuthorizedConnectionUse } from "../connectors/core/authorization";
 
 /** A fresh SDK session per upstream use. No SDK authProvider (it can replay POST after 401),
@@ -100,7 +101,12 @@ export async function withMcpClient<T>(input: {
     capability.assertSafeResult(result, connection.credentials);
     return result;
   } catch (error) {
-    if (error instanceof McpBoundaryError || error instanceof ConnectorError) throw error;
+    if (
+      error instanceof McpBoundaryError ||
+      error instanceof ConnectorError ||
+      error instanceof DelegationError
+    )
+      throw error;
     if (signal.aborted)
       throw new McpBoundaryError(signal.reason?.name === "TimeoutError" ? "timeout" : "cancelled");
     if (error instanceof McpError && error.code === ErrorCode.RequestTimeout)

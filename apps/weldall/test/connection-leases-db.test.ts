@@ -6,7 +6,10 @@ import { ADMIN_SCOPE_KEY } from "../src/server/admin/service";
 import { WELDALL_ISSUER } from "../src/server/oauth/constants";
 import type { TrpcContext } from "../src/server/trpc/context";
 import { appRouter } from "../src/server/trpc/router";
-import { listLeasesForMachine } from "../src/server/connectors/core/leases";
+import {
+  listActiveLeasesForOwner,
+  listLeasesForMachine,
+} from "../src/server/connectors/core/leases";
 import {
   canonicalizeScopes,
   requiredScopes,
@@ -17,6 +20,8 @@ vi.mock("../src/server/connectors/http", async (original) => ({
   ...(await original<typeof import("../src/server/connectors/http")>()),
   authenticateConnectorActor: async () => mocks.actor,
   authenticateConnectorBrowserActor: async () => mocks.actor,
+  authenticateBrowserSession: async () => ({ user: mocks.actor }),
+  authorizeConnectorActor: async () => mocks.actor,
 }));
 import * as leasesRoute from "../src/app/api/me/connection-leases/route";
 import * as revokeRoute from "../src/app/api/me/connection-leases/[id]/revoke/route";
@@ -94,7 +99,11 @@ async function requestLease(as: AuthorizedConnectorActor, body: unknown = reques
   );
   return { status: response.status, body: await response.json() };
 }
-async function decide(as: AuthorizedConnectorActor, id: string, decision: "confirm" | "decline") {
+async function decide(
+  as: AuthorizedConnectorActor,
+  id: string,
+  decision: "confirm" | "decline" | "revoke",
+) {
   mocks.actor = as;
   const response = await leaseRoute.POST(
     json(`${WELDALL_ISSUER}/api/connectors/leases/${id}`, "POST", { decision }),
@@ -829,6 +838,46 @@ describe("listing and revoking connection leases", () => {
     expect((await lease(body.id)).status).toBe("ACTIVE");
     expect(await revoke(owner, body.id)).toMatchObject({ status: 200 });
     expect(await lease(body.id)).toMatchObject({ status: "REVOKED", revokedById: owner.id });
+  });
+
+  it("lets the owner end an active lease in the browser, but not another person", async () => {
+    const { body } = await requestLease(owner);
+    await decide(owner, body.id, "confirm");
+    expect(await decide(other, body.id, "revoke")).toMatchObject({
+      status: 404,
+      body: { error: "not_found" },
+    });
+    expect((await lease(body.id)).status).toBe("ACTIVE");
+    expect(await decide(owner, body.id, "revoke")).toEqual({
+      status: 200,
+      body: { status: "revoked" },
+    });
+    expect(await lease(body.id)).toMatchObject({ status: "REVOKED", revokedById: owner.id });
+  });
+
+  it("lists every active lease of a person for the page, whatever ended after it", async () => {
+    const { body } = await requestLease(owner);
+    await decide(owner, body.id, "confirm");
+    const row = await lease(body.id);
+    const newer = Array.from({ length: 200 }, (_, index) => ({
+      ...row,
+      id: `${prefix}-newer-${index}`,
+      groupId: `${prefix}-newer-${index}`,
+      calls: [],
+      status: index % 2 ? ("REVOKED" as const) : ("ACTIVE" as const),
+      // The active ones among them are past their date.
+      expiresAt: new Date(index % 2 ? row.expiresAt! : Date.now() - 1_000),
+      createdAt: new Date(row.createdAt.getTime() + 1_000 + index),
+    }));
+    await db.connectionLease.createMany({ data: newer });
+    try {
+      await expect(listActiveLeasesForOwner(owner.id)).resolves.toMatchObject([
+        { id: body.id, status: "active" },
+      ]);
+      await expect(listActiveLeasesForOwner(other.id)).resolves.toEqual([]);
+    } finally {
+      await db.connectionLease.deleteMany({ where: { id: { startsWith: `${prefix}-newer-` } } });
+    }
   });
 
   it("lets an admin list all active leases and revoke one", async () => {

@@ -1,13 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { db, LOGIN_SCOPE_KEY, type OAuthDeviceRefreshBinding } from "@weldall/db";
-import { decodeJwt } from "jose";
 import {
+  AGENT_DELEGATION_GRANT,
   ID_JAG_TOKEN_TYPE,
   WeldallAuthError,
   REFRESH_TOKEN_TYPE,
   TOKEN_EXCHANGE_GRANT,
   WORKLOAD_FEDERATION_GRANT,
-  issueIdJag,
   safeEqual,
   verifyEs256,
   verifyStrictDpop,
@@ -25,12 +24,19 @@ import { auditRequestIdentifiers, prismaAuditWriter, type AuditWriter } from "..
 import { auth } from "../auth/auth";
 import { readBoundedBody } from "../connectors/core/transport";
 import { ConnectorError } from "../connectors/errors";
+import {
+  auditDelegatedFailure,
+  delegatedAuditContext,
+  issueDelegatedIdJag,
+  type DelegatedAuditContext,
+} from "../delegations/issue";
 import { errorForLog, logger } from "../observability/logger";
 import { hasLoginScopeForUserId } from "../auth/login-policy";
 import { exchangePolicyRequiringSystemScopeFor } from "../policy/resources";
 import { getWeldallSigningKey } from "./jwt";
 import { loggedOauthErrorResponse } from "./error-response";
 import { auditMachineFailure, issueMachineToken, machineAuditContext } from "./machine";
+import { signPersonIdJag } from "./person-id-jag";
 import { postgresReplayStore } from "./replay";
 
 const hash = (value: string) => createHash("sha256").update(value, "ascii").digest("base64url");
@@ -288,28 +294,12 @@ async function exchange(
   ) {
     throw new WeldallAuthError("invalid_scope");
   }
-  const signingKey = await getWeldallSigningKey();
-  const accessToken = await issueIdJag({
-    issuer: WELDALL_ISSUER,
-    subject: user.id,
-    email,
-    name: user.name,
-    audience: policy.authorizationServer,
-    clientId: policy.downstreamClientId,
-    resource: policy.resourceIdentifier,
+  const signed = await signPersonIdJag({
+    user: { id: user.id, email, name: user.name },
+    target: policy,
     scopes,
     jkt: binding.dpopJkt,
-    kid: signingKey.kid,
-    privateJwk: signingKey.privateJwk,
   });
-  const claims = decodeJwt(accessToken);
-  if (
-    typeof claims.jti !== "string" ||
-    !Number.isInteger(claims.iat) ||
-    !Number.isInteger(claims.exp)
-  ) {
-    throw new Error("ID-JAG signer returned invalid audit claims");
-  }
   try {
     await auditWriter.write({
       eventType: "id_jag.issued",
@@ -322,32 +312,13 @@ async function exchange(
       deduplicationKey: auditDeduplicationKey(audit, "id_jag.issued"),
       outcome: "success",
       subjectType: "id_jag",
-      subjectId: claims.jti,
-      metadata: {
-        audience: policy.authorizationServer,
-        resource: policy.resourceIdentifier,
-        requestedScopes: audit.requestedScopes,
-        grantedScopes: scopes,
-        targetClientId: policy.downstreamClientId,
-        jti: claims.jti,
-        issuedAt: new Date((claims.iat as number) * 1_000).toISOString(),
-        expiresAt: new Date((claims.exp as number) * 1_000).toISOString(),
-        kid: signingKey.kid,
-      },
+      subjectId: signed.metadata.jti,
+      metadata: { ...signed.metadata, requestedScopes: audit.requestedScopes },
     });
   } catch {
     throw new WeldallAuthError("server_error", "audit store unavailable", 500);
   }
-  return Response.json(
-    {
-      access_token: accessToken,
-      issued_token_type: ID_JAG_TOKEN_TYPE,
-      token_type: "N_A",
-      expires_in: 300,
-      scope: scopes.join(" "),
-    },
-    { headers: { "cache-control": "no-store", pragma: "no-cache" } },
-  );
+  return signed.response();
 }
 
 function createExchangeAuditContext(request: Request, form: FormData): ExchangeAuditContext {
@@ -437,6 +408,7 @@ export function tokenFacade(request: Request) {
 export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: AuditWriter) {
   let exchangeAudit: ExchangeAuditContext | undefined;
   let machineAudit: ReturnType<typeof machineAuditContext> | undefined;
+  let delegatedAudit: DelegatedAuditContext | undefined;
   let claimed: OAuthDeviceRefreshBinding | undefined;
   try {
     const { form, body } = await oauthForm(request);
@@ -448,6 +420,8 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
       grantTypeValue === WORKLOAD_FEDERATION_GRANT
     ) {
       machineAudit = machineAuditContext(request, form);
+    } else if (grantTypeValue === AGENT_DELEGATION_GRANT) {
+      delegatedAudit = delegatedAuditContext(request);
     }
     rejectDuplicateParameters(form);
     const grantType = requiredString(form, "grant_type");
@@ -456,6 +430,9 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
     }
     if (grantType === "client_credentials" || grantType === WORKLOAD_FEDERATION_GRANT) {
       return await issueMachineToken(request, form, machineAudit!, auditWriter, replay);
+    }
+    if (grantType === AGENT_DELEGATION_GRANT) {
+      return await issueDelegatedIdJag(request, form, delegatedAudit!, auditWriter, replay);
     }
     // Better Auth trims grant_type, so only the exact values may reach it: the token binding
     // below depends on recognizing the same grant.
@@ -580,6 +557,7 @@ export async function tokenFacadeWithAuditWriter(request: Request, auditWriter: 
     if (claimed) await releaseRotation(claimed);
     if (exchangeAudit) await auditExchangeFailure(exchangeAudit, error, auditWriter);
     if (machineAudit) await auditMachineFailure(machineAudit, error, auditWriter);
+    if (delegatedAudit) await auditDelegatedFailure(delegatedAudit, error, auditWriter);
     return loggedOauthErrorResponse(error);
   }
 }

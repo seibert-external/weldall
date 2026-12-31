@@ -15,6 +15,7 @@ RUN POSTGRES_URL=postgresql://postgres:postgres@postgres:5432/postgres pnpm db:g
   && pnpm --filter @weldall/db build \
   && pnpm --filter @weldall/cli build:e2e \
   && pnpm --filter @weldall/expenses build \
+  && pnpm --filter @weldall/example-agent-runner build \
   && pnpm --filter @weldall/dev-idp build \
   && WELDALL_DEPLOYMENT_MODE=development \
      WELDALL_SIGNING_KID=weldall-e2e-build \

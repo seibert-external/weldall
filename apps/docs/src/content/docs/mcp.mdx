@@ -56,6 +56,8 @@ weldall mcp read-resource atlassian-mcp --connection my-atlassian-mcp --uri 'RES
 
 Weldall checks the caller's scopes, the connection and the connector again on every call. Add `--json` for the complete protocol response.
 
+A service that runs agents while their owner is away calls the same tools through an [agent delegation](../agent-delegations/#call-a-connector).
+
 ## Call tools on a native resource
 
 Native tools are addressed by the registered resource key, not by a URL:

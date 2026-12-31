@@ -15,6 +15,14 @@ import {
 import type { ConnectorConfig } from "../connectors/contracts";
 import { buildConnectorState, tokenHoldingAttemptStatuses } from "../connectors/configuration";
 import { connectorScopeInclude } from "../connectors/access";
+import { liftedBans } from "../connectors/core/agent-bans";
+import { banWords } from "../delegations/bans";
+import {
+  delegationState,
+  isWeldallScope,
+  type ConnectorDelegation,
+  type ResourceDelegation,
+} from "../delegations/contracts";
 import { getConnectorProvider } from "../connectors/registry";
 import {
   canonicalJson,
@@ -255,6 +263,23 @@ export function createPlan(manifest: DesiredState, current: PlanningState): IacP
     if (after?.enabled && (!before?.enabled || !sameLoginAuthority(before, after)))
       action.requiresAuthorityConfirmation = true;
   }
+  for (const action of actions) {
+    if (action.action === "noop" || action.action === "delete") continue;
+    // Only an update keeps the object, and with it what was open before.
+    const before = action.action === "update" ? byAddress.get(action.address)?.state : undefined;
+    const after = desired.find((o) => o.address === action.address)?.state;
+    const opened =
+      action.kind === "resource"
+        ? rightsOpened((before ?? {}) as OpenableResource, after as OpenableResource)
+        : action.kind === "connector"
+          ? accessOpened(
+              (before as ConnectorConfig | undefined)?.delegation,
+              after as ConnectorConfig,
+            )
+          : [];
+    // Shown in the plan, but no reason to ask: whoever may apply the manifest approved it.
+    if (opened.length) action.opensForAgents = opened;
+  }
   blockers.push(...mcpGraphBlockers(manifest, current.objects));
   const orderedActions = orderMcpActions(actions.sort(compareActions), desired, current.objects);
   const planWithoutDigest = {
@@ -268,6 +293,65 @@ export function createPlan(manifest: DesiredState, current: PlanningState): IacP
     ),
   };
   return { ...planWithoutDigest, digest: digest(planWithoutDigest) };
+}
+
+/** Whether something is open for agents that was closed, for longer, or for another service. */
+function widens(
+  before: ResourceDelegation | ConnectorDelegation | undefined,
+  after: ResourceDelegation | ConnectorDelegation | undefined,
+): boolean {
+  if (!after) return false;
+  return (
+    !before ||
+    after.maxDays > before.maxDays ||
+    after.agentServices.some((service) => !before.agentServices.includes(service))
+  );
+}
+
+/** What agents can do at a connector after the change but could not before. */
+function accessOpened(
+  before: ConnectorDelegation | undefined,
+  { type, delegation: after }: Pick<ConnectorConfig, "type" | "delegation">,
+): string[] {
+  if (!after) return [];
+  return [
+    ...(widens(before, after) ? ["full access"] : []),
+    ...liftedBans(getConnectorProvider(type), before?.except, after.except).map(
+      (ban) => `${banWords(ban)} (no longer forbidden)`,
+    ),
+  ];
+}
+
+interface OpenableResource {
+  scopes?: string[];
+  delegation?: ResourceDelegation;
+}
+
+/** The scopes that a resource opens for agents, each with its mode. */
+const openModes = ({ scopes = [], delegation }: OpenableResource): Map<string, "read" | "full"> =>
+  new Map(
+    delegation?.access
+      ? scopes
+          .filter((scope) => !isWeldallScope(scope) && !delegation.except?.includes(scope))
+          .map((scope) => [scope, "full"])
+      : Object.entries(delegation?.scopes ?? {}).map(([scope, { mode }]) => [scope, mode]),
+  );
+
+/**
+ * The scopes that agents can use after the change but could not before, or only for reading. All of
+ * them if they are open for longer, for another service, or without a scope that limited agents.
+ */
+function rightsOpened(before: OpenableResource, after: OpenableResource): string[] {
+  const all =
+    widens(before.delegation, after.delegation) ||
+    before.delegation?.narrowedBy?.some((key) => !after.delegation?.narrowedBy?.includes(key));
+  const open = openModes(before);
+  return [...openModes(after)]
+    .filter(
+      ([scope, mode]) => all || !open.has(scope) || (mode === "full" && open.get(scope) === "read"),
+    )
+    .map(([scope, mode]) => (mode === "full" ? `${scope} (full)` : scope))
+    .sort((left, right) => left.localeCompare(right));
 }
 
 function actionFor(
@@ -468,6 +552,7 @@ export async function loadPlanningState({
         ...(item.automationDiscoveryEnabled ? { automationDiscoveryEnabled: true as const } : {}),
         requestPrefixes: item.requestPrefixes.map((entry) => entry.urlPrefix).sort(),
         scopes: item.scopes.map((entry) => entry.scope.key).sort(),
+        ...delegationState(item),
       },
       ...bindingInfo(ownership(item.id)),
     })),

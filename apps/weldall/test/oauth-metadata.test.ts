@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { WORKLOAD_FEDERATION_GRANT, WORKLOAD_FEDERATION_FEATURE } from "@weldall/sdk";
+import {
+  AGENT_DELEGATION_GRANT,
+  WORKLOAD_FEDERATION_GRANT,
+  WORKLOAD_FEDERATION_FEATURE,
+} from "@weldall/sdk";
+import { WELDALL_ISSUER } from "../src/server/oauth/constants.js";
 import { extendOAuthMetadata } from "../src/server/oauth/metadata.js";
 
 describe("OAuth authorization-server machine metadata", () => {
@@ -21,6 +26,7 @@ describe("OAuth authorization-server machine metadata", () => {
         "refresh_token",
         "client_credentials",
         WORKLOAD_FEDERATION_GRANT,
+        AGENT_DELEGATION_GRANT,
       ],
       token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
       token_endpoint_auth_signing_alg_values_supported: ["ES256"],
@@ -30,6 +36,7 @@ describe("OAuth authorization-server machine metadata", () => {
         "weldall:subject-scopes-check",
         "weldall:groups-list",
         "weldall:groups-check",
+        "weldall:delegations",
       ],
       weldall_subject_scope_check: {
         endpoint: expect.stringMatching(/\/api\/authorization\/v1\/check-scopes$/),
@@ -51,6 +58,22 @@ describe("OAuth authorization-server machine metadata", () => {
         scope: "weldall:iac",
         installationId: "00000000-0000-4000-8000-000000000001",
       },
+    });
+  });
+
+  it("announces agent delegations to services that run agents and to the CLI", () => {
+    expect(extendOAuthMetadata({})).toMatchObject({
+      grant_types_supported: expect.arrayContaining([
+        "urn:weldall:grant-type:agent-delegation",
+      ]) as string[],
+      weldall_agent_delegation: {
+        endpoint: `${WELDALL_ISSUER}/api/machine/v1/agent-delegations`,
+        startEndpoint: `${WELDALL_ISSUER}/delegations/start`,
+        scope: "weldall:delegations",
+        features: ["agent-delegation-v1"],
+      },
+      // The CLI sends a manifest with a delegation block only to servers that name this.
+      weldall_iac: { features: expect.arrayContaining(["agent-delegation-v1"]) as string[] },
     });
   });
 });

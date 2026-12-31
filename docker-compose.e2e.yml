@@ -25,7 +25,7 @@ services:
       - /bin/bash
       - -euc
       - |
-        if [ ! -f /run/e2e/database/env.sh ] || [ ! -f /run/e2e/weldall/env.sh ] || [ ! -f /run/e2e/expenses/env.sh ] || [ ! -f /run/e2e/dev-idp/env.sh ]; then
+        if [ ! -f /run/e2e/database/env.sh ] || [ ! -f /run/e2e/weldall/env.sh ] || [ ! -f /run/e2e/expenses/env.sh ] || [ ! -f /run/e2e/agent-runner/env.sh ] || [ ! -f /run/e2e/dev-idp/env.sh ]; then
           pnpm exec tsx scripts/generate-e2e-env.ts /run/e2e
         fi
         . /run/e2e/database/env.sh
@@ -40,6 +40,7 @@ services:
       - e2e-database:/run/e2e/database
       - e2e-weldall:/run/e2e/weldall
       - e2e-expenses:/run/e2e/expenses
+      - e2e-agent-runner:/run/e2e/agent-runner
       - e2e-dev-idp:/run/e2e/dev-idp
     healthcheck:
       test: ["CMD", "test", "-f", "/run/e2e/database/ready"]
@@ -145,6 +146,43 @@ services:
       timeout: 3s
       retries: 30
 
+  # examples/agent-runner: acts for people who allowed an agent, on a schedule and without them.
+  agent-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile.e2e
+      target: app
+    depends_on:
+      bootstrap:
+        condition: service_healthy
+      trust:
+        condition: service_healthy
+    environment:
+      NODE_EXTRA_CA_CERTS: /trust/root.crt
+      WELDALL_ISSUER: https://weldall.seibert.localdev
+      PUBLIC_ORIGIN: https://agent-runner.seibert.localdev
+      RUN_EVERY_SECONDS: 2
+    command:
+      - /bin/bash
+      - -euc
+      - |
+        . /run/e2e/env.sh
+        exec node examples/agent-runner/dist/index.js
+    volumes:
+      - e2e-agent-runner:/run/e2e:ro
+      - e2e-trust:/trust:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8788/.well-known/oauth-authorization-server').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
   catcher:
     build:
       context: .
@@ -218,9 +256,12 @@ services:
           - weldall.seibert.localdev
           - expenses.seibert.localdev
           - reports.seibert.localdev
+          - agent-runner.seibert.localdev
           - catcher.seibert.localdev
           - redirect.seibert.localdev
           - dev-idp.seibert.localdev
+          # Stands in for Google, so that no call of a connector leaves the stack.
+          - www.googleapis.com
 
   trust:
     image: alpine:3.22
@@ -259,6 +300,8 @@ services:
         condition: service_healthy
       reports:
         condition: service_healthy
+      agent-runner:
+        condition: service_healthy
       catcher:
         condition: service_healthy
       dev-idp:
@@ -287,6 +330,7 @@ volumes:
   e2e-database:
   e2e-weldall:
   e2e-expenses:
+  e2e-agent-runner:
   e2e-dev-idp:
   caddy-data:
   caddy-config:

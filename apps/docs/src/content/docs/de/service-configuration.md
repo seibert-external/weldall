@@ -84,3 +84,9 @@ weldall request \
 Der Service liefert die Vertragsliste und die Identität, für die Weldall den Request autorisiert hat.
 
 Entferne die effektive Berechtigung `contracts:read` des Testnutzers und prüfe erneut. Weldall blendet den Skill aus und stellt keine neue Autorisierung für diesen Scope aus. Ein bereits ausgestelltes Access Token kann bis zu seinem Ablauf gültig bleiben. Token-Laufzeiten und das Verhalten beim Entzug von Berechtigungen beschreibt die Seite [Sicherheit](../oauth-security/).
+
+## Was die Identität aussagt
+
+Das SDK meldet jeden Aufrufer als Benutzer oder als Maschine. `identityType === "user"` heißt, dass der Request im Namen dieser Person läuft. Es heißt nicht, dass die Person anwesend ist: Ihr Agent sendet Requests über die CLI, und mit einer [Delegation](../agent-delegations/) auch dann, wenn sie nicht da ist.
+
+Ein Service kann diese Fälle nicht unterscheiden und muss für sie nichts ändern. Werte einen Request nicht als persönliche Bestätigung, zum Beispiel einer Zahlung. Agenten, die ohne die Person handeln, können nur Scopes nutzen, die ein Administrator für sie geöffnet und die Person erlaubt hat. Darunter können auch schreibende sein. Sollen dein Service oder einzelne Scopes für sie geschlossen bleiben, sage das deinen Administratoren, und nenne ihnen die Scopes, die einengen, was andere erlauben.

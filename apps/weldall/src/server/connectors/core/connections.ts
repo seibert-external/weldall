@@ -29,6 +29,7 @@ import {
   getConnectorRequiredScopeKeys,
   connectorScopeInclude,
 } from "../access";
+import { endDelegationsWithout, endingActor } from "../../delegations/end";
 import { effectiveScopesRequiringSystemScopeFor } from "../../policy/resources";
 import { deleteConnectionState } from "./deletion";
 import {
@@ -243,14 +244,19 @@ export async function listConnections(actor?: ConnectorActor) {
 export async function listAccessibleConnections(
   actor: AuthorizedConnectorActor,
   connectorKey?: string,
+  client: Tx = db,
 ) {
   // A user's scopes come from this request's live authentication; a machine's token needs the
-  // stored client, and a lease its live state.
-  const live = actor.type === "machine" || actor.lease ? await liveConnectorActor(actor) : actor;
-  const rows = await db.connection.findMany({
+  // stored client, and a lease or a delegation its live state.
+  const live =
+    actor.type === "machine" || actor.lease || actor.delegation
+      ? await liveConnectorActor(actor)
+      : actor;
+  const rows = await client.connection.findMany({
     where: {
       enabled: true,
       credentialId: { not: null },
+      ...(actor.delegation && { id: { in: [...actor.delegation.connectionIds] } }),
       connector: {
         enabled: true,
         ...(connectorKey ? { key: connectorKey } : {}),
@@ -306,6 +312,7 @@ export async function getConnectionDetails(id: string) {
 }
 /** Lists enabled connector catalogs and setup metadata exposed to authenticated CLI users. */
 export async function listConnectors(actor: AuthorizedConnectorActor) {
+  if (actor.delegation) actor = await liveConnectorActor(actor);
   return (
     await db.connector.findMany({
       where: { enabled: true },
@@ -1459,6 +1466,7 @@ async function disconnectAndDelete({
     )
       throw new ConnectorError("conflict", "Connection setup changed; retry Disconnect.", 409);
     await tx.connectionAuthorization.deleteMany({ where: { connectionId: claim.row.id } });
+    await endDelegationsWithout(tx, { connectionIds: [claim.row.id] }, endingActor(actor), "OWNER");
     await tx.connection.delete({ where: { id: claim.row.id, version: claim.version } });
     const valueIds = [
       claim.row.credentialId,

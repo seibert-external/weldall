@@ -2,7 +2,7 @@ import { ConnectorError } from "../../errors";
 import { parseCanonicalHttps } from "../../core/transport";
 import type { ProviderUpstreamUrl } from "../../provider";
 
-const allowedOrigins = new Set([
+export const allowedOrigins = new Set([
   "https://gmail.googleapis.com",
   "https://www.googleapis.com",
   "https://calendar.googleapis.com",

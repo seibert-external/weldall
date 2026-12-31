@@ -141,6 +141,11 @@ export function DirectoryUserMenu({
                 onClick: () => window.location.assign("/start"),
               },
               {
+                label: "Running in your name",
+                icon: <RunningIcon />,
+                onClick: () => window.location.assign("/delegations"),
+              },
+              {
                 label: "Log out",
                 icon: <LogoutIcon />,
                 isDisabled: isLoggingOut,
@@ -227,6 +232,15 @@ function StartIcon(props: IconProps) {
   return (
     <IconBase {...props}>
       <path d="M5 21V4M5 4h12l-2 4 2 4H5" />
+    </IconBase>
+  );
+}
+
+function RunningIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M10 8.5v7l5.5-3.5z" />
     </IconBase>
   );
 }

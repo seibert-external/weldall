@@ -5,6 +5,8 @@ description: Let the automations service use a person's connection for the calls
 
 An automation runs on a schedule while nobody is at the keyboard. A connection lease lets the automations service use one person's connection for one automation file: only the calls the person confirmed, up to a daily limit each, until the lease expires. The provider token stays on the server; the service calls the Weldall proxy. The automations service runs automation files on a schedule outside Weldall and signs in as the one machine client that holds `weldall:automations`.
 
+A lease is for an automation whose calls are fixed when the person allows it. An agent that decides by itself what to call needs an [agent delegation](../agent-delegations/), which gives it everything the person can do with the connection.
+
 Leases are available for Microsoft 365, Google, and Jira and Confluence (Atlassian Cloud) connectors. A request for a connector of another type answers `leases_disabled`.
 
 ## Turn leases on
@@ -29,7 +31,7 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls; an automation that uses several connections names them all in one request (see [Several connections in one lease](#several-connections-in-one-lease)). Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page says in plain language what the automation will be able to do (see [What the page shows](#what-the-page-shows)); **Allow** confirms the lease and **Cancel** declines it. Administrators see active leases under **Connection leases** and can revoke them.
+The request names the connector, the automation, the SHA-256 hash of its file, the number of days and the calls; an automation that uses several connections names them all in one request (see [Several connections in one lease](#several-connections-in-one-lease)). Weldall checks every call against the person's connection and the provider's lease rules (see [When a lease is requested](#when-a-lease-is-requested)) and answers with a link. The person opens it within 15 minutes and confirms or declines the calls as Weldall stored them. A confirmed lease runs for the requested days, at most `maxDays`, counted from the request. The page says in plain language what the automation will be able to do (see [What the page shows](#what-the-page-shows)); **Allow** confirms the lease and **Cancel** declines it. The person ends a lease under **Running in your name** in the account menu, next to their [agent delegations](../agent-delegations/). Administrators see active leases under **Connection leases** and can revoke them.
 
 A lease is `pending`, `active`, `expired` or `revoked`. A declined request is `revoked`.
 
@@ -315,7 +317,7 @@ The lease names the connection; `x-weldall-connection` is not read. Besides the 
 | `invalid_target`, `invalid_method`, `invalid_scopes`, `grant_mismatch` | 400    | The connection does not allow this address or method, or its permissions no longer match the connector. |
 | `upstream_denied`                                                      | 403    | The address is outside the Atlassian connection's site, products or API paths.                          |
 
-`rate_limit` carries `Retry-After` with the seconds left in the connection's minute. `connection_unavailable`, `conflict` and `refresh_failed` are answered before the call leaves Weldall: a read call may be repeated, and a refused write call was not sent. A 503 `connector_unavailable` can also come after the provider took the call, and so can 502 `redirect_denied` and 413 `too_large`: a read call may be repeated, and a write call must be treated as possibly sent.
+`rate_limit` carries `Retry-After` with the seconds left in the connection's minute, or one second if too many calls used the connection at the same moment. `rate_limit`, `connection_unavailable`, `conflict` and `refresh_failed` are answered before the call leaves Weldall: a read call may be repeated, and a refused write call was not sent. A 503 `connector_unavailable` can also come after the provider took the call, and so can 502 `redirect_denied` and 413 `too_large`: a read call may be repeated, and a write call must be treated as possibly sent.
 
 ## The service's lease query
 

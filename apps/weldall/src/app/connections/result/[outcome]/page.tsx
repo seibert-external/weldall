@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CompletionPanel } from "@/app/_components/completion-panel";
+import { ContinueWithAgent } from "./continue-with-agent";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -44,6 +45,8 @@ export default async function ConnectionResultPage({
       message={content.message}
       icon={content.icon}
       color={content.color}
-    />
+    >
+      <ContinueWithAgent />
+    </CompletionPanel>
   );
 }

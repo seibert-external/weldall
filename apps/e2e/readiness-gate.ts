@@ -54,6 +54,11 @@ const dependencies: Dependency[] = [
     url: "https://reports.seibert.localdev/.well-known/oauth-authorization-server",
   },
   {
+    name: "agent runner",
+    url: "https://agent-runner.seibert.localdev/.well-known/oauth-authorization-server",
+    contains: "urn:ietf:params:oauth:grant-type:jwt-dpop",
+  },
+  {
     name: "development identity provider",
     url: "https://dev-idp.seibert.localdev/.well-known/openid-configuration",
     contains: "https://dev-idp.seibert.localdev",
@@ -61,6 +66,12 @@ const dependencies: Dependency[] = [
   {
     name: "request catcher",
     url: "https://catcher.seibert.localdev/health",
+    contains: '"ok":true',
+  },
+  {
+    // The real address would answer without this: calls through a connector would leave the stack.
+    name: "stand-in for Google",
+    url: "https://www.googleapis.com/health",
     contains: '"ok":true',
   },
   {
@@ -84,6 +95,7 @@ const weldallRoutes = [
   "/admin/assignments",
   "/admin/audit",
   "/admin/cli",
+  "/admin/delegations",
   "/admin/group-assignments",
   "/admin/group-assignments/new",
   "/admin/group-providers",
@@ -94,6 +106,8 @@ const weldallRoutes = [
   "/admin/skills/new",
   "/admin/users",
   "/consent",
+  "/delegations",
+  "/delegations/start",
   "/install.md",
   "/skill/demo.finance.budget-variance",
   "/skills",

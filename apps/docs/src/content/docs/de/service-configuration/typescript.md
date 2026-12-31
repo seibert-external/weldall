@@ -79,7 +79,7 @@ app.get("/api/contracts", weldall.protect({ scopes: ["contracts:read"] }), (cont
 serve({ fetch: app.fetch, port: Number(process.env.PORT ?? 8787) });
 ```
 
-`registerRoutes()` stellt die Endpunkte bereit, über die Weldall den Dienst erkennt, Signaturschlüssel und Skills abruft und Berechtigungsnachweise gegen Zugangstokens eintauscht. `protect()` prüft die Berechtigung, bevor die Funktion zum Auflisten der Verträge ausgeführt wird. Mit `getAuth()` kann sie anschließend die geprüfte Identität lesen. Wie du diese Identität den Benutzerkonten deiner Anwendung zuordnest, legst du selbst fest.
+`registerRoutes()` stellt die Endpunkte bereit, über die Weldall den Dienst erkennt, Signaturschlüssel und Skills abruft und Berechtigungsnachweise gegen Zugangstokens eintauscht. `protect()` prüft die Berechtigung, bevor die Funktion zum Auflisten der Verträge ausgeführt wird. Mit `getAuth()` kann sie anschließend die geprüfte Identität lesen. Wie du diese Identität den Benutzerkonten deiner Anwendung zuordnest, legst du selbst fest. Die Identität sagt, in wessen Namen der Request läuft, nicht dass die Person anwesend ist; siehe [Was die Identität aussagt](../#was-die-identität-aussagt).
 
 Der Skill zeigt dem Agenten den passenden Aufruf. Mitarbeitende ohne `contracts:read` sehen ihn nicht. Diese Einstellung ersetzt jedoch nicht die Berechtigungsprüfung beim Zugriff auf die Vertragsliste.
 
@@ -120,12 +120,13 @@ Fahre mit der [Registrierung und Berechtigungsvergabe](../#für-weldall-administ
 
 Im [Weldall-Projekt auf GitHub](https://github.com/seibert-external/weldall) findest du diese Beispielverzeichnisse. Die jeweilige README-Datei erklärt, wie du das Beispiel startest:
 
-| Verzeichnis                                                                                | Verwendung                                                    |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| [`examples/hono`](https://github.com/seibert-external/weldall/tree/main/examples/hono)     | Anfragen mit Hono prüfen                                      |
-| [`examples/basic`](https://github.com/seibert-external/weldall/tree/main/examples/basic)   | Die Fetch-Schnittstelle ohne zusätzliches Webframework nutzen |
-| [`examples/next`](https://github.com/seibert-external/weldall/tree/main/examples/next)     | Anfragen mit Next.js unter Node.js verarbeiten                |
-| [`examples/astro`](https://github.com/seibert-external/weldall/tree/main/examples/astro)   | Endpunkte mit Astro bereitstellen und absichern               |
-| [`examples/skills`](https://github.com/seibert-external/weldall/tree/main/examples/skills) | Einen Skill-Katalog veröffentlichen                           |
+| Verzeichnis                                                                                            | Verwendung                                                    |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| [`examples/hono`](https://github.com/seibert-external/weldall/tree/main/examples/hono)                 | Anfragen mit Hono prüfen                                      |
+| [`examples/basic`](https://github.com/seibert-external/weldall/tree/main/examples/basic)               | Die Fetch-Schnittstelle ohne zusätzliches Webframework nutzen |
+| [`examples/next`](https://github.com/seibert-external/weldall/tree/main/examples/next)                 | Anfragen mit Next.js unter Node.js verarbeiten                |
+| [`examples/astro`](https://github.com/seibert-external/weldall/tree/main/examples/astro)               | Endpunkte mit Astro bereitstellen und absichern               |
+| [`examples/skills`](https://github.com/seibert-external/weldall/tree/main/examples/skills)             | Einen Skill-Katalog veröffentlichen                           |
+| [`examples/agent-runner`](https://github.com/seibert-external/weldall/tree/main/examples/agent-runner) | Agenten im Namen einer Person ausführen                       |
 
 Die Beispiele für Hono, Next.js und Astro verwenden eine Ausgaben-API statt der Vertrags-API aus dieser Anleitung. Übernimm bei der Registrierung in Weldall die Ressourcenkennung, die Client-ID und die Scopes aus dem gewählten Beispiel.

@@ -67,6 +67,41 @@ Whether and for what an employee is authorized is decided by the authorization s
 
 Weldall logs **granted and denied access**. Administrators can trace who requested access to which resource and can adjust permissions centrally.
 
+## Agents that act without the person
+
+With an [agent delegation](../agent-delegations/) an agent also works while its owner is away. A service that runs agents then acts for the person with its own machine key instead of the device key of the CLI. This changes what the guarantees above rest on: for connected services, tokens and run keys are in the hands of the agent service, and whether the agent itself can see them depends on this service. The credentials of a connector never leave Weldall, for agents just as for people.
+
+### What full access means
+
+An agent with full access can do whatever the person can do there. Text that others wrote can talk it into something, also into something that cannot be undone. Weldall does not judge single calls. Whoever opens a service for agents decides whether that is acceptable there.
+
+Administrators can keep the risk small: they open only the services that agents need, open single scopes for reading where that is enough, and [forbid single actions](../agent-delegations/#forbid-single-actions), such as sending mail. The person decides again, for each agent and each connection.
+
+### What limits an agent
+
+Weldall limits what can happen:
+
+- A delegation covers only the connections and scopes that the person allowed for this agent and that an administrator opened for agents. Weldall checks both, and what the person may do at that moment, for every single call through a connector and for every ID-JAG.
+- What an administrator forbids holds for every agent from the next call on. A later change of the manifest never gives an agent more than its person read.
+- An agent can use connections, but not connect, renew or delete them, and it cannot allow other agents. Weldall's own scopes can never be delegated.
+- A delegation ends after at most 365 days. The person, an administrator and the agent service can end it earlier.
+- The ID-JAG is valid for at most 60 seconds, works once and is bound to a key created for this run. Delegation, run, rights and key are part of what the machine signs, so a request for one delegation cannot open another.
+- The assertion names Weldall's issuer as its only recipient, so one that was made for another server is useless at Weldall.
+- Without an audit record there is no token.
+
+### What this does not prevent
+
+- **A misled agent** does what it may do anyway. No check of Weldall can tell a wrong call from a right one.
+- **A ban on an address is no guarantee.** It covers other addresses for the same thing where Weldall knows them, but a provider can have more. For what must never happen, forbid a named action such as `mail.send` or the tool of an MCP server, keep the scope closed, or do not give the connector the provider's permission for it.
+- **A taken-over agent service** can use all its active delegations. What they cover, the end date, a halt and the record of every call and every issued ID-JAG limit the damage. A halt stops calls through connectors and new tokens at once.
+- **Connected services cannot recognize or refuse agents.** To them, a request of an agent looks like one of the person. Only what administrators open decides which services agents reach.
+- **The run ID and the definition hash are statements of the agent service.** Weldall records them but cannot verify them. The same applies to the title the person reads.
+- **A click proves no person.** Allowing an agent takes a signed-in browser. A program that controls this browser, for example another agent, could allow it too.
+- **Tokens outlive the end briefly.** Ending a delegation or halting stops calls through connectors and new tokens at once. Tokens for connected services that were already issued work for at most about 11 minutes.
+- **A disabled directory account is not always noticed at once.** Weldall keeps the answer of a group provider for 30 seconds. It asks every enabled provider whether the account is disabled, and those that knew the account at the confirmation whether they still do. An account that no provider has known is not covered: the delegation then runs until its end date or until someone ends it. While an enabled provider does not answer, agents get no new tokens and can use no connector.
+- **An address that changes hands** ends all delegations when the new account signs in for the first time. Weldall does not close browser sessions that are already open for the address, but nobody can allow an agent with a session from before that sign-in. Until the new owner signs in, the previous owner can. Do not reassign an address while its previous owner may still be signed in.
+- **Agent and person share limits** that Weldall applies per connection and a service per person.
+
 ## OAuth specifications in use
 
 | Specification                                                                                                                                   | Purpose                                                                            |

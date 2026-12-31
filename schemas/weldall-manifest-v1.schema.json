@@ -369,6 +369,77 @@
               }
             }
           },
+          "delegation": {
+            "description": "Lets agents use the connections that people choose for them, for everything these allow. Without it the connector is closed for agents.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["access", "maxDays", "agentServices"],
+            "properties": {
+              "access": {
+                "description": "Written out, although it is the only value: an agent can read, change, send and delete there.",
+                "const": "full"
+              },
+              "maxDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              "agentServices": {
+                "description": "Client IDs of the machines whose agents may act here.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+                }
+              },
+              "except": {
+                "description": "What no agent may do here, also under delegations that exist already. Nothing is forbidden without it.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "oneOf": [
+                    {
+                      "description": "An action that the provider defines. mail.send exists for the types google and microsoft.",
+                      "enum": ["mail.send"]
+                    },
+                    {
+                      "description": "An address without a query, for connectors with HTTP calls, in every spelling the provider takes. * stands for characters within one part; /** at the end covers the address before it and everything below.",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["method", "url"],
+                      "properties": {
+                        "method": {
+                          "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "*"]
+                        },
+                        "url": {
+                          "type": "string",
+                          "pattern": "^https://[^?#\\s]+$",
+                          "maxLength": 500
+                        }
+                      }
+                    },
+                    {
+                      "description": "A tool, for connectors with MCP. * stands for any characters.",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["tool"],
+                      "properties": {
+                        "tool": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_.*-]{1,64}$"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "provider": {
             "oneOf": [
               {
@@ -1539,6 +1610,87 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 160
+            }
+          },
+          "delegation": {
+            "description": "What agents may use here in the name of a person: every scope with access: full, or the listed ones. Without it the resource is closed for agents.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["maxDays", "agentServices"],
+            "oneOf": [{ "required": ["access"] }, { "required": ["scopes"] }],
+            "dependentRequired": { "except": ["access"] },
+            "properties": {
+              "access": {
+                "description": "Opens every scope of the resource, also those that write, except Weldall's own.",
+                "const": "full"
+              },
+              "maxDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              "agentServices": {
+                "description": "Client IDs of the machines whose agents may act here.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+                }
+              },
+              "narrowedBy": {
+                "description": "Scopes of the resource that narrow what others allow. An agent always gets those that its person holds.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$",
+                  "maxLength": 160
+                }
+              },
+              "except": {
+                "description": "Scopes of the resource that stay closed. Only next to access: full.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$",
+                  "maxLength": 160
+                }
+              },
+              "scopes": {
+                "description": "Scopes of the resource, each opened on its own.",
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 100,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*$",
+                  "maxLength": 160
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["mode"],
+                  "properties": {
+                    "mode": {
+                      "description": "read tells people that an agent can change nothing with the scope, full that it may.",
+                      "enum": ["read", "full"]
+                    },
+                    "says": {
+                      "description": "What the scope lets an agent do, as people read it before they allow it. Without it they read the description of the scope.",
+                      "type": "string",
+                      "minLength": 10,
+                      "maxLength": 160
+                    }
+                  }
+                }
+              }
             }
           }
         }

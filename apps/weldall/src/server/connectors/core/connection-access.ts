@@ -1,7 +1,12 @@
 import { AUTOMATIONS_SCOPE_KEY, db, Prisma } from "@weldall/db";
 import { prepareEffectiveScopesRequiringSystemScopeFor } from "../../policy/resources";
+import type { AgentBan } from "../../delegations/bans";
+import {
+  assertDelegatedConnection,
+  prepareDelegatedActor,
+} from "../../delegations/connector-calls";
 import { ConnectorError, type AuthorizedConnectorActor } from "../contracts";
-import { canAccessConnector, connectorScopeInclude } from "../access";
+import { canAccessConnector, connectorScopeInclude, openConnections } from "../access";
 
 export const connectionUseInclude = {
   connector: { include: connectorScopeInclude },
@@ -28,6 +33,12 @@ export function canUseConnection(
       row.id === actor.lease.connectionId &&
       row.ownerId === actor.lease.ownerId
     );
+  // An agent may use what its person may, and of that only what they chose.
+  if (
+    actor.delegation &&
+    !openConnections(actor.delegation).some(({ connectionId }) => connectionId === row.id)
+  )
+    return false;
   if (row.accessMode === "OWNER_ONLY")
     return (
       actor.type !== "machine" &&
@@ -45,7 +56,7 @@ export function canUseConnection(
 /** The machine as stored now: enabled, not deactivated, and still holding the token's key. */
 async function liveMachine(tx: Prisma.TransactionClient, actor: AuthorizedConnectorActor) {
   const machine = await tx.machineClient.findUnique({
-    where: { id: actor.id },
+    where: { id: actor.delegation?.machineClientId ?? actor.id },
     include: { keys: true, allowedScopes: { include: { scope: true } } },
   });
   if (
@@ -62,7 +73,15 @@ async function liveMachine(tx: Prisma.TransactionClient, actor: AuthorizedConnec
 
 /** Preparation performs remote I/O without holding a transaction or a database connection. */
 async function prepareConnectorActor(actor: AuthorizedConnectorActor) {
-  const { lease } = actor;
+  const { lease, delegation } = actor;
+  if (delegation) {
+    const readAgent = await prepareDelegatedActor({ ...actor, delegation });
+    return async (tx: Prisma.TransactionClient): Promise<AuthorizedConnectorActor> => {
+      const live = await readAgent(tx);
+      await liveMachine(tx, actor);
+      return live;
+    };
+  }
   if (lease) {
     const readOwner = await prepareConnectorActor({
       id: lease.ownerId,
@@ -134,6 +153,7 @@ export async function prepareConnectionAccess(actor: AuthorizedConnectorActor) {
   const readActor = await prepareConnectorActor(actor);
   return async (tx: Prisma.TransactionClient, selector: string) => {
     if (!selector || selector.length > 160) connectionDenied();
+    const live = await readActor(tx);
     // Resolve IDs globally first: an inaccessible ID must not fall through to a shadowing name/key.
     const row =
       (await tx.connection.findUnique({
@@ -147,20 +167,24 @@ export async function prepareConnectionAccess(actor: AuthorizedConnectorActor) {
           })
         : null) ??
       (await tx.connection.findUnique({ where: { key: selector }, include: connectionUseInclude }));
+    const bans: AgentBan[] = live.delegation
+      ? assertDelegatedConnection({ ...live, delegation: live.delegation }, row)
+      : [];
     if (!row) connectionDenied();
-    const live = await readActor(tx);
     const usable =
       canUseConnection(row, live) &&
       row.enabled &&
       row.connector.enabled &&
       canAccessConnector({ connector: row.connector, actor: live });
-    if (usable && actor.lease && row.status === "RECONNECT_REQUIRED")
+    if (usable && (actor.lease || actor.delegation) && row.status === "RECONNECT_REQUIRED")
       throw new ConnectorError("reconnect_required", "Reconnect this connection.", 409);
     if (!usable || !row.credentialId || !["READY", "REFRESHING"].includes(row.status))
       connectionDenied();
     return {
       row,
       authorizationSource: row.accessMode === "SCOPED" ? ("scope" as const) : ("owner" as const),
+      /** What administrators forbid agents there. Empty for everyone else. */
+      bans,
     };
   };
 }

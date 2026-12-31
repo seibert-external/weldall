@@ -1,5 +1,6 @@
 import type { ConnectionDisplay, ConnectorSetupDisplay } from "./display";
 import type { ConnectorCapability } from "@weldall/sdk";
+import type { BanRules } from "./core/agent-bans";
 import type { StoredLeaseCall } from "./core/lease-calls";
 import type { LeaseNameLookup } from "./core/lease-policy";
 
@@ -163,6 +164,11 @@ export interface ConnectorProvider {
     /** Where the provider answers the name of the call's space, file, page or channel. */
     lookupName(call: StoredLeaseCall): LeaseNameLookup | undefined;
   };
+  /**
+   * How administrators can forbid agents addresses and named actions here. Without it they can only
+   * forbid tools.
+   */
+  readonly bans?: BanRules;
   /** Adds provider authorization after core header filtering. */
   buildUpstreamRequest(input: {
     upstreamUrl: ProviderUpstreamUrl;

@@ -11,6 +11,7 @@ import {
 } from "@weldall/sdk/mcp";
 import { McpBoundaryError } from "@weldall/sdk/mcp";
 import type { AuthorizedConnectionUse } from "../connectors/core/authorization";
+import { DelegationError } from "../delegations/errors";
 import { logger } from "../observability/logger";
 import { withMcpClient } from "./transport";
 import { toolCatalogKey, type McpToolCache, type ToolCacheStatus } from "./tool-cache";
@@ -58,7 +59,7 @@ async function collect<T>(input: {
     }
     throw new McpBoundaryError("response_too_large");
   } catch (error) {
-    if (error instanceof McpBoundaryError) throw error;
+    if (error instanceof McpBoundaryError || error instanceof DelegationError) throw error;
     if (input.signal?.aborted) throw new McpBoundaryError("cancelled");
     if (deadline.aborted || (error instanceof McpError && error.code === ErrorCode.RequestTimeout))
       throw new McpBoundaryError("timeout");

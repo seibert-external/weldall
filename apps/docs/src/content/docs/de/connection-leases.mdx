@@ -5,6 +5,8 @@ description: Den Automations-Dienst die Verbindung einer Person für die Aufrufe
 
 Eine Automation läuft nach Zeitplan, während niemand am Rechner sitzt. Eine Verbindungsfreigabe lässt den Automations-Dienst die Verbindung einer Person für eine Automationsdatei nutzen: nur für die Aufrufe, die die Person bestätigt hat, je bis zu einem Tageslimit und bis die Freigabe abläuft. Das Provider-Token bleibt auf dem Server; der Dienst ruft den Proxy von Weldall auf. Der Automations-Dienst führt Automationsdateien außerhalb von Weldall nach Zeitplan aus und meldet sich als der eine Maschinen-Client mit `weldall:automations` an.
 
+Eine Freigabe ist für eine Automation, deren Aufrufe feststehen, wenn die Person sie erlaubt. Ein Agent, der selbst entscheidet, was er aufruft, braucht eine [Delegation](../agent-delegations/). Sie gibt ihm alles, was die Person mit der Verbindung kann.
+
 Freigaben gibt es für Microsoft-365-, Google- und Jira-und-Confluence-Connectors (Atlassian Cloud). Eine Anfrage für einen Connector eines anderen Typs bekommt `leases_disabled`.
 
 ## Freigaben einschalten
@@ -29,7 +31,7 @@ weldall connections leases
 weldall connections lease-revoke <id>
 ```
 
-Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, die Anzahl der Tage und die Aufrufe; eine Automation, die mehrere Verbindungen nutzt, nennt alle in einer Anfrage (siehe [Mehrere Verbindungen in einer Freigabe](#mehrere-verbindungen-in-einer-freigabe)). Weldall prüft jeden Aufruf gegen die Verbindung der Person und die Regeln des Providers für Freigaben (siehe [Wenn eine Freigabe angefragt wird](#wenn-eine-freigabe-angefragt-wird)) und antwortet mit einem Link. Die Person öffnet ihn innerhalb von 15 Minuten und bestätigt oder lehnt die Aufrufe so ab, wie Weldall sie gespeichert hat. Eine bestätigte Freigabe läuft die angefragten Tage, höchstens `maxDays`, gerechnet ab der Anfrage. Die Seite sagt in einfacher Sprache, was die Automation tun kann (siehe [Was die Seite zeigt](#was-die-seite-zeigt)); **Allow** bestätigt die Freigabe, **Cancel** lehnt sie ab. Administratoren sehen aktive Freigaben unter **Connection leases** und können sie widerrufen.
+Die Anfrage nennt den Connector, die Automation, den SHA-256-Hash ihrer Datei, die Anzahl der Tage und die Aufrufe; eine Automation, die mehrere Verbindungen nutzt, nennt alle in einer Anfrage (siehe [Mehrere Verbindungen in einer Freigabe](#mehrere-verbindungen-in-einer-freigabe)). Weldall prüft jeden Aufruf gegen die Verbindung der Person und die Regeln des Providers für Freigaben (siehe [Wenn eine Freigabe angefragt wird](#wenn-eine-freigabe-angefragt-wird)) und antwortet mit einem Link. Die Person öffnet ihn innerhalb von 15 Minuten und bestätigt oder lehnt die Aufrufe so ab, wie Weldall sie gespeichert hat. Eine bestätigte Freigabe läuft die angefragten Tage, höchstens `maxDays`, gerechnet ab der Anfrage. Die Seite sagt in einfacher Sprache, was die Automation tun kann (siehe [Was die Seite zeigt](#was-die-seite-zeigt)); **Allow** bestätigt die Freigabe, **Cancel** lehnt sie ab. Die Person beendet eine Freigabe im Kontomenü unter **Running in your name**, neben ihren [Delegationen für Agenten](../agent-delegations/). Administratoren sehen aktive Freigaben unter **Connection leases** und können sie widerrufen.
 
 Eine Freigabe ist `pending`, `active`, `expired` oder `revoked`. Eine abgelehnte Anfrage ist `revoked`.
 
@@ -315,7 +317,7 @@ Die Freigabe nennt die Verbindung; `x-weldall-connection` wird nicht gelesen. Au
 | `invalid_target`, `invalid_method`, `invalid_scopes`, `grant_mismatch` | 400    | Die Verbindung erlaubt diese Adresse oder Methode nicht, oder ihre Berechtigungen passen nicht mehr zum Connector. |
 | `upstream_denied`                                                      | 403    | Die Adresse liegt außerhalb von Site, Produkten oder API-Pfaden der Atlassian-Verbindung.                          |
 
-`rate_limit` trägt `Retry-After` mit den Sekunden, die in der Minute der Verbindung noch bleiben. `connection_unavailable`, `conflict` und `refresh_failed` kommen, bevor der Aufruf Weldall verlässt: Ein lesender Aufruf darf wiederholt werden, und ein abgelehnter schreibender Aufruf wurde nicht gesendet. Ein 503 `connector_unavailable` kann auch kommen, nachdem der Provider den Aufruf angenommen hat, ebenso 502 `redirect_denied` und 413 `too_large`: Ein lesender Aufruf darf wiederholt werden, ein schreibender gilt als möglicherweise gesendet.
+`rate_limit` trägt `Retry-After` mit den Sekunden, die in der Minute der Verbindung noch bleiben, oder mit einer Sekunde, wenn zu viele Aufrufe die Verbindung im selben Moment nutzten. `rate_limit`, `connection_unavailable`, `conflict` und `refresh_failed` kommen, bevor der Aufruf Weldall verlässt: Ein lesender Aufruf darf wiederholt werden, und ein abgelehnter schreibender Aufruf wurde nicht gesendet. Ein 503 `connector_unavailable` kann auch kommen, nachdem der Provider den Aufruf angenommen hat, ebenso 502 `redirect_denied` und 413 `too_large`: Ein lesender Aufruf darf wiederholt werden, ein schreibender gilt als möglicherweise gesendet.
 
 ## Abfrage des Dienstes
 

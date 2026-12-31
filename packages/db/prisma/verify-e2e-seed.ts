@@ -15,7 +15,12 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import { PrismaClient } from "@prisma/client";
-import { ADMIN_SCOPE_KEY, LOGIN_SCOPE_KEY } from "../src/system-scopes.js";
+import {
+  ADMIN_SCOPE_KEY,
+  DELEGATE_SCOPE_KEY,
+  DELEGATIONS_SCOPE_KEY,
+  LOGIN_SCOPE_KEY,
+} from "../src/system-scopes.js";
 import { DEVELOPMENT_SKILL_COUNT } from "./seed.dev-skills.js";
 
 const db = new PrismaClient();
@@ -38,8 +43,21 @@ const REQUIRED_EXPENSE_SKILL_SLUG = "expenses.review";
 const REQUIRED_EXPENSE_SKILL_TITLE = "Review expenses";
 
 const EXPENSES_API_PREFIX = "https://expenses.seibert.localdev/api";
+const AGENT_RUNNER_API_PREFIX = "https://agent-runner.seibert.localdev/api";
 const WELDALL_API_IDENTIFIER = "https://weldall.seibert.localdev/api";
 const CLI_OAUTH_CLIENT_ID = "weldall-cli";
+
+/** The person who hands an agent over, and the service that runs it. */
+const AGENT_OWNER_EMAIL = "carol@example.com";
+const AGENT_SERVICE_CLIENT_ID = "agent-runner";
+const AGENT_CONNECTOR_KEY = "google-workspace";
+const AGENT_OWNER_CONNECTIONS = ["private", "work"];
+const AGENT_OWNER_SCOPE_KEYS = [
+  LOGIN_SCOPE_KEY,
+  DELEGATE_SCOPE_KEY,
+  "agents:push",
+  "expenses:read",
+] as const;
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -66,6 +84,44 @@ const expensesResource = await db.downstreamResource.findUnique({
     enabled: true,
     skillDiscoveryEnabled: true,
     requestPrefixes: { select: { urlPrefix: true } },
+    delegationMaxDays: true,
+    delegationServices: true,
+    delegationFull: true,
+    scopes: { select: { delegationMode: true, scope: { select: { key: true } } } },
+  },
+});
+const agentOwnerAssignment = await db.emailScopeAssignment.findUnique({
+  where: { normalizedEmail: normalizeEmail(AGENT_OWNER_EMAIL) },
+  include: { grants: { include: { scope: { select: { key: true } } } } },
+});
+const agentRunnerResource = await db.downstreamResource.findUnique({
+  where: { key: "agent-runner" },
+  select: { enabled: true, requestPrefixes: { select: { urlPrefix: true } } },
+});
+const agentService = await db.machineClient.findUnique({
+  where: { clientId: AGENT_SERVICE_CLIENT_ID },
+  select: {
+    enabled: true,
+    keys: { where: { revokedAt: null }, select: { id: true } },
+    allowedScopes: { select: { scope: { select: { key: true } } } },
+  },
+});
+const agentConnector = await db.connector.findUnique({
+  where: { key: AGENT_CONNECTOR_KEY },
+  select: {
+    enabled: true,
+    delegationMaxDays: true,
+    delegationServices: true,
+    delegationExcept: true,
+    connections: {
+      where: {
+        owner: { email: AGENT_OWNER_EMAIL, emailVerified: true },
+        status: "READY",
+        credentialId: { not: null },
+      },
+      select: { name: true },
+      orderBy: { name: "asc" },
+    },
   },
 });
 const weldallApiResource = await db.oauthResource.findUnique({
@@ -163,6 +219,60 @@ check(
   ]),
 );
 
+const agentOwnerScopeKeys = new Set(
+  (agentOwnerAssignment?.grants ?? []).map((grant) => grant.scope.key),
+);
+for (const key of AGENT_OWNER_SCOPE_KEYS) {
+  check(`seed.dev must grant ${AGENT_OWNER_EMAIL} the scope ${key}`, agentOwnerScopeKeys.has(key));
+}
+check(
+  "seed.dev must register the agent runner as a resource that accepts agents",
+  agentRunnerResource?.enabled === true &&
+    agentRunnerResource.requestPrefixes.some(
+      (prefix) => prefix.urlPrefix === AGENT_RUNNER_API_PREFIX,
+    ),
+  () => `found: ${JSON.stringify(agentRunnerResource)}`,
+);
+check(
+  `seed.dev must let the machine ${AGENT_SERVICE_CLIENT_ID} run agents`,
+  agentService?.enabled === true &&
+    agentService.keys.length === 1 &&
+    isDeepStrictEqual(
+      agentService.allowedScopes.map(({ scope }) => scope.key),
+      [DELEGATIONS_SCOPE_KEY],
+    ),
+  () => `found: ${JSON.stringify(agentService)}`,
+);
+check(
+  `seed.dev must open expenses:read, and nothing else, for ${AGENT_SERVICE_CLIENT_ID}`,
+  expensesResource?.delegationMaxDays === 30 &&
+    !expensesResource.delegationFull &&
+    isDeepStrictEqual(expensesResource.delegationServices, [AGENT_SERVICE_CLIENT_ID]) &&
+    isDeepStrictEqual(
+      expensesResource.scopes
+        .filter(({ delegationMode }) => delegationMode !== null)
+        .map(({ scope }) => scope.key),
+      ["expenses:read"],
+    ),
+  () => `found: ${JSON.stringify(expensesResource)}`,
+);
+check(
+  `seed.dev must open ${AGENT_CONNECTOR_KEY} for ${AGENT_SERVICE_CLIENT_ID}, but forbid sending mail`,
+  agentConnector?.enabled === true &&
+    agentConnector.delegationMaxDays === 30 &&
+    isDeepStrictEqual(agentConnector.delegationServices, [AGENT_SERVICE_CLIENT_ID]) &&
+    isDeepStrictEqual(agentConnector.delegationExcept, ["mail.send"]),
+  () => `found: ${JSON.stringify(agentConnector)}`,
+);
+check(
+  `seed.dev must give ${AGENT_OWNER_EMAIL} several connections there to choose from`,
+  isDeepStrictEqual(
+    agentConnector?.connections.map(({ name }) => name),
+    AGENT_OWNER_CONNECTIONS,
+  ),
+  () => `found: ${JSON.stringify(agentConnector?.connections)}`,
+);
+
 if (failures.length > 0) {
   console.error(`E2E seed verification failed with ${failures.length} problem(s):`);
   for (const failure of failures) console.error(`  - ${failure}`);
@@ -174,6 +284,6 @@ if (failures.length > 0) {
   console.log(
     `E2E seed verified: admin ${ADMIN_EMAIL} with ${[...adminScopeKeys].sort().join(",")}, ` +
       `${REQUIRED_BUSINESS_SCOPE_KEYS.length} business scopes, ${skillCount} skills, ` +
-      "expenses and Weldall API resources enabled.",
+      `expenses and Weldall API resources enabled, ${AGENT_OWNER_EMAIL} can hand agents over.`,
   );
 }

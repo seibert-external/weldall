@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ConnectorError, RejectedProviderCredentials } from "../../errors";
 import type { ConnectorProvider } from "../../provider";
 import { leaseRules } from "../../core/lease-policy";
+import { googleBans } from "./bans";
 import { googleSecretsSchema, parseGoogleConfiguration } from "./config";
 import {
   canonicalizeScopes,
@@ -191,6 +192,7 @@ export const googleProvider = {
     return resolveGoogleUpstreamUrl({ requestedUrl });
   },
   leases: leaseRules(googleLeaseWrites, googleLeaseReads),
+  bans: googleBans,
   /** Only the adapter adds provider authorization; caller billing and identity overrides are removed. */
   buildUpstreamRequest({ credentials, request, signal }) {
     const headers = new Headers(request.headers);
