@@ -21,6 +21,11 @@ export function ConsentOptions() {
         accept,
         oauth_query: window.location.search.slice(1),
       });
+      // The session ended while this page was open: sign in again and resume the same request.
+      if (accept && result.error?.status === 401) {
+        window.location.assign(`/login${window.location.search}`);
+        return;
+      }
       if (result.error) throw new Error(result.error.message ?? "Consent could not be processed");
       // better-auth's redirect fetch plugin navigates to the { redirect: true, url } answer. A second
       // navigation to the same URL makes the browser cancel and resend the callback request.

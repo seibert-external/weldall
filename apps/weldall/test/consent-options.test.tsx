@@ -50,6 +50,22 @@ describe("CLI consent options", () => {
     expect(navigations).toEqual([url]);
   });
 
+  it("returns to the login page with the OAuth request when the session ended before Approve", async () => {
+    const { navigations } = await decide(
+      "Approve",
+      Response.json({ message: "Unauthorized" }, { status: 401 }),
+    );
+    expect(navigations).toEqual(["/login?client_id=weldall-cli&sig=s"]);
+  });
+
+  it("stays on the page when the session ended before Deny", async () => {
+    const { navigations } = await decide(
+      "Deny",
+      Response.json({ message: "Unauthorized" }, { status: 401 }),
+    );
+    expect(navigations).toEqual([]);
+  });
+
   it("does not navigate when consent fails", async () => {
     const { navigations } = await decide(
       "Approve",

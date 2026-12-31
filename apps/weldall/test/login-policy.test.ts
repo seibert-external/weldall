@@ -304,6 +304,24 @@ describe("weldall:login policy", () => {
     ]);
   });
 
+  it("does not report a missing scope when accepted CLI consent has no session", async () => {
+    const oauthQuery = new URLSearchParams({
+      client_id: WELDALL_CLIENT_ID,
+      redirect_uri: "http://127.0.0.1:43123/callback",
+      state: "signed-out-state",
+    });
+    await expect(
+      denyCliConsentWithoutLoginScope(
+        new Request(`${WELDALL_ISSUER}/api/auth/oauth2/consent`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ accept: true, oauth_query: oauthQuery.toString() }),
+        }),
+        null,
+      ),
+    ).resolves.toBeNull();
+  });
+
   it("passes through accepted CLI consent for direct weldall:login assignments", async () => {
     const oauthQuery = new URLSearchParams({
       client_id: WELDALL_CLIENT_ID,
