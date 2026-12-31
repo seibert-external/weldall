@@ -1515,7 +1515,7 @@ function assertAuthorityConfirmation(plan: IacPlan, confirmation?: string) {
   if (plan.actions.some((a) => a.requiresAuthorityConfirmation) && confirmation !== plan.digest)
     throw new IacError(
       "AUTHORITY_CONFIRMATION_REQUIRED",
-      `Confirm the login authority or the rights for agents in this exact plan with --acknowledge-authority ${plan.digest}; --yes is not sufficient.`,
+      `Confirm identity authority for this exact plan with --acknowledge-authority ${plan.digest}; --yes is not sufficient.`,
       409,
     );
 }

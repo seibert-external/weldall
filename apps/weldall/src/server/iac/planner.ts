@@ -277,9 +277,8 @@ export function createPlan(manifest: DesiredState, current: PlanningState): IacP
               after as ConnectorConfig,
             )
           : [];
-    if (!opened.length) continue;
-    action.requiresAuthorityConfirmation = true;
-    action.opensForAgents = opened;
+    // Shown in the plan, but no reason to ask: whoever may apply the manifest approved it.
+    if (opened.length) action.opensForAgents = opened;
   }
   blockers.push(...mcpGraphBlockers(manifest, current.objects));
   const orderedActions = orderMcpActions(actions.sort(compareActions), desired, current.objects);

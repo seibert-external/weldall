@@ -302,7 +302,7 @@ describe("servers with and without agents", () => {
   });
 });
 
-describe("approval of rights for agents", () => {
+describe("what a plan opens for agents", () => {
   const digest = "a".repeat(64);
   const plan = {
     digest,
@@ -313,26 +313,39 @@ describe("approval of rights for agents", () => {
         action: "update",
         address: "resource.goals",
         identity: "goals",
-        requiresAuthorityConfirmation: true,
         opensForAgents: ["goals:list", "goals:read"],
       },
     ],
     blockers: [],
   };
+  const login = {
+    action: "update",
+    address: "loginProvider.sso",
+    identity: "sso",
+    requiresAuthorityConfirmation: true,
+  };
+  const up = async (actions: object[], values: object = {}) => {
+    await workspace(delegation);
+    const request = vi.fn(async (path: string) => {
+      if (path === "/plan") return { ...plan, actions };
+      throw new Error("asked to apply");
+    });
+    vi.spyOn(IacClient, "connect").mockResolvedValue({ request } as unknown as IacClient);
+    return (iacUpCommand as any).run({ values: { yes: true, ...values } });
+  };
 
-  it("shows what a plan opens and how to approve it", () => {
+  it("is listed in the plan", () => {
     printPlan(plan);
     expect(written.join("")).toBe(
       [
         "update       resource.goals (goals)",
         "             opens for agents: goals:list, goals:read",
-        `Rights for agents: explicitly approve this plan with --acknowledge-authority ${digest}`,
         "",
       ].join("\n"),
     );
   });
 
-  it("shows full access to a connector and to single scopes the same way", () => {
+  it("is listed the same way for full access to a connector and for single scopes", () => {
     const [resource] = plan.actions;
     printPlan({
       ...plan,
@@ -346,49 +359,28 @@ describe("approval of rights for agents", () => {
         },
       ],
     });
-    expect(written.join("")).toContain(
+    expect(written.join("")).toBe(
       [
         "update       connector.jira (jira)",
         "             opens for agents: full access",
         "update       resource.goals (goals)",
         "             opens for agents: goals:read, goals:write (full)",
-        "Rights for agents: explicitly approve",
+        "",
       ].join("\n"),
     );
   });
 
-  it("names both reasons when a plan also changes who can log in", () => {
-    const login = {
-      action: "update",
-      address: "loginProvider.sso",
-      identity: "sso",
-      requiresAuthorityConfirmation: true,
-    };
-    printPlan({ ...plan, actions: [login] });
-    expect(written.join("")).toContain("\nIdentity authority change: explicitly approve");
-    written = [];
-    printPlan({ ...plan, actions: [login, ...plan.actions] });
-    expect(written.join("")).toContain(
-      "\nIdentity authority change and rights for agents: explicitly approve",
-    );
+  it("is applied with --yes alone, so that a pipeline can do it after the review", async () => {
+    await expect(up(plan.actions)).rejects.toThrow("asked to apply");
+    expect(written.join("")).toContain("opens for agents: goals:list, goals:read");
   });
 
   it.each([undefined, "b".repeat(64)])(
-    "does not open anything with --yes alone (%s)",
-    async (approval) => {
-      await workspace(delegation);
-      const request = vi.fn(async () => plan);
-      vi.spyOn(IacClient, "connect").mockResolvedValue({ request } as unknown as IacClient);
-      await expect(
-        (iacUpCommand as any).run({ values: { yes: true, acknowledgeAuthority: approval } }),
-      ).rejects.toThrow(
-        `Explicit approval of rights for agents required: --acknowledge-authority ${digest}`,
+    "does not take the approval away that a change of who can log in needs (%s)",
+    async (acknowledgeAuthority) => {
+      await expect(up([login, ...plan.actions], { acknowledgeAuthority })).rejects.toThrow(
+        `Explicit identity authority approval required: --acknowledge-authority ${digest}`,
       );
-      expect(request).toHaveBeenCalledTimes(1);
     },
   );
-
-  it("explains the flag in the help", () => {
-    expect((iacUpCommand as any).args.acknowledgeAuthority.description).toMatch(/agents/);
-  });
 });

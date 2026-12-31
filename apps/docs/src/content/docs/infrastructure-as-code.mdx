@@ -166,7 +166,7 @@ resources:
         expenses:create: { mode: full, says: "Hand in expenses for you" }
 ```
 
-`access: full` at a resource opens every scope that it lists. [Agent delegations](../agent-delegations/#2-open-services-in-the-manifest) explains the fields and what to check first. A plan needs [explicit approval](#identity-administration-and-approval) if it opens a connector or a scope, changes a scope from `read` to `full`, adds an agent service, raises `maxDays`, or removes or narrows an entry of `except` or `narrowedBy`. Closing and forbidding never do. The CLI asks you to upgrade a Weldall server that does not announce the feature `agent-delegation-v1`.
+`access: full` at a resource opens every scope that it lists. [Agent delegations](../agent-delegations/#2-open-services-in-the-manifest) explains the fields and what to check first. A plan lists under `opens for agents` when it opens a connector or a scope, changes a scope from `read` to `full`, adds an agent service, raises `maxDays`, or removes or narrows an entry of `except` or `narrowedBy`. The CLI asks you to upgrade a Weldall server that does not announce the feature `agent-delegation-v1`.
 
 Only public machine keys belong in the manifest. Set optional `federationSubject` to a unique readable name to enable [workload identity for external services](../machine-authentication/#workload-identity-for-external-services). Omit to preserve; set `null` to stop issuing assertions and release the name. Remove external bindings before reusing a subject.
 
@@ -366,7 +366,7 @@ Plans check credential presence and known prerequisites, not upstream token vali
 
 ### Identity administration and approval
 
-`weldall:iac` permits public login/group policy changes, not reading or provisioning secrets. Login activation, authority changes to active providers and [services that open for agents](../agent-delegations/#2-open-services-in-the-manifest) require approval of that specific plan. `weldall plan` prints what a plan opens for agents:
+`weldall:iac` permits public login/group policy changes, not reading or provisioning secrets. Login activation and authority changes to active providers require approval of that specific plan:
 
 ```sh
 weldall plan --json

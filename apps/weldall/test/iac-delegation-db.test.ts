@@ -104,7 +104,7 @@ function workspaceFor(name: string) {
   return { workspace, key, manifest, stored, openScopes };
 }
 
-async function apply(manifest: DesiredState, approve = false, approval?: string) {
+async function apply(manifest: DesiredState) {
   const plan = await planIac(manifest);
   expect(plan.blockers).toEqual([]);
   await applyIac(
@@ -114,7 +114,6 @@ async function apply(manifest: DesiredState, approve = false, approval?: string)
       configDigest: plan.configDigest,
       planDigest: plan.digest,
       operationId: randomUUID(),
-      ...(approve ? { authorityConfirmation: approval ?? plan.digest } : {}),
     },
     { ...runner, requestId: `${prefix}-apply-${test}` },
   );
@@ -161,7 +160,7 @@ describe("rights for agents from the manifest to the database", () => {
     });
   });
 
-  it("opens a right only with the approval of exactly this plan", async () => {
+  it("opens a right without an approval next to the one of the manifest", async () => {
     const { manifest, stored, openScopes } = workspaceFor("open");
     await apply(manifest());
     await expect(stored()).resolves.toMatchObject({
@@ -169,13 +168,9 @@ describe("rights for agents from the manifest to the database", () => {
       delegationServices: [],
     });
 
-    for (const approval of [undefined, "0".repeat(64)])
-      await expect(apply(manifest(open), approval !== undefined, approval)).rejects.toMatchObject({
-        code: "AUTHORITY_CONFIRMATION_REQUIRED",
-      });
     await expect(openScopes()).resolves.toEqual({ [read]: null, [list]: null });
 
-    const plan = await apply(manifest(open), true);
+    const plan = await apply(manifest(open));
     expect(plan.actions).toContainEqual(
       expect.objectContaining({ action: "update", opensForAgents: [read] }),
     );
@@ -189,18 +184,15 @@ describe("rights for agents from the manifest to the database", () => {
 
   it("opens a right at a resource that the same plan creates", async () => {
     const { manifest, stored, openScopes } = workspaceFor("create");
-    await expect(apply(manifest(open))).rejects.toMatchObject({
-      code: "AUTHORITY_CONFIRMATION_REQUIRED",
-    });
     await expect(stored()).rejects.toThrow();
-    await apply(manifest(open), true);
+    await apply(manifest(open));
     await expect(openScopes()).resolves.toEqual({ [read]: says, [list]: null });
     await expect(changes(manifest(open))).resolves.toEqual([]);
   });
 
   it("takes over changed sentences, terms and services", async () => {
     const { manifest, stored, openScopes } = workspaceFor("change");
-    await apply(manifest(open), true);
+    await apply(manifest(open));
     const reworded = "Read the goals of the whole team";
     await apply(
       manifest({ ...open, maxDays: 30, scopes: { [read]: { mode: "read", says: reworded } } }),
@@ -213,10 +205,7 @@ describe("rights for agents from the manifest to the database", () => {
       agentServices: [service, "another-service"],
       scopes: { ...open.scopes, [list]: { mode: "read", says: "List the goals of colleagues" } },
     };
-    await expect(apply(manifest(more))).rejects.toMatchObject({
-      code: "AUTHORITY_CONFIRMATION_REQUIRED",
-    });
-    await apply(manifest(more), true);
+    await apply(manifest(more));
     await expect(stored()).resolves.toMatchObject({
       delegationMaxDays: 90,
       delegationServices: ["another-service", service],
@@ -227,9 +216,9 @@ describe("rights for agents from the manifest to the database", () => {
     });
   });
 
-  it("closes everything when the block is gone, without an approval", async () => {
+  it("closes everything when the block is gone", async () => {
     const { manifest, stored, openScopes } = workspaceFor("close");
-    await apply(manifest(open), true);
+    await apply(manifest(open));
     await apply(manifest());
     await expect(stored()).resolves.toMatchObject({
       delegationMaxDays: null,
@@ -241,7 +230,7 @@ describe("rights for agents from the manifest to the database", () => {
 
   it("keeps the opening, and the delegations, when the resource is renamed", async () => {
     const { key, manifest, stored, openScopes } = workspaceFor("rename");
-    await apply(manifest(open), true);
+    await apply(manifest(open));
     const { id: resourceId, scopes } = await stored();
     const ownerId = `${prefix}-alice`;
     await db.user.create({
@@ -291,19 +280,17 @@ describe("rights for agents from the manifest to the database", () => {
     ).resolves.toBe(1);
   });
 
-  it("closes a right with its scope and opens it again only with an approval", async () => {
+  it("closes a right with its scope and shows when it opens again", async () => {
     const { key, manifest, stored, openScopes } = workspaceFor("scope");
     const both = {
       ...open,
       scopes: { ...open.scopes, [list]: { mode: "read", says: "List the goals of colleagues" } },
     };
-    await apply(manifest(both), true);
+    await apply(manifest(both));
     await saveInUi(key, { scopes: [read] });
     await saveInUi(key, { scopes: [read, list] });
     await expect(openScopes()).resolves.toEqual({ [read]: says, [list]: null });
-    await expect(changes(manifest(both))).resolves.toMatchObject([
-      { requiresAuthorityConfirmation: true, opensForAgents: [list] },
-    ]);
+    await expect(changes(manifest(both))).resolves.toMatchObject([{ opensForAgents: [list] }]);
 
     // With its last right the resource itself is closed.
     await saveInUi(key, { scopes: [list] });
@@ -312,7 +299,7 @@ describe("rights for agents from the manifest to the database", () => {
       delegationServices: [],
     });
     await expect(changes(manifest(both))).resolves.toMatchObject([
-      { requiresAuthorityConfirmation: true, opensForAgents: [list, read] },
+      { opensForAgents: [list, read] },
     ]);
   });
 
@@ -326,19 +313,19 @@ describe("rights for agents from the manifest to the database", () => {
       );
       return parseDesiredState({ ...base, scopes: { goals: { key, description: "Goals" } } });
     };
-    await apply(withScope(`${prefix}:old`), true);
+    await apply(withScope(`${prefix}:old`));
     const next = withScope(`${prefix}:new`);
     await expect(changes(next)).resolves.toContainEqual(
       expect.objectContaining({ kind: "resource", opensForAgents: [`${prefix}:new`] }),
     );
-    await apply(next, true);
+    await apply(next);
     await expect(openScopes()).resolves.toEqual({ [`${prefix}:new`]: says, [read]: says });
     await expect(changes(next)).resolves.toEqual([]);
   });
 
   it("exports the opening on import and closes it when the manifest leaves it out", async () => {
     const { workspace, key, manifest, stored } = workspaceFor("import");
-    await apply(manifest(open), true);
+    await apply(manifest(open));
     await db.iacObjectBinding.deleteMany({ where: { workspaceId: workspace.id } });
     const imported = (await importIac(
       {
@@ -359,7 +346,7 @@ describe("rights for agents from the manifest to the database", () => {
   it("records what was opened and closed", async () => {
     const { manifest } = workspaceFor("audit");
     await apply(manifest());
-    await apply(manifest(open), true);
+    await apply(manifest(open));
     await apply(manifest());
     const events = await db.auditEvent.findMany({
       where: {
@@ -387,11 +374,8 @@ describe("rights for agents from the manifest to the database", () => {
   it("opens every scope in one line", async () => {
     const { key, manifest, stored } = workspaceFor("full");
     const narrowed = { ...full, narrowedBy: [list] };
-    await apply(manifest(open), true);
-    await expect(apply(manifest(narrowed))).rejects.toMatchObject({
-      code: "AUTHORITY_CONFIRMATION_REQUIRED",
-    });
-    const plan = await apply(manifest(narrowed), true);
+    await apply(manifest(open));
+    const plan = await apply(manifest(narrowed));
     expect(plan.actions).toContainEqual(
       expect.objectContaining({ opensForAgents: [`${list} (full)`, `${read} (full)`] }),
     );
@@ -417,7 +401,7 @@ describe("rights for agents from the manifest to the database", () => {
     await saveInUi(key, { scopes: [read, list] });
     await expect(delegation()).resolves.toEqual(narrowed);
 
-    await apply(manifest(), false);
+    await apply(manifest());
     await expect(stored()).resolves.toMatchObject({
       delegationMaxDays: null,
       delegationServices: [],
@@ -429,7 +413,7 @@ describe("rights for agents from the manifest to the database", () => {
   it("keeps a scope closed that is excepted, also when the UI takes it away and puts it back", async () => {
     const { key, manifest, stored } = workspaceFor("except");
     const excepted = { ...full, except: [list] };
-    const plan = await apply(manifest(excepted), true);
+    const plan = await apply(manifest(excepted));
     expect(plan.actions).toContainEqual(
       expect.objectContaining({ opensForAgents: [`${read} (full)`] }),
     );
@@ -442,15 +426,11 @@ describe("rights for agents from the manifest to the database", () => {
     await saveInUi(key, { scopes: [read, list] });
     await expect(delegation()).resolves.toEqual(excepted);
 
-    await expect(apply(manifest(full))).rejects.toMatchObject({
-      code: "AUTHORITY_CONFIRMATION_REQUIRED",
-    });
-    const opening = await apply(manifest(full), true);
+    const opening = await apply(manifest(full));
     expect(opening.actions).toContainEqual(
       expect.objectContaining({ opensForAgents: [`${list} (full)`] }),
     );
     await expect(delegation()).resolves.toEqual(full);
-    // Closing needs no approval.
     await apply(manifest(excepted));
     await apply(manifest());
     await expect(stored()).resolves.toMatchObject({ delegationExcept: [] });
@@ -466,23 +446,16 @@ describe("rights for agents from the manifest to the database", () => {
   it("opens single scopes in full, with the description where a sentence is missing", async () => {
     const { manifest, stored } = workspaceFor("modes");
     const both = { ...open, scopes: { ...open.scopes, [list]: { mode: "full" } } };
-    await expect(apply(manifest(both))).rejects.toMatchObject({
-      code: "AUTHORITY_CONFIRMATION_REQUIRED",
-    });
-    await apply(manifest(both), true);
+    await apply(manifest(both));
     await expect(modes(stored)).resolves.toEqual({ [read]: "READ", [list]: "FULL" });
     await expect(changes(manifest(both))).resolves.toEqual([]);
   });
 
-  it("asks again when a limiting scope is dropped", async () => {
+  it("shows it when a limiting scope is dropped", async () => {
     const { manifest } = workspaceFor("narrowed");
     const narrowed = manifest({ ...open, narrowedBy: [list] });
-    await apply(narrowed, true);
-    await expect(apply(manifest(open))).rejects.toMatchObject({
-      code: "AUTHORITY_CONFIRMATION_REQUIRED",
-    });
-    await apply(manifest(open), true);
-    // More limits need no approval.
+    await apply(narrowed);
+    await apply(manifest(open));
     await apply(narrowed);
   });
 
@@ -492,15 +465,15 @@ describe("rights for agents from the manifest to the database", () => {
       const base = manifest({ ...full, narrowedBy: [key] }, {}, [key, read]);
       return parseDesiredState({ ...base, scopes: { limit: { key, description: "Own team" } } });
     };
-    await apply(withLimit(`${prefix}:old-limit`), true);
-    await apply(withLimit(`${prefix}:new-limit`), true);
+    await apply(withLimit(`${prefix}:old-limit`));
+    await apply(withLimit(`${prefix}:new-limit`));
     await expect(stored()).resolves.toMatchObject({
       delegationFull: true,
       delegationNarrowedBy: [`${prefix}:new-limit`],
     });
   });
 
-  it("never opens a connector or a full right with --yes alone", async () => {
+  it("opens a connector and closes it again", async () => {
     const { workspace, key } = workspaceFor("connector");
     const manifest = (delegation?: unknown) =>
       parseDesiredState({
@@ -525,11 +498,8 @@ describe("rights for agents from the manifest to the database", () => {
       delegationMaxDays: null,
       delegationServices: [],
     });
-    await expect(apply(manifest(full))).rejects.toMatchObject({
-      code: "AUTHORITY_CONFIRMATION_REQUIRED",
-    });
 
-    const plan = await apply(manifest(full), true);
+    const plan = await apply(manifest(full));
     expect(plan.actions).toContainEqual(
       expect.objectContaining({ kind: "connector", opensForAgents: ["full access"] }),
     );
@@ -538,9 +508,6 @@ describe("rights for agents from the manifest to the database", () => {
       delegationServices: [service],
     });
     await expect(changes(manifest(full))).resolves.toEqual([]);
-    await expect(apply(manifest({ ...full, maxDays: 91 }))).rejects.toMatchObject({
-      code: "AUTHORITY_CONFIRMATION_REQUIRED",
-    });
 
     // Without the block it is closed, and nothing has to be approved for that.
     await apply(manifest());
@@ -562,7 +529,7 @@ describe("rights for agents from the manifest to the database", () => {
     ]);
   });
 
-  it("forbids agents something at a connector and allows it again only with an approval", async () => {
+  it("forbids agents something at a connector and allows it again", async () => {
     const { workspace, key } = workspaceFor("bans");
     const remove = { method: "DELETE", url: "https://www.googleapis.com/drive/v3/files/*" };
     const manifest = (except?: unknown[]) =>
@@ -588,17 +555,14 @@ describe("rights for agents from the manifest to the database", () => {
       });
     const stored = async () =>
       (await db.connector.findUniqueOrThrow({ where: { key } })).delegationExcept;
-    await apply(manifest(), true);
+    await apply(manifest());
     await expect(stored()).resolves.toEqual([]);
     // To forbid something needs no approval, not even in another order.
     await apply(manifest([remove, "mail.send"]));
     await expect(stored()).resolves.toEqual([remove, "mail.send"]);
     await expect(changes(manifest(["mail.send", remove]))).resolves.toEqual([]);
 
-    await expect(apply(manifest([remove]))).rejects.toMatchObject({
-      code: "AUTHORITY_CONFIRMATION_REQUIRED",
-    });
-    const plan = await apply(manifest([remove]), true);
+    const plan = await apply(manifest([remove]));
     expect(plan.actions).toContainEqual(
       expect.objectContaining({ opensForAgents: ["Send mail (no longer forbidden)"] }),
     );

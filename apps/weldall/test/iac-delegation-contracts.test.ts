@@ -448,7 +448,6 @@ describe("what a manifest forbids agents", () => {
     };
     const lifted = (...words: string[]) => ({
       action: "update",
-      requiresAuthorityConfirmation: true,
       opensForAgents: words.map((text) => `${text} (no longer forbidden)`),
     });
     const remove = { method: "DELETE", url: files };
@@ -466,7 +465,6 @@ describe("what a manifest forbids agents", () => {
       const action = planned("google", before as unknown[], after as unknown as unknown[]);
       expect(action.action).toBe("update");
       expect(action).not.toHaveProperty("opensForAgents");
-      expect(action).not.toHaveProperty("requiresAuthorityConfirmation");
     }
     expect(planned("google", ["mail.send"], ["mail.send"]).action).toBe("noop");
     // Less is.
@@ -499,7 +497,7 @@ describe("what a manifest forbids agents", () => {
     });
   });
 
-  it("opens a scope of a resource with an approval once it is no longer excepted", () => {
+  it("opens a scope of a resource once it is no longer excepted", () => {
     const planned = (before: object, after: object) =>
       createPlan(manifest(after), {
         revision: 1,
@@ -517,7 +515,6 @@ describe("what a manifest forbids agents", () => {
       }).actions.find(({ address }) => address === "resource.goals")!;
     const excepted = { ...full, except: ["goals:write"] };
     expect(planned(excepted, full)).toMatchObject({
-      requiresAuthorityConfirmation: true,
       opensForAgents: ["goals:write (full)"],
     });
     expect(planned(full, excepted).action).toBe("update");
@@ -714,48 +711,50 @@ describe("plans that open rights for agents", () => {
     return plan.actions.find(({ address }) => address === "resource.goals")!;
   };
   const stored = manifest(open).resources.goals!.delegation;
-  const needsApproval = (opensForAgents: string[]) => ({
-    requiresAuthorityConfirmation: true,
-    opensForAgents,
-  });
+  const opens = (opensForAgents: string[]) => ({ opensForAgents });
 
-  it("asks for approval when a resource is created, replaced or recreated open", () => {
-    expect(planned(open)).toMatchObject({ action: "create", ...needsApproval(["goals:read"]) });
-    expect(
-      planned(open, current(stored), { resourceIdentifier: "https://goals.example.com/v2" }),
-    ).toMatchObject({ action: "replace", ...needsApproval(["goals:read"]) });
-    expect(planned(open, current(stored, { state: null, tombstone: true }))).toMatchObject({
-      action: "recreate",
-      ...needsApproval(["goals:read"]),
-    });
-  });
-
-  it("asks for approval of every new right, service and longer term", () => {
-    expect(planned(open, current(undefined))).toMatchObject({
-      action: "update",
-      ...needsApproval(["goals:read"]),
-    });
-    expect(
-      planned({ ...open, scopes: { ...open.scopes, ...second } }, current(stored)),
-    ).toMatchObject(needsApproval(["goals:list"]));
-    const both = { ...stored!, maxDays: 30, scopes: { ...stored!.scopes, ...second } };
-    for (const more of [{ maxDays: 31 }, { agentServices: ["agent-runner", "another"] }])
-      expect(planned({ ...both, ...more }, current(both))).toMatchObject(
-        needsApproval(["goals:list", "goals:read"]),
+  it("needs no approval beyond the one of the manifest", () => {
+    for (const opened of [open, full])
+      expect(planned(opened, current(undefined))).not.toHaveProperty(
+        "requiresAuthorityConfirmation",
       );
   });
 
-  it("asks for approval of full access, also where reading was open", () => {
+  it("shows what a resource opens that is created, replaced or recreated", () => {
+    expect(planned(open)).toMatchObject({ action: "create", ...opens(["goals:read"]) });
+    expect(
+      planned(open, current(stored), { resourceIdentifier: "https://goals.example.com/v2" }),
+    ).toMatchObject({ action: "replace", ...opens(["goals:read"]) });
+    expect(planned(open, current(stored, { state: null, tombstone: true }))).toMatchObject({
+      action: "recreate",
+      ...opens(["goals:read"]),
+    });
+  });
+
+  it("shows every new right, service and longer term", () => {
+    expect(planned(open, current(undefined))).toMatchObject({
+      action: "update",
+      ...opens(["goals:read"]),
+    });
+    expect(
+      planned({ ...open, scopes: { ...open.scopes, ...second } }, current(stored)),
+    ).toMatchObject(opens(["goals:list"]));
+    const both = { ...stored!, maxDays: 30, scopes: { ...stored!.scopes, ...second } };
+    for (const more of [{ maxDays: 31 }, { agentServices: ["agent-runner", "another"] }])
+      expect(planned({ ...both, ...more }, current(both))).toMatchObject(
+        opens(["goals:list", "goals:read"]),
+      );
+  });
+
+  it("shows full access, also where reading was open", () => {
     const writing = (mode: string) => ({ ...open, scopes: { "goals:list": { mode } } });
     const reading = manifest(writing("read")).resources.goals!.delegation;
     expect(planned(writing("full"), current(undefined))).toMatchObject(
-      needsApproval(["goals:list (full)"]),
+      opens(["goals:list (full)"]),
     );
-    expect(planned(writing("full"), current(reading))).toMatchObject(
-      needsApproval(["goals:list (full)"]),
-    );
+    expect(planned(writing("full"), current(reading))).toMatchObject(opens(["goals:list (full)"]));
     expect(planned(full, current(reading))).toMatchObject(
-      needsApproval(["goals:list (full)", "goals:read (full)", "goals:write (full)"]),
+      opens(["goals:list (full)", "goals:read (full)", "goals:write (full)"]),
     );
     // The other way round nothing opens.
     const everything = manifest(full).resources.goals!.delegation;
@@ -764,25 +763,25 @@ describe("plans that open rights for agents", () => {
     expect(planned(full, current(everything)).action).toBe("noop");
   });
 
-  it("asks for approval of a scope that full access opens with it", () => {
+  it("shows a scope that full access opens with it", () => {
     const everything = manifest(full).resources.goals!;
     const scopes = [...everything.scopes, "goals:export"];
     expect(planned(full, current(everything.delegation), { scopes })).toMatchObject({
       action: "update",
-      ...needsApproval(["goals:export (full)"]),
+      ...opens(["goals:export (full)"]),
     });
   });
 
-  it("asks again when a limiting scope is dropped, not when one is added", () => {
+  it("shows it when a limiting scope is dropped, not when one is added", () => {
     const narrowed = { ...open, narrowedBy: ["goals:list"] };
     const limited = manifest(narrowed).resources.goals!.delegation;
-    expect(planned(open, current(limited))).toMatchObject(needsApproval(["goals:read"]));
+    expect(planned(open, current(limited))).toMatchObject(opens(["goals:read"]));
     const added = planned(narrowed, current(stored));
     expect(added.action).toBe("update");
-    expect(added).not.toHaveProperty("requiresAuthorityConfirmation");
+    expect(added).not.toHaveProperty("opensForAgents");
   });
 
-  it("asks for approval of a connector", () => {
+  it("shows what a connector opens", () => {
     const connector = (delegation?: object) => ({
       key: "jira",
       name: "Jira",
@@ -817,7 +816,7 @@ describe("plans that open rights for agents", () => {
           : [],
       }).actions[0]!;
     };
-    const access = needsApproval(["full access"]);
+    const access = opens(["full access"]);
     expect(plannedConnector(full, undefined, false)).toMatchObject({ action: "create", ...access });
     expect(plannedConnector(full)).toMatchObject({ action: "update", ...access });
     expect(plannedConnector({ ...full, maxDays: 91 }, full)).toMatchObject(access);
@@ -827,12 +826,12 @@ describe("plans that open rights for agents", () => {
     for (const less of [undefined, { ...full, maxDays: 30 }]) {
       const action = plannedConnector(less, full);
       expect(action.action).toBe("update");
-      expect(action).not.toHaveProperty("requiresAuthorityConfirmation");
+      expect(action).not.toHaveProperty("opensForAgents");
     }
     expect(plannedConnector(full, full).action).toBe("noop");
   });
 
-  it("asks for nothing when rights are closed or only described anew", () => {
+  it("shows nothing when rights are closed or only described anew", () => {
     for (const less of [
       undefined,
       { ...open, maxDays: 30 },
@@ -840,13 +839,12 @@ describe("plans that open rights for agents", () => {
     ]) {
       const action = planned(less, current(stored));
       expect(action.action).toBe("update");
-      expect(action).not.toHaveProperty("requiresAuthorityConfirmation");
       expect(action).not.toHaveProperty("opensForAgents");
     }
     expect(planned(open, current(stored)).action).toBe("noop");
     // Any other change of an open resource stays what it was.
     expect(planned(open, current(stored), { name: "Goals of the team" })).not.toHaveProperty(
-      "requiresAuthorityConfirmation",
+      "opensForAgents",
     );
   });
 });

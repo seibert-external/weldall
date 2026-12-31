@@ -87,7 +87,7 @@ machines:
 
 If agents only need to read somewhere, open single scopes with `mode: read`. With `access: full` people read **Full access** and that the agent can change things, even if it asks for a scope that only reads.
 
-`weldall plan` lists what a change opens. `weldall up` applies it only with `--acknowledge-authority <digest>`; `--yes` alone never opens anything for agents. Without the block a connector or a resource is closed, and removing the block closes it again. Both can be opened in the manifest only; saving them in the administration interface keeps what is open. Weldall's own scopes (`weldall:*`) can never be delegated, because an agent could give itself more rights with them.
+`weldall plan` and `weldall up` list what a change opens. `weldall up --yes` applies it without asking again, so review a change of the manifest before a pipeline applies it. Without the block a connector or a resource is closed, and removing the block closes it again. Both can be opened in the manifest only; saving them in the administration interface keeps what is open. Weldall's own scopes (`weldall:*`) can never be delegated, because an agent could give itself more rights with them.
 
 Under **Open for agents** on the page [Agent delegations](../admin-ui/#agent-delegations), administrators see everything that is open and what is forbidden there.
 
