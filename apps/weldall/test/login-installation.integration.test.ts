@@ -87,6 +87,7 @@ import {
 } from "../src/server/domain/login-provider-configuration";
 import { lockSkillScopeChanges } from "../src/server/domain/configuration";
 import { deployMigrations, withMigrationSubset } from "./migrations.js";
+import { seedProduction } from "../../../packages/db/prisma/seed.js";
 
 const server = process.env.OIDC_TEST_SERVER_URL;
 if (process.env.CI && process.env.CI !== "false" && !server)
@@ -1422,6 +1423,42 @@ describe.skipIf(!server)("login installation (isolated real PostgreSQL)", () => 
     } finally {
       await control.emailScopeGrant.createMany({ data: grants });
     }
+  });
+  it("Next POST answers signed-out CLI consent with 401, and the same request resumes after login", async () => {
+    await seedProduction(control);
+    const authorize = new URLSearchParams({
+      response_type: "code",
+      client_id: "weldall-cli",
+      redirect_uri: "http://127.0.0.1:43123/callback",
+      scope: "openid offline_access",
+      state: "signed-out-test",
+      code_challenge: "c".repeat(43),
+      code_challenge_method: "S256",
+      resource: `${origin}/api`,
+      dpop_jkt: "j".repeat(43),
+    });
+    const consentQuery = async (query: string) => {
+      const response = await request(`/oauth2/authorize?${query}`);
+      const location = new URL(response.headers.get("location")!, origin);
+      expect(location.pathname).toBe("/consent");
+      return location.search.slice(1);
+    };
+    const query = await consentQuery(authorize.toString());
+
+    const signedOut = await request(
+      "/oauth2/consent",
+      { accept: true, oauth_query: query },
+      { cookie: "" },
+    );
+    expect(signedOut.status).toBe(401);
+
+    const approved = await request("/oauth2/consent", {
+      accept: true,
+      oauth_query: await consentQuery(query),
+    });
+    const callback = new URL((await approved.json()).url);
+    expect(callback.searchParams.get("state")).toBe("signed-out-test");
+    expect(callback.searchParams.get("code")).toBeTruthy();
   });
   for (const wait of ["discovery", "advisory-lock", "provider-lock"] as const) {
     it.each(["session", "session-expiry", "admin-grant"] as const)(

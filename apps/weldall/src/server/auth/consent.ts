@@ -60,15 +60,16 @@ export async function denyCliConsentWithoutLoginScope(
   const query = await acceptedConsentQuery(request);
   if (!query) return null;
   const userId = session?.user?.id;
-  if (typeof userId === "string" && (await hasLoginScopeForUserId(userId))) return null;
+  // Without a session there is no account to judge; Better Auth answers with 401.
+  if (typeof userId !== "string") return null;
+  if (await hasLoginScopeForUserId(userId)) return null;
   const url = oauthErrorUrl(query);
   if (!url) return null;
-  if (typeof userId === "string")
-    await auditLogin({
-      request,
-      actor: { userId },
-      clientId: WELDALL_CLIENT_ID,
-      denied: { reasonCode: "scope_not_granted", errorCode: "access_denied" },
-    });
+  await auditLogin({
+    request,
+    actor: { userId },
+    clientId: WELDALL_CLIENT_ID,
+    denied: { reasonCode: "scope_not_granted", errorCode: "access_denied" },
+  });
   return Response.json({ redirect: true, url });
 }
