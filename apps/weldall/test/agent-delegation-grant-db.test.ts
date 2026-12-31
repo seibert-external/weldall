@@ -1039,6 +1039,53 @@ describe("scopes that write or limit", () => {
     expect(decodeJwt((await ask([write])).idJag!).scope).toBe(write);
   });
 
+  // Without the limiting scope the agent could do more than its person, so there is no token at all.
+  it("issues nothing while a limiting scope the person holds is halted", async () => {
+    const stop = () => halt(world.adminId, { resourceId: wiki.id, scopeId: wiki.scopes[own]! });
+    await during(stop, async () => {
+      // Whom it does not limit, it does not stop.
+      expect(decodeJwt((await ask([write])).idJag!).scope).toBe(write);
+      await world.grant(alice.email, [own]);
+      try {
+        expect(await ask([write])).toMatchObject({ reason: "service_stopped", idJag: undefined });
+        expect((await world.history(everything)).at(-1)!.metadata).toMatchObject({
+          delegation: { detail: "halted_right" },
+        });
+      } finally {
+        await world.withdraw(alice.email, own);
+      }
+    });
+  });
+
+  it("issues nothing with a limiting scope that is forbidden by now", async () => {
+    const confirmed = await world.delegation({
+      owner: alice,
+      service,
+      rights: [{ resource: wiki, scopes: [write], mode: "FULL", narrowedBy: [own] }],
+    });
+    await world.grant(alice.email, [own]);
+    try {
+      await during(
+        setWiki(
+          { delegationNarrowedBy: [], delegationExcept: [own] },
+          { delegationNarrowedBy: [own], delegationExcept: [] },
+        ),
+        async () => {
+          expect(await ask([write], { delegationId: confirmed })).toMatchObject({
+            reason: "not_delegable",
+            idJag: undefined,
+          });
+          expect((await world.history(confirmed)).at(-1)!.metadata).toMatchObject({
+            delegation: { detail: "forbidden", ban: own },
+          });
+        },
+      );
+      expect((await ask([write], { delegationId: confirmed })).status).toBe(200);
+    } finally {
+      await world.withdraw(alice.email, own);
+    }
+  });
+
   it("issues nothing while a directory is silent about limiting scopes", async () => {
     directory.unreachable = true;
     expect(await ask([write])).toMatchObject({

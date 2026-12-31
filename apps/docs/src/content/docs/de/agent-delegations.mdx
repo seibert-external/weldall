@@ -99,6 +99,8 @@ Eine Änderung am Manifest gibt einem Agenten nie mehr, als seine Person gelesen
 
 Was etwas wegnimmt, gilt sofort für alle Delegationen: ein geschlossener Dienst, ein entfernter Agent-Dienst, ein neuer Eintrag in `except` oder `narrowedBy`.
 
+Ist ein einengender Scope angehalten oder verboten, nachdem die Person den Agenten erlaubt hat, bekommen die Agenten aller, die ihn haben, an dieser Ressource kein Token: Ohne die Grenze könnten sie mehr als ihre Person. Ein Manifest kann denselben Scope nicht in `except` und `narrowedBy` nennen.
+
 Das kleinste `maxDays` ihrer Connectors und Ressourcen begrenzt eine Delegation als Ganzes, gerechnet ab dem Tag, an dem die Person die Anfrage geöffnet hat. Nach dem Verkleinern sehen die Person, die Administration und der Agent-Dienst das frühere Enddatum, und danach gilt die Delegation als abgelaufen. Erhöhst du den Wert wieder, gilt wieder das ursprüngliche Enddatum. Bis dahin können die Person, die Administration und der Agent-Dienst eine solche Delegation weiterhin endgültig beenden. Schließt oder löschst du einen Connector oder eine Ressource, behalten die Delegationen, die sie genutzt haben, deren letzte Grenze. Ihre übrigen Teile gelten also nicht länger als vorher.
 
 <Aside type="caution" title="Bevor du einen Dienst öffnest">

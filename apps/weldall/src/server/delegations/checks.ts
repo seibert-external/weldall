@@ -157,6 +157,8 @@ export interface OpenTarget {
   scopes: ReturnType<typeof openScopes>;
   /** The limiting scopes, today's and the confirmed ones: an agent gets those its person holds. */
   narrowedBy: string[];
+  /** What no agent may do there. */
+  except: string[];
 }
 
 const refused = (detail: string) => new DelegationError("not_delegable", detail);
@@ -199,7 +201,28 @@ export async function assertOpenRights(
       return scope;
     }),
     narrowedBy: limitingScopes(resource, input.confirmed?.narrowedBy),
+    except: resource.delegationFull ? resource.delegationExcept : [],
   };
+}
+
+/**
+ * Checks 1 and 3 for the limiting scopes that the person holds. The token carries them although the
+ * service did not ask. A halted or forbidden one is not left out: without it the agent could do more
+ * than its person, so there is no token.
+ */
+export async function assertLimitsUsable(
+  client: Tx,
+  { id, except }: Pick<OpenTarget, "id" | "except">,
+  limits: readonly string[],
+): Promise<void> {
+  const forbidden = limits.find((key) => except.includes(key));
+  if (forbidden) throw new ForbiddenToAgents(forbidden);
+  if (!limits.length) return;
+  const halted = await client.agentHalt.findFirst({
+    where: { resourceId: id, scope: { key: { in: [...limits] } } },
+    select: { id: true },
+  });
+  if (halted) throw new DelegationError("service_stopped", "halted_right");
 }
 
 /** What a connector opens for the agents of one service. */

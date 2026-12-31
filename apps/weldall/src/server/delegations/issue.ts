@@ -20,6 +20,7 @@ import {
   askDirectories,
   assertActive,
   assertAgentService,
+  assertLimitsUsable,
   assertOpenRights,
   assertPersonHolds,
   confirmedAt,
@@ -148,6 +149,7 @@ async function issueLocked({
   );
   context.audience = target.authorizationServer;
   const { narrowing } = await assertPersonHolds(tx, person, claims.scopes, target.narrowedBy);
+  await assertLimitsUsable(tx, target, narrowing);
 
   const remaining = Math.floor((validUntil(row).getTime() - Date.now()) / 1_000);
   if (remaining < 1) throw new DelegationError("delegation_ended", "expired");

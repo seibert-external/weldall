@@ -99,6 +99,8 @@ A change of the manifest never gives an agent more than its person read:
 
 What takes something away applies to all delegations at once: a closed service, a removed agent service, a new entry in `except` or `narrowedBy`.
 
+If a scope that limits agents is halted, or forbidden after the person allowed the agent, the agents of everyone who holds it get no token at this resource: without the limit they could do more than their person. A manifest cannot name the same scope in `except` and `narrowedBy`.
+
 The smallest `maxDays` of its connectors and resources limits a whole delegation, counted from the day the person opened the request. After you lower the value, the person, the administration and the agent service see the earlier end date, and past that date the delegation counts as expired. If you raise the value again, the original end date applies again. Until then, people, administrators and the agent service can still end such a delegation for good. If you close or delete a connector or a resource, its last limit stays with the delegations that used it, so their other parts do not work longer than before.
 
 <Aside type="caution" title="Before you open a service">

@@ -189,6 +189,11 @@ export const resourceDelegationSchema = z
     ] as const)
       for (const key of keys.filter(isWeldallScope))
         refuse([path, key], `${key} can never be delegated: it is a scope of Weldall itself`);
+    for (const key of (except ?? []).filter((scope) => narrowedBy?.includes(scope)))
+      refuse(
+        ["except", key],
+        `${key} cannot be forbidden: narrowedBy gives it to every agent whose person holds it`,
+      );
     for (const [key, { mode }] of Object.entries(scopes ?? {})) {
       const word = mode === "read" && saysItWrites(key);
       if (word)

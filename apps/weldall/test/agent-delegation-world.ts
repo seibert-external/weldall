@@ -351,7 +351,13 @@ export async function createDelegationWorld(name: string) {
   async function delegation(input: {
     owner: TestPerson;
     service: TestMachine;
-    rights?: { resource: TestResource; scopes: string[]; mode?: AgentRightMode }[];
+    rights?: {
+      resource: TestResource;
+      scopes: string[];
+      mode?: AgentRightMode;
+      /** The limiting scopes when the person allowed it. */
+      narrowedBy?: string[];
+    }[];
     /** Without an id: the connection was deleted, or the person has not answered yet. */
     connections?: {
       id: string | null;
@@ -380,13 +386,15 @@ export async function createDelegationWorld(name: string) {
         ownerAccountId: input.owner.accountId,
         ...input.data,
         scopes: {
-          create: (input.rights ?? []).flatMap(({ resource, scopes: keys, mode = "READ" }) =>
-            keys.map((key) => ({
-              resourceId: resource.id,
-              scopeId: resource.scopes[key]!,
-              says: `Read with ${key}`,
-              mode,
-            })),
+          create: (input.rights ?? []).flatMap(
+            ({ resource, scopes: keys, mode = "READ", narrowedBy = [] }) =>
+              keys.map((key) => ({
+                resourceId: resource.id,
+                scopeId: resource.scopes[key]!,
+                says: `Read with ${key}`,
+                mode,
+                narrowedBy,
+              })),
           ),
         },
         connections: {

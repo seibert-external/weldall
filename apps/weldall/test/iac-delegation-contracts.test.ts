@@ -157,6 +157,14 @@ describe("rights for agents in the manifest", () => {
       expect(() => manifest(delegation)).toThrow(/goals:export is not a scope of this resource/);
   });
 
+  it("does not forbid a scope that limits agents", () => {
+    const limited = { ...full, narrowedBy: ["goals:list"] };
+    expect(() => manifest({ ...limited, except: ["goals:list"] })).toThrow(
+      /goals:list cannot be forbidden: narrowedBy gives it to every agent whose person holds it/,
+    );
+    expect(() => manifest({ ...limited, except: ["goals:write"] })).not.toThrow();
+  });
+
   it("never opens Weldall's own scopes", () => {
     for (const delegation of [
       { ...open, scopes: { "weldall:login": { mode: "full" } } },
